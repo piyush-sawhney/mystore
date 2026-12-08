@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from psycopg import errors as pg_errors
+
+from app import og_injector
+from app.config import Settings, get_settings
+from app.db.pools import DatabasePools, build_pools
+from app.domains.admin.router import router as admin_router
+from app.domains.auth.router import router as auth_router
+from app.domains.billing import webhook as billing_webhook
+from app.domains.billing.router import (
+    public_router as billing_public_router,
+)
+from app.domains.billing.router import (
+    workspace_router as billing_workspace_router,
+)
+from app.domains.catalog.router import (
+    public_router as catalog_public_router,
+)
+from app.domains.catalog.router import (
+    workspace_router as catalog_workspace_router,
+)
+from app.domains.customers.router import router as customers_router
+from app.domains.merchants.router import (
+    invite_router,
+    onboarding_router,
+)
+from app.domains.merchants.router import (
+    workspace_router as merchants_workspace_router,
+)
+from app.domains.money_tasks.router import router as money_tasks_router
+from app.domains.orders.router import (
+    public_router as orders_public_router,
+)
+from app.domains.orders.router import (
+    workspace_router as orders_workspace_router,
+)
+from app.errors import configure_logging, register_exception_handlers
+from app.middleware.idempotency import IdempotencyMiddleware
+from app.middleware.request_context import RequestContextMiddleware
+
+SPA_PREFIXES = ("app", "admin", "join")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings: Settings = app.state.settings
+    configure_logging(settings.log_level)
+    pools: DatabasePools | None = getattr(app.state, "pools", None)
+    owns_pools = pools is None
+    if owns_pools:
+        pools = build_pools(settings)
+        app.state.pools = pools
+    if owns_pools:
+        await pools.open()
+    try:
+        yield
+    finally:
+        if owns_pools:
+            await pools.close()
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    app = FastAPI(
+        title="MyStore API",
+        version="1.0.0",
+        description="Multi-tenant micro-business SaaS backend (India-first).",
+        lifespan=lifespan,
+        docs_url="/api/v1/docs" if settings.app_env != "production" else None,
+        redoc_url=None,
+        openapi_url="/api/v1/openapi.json",
+    )
+    app.state.settings = settings
+
+    # Order matters: last added is outermost. CORS must wrap errors and preflight.
+    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(IdempotencyMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+        expose_headers=["X-Request-ID", "Idempotency-Replayed"],
+        max_age=600,
+    )
+
+    register_exception_handlers(app)
+
+    @app.exception_handler(pg_errors.OperationalError)
+    async def _db_unavailable(request: Request, exc: pg_errors.OperationalError) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            media_type="application/problem+json",
+            content={
+                "type": "https://app.in/errors/database_unavailable",
+                "title": "Service temporarily unavailable",
+                "status": 503,
+                "detail": "The database is not reachable. Retry shortly.",
+                "code": "DATABASE_UNAVAILABLE",
+                "instance": request.url.path,
+            },
+        )
+
+    @app.get("/healthz", tags=["ops"])
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/readyz", tags=["ops"])
+    async def readyz(request: Request) -> JSONResponse:
+        pools: DatabasePools = request.app.state.pools
+        try:
+            async with pools.runtime.connection() as conn:
+                await conn.execute("SELECT 1")
+        except Exception:  # noqa: BLE001 - readiness must report, never raise
+            return JSONResponse(
+                status_code=503,
+                content={"status": "degraded", "database": "down"},
+            )
+        return JSONResponse(content={"status": "ready", "database": "up"})
+
+    api_prefix = settings.api_prefix
+    app.include_router(auth_router, prefix=api_prefix)
+    app.include_router(onboarding_router, prefix=api_prefix)
+    app.include_router(invite_router, prefix=api_prefix)
+    app.include_router(merchants_workspace_router, prefix=api_prefix)
+    app.include_router(catalog_workspace_router, prefix=api_prefix)
+    app.include_router(catalog_public_router, prefix=api_prefix)
+    app.include_router(customers_router, prefix=api_prefix)
+    app.include_router(orders_workspace_router, prefix=api_prefix)
+    app.include_router(orders_public_router, prefix=api_prefix)
+    app.include_router(money_tasks_router, prefix=api_prefix)
+    app.include_router(billing_workspace_router, prefix=api_prefix)
+    app.include_router(billing_public_router, prefix=api_prefix)
+    app.include_router(billing_webhook.router, prefix=api_prefix)
+    app.include_router(admin_router, prefix=api_prefix)
+
+    dist = Path(settings.frontend_dist)
+    if not dist.is_absolute():
+        dist = Path(__file__).resolve().parents[3] / settings.frontend_dist
+
+    def _spa() -> HTMLResponse:
+        return HTMLResponse(
+            og_injector.spa_index(settings),
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/", include_in_schema=False)
+    async def root() -> HTMLResponse:
+        return _spa()
+
+    for prefix in SPA_PREFIXES:
+        app.add_api_route(
+            f"/{prefix}/{{path:path}}",
+            lambda: _spa(),
+            methods=["GET"],
+            include_in_schema=False,
+        )
+    app.add_api_route(
+        "/o/{token}/bill",
+        lambda: _spa(),
+        methods=["GET"],
+        include_in_schema=False,
+    )
+
+    assets_dir = dist / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    # The 3 public OG entry routes must be registered last so real API/static
+    # paths always win. `/{slug}` is the final catch-all by design.
+    app.include_router(og_injector.router)
+
+    return app
+
+
+app = create_app()

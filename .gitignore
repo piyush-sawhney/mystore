@@ -1,0 +1,84 @@
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments / local interpreters
+.venv/
+venv/
+ENV/
+env/
+.python-version
+__pypackages__/
+
+# Packaging / build artifacts
+build/
+dist/
+sdist/
+wheels/
+*.egg-info/
+*.egg
+.eggs/
+parts/
+develop-eggs/
+MANIFEST
+
+# Installer / tooling caches
+pip-log.txt
+pip-delete-this-directory.txt
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+htmlcov/
+
+# PyInstaller
+*.manifest
+*.spec
+
+# ---------------------------------------------------------------------------
+# Secrets / environments (keep the documented example)
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# ---------------------------------------------------------------------------
+# Frontend (Vite / React / PWA)
+# ---------------------------------------------------------------------------
+node_modules/
+.pnpm-store/
+.vite/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+
+# ---------------------------------------------------------------------------
+# Editors / OS
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ---------------------------------------------------------------------------
+# Logs and local scratch data
+# ---------------------------------------------------------------------------
+*.log
+/tmp/
+*.sqlite3
+*.db

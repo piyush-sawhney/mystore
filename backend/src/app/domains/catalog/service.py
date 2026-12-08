@@ -1,0 +1,1279 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from psycopg import AsyncConnection, sql
+from psycopg import errors as pg_errors
+from psycopg.types.json import Jsonb
+
+from app.config import Settings
+from app.db.context import public_storefront_transaction
+from app.deps import WorkspaceContext
+from app.domains.billing.entitlements import check_item_cap, require_feature
+from app.domains.catalog.slots import generate_available_slots
+from app.errors import AppError
+from app.middleware.rbac import (
+    redact_item_for_role,
+    redact_variant_for_role,
+)
+from app.security import is_valid_slug, new_uuid7, slugify
+
+_ITEM_JSON = frozenset({"highlights", "custom_hours", "variant_options"})
+_ITEM_ARRAYS = frozenset({"tags", "fulfillment_modes"})
+_ITEM_COLUMNS = frozenset(
+    {
+        "category_id", "slug", "name", "description", "highlights",
+        "customer_note_prompt", "tags", "visibility", "is_featured", "sort_order",
+        "item_type", "pricing_mode", "billing_cycle", "scheduling_mode",
+        "base_price_paise", "compare_at_price_paise", "cost_price_paise", "unit_label",
+        "min_order_qty", "max_order_qty", "qty_step", "track_stock", "stock_qty",
+        "low_stock_threshold", "is_out_of_stock", "fulfillment_modes",
+        "duration_mins", "buffer_mins", "max_bookings_per_slot", "schedule_label",
+        "max_capacity", "custom_hours", "lead_time_mins", "max_advance_days",
+        "digital_delivery_type", "digital_delivery_url", "digital_file_key",
+        "digital_instructions", "tax_rate_bps", "hsn_sac_code", "is_tax_inclusive",
+        "variant_options",
+    }
+)
+_VARIANT_COLUMNS = frozenset(
+    {
+        "id", "option1", "option2", "option3", "label", "price_paise",
+        "compare_at_price_paise", "cost_price_paise", "duration_mins", "billing_cycle",
+        "tax_rate_bps", "stock_qty", "low_stock_threshold", "is_out_of_stock",
+        "media_id", "is_active", "sort_order",
+    }
+)
+
+
+def _adapt(column: str, value: Any) -> Any:
+    if column in _ITEM_JSON:
+        return Jsonb(value)
+    return value
+
+
+def _insert(
+    conn: AsyncConnection,
+    table: str,
+    values: dict[str, Any],
+    *,
+    returning: str = "id",
+) -> Any:
+    columns = list(values)
+    query = sql.SQL("INSERT INTO {} ({}) VALUES ({}) RETURNING {}").format(
+        sql.Identifier(table),
+        sql.SQL(", ").join(sql.Identifier(column) for column in columns),
+        sql.SQL(", ").join(sql.Placeholder() for _ in columns),
+        sql.SQL(returning),
+    )
+    params = [_adapt(column, values[column]) for column in columns]
+    return conn.execute(query, params)
+
+
+def _update(
+    conn: AsyncConnection,
+    table: str,
+    values: dict[str, Any],
+    *,
+    key_column: str,
+    key_value: Any,
+) -> Any:
+    columns = list(values)
+    query = sql.SQL("UPDATE {} SET {} WHERE {} = {}").format(
+        sql.Identifier(table),
+        sql.SQL(", ").join(
+            sql.SQL("{} = {}").format(sql.Identifier(column), sql.Placeholder())
+            for column in columns
+        ),
+        sql.Identifier(key_column),
+        sql.Placeholder(),
+    )
+    params = [_adapt(column, values[column]) for column in columns]
+    params.append(key_value)
+    return conn.execute(query, params)
+
+
+def _validate_item_payload(payload: dict[str, Any]) -> None:
+    mode = payload.get("pricing_mode", "fixed")
+    if mode in ("fixed", "starting_from") and payload.get("base_price_paise") is None:
+        raise AppError(
+            422, "ITEM_PRICE_REQUIRED", "Price required", "Fixed and starting-from items need a price."
+        )
+    max_qty = payload.get("max_order_qty")
+    min_qty = payload.get("min_order_qty") or Decimal("1")
+    if max_qty is not None and Decimal(max_qty) < Decimal(min_qty):
+        raise AppError(422, "ITEM_QTY_INVALID", "Invalid quantity range", "max < min.")
+    if payload.get("scheduling_mode") == "exact_slot" and not payload.get("duration_mins"):
+        raise AppError(
+            422, "ITEM_DURATION_REQUIRED", "Duration required", "Exact-slot items need a duration."
+        )
+    if payload.get("fulfillment_modes") is not None:
+        allowed = {"at_my_place", "at_your_place", "online_remote"}
+        if not set(payload["fulfillment_modes"]).issubset(allowed):
+            raise AppError(422, "ITEM_FULFILLMENT_INVALID", "Invalid fulfillment", "Check modes.")
+
+
+def _variant_label(item_name: str, variant: dict[str, Any]) -> str:
+    options = [variant.get("option1"), variant.get("option2"), variant.get("option3")]
+    return " / ".join(option for option in options if option)
+
+
+def _validate_variants(
+    variant_options: list[dict[str, Any]], variants: list[dict[str, Any]]
+) -> None:
+    axes = len(variant_options)
+    if variants and axes == 0:
+        raise AppError(
+            422, "VARIANTS_WITHOUT_AXES", "Variant axes missing", "Define option axes first."
+        )
+    seen: set[tuple[Any, ...]] = set()
+    for variant in variants:
+        for index, key in enumerate(("option2", "option3"), start=2):
+            if variant.get(key) and axes < index:
+                raise AppError(
+                    422,
+                    "VARIANT_AXIS_MISMATCH",
+                    "Variant axis mismatch",
+                    "A variant uses an option axis that is not defined.",
+                )
+        key = (variant.get("option1"), variant.get("option2"), variant.get("option3"))
+        if key in seen:
+            raise AppError(
+                422, "DUPLICATE_VARIANT", "Duplicate variant", "Two variants share the same options."
+            )
+        seen.add(key)
+
+
+async def _unique_item_slug(
+    conn: AsyncConnection, merchant_id: uuid.UUID, name: str, explicit: str | None
+) -> str:
+    if explicit:
+        candidate = explicit.strip().lower()
+        if not is_valid_slug(candidate):
+            raise AppError(422, "ITEM_SLUG_INVALID", "Invalid item slug", "Use a URL-safe slug.")
+        return candidate
+    base = slugify(name, max_len=60) or "item"
+    for attempt in range(15):
+        candidate = base if attempt == 0 else f"{base[:50]}-{attempt + 1}"
+        row = await (
+            await conn.execute(
+                "SELECT 1 FROM catalog_items WHERE slug = %s", (candidate,)
+            )
+        ).fetchone()
+        if row is None:
+            return candidate
+    raise AppError(409, "ITEM_SLUG_FAILED", "Could not create item slug", "Pass an explicit slug.")
+
+
+async def list_categories(ctx: WorkspaceContext) -> list[dict[str, Any]]:
+    rows = await (
+        await ctx.conn.execute(
+            """
+            SELECT c.*,
+                   (SELECT count(*) FROM catalog_items i
+                     WHERE i.category_id = c.id AND i.visibility <> 'archived') AS item_count
+            FROM catalog_categories c
+            ORDER BY c.sort_order ASC, c.name ASC
+            """
+        )
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+async def create_category(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    if ctx.entitlements.is_free_basic:
+        require_feature(ctx.entitlements, "new_catalog_structure")
+    name = payload["name"].strip()
+    slug = slugify(name, max_len=60) or "category"
+    if payload.get("parent_id"):
+        parent = await (
+            await ctx.conn.execute(
+                "SELECT slug, parent_id FROM catalog_categories WHERE id = %s",
+                (payload["parent_id"],),
+            )
+        ).fetchone()
+        if parent is None:
+            raise AppError(404, "CATEGORY_NOT_FOUND", "Category not found", "Pick another parent.")
+        if parent["parent_id"] is not None:
+            raise AppError(
+                422, "MAX_CATEGORY_DEPTH_2", "Only two levels", "Choose a root category as parent."
+            )
+        slug = f"{parent['slug']}-{slug}"[:100]
+    original = slug
+    category_id = None
+    for attempt in range(15):
+        candidate = original if attempt == 0 else f"{original[:80]}-{attempt + 1}"
+        try:
+            row = await _insert(
+                ctx.conn,
+                "catalog_categories",
+                {
+                    "merchant_id": ctx.merchant_id,
+                    "parent_id": payload.get("parent_id"),
+                    "name": name,
+                    "slug": candidate,
+                    "description": payload.get("description"),
+                    "sort_order": payload.get("sort_order", 0),
+                    "is_active": payload.get("is_active", True),
+                },
+            )
+            created = await row.fetchone()
+            category_id = created["id"]
+            break
+        except pg_errors.UniqueViolation:
+            continue
+    if category_id is None:
+        raise AppError(409, "CATEGORY_SLUG_FAILED", "Could not create category", "Retry.")
+    created = await (
+        await ctx.conn.execute("SELECT * FROM catalog_categories WHERE id = %s", (category_id,))
+    ).fetchone()
+    return dict(created) if created else {}
+
+
+async def update_category(
+    ctx: WorkspaceContext, category_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    values = {key: value for key, value in payload.items() if value is not None}
+    if "parent_id" in payload:
+        values["parent_id"] = payload["parent_id"]
+    if values:
+        try:
+            await _update(
+                ctx.conn,
+                "catalog_categories",
+                values,
+                key_column="id",
+                key_value=category_id,
+            )
+        except pg_errors.RaiseException as exc:
+            message = str(exc)
+            code = message.splitlines()[0] if message else "CATEGORY_DEPTH_INVALID"
+            raise AppError(422, code, "Category hierarchy invalid", "Check the 2-level limit.") from exc
+    row = await (
+        await ctx.conn.execute(
+            "SELECT * FROM catalog_categories WHERE id = %s", (category_id,)
+        )
+    ).fetchone()
+    if row is None:
+        raise AppError(404, "CATEGORY_NOT_FOUND", "Category not found", "It may have been removed.")
+    return dict(row)
+
+
+async def delete_category(ctx: WorkspaceContext, category_id: uuid.UUID) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    await ctx.conn.execute(
+        "DELETE FROM catalog_categories WHERE id = %s", (category_id,)
+    )
+    return {"message": "Category deleted."}
+
+
+async def _item_row(
+    conn: AsyncConnection, item_id: uuid.UUID, *, for_update: bool = False
+) -> dict[str, Any]:
+    query = "SELECT * FROM catalog_items WHERE id = %s"
+    if for_update:
+        query += " FOR UPDATE"
+    row = await (await conn.execute(query, (item_id,))).fetchone()
+    if row is None:
+        raise AppError(404, "ITEM_NOT_FOUND", "Item not found", "It may have been removed.")
+    return dict(row)
+
+
+async def _attach_media(
+    conn: AsyncConnection, item_id: uuid.UUID, settings: Settings
+) -> list[dict[str, Any]]:
+    rows = await (
+        await conn.execute(
+            "SELECT id, media_key, alt_text, sort_order FROM catalog_item_media "
+            "WHERE item_id = %s ORDER BY sort_order ASC, id ASC",
+            (item_id,),
+        )
+    ).fetchall()
+    base = settings.media_base_url
+    return [
+        {
+            "id": row["id"],
+            "media_key": row["media_key"],
+            "url": f"{base}/{row['media_key'].lstrip('/')}",
+            "alt_text": row["alt_text"],
+            "sort_order": row["sort_order"],
+        }
+        for row in rows
+    ]
+
+
+async def _attach_variants(
+    conn: AsyncConnection, item_id: uuid.UUID, permissions: frozenset[str]
+) -> list[dict[str, Any]]:
+    rows = await (
+        await conn.execute(
+            "SELECT * FROM catalog_item_variants WHERE item_id = %s "
+            "ORDER BY sort_order ASC, label ASC",
+            (item_id,),
+        )
+    ).fetchall()
+    return [redact_variant_for_role(dict(row), permissions) for row in rows]
+
+
+async def _attach_modifier_groups(
+    conn: AsyncConnection, item_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    groups = await (
+        await conn.execute(
+            """
+            SELECT g.*, im.sort_order AS link_sort
+            FROM catalog_item_modifier_groups im
+            JOIN catalog_modifier_groups g ON g.id = im.group_id
+            WHERE im.item_id = %s
+            ORDER BY im.sort_order ASC, g.name ASC
+            """,
+            (item_id,),
+        )
+    ).fetchall()
+    result: list[dict[str, Any]] = []
+    for group in groups:
+        options = await (
+            await conn.execute(
+                "SELECT * FROM catalog_modifier_options WHERE group_id = %s "
+                "ORDER BY sort_order ASC, label ASC",
+                (group["id"],),
+            )
+        ).fetchall()
+        item = dict(group)
+        item.pop("link_sort", None)
+        item["options"] = [dict(option) for option in options]
+        result.append(item)
+    return result
+
+
+async def item_detail(
+    ctx: WorkspaceContext, item_id: uuid.UUID, settings: Settings
+) -> dict[str, Any]:
+    row = await _item_row(ctx.conn, item_id)
+    item = redact_item_for_role(row, ctx.permissions)
+    item["media"] = await _attach_media(ctx.conn, item_id, settings)
+    item["variants"] = await _attach_variants(ctx.conn, item_id, ctx.permissions)
+    item["modifier_groups"] = await _attach_modifier_groups(ctx.conn, item_id)
+    return item
+
+
+async def list_items(
+    ctx: WorkspaceContext,
+    settings: Settings,
+    *,
+    q: str | None,
+    category_id: uuid.UUID | None,
+    visibility: str | None,
+    limit: int,
+    offset: int,
+) -> dict[str, Any]:
+    clauses = ["i.merchant_id = %s"]
+    params: list[Any] = [ctx.merchant_id]
+    if q:
+        clauses.append("(i.name ILIKE %s OR i.description ILIKE %s)")
+        params.extend([f"%{q}%", f"%{q}%"])
+    if category_id:
+        clauses.append("i.category_id = %s")
+        params.append(category_id)
+    if visibility:
+        clauses.append("i.visibility = %s")
+        params.append(visibility)
+    where = " AND ".join(clauses)
+    rows = await (
+        await ctx.conn.execute(
+            sql.SQL(
+                "SELECT i.*, "
+                "(SELECT id FROM catalog_item_media m WHERE m.item_id = i.id "
+                " ORDER BY sort_order ASC, id ASC LIMIT 1) AS primary_media_id "
+                "FROM catalog_items i WHERE "
+            )
+            + sql.SQL(where)
+            + sql.SQL(" ORDER BY i.sort_order ASC, i.created_at DESC LIMIT %s OFFSET %s"),
+            [*params, limit, offset],
+        )
+    ).fetchall()
+    total = await (
+        await ctx.conn.execute(
+            sql.SQL("SELECT count(*) AS c FROM catalog_items i WHERE ") + sql.SQL(where),
+            params,
+        )
+    ).fetchone()
+    media_rows = await (
+        await ctx.conn.execute(
+            "SELECT id, item_id, media_key FROM catalog_item_media WHERE item_id = ANY(%s)",
+            ([row["id"] for row in rows],),
+        )
+    ).fetchall() if rows else []
+    media_map = {row["id"]: row["media_key"] for row in media_rows}
+    base = settings.media_base_url
+    items = []
+    for row in rows:
+        item = redact_item_for_role(dict(row), ctx.permissions)
+        key = item.pop("primary_media_id", None)
+        item["primary_media_url"] = f"{base}/{media_map[key].lstrip('/')}" if key in media_map else None
+        items.append(item)
+    return {"items": items, "total": int(total["c"] if total else 0)}
+
+
+async def create_item(
+    ctx: WorkspaceContext, settings: Settings, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    if payload.get("cost_price_paise") is not None:
+        ctx.require("catalog.cost_price.write")
+    _validate_item_payload(payload)
+
+    active_count = await (
+        await ctx.conn.execute(
+            "SELECT count(*) AS c FROM catalog_items WHERE visibility <> 'archived'"
+        )
+    ).fetchone()
+    check_item_cap(ctx.entitlements, int(active_count["c"] if active_count else 0))
+    if ctx.entitlements.is_free_basic and (
+        payload.get("variant_options") or payload.get("modifier_group_ids")
+    ):
+        require_feature(ctx.entitlements, "new_catalog_structure")
+
+    variants = payload.pop("variants", []) or []
+    media = payload.pop("media", []) or []
+    modifier_group_ids = payload.pop("modifier_group_ids", []) or []
+    variant_options = payload.get("variant_options") or []
+    _validate_variants(variant_options, variants)
+    image_cap = ctx.entitlements.limits.get("max_images_per_item")
+    if image_cap is not None and len(media) > int(image_cap):
+        raise AppError(
+            402,
+            "PLAN_LIMIT_REACHED",
+            "Image limit reached",
+            "This plan supports fewer images per item.",
+            extra={"limit": "max_images_per_item"},
+        )
+
+    explicit_slug = payload.pop("slug", None)
+    slug = await _unique_item_slug(ctx.conn, ctx.merchant_id, payload["name"], explicit_slug)
+    values = {
+        "merchant_id": ctx.merchant_id,
+        "slug": slug,
+        **{key: value for key, value in payload.items() if key in _ITEM_COLUMNS},
+    }
+    row = await (await _insert(ctx.conn, "catalog_items", values)).fetchone()
+    item_id = row["id"]
+
+    for index, media_item in enumerate(media):
+        await ctx.conn.execute(
+            """
+            INSERT INTO catalog_item_media (merchant_id, item_id, media_key, alt_text, sort_order)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                ctx.merchant_id,
+                item_id,
+                media_item["media_key"],
+                media_item.get("alt_text"),
+                media_item.get("sort_order", index),
+            ),
+        )
+    for variant in variants:
+        await _insert_variant(ctx.conn, ctx.merchant_id, item_id, variant)
+    for index, group_id in enumerate(modifier_group_ids):
+        await ctx.conn.execute(
+            """
+            INSERT INTO catalog_item_modifier_groups (merchant_id, item_id, group_id, sort_order)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (ctx.merchant_id, item_id, group_id, index),
+        )
+    return await item_detail(ctx, item_id, settings)
+
+
+async def _insert_variant(
+    conn: AsyncConnection,
+    merchant_id: uuid.UUID,
+    item_id: uuid.UUID,
+    variant: dict[str, Any],
+) -> None:
+    values = {
+        "merchant_id": merchant_id,
+        "item_id": item_id,
+        **{key: value for key, value in variant.items() if key in _VARIANT_COLUMNS},
+    }
+    values.setdefault("label", _variant_label("", variant))
+    await _insert(conn, "catalog_item_variants", values)
+
+
+async def update_item(
+    ctx: WorkspaceContext, settings: Settings, item_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    if payload.get("cost_price_paise") is not None:
+        ctx.require("catalog.cost_price.write")
+    existing = await _item_row(ctx.conn, item_id, for_update=True)
+    merged = {**existing, **{key: value for key, value in payload.items() if value is not None}}
+    _validate_item_payload(merged)
+    values = {key: value for key, value in payload.items() if key in _ITEM_COLUMNS and value is not None}
+    if "category_id" in payload:
+        values["category_id"] = payload["category_id"]
+    if values:
+        try:
+            await _update(
+                ctx.conn, "catalog_items", values, key_column="id", key_value=item_id
+            )
+        except pg_errors.CheckViolation as exc:
+            raise AppError(422, "ITEM_CONSTRAINT_VIOLATION", "Invalid item", str(exc.diag.message_primary)) from exc
+    return await item_detail(ctx, item_id, settings)
+
+
+async def archive_item(ctx: WorkspaceContext, item_id: uuid.UUID) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    await ctx.conn.execute(
+        "UPDATE catalog_items SET visibility = 'archived' WHERE id = %s", (item_id,)
+    )
+    return {"message": "Item archived."}
+
+
+async def replace_variants(
+    ctx: WorkspaceContext,
+    settings: Settings,
+    item_id: uuid.UUID,
+    variants: list[dict[str, Any]],
+) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    item = await _item_row(ctx.conn, item_id, for_update=True)
+    axes = item.get("variant_options") or []
+    _validate_variants(axes, variants)
+
+    existing = await (
+        await ctx.conn.execute(
+            "SELECT id, option1, option2, option3 FROM catalog_item_variants WHERE item_id = %s",
+            (item_id,),
+        )
+    ).fetchall()
+    existing_keys = {
+        (row["option1"], row["option2"], row["option3"]): row["id"] for row in existing
+    }
+    new_keys = {
+        (variant.get("option1"), variant.get("option2"), variant.get("option3"))
+        for variant in variants
+    }
+    if ctx.entitlements.is_free_basic and (new_keys - set(existing_keys)):
+        require_feature(ctx.entitlements, "new_catalog_structure")
+
+    kept_ids: list[uuid.UUID] = []
+    for variant in variants:
+        key = (variant.get("option1"), variant.get("option2"), variant.get("option3"))
+        values = {
+            key_name: value
+            for key_name, value in variant.items()
+            if key_name in _VARIANT_COLUMNS and key_name != "id"
+        }
+        values.setdefault("label", _variant_label(item["name"], variant))
+        if key in existing_keys:
+            await _update(
+                ctx.conn,
+                "catalog_item_variants",
+                values,
+                key_column="id",
+                key_value=existing_keys[key],
+            )
+            kept_ids.append(existing_keys[key])
+        else:
+            row = await (
+                await _insert(
+                    ctx.conn,
+                    "catalog_item_variants",
+                    {
+                        "merchant_id": ctx.merchant_id,
+                        "item_id": item_id,
+                        **values,
+                    },
+                )
+            ).fetchone()
+            kept_ids.append(row["id"])
+    if kept_ids:
+        await ctx.conn.execute(
+            "UPDATE catalog_item_variants SET is_active = false "
+            "WHERE item_id = %s AND NOT (id = ANY(%s))",
+            (item_id, kept_ids),
+        )
+    else:
+        await ctx.conn.execute(
+            "UPDATE catalog_item_variants SET is_active = false WHERE item_id = %s",
+            (item_id,),
+        )
+    return await item_detail(ctx, item_id, settings)
+
+
+async def add_media(
+    ctx: WorkspaceContext, settings: Settings, item_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    await _item_row(ctx.conn, item_id)
+    if ctx.entitlements.is_free_basic:
+        require_feature(ctx.entitlements, "new_media")
+    count = await (
+        await ctx.conn.execute(
+            "SELECT count(*) AS c FROM catalog_item_media WHERE item_id = %s", (item_id,)
+        )
+    ).fetchone()
+    image_cap = ctx.entitlements.limits.get("max_images_per_item")
+    if image_cap is not None and int(count["c"] if count else 0) >= int(image_cap):
+        raise AppError(
+            402,
+            "PLAN_LIMIT_REACHED",
+            "Image limit reached",
+            "This plan supports fewer images per item.",
+            extra={"limit": "max_images_per_item"},
+        )
+    await ctx.conn.execute(
+        """
+        INSERT INTO catalog_item_media (merchant_id, item_id, media_key, alt_text, sort_order)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        (
+            ctx.merchant_id,
+            item_id,
+            payload["media_key"],
+            payload.get("alt_text"),
+            payload.get("sort_order", 0),
+        ),
+    )
+    return await item_detail(ctx, item_id, settings)
+
+
+async def delete_media(
+    ctx: WorkspaceContext, settings: Settings, item_id: uuid.UUID, media_id: uuid.UUID
+) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    await ctx.conn.execute(
+        "DELETE FROM catalog_item_media WHERE item_id = %s AND id = %s", (item_id, media_id)
+    )
+    return await item_detail(ctx, item_id, settings)
+
+
+async def adjust_stock(
+    ctx: WorkspaceContext, item_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    delta = int(payload["delta_qty"])
+    if delta > 0:
+        ctx.require("catalog.stock.restock")
+    else:
+        ctx.require("catalog.stock.writeoff")
+
+    item = await _item_row(ctx.conn, item_id, for_update=True)
+    if not item["track_stock"]:
+        raise AppError(422, "STOCK_NOT_TRACKED", "Stock not tracked", "Enable stock on the item.")
+
+    variant_id = payload.get("variant_id")
+    if variant_id:
+        row = await (
+            await ctx.conn.execute(
+                """
+                UPDATE catalog_item_variants
+                   SET stock_qty = COALESCE(stock_qty, 0) + %s
+                 WHERE id = %s AND item_id = %s
+                RETURNING old.stock_qty AS old_stock, new.stock_qty AS new_stock
+                """,
+                (delta, variant_id, item_id),
+            )
+        ).fetchone()
+        if row is None:
+            raise AppError(404, "VARIANT_NOT_FOUND", "Variant not found", "Check the variant.")
+        balance = int(row["new_stock"] if row["new_stock"] is not None else 0)
+    else:
+        existing_variants = await (
+            await ctx.conn.execute(
+                "SELECT count(*) AS c FROM catalog_item_variants WHERE item_id = %s AND is_active = true",
+                (item_id,),
+            )
+        ).fetchone()
+        if existing_variants and int(existing_variants["c"]) > 0:
+            raise AppError(
+                422, "VARIANT_REQUIRED", "Choose a variant", "This item is stocked per variant."
+            )
+        row = await (
+            await ctx.conn.execute(
+                """
+                UPDATE catalog_items
+                   SET stock_qty = COALESCE(stock_qty, 0) + %s
+                 WHERE id = %s
+                RETURNING old.stock_qty AS old_stock, new.stock_qty AS new_stock
+                """,
+                (delta, item_id),
+            )
+        ).fetchone()
+        balance = int(row["new_stock"] if row and row["new_stock"] is not None else 0)
+
+    await ctx.conn.execute(
+        """
+        INSERT INTO catalog_stock_movements
+            (merchant_id, item_id, variant_id, delta_qty, balance_after, reason, note, created_by)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            ctx.merchant_id,
+            item_id,
+            variant_id,
+            delta,
+            balance,
+            payload.get("reason", "manual_adjustment"),
+            payload.get("note"),
+            ctx.user.user_id,
+        ),
+    )
+    return {
+        "item_id": item_id,
+        "variant_id": variant_id,
+        "delta_qty": delta,
+        "balance_after": balance,
+        "is_out_of_stock": balance <= 0,
+    }
+
+
+async def list_blocked_times(ctx: WorkspaceContext) -> list[dict[str, Any]]:
+    rows = await (
+        await ctx.conn.execute(
+            "SELECT * FROM merchant_blocked_times ORDER BY starts_at ASC"
+        )
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+async def create_blocked_time(
+    ctx: WorkspaceContext, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("schedule.blocked_times.write")
+    row = await (
+        await _insert(
+            ctx.conn,
+            "merchant_blocked_times",
+            {
+                "merchant_id": ctx.merchant_id,
+                "starts_at": payload["starts_at"],
+                "ends_at": payload["ends_at"],
+                "reason": payload.get("reason"),
+                "created_by": ctx.user.user_id,
+            },
+            returning="id",
+        )
+    ).fetchone()
+    created = await (
+        await ctx.conn.execute(
+            "SELECT * FROM merchant_blocked_times WHERE id = %s", (row["id"],)
+        )
+    ).fetchone()
+    return dict(created) if created else {}
+
+
+async def delete_blocked_time(ctx: WorkspaceContext, blocked_id: uuid.UUID) -> dict[str, Any]:
+    ctx.require("schedule.blocked_times.write")
+    await ctx.conn.execute(
+        "DELETE FROM merchant_blocked_times WHERE id = %s", (blocked_id,)
+    )
+    return {"message": "Blocked time removed."}
+
+
+async def available_slots(
+    ctx: WorkspaceContext,
+    item_id: uuid.UUID,
+    *,
+    start_date,
+    days: int,
+) -> dict[str, Any]:
+    item = await _item_row(ctx.conn, item_id)
+    if item["scheduling_mode"] != "exact_slot":
+        return {"item_id": item_id, "slots": []}
+    storefront = await (
+        await ctx.conn.execute(
+            "SELECT weekly_hours, away_until FROM merchant_storefronts WHERE merchant_id = %s",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
+    blocked = await (
+        await ctx.conn.execute(
+            "SELECT starts_at, ends_at FROM merchant_blocked_times ORDER BY starts_at"
+        )
+    ).fetchall()
+    bookings = await (
+        await ctx.conn.execute(
+            """
+            SELECT starts_at, ends_at FROM order_bookings
+            WHERE catalog_item_id = %s
+              AND scheduling_mode = 'exact_slot'
+              AND booking_status IN ('soft_held', 'confirmed')
+              AND starts_at IS NOT NULL AND ends_at IS NOT NULL
+            """,
+            (item_id,),
+        )
+    ).fetchall()
+    slots = generate_available_slots(
+        now=datetime.now(UTC),
+        timezone=ctx.merchant["timezone"],
+        weekly_hours=item.get("custom_hours") or (storefront or {}).get("weekly_hours"),
+        duration_mins=int(item["duration_mins"] or 0),
+        buffer_mins=int(item.get("buffer_mins") or 0),
+        max_bookings_per_slot=int(item.get("max_bookings_per_slot") or 1),
+        lead_time_mins=int(item.get("lead_time_mins") or 0),
+        max_advance_days=int(item.get("max_advance_days") or 30),
+        away_until=(storefront or {}).get("away_until"),
+        blocked_times=[(row["starts_at"], row["ends_at"]) for row in blocked],
+        bookings=[(row["starts_at"], row["ends_at"]) for row in bookings],
+        start_date=start_date,
+        days=days,
+    )
+    return {
+        "item_id": item_id,
+        "timezone": ctx.merchant["timezone"],
+        "slots": [slot.as_dict() for slot in slots],
+    }
+
+
+async def list_modifier_groups(ctx: WorkspaceContext) -> list[dict[str, Any]]:
+    groups = await (
+        await ctx.conn.execute(
+            "SELECT * FROM catalog_modifier_groups ORDER BY name ASC"
+        )
+    ).fetchall()
+    result = []
+    for group in groups:
+        options = await (
+            await ctx.conn.execute(
+                "SELECT * FROM catalog_modifier_options WHERE group_id = %s ORDER BY sort_order, label",
+                (group["id"],),
+            )
+        ).fetchall()
+        item = dict(group)
+        item["options"] = [dict(option) for option in options]
+        result.append(item)
+    return result
+
+
+async def create_modifier_group(
+    ctx: WorkspaceContext, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    if ctx.entitlements.is_free_basic:
+        require_feature(ctx.entitlements, "new_catalog_structure")
+    options = payload.pop("options", []) or []
+    row = await (
+        await _insert(
+            ctx.conn,
+            "catalog_modifier_groups",
+            {"merchant_id": ctx.merchant_id, **payload},
+        )
+    ).fetchone()
+    for index, option in enumerate(options):
+        await _insert(
+            ctx.conn,
+            "catalog_modifier_options",
+            {
+                "merchant_id": ctx.merchant_id,
+                "group_id": row["id"],
+                "label": option["label"],
+                "price_delta_paise": option.get("price_delta_paise", 0),
+                "is_active": option.get("is_active", True),
+                "sort_order": option.get("sort_order", index),
+            },
+        )
+    groups = await list_modifier_groups(ctx)
+    return next(group for group in groups if group["id"] == row["id"])
+
+
+async def update_modifier_group(
+    ctx: WorkspaceContext, group_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    values = {key: value for key, value in payload.items() if value is not None}
+    if values:
+        await _update(
+            ctx.conn,
+            "catalog_modifier_groups",
+            values,
+            key_column="id",
+            key_value=group_id,
+        )
+    groups = await list_modifier_groups(ctx)
+    for group in groups:
+        if group["id"] == group_id:
+            return group
+    raise AppError(404, "MODIFIER_GROUP_NOT_FOUND", "Add-on group not found", "Check the id.")
+
+
+async def delete_modifier_group(ctx: WorkspaceContext, group_id: uuid.UUID) -> dict[str, Any]:
+    ctx.require("catalog.write")
+    await ctx.conn.execute("DELETE FROM catalog_modifier_groups WHERE id = %s", (group_id,))
+    return {"message": "Add-on group deleted."}
+
+
+# ---------------------------------------------------------------------------
+# Public storefront catalog.
+# ---------------------------------------------------------------------------
+def _availability_badge(item: dict[str, Any]) -> str:
+    if item.get("is_out_of_stock"):
+        return "out_of_stock"
+    if not item.get("track_stock"):
+        return "available"
+    stock = item.get("stock_qty")
+    if stock is not None and int(stock) <= 0:
+        return "out_of_stock"
+    threshold = item.get("low_stock_threshold")
+    if stock is not None and threshold is not None and int(stock) <= int(threshold):
+        return "low_stock"
+    return "available"
+
+
+def _public_item_base(item: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    return {
+        "id": item["id"],
+        "slug": item["slug"],
+        "category_id": item["category_id"],
+        "name": item["name"],
+        "description": item["description"],
+        "highlights": item.get("highlights") or [],
+        "customer_note_prompt": item.get("customer_note_prompt"),
+        "tags": item.get("tags") or [],
+        "is_featured": item["is_featured"],
+        "sort_order": item["sort_order"],
+        "item_type": item["item_type"],
+        "pricing_mode": item["pricing_mode"],
+        "billing_cycle": item["billing_cycle"],
+        "scheduling_mode": item["scheduling_mode"],
+        "base_price_paise": item.get("base_price_paise"),
+        "compare_at_price_paise": item.get("compare_at_price_paise"),
+        "unit_label": item.get("unit_label"),
+        "min_order_qty": float(item["min_order_qty"]) if item.get("min_order_qty") is not None else 1.0,
+        "max_order_qty": float(item["max_order_qty"]) if item.get("max_order_qty") is not None else None,
+        "qty_step": float(item["qty_step"]) if item.get("qty_step") is not None else 1.0,
+        "availability_badge": _availability_badge(item),
+        "track_stock": bool(item.get("track_stock")),
+        "is_out_of_stock": bool(item.get("is_out_of_stock")),
+        "duration_mins": item.get("duration_mins"),
+        "schedule_label": item.get("schedule_label"),
+        "lead_time_mins": item.get("lead_time_mins"),
+        "max_advance_days": item.get("max_advance_days"),
+    }
+
+
+async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) -> dict[str, Any]:
+    async with public_storefront_transaction(pool, merchant_id=merchant_id) as conn:
+        merchant = await (
+            await conn.execute(
+                "SELECT id, slug, display_name, currency, timezone FROM merchants WHERE id = %s",
+                (merchant_id,),
+            )
+        ).fetchone()
+        storefront = await (
+            await conn.execute(
+                "SELECT * FROM merchant_storefronts WHERE merchant_id = %s", (merchant_id,)
+            )
+        ).fetchone()
+        if merchant is None or storefront is None or not storefront["is_live"]:
+            raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not live", "This storefront is offline.")
+
+        categories = await (
+            await conn.execute(
+                "SELECT * FROM catalog_categories WHERE is_active = true "
+                "ORDER BY sort_order ASC, name ASC"
+            )
+        ).fetchall()
+        items = await (
+            await conn.execute(
+                "SELECT * FROM catalog_items WHERE visibility = 'public' "
+                "ORDER BY is_featured DESC, sort_order ASC, created_at DESC"
+            )
+        ).fetchall()
+        item_ids = [row["id"] for row in items]
+        media_rows = await (
+            await conn.execute(
+                "SELECT * FROM catalog_item_media WHERE item_id = ANY(%s) "
+                "ORDER BY sort_order ASC, id ASC",
+                (item_ids,),
+            )
+        ).fetchall() if item_ids else []
+        variant_rows = await (
+            await conn.execute(
+                "SELECT * FROM catalog_item_variants WHERE item_id = ANY(%s) AND is_active = true "
+                "ORDER BY sort_order ASC, label ASC",
+                (item_ids,),
+            )
+        ).fetchall() if item_ids else []
+        group_rows = await (
+            await conn.execute(
+                """
+                SELECT im.item_id, g.*
+                FROM catalog_item_modifier_groups im
+                JOIN catalog_modifier_groups g ON g.id = im.group_id
+                WHERE im.item_id = ANY(%s) AND g.is_active = true
+                ORDER BY im.sort_order ASC
+                """,
+                (item_ids,),
+            )
+        ).fetchall() if item_ids else []
+        option_rows = await (
+            await conn.execute(
+                "SELECT * FROM catalog_modifier_options WHERE group_id = ANY(%s) AND is_active = true "
+                "ORDER BY sort_order ASC, label ASC",
+                ([row["id"] for row in group_rows],),
+            )
+        ).fetchall() if group_rows else []
+
+    base = settings.media_base_url
+    media_by_item: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for row in media_rows:
+        media_by_item.setdefault(row["item_id"], []).append(
+            {
+                "id": row["id"],
+                "url": f"{base}/{row['media_key'].lstrip('/')}",
+                "alt_text": row["alt_text"],
+                "sort_order": row["sort_order"],
+            }
+        )
+    variants_by_item: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for row in variant_rows:
+        variants_by_item.setdefault(row["item_id"], []).append(
+            {
+                "id": row["id"],
+                "label": row["label"],
+                "option1": row["option1"],
+                "option2": row["option2"],
+                "option3": row["option3"],
+                "price_paise": row["price_paise"],
+                "compare_at_price_paise": row["compare_at_price_paise"],
+                "duration_mins": row["duration_mins"],
+                "billing_cycle": row["billing_cycle"],
+                "availability_badge": _availability_badge(
+                    {
+                        "is_out_of_stock": row["is_out_of_stock"],
+                        "track_stock": True,
+                        "stock_qty": row["stock_qty"],
+                        "low_stock_threshold": row["low_stock_threshold"],
+                    }
+                ),
+                "media_id": row["media_id"],
+                "is_active": row["is_active"],
+            }
+        )
+    options_by_group: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for row in option_rows:
+        options_by_group.setdefault(row["group_id"], []).append(
+            {
+                "id": row["id"],
+                "label": row["label"],
+                "price_delta_paise": row["price_delta_paise"],
+                "sort_order": row["sort_order"],
+            }
+        )
+    groups_by_item: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for row in group_rows:
+        group = {
+            "id": row["id"],
+            "name": row["name"],
+            "selection_type": row["selection_type"],
+            "is_required": row["is_required"],
+            "min_select": row["min_select"],
+            "max_select": row["max_select"],
+            "options": options_by_group.get(row["id"], []),
+        }
+        groups_by_item.setdefault(row["item_id"], []).append(group)
+
+    # Two-level tree with auto-hidden empty categories.
+    category_rows = {
+        row["id"]: {
+            "id": row["id"],
+            "parent_id": row["parent_id"],
+            "name": row["name"],
+            "slug": row["slug"],
+            "description": row["description"],
+            "sort_order": row["sort_order"],
+            "children": [],
+            "items": [],
+        }
+        for row in categories
+    }
+    item_payloads: list[dict[str, Any]] = []
+    for row in items:
+        item = _public_item_base(row, settings)
+        item["media"] = media_by_item.get(row["id"], [])
+        item["variants"] = variants_by_item.get(row["id"], [])
+        item["modifier_groups"] = groups_by_item.get(row["id"], [])
+        item_payloads.append(item)
+    for item in item_payloads:
+        owning = category_rows.get(item["category_id"])
+        if owning is not None:
+            owning["items"].append(item)
+
+    children_by_parent: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    roots: list[dict[str, Any]] = []
+    for category in category_rows.values():
+        parent_id = category["parent_id"]
+        if parent_id is None:
+            roots.append(category)
+        elif parent_id in category_rows:
+            children_by_parent.setdefault(parent_id, []).append(category)
+
+    visible_category_ids: set[uuid.UUID] = set()
+    tree: list[dict[str, Any]] = []
+    for root in roots:
+        visible_children = [
+            child for child in children_by_parent.get(root["id"], []) if child["items"]
+        ]
+        if not root["items"] and not visible_children:
+            continue
+        root["children"] = visible_children
+        tree.append(root)
+        visible_category_ids.add(root["id"])
+        visible_category_ids.update(child["id"] for child in visible_children)
+
+    visible_items = [
+        item
+        for item in item_payloads
+        if item["category_id"] is None or item["category_id"] in visible_category_ids
+    ]
+
+    storefront_payload = {
+        "is_live": storefront["is_live"],
+        "accepting_orders": storefront["accepting_orders"],
+        "contact_name": storefront["contact_name"],
+        "tagline": storefront["tagline"],
+        "logo_url": f"{base}/{storefront['logo_key'].lstrip('/')}" if storefront["logo_key"] else None,
+        "pinned_notice": storefront["pinned_notice"],
+        "whatsapp_number": storefront["whatsapp_number"],
+        "location_label": storefront["location_label"],
+        "full_address": storefront["full_address"] if storefront["show_full_address"] else None,
+        "maps_url": storefront["maps_url"] if storefront["show_full_address"] else None,
+        "fulfillment_modes": storefront["fulfillment_modes"],
+        "service_area": storefront["service_area"],
+        "order_notes": storefront["order_notes"],
+        "links": storefront["links"],
+        "weekly_hours": storefront["weekly_hours"],
+        "away_until": storefront["away_until"],
+        "away_note": storefront["away_note"],
+    }
+    return {
+        "merchant": {
+            "id": merchant["id"],
+            "slug": merchant["slug"],
+            "display_name": merchant["display_name"],
+            "currency": merchant["currency"],
+            "timezone": merchant["timezone"],
+        },
+        "storefront": storefront_payload,
+        "categories": tree,
+        "featured": [item for item in visible_items if item["is_featured"]],
+        "items": visible_items,
+    }
+
+
+async def public_item(
+    pool: Any, merchant_id: uuid.UUID, item_slug: str, settings: Settings
+) -> dict[str, Any]:
+    catalog = await public_catalog(pool, merchant_id, settings)
+    for item in catalog["items"]:
+        if item["slug"] == item_slug:
+            return {"merchant": catalog["merchant"], "storefront": catalog["storefront"], "item": item}
+    raise AppError(404, "ITEM_NOT_FOUND", "Item not found", "This item is not public.")
+
+
+async def public_slots(
+    pool: Any,
+    merchant_id: uuid.UUID,
+    item_id: uuid.UUID,
+    *,
+    start_date,
+    days: int,
+) -> dict[str, Any]:
+    async with public_storefront_transaction(pool, merchant_id=merchant_id) as conn:
+        item = await (
+            await conn.execute(
+                "SELECT * FROM catalog_items WHERE id = %s AND visibility = 'public'",
+                (item_id,),
+            )
+        ).fetchone()
+        if item is None:
+            raise AppError(404, "ITEM_NOT_FOUND", "Item not found", "This item is not public.")
+        storefront = await (
+            await conn.execute(
+                "SELECT weekly_hours, away_until FROM merchant_storefronts WHERE merchant_id = %s",
+                (merchant_id,),
+            )
+        ).fetchone()
+        merchant = await (
+            await conn.execute(
+                "SELECT timezone FROM merchants WHERE id = %s", (merchant_id,)
+            )
+        ).fetchone()
+        blocked = await (
+            await conn.execute(
+                "SELECT starts_at, ends_at FROM merchant_blocked_times"
+            )
+        ).fetchall()
+        bookings = await (
+            await conn.execute(
+                """
+                SELECT starts_at, ends_at FROM order_bookings
+                WHERE catalog_item_id = %s AND scheduling_mode = 'exact_slot'
+                  AND booking_status IN ('soft_held', 'confirmed')
+                  AND starts_at IS NOT NULL AND ends_at IS NOT NULL
+                """,
+                (item_id,),
+            )
+        ).fetchall()
+    slots = generate_available_slots(
+        now=datetime.now(UTC),
+        timezone=merchant["timezone"],
+        weekly_hours=item.get("custom_hours") or (storefront or {}).get("weekly_hours"),
+        duration_mins=int(item["duration_mins"] or 0),
+        buffer_mins=int(item.get("buffer_mins") or 0),
+        max_bookings_per_slot=int(item.get("max_bookings_per_slot") or 1),
+        lead_time_mins=int(item.get("lead_time_mins") or 0),
+        max_advance_days=int(item.get("max_advance_days") or 30),
+        away_until=(storefront or {}).get("away_until"),
+        blocked_times=[(row["starts_at"], row["ends_at"]) for row in blocked],
+        bookings=[(row["starts_at"], row["ends_at"]) for row in bookings],
+        start_date=start_date,
+        days=days,
+    )
+    return {"item_id": item_id, "timezone": merchant["timezone"], "slots": [slot.as_dict() for slot in slots]}
+
+
+def presign_upload(settings: Settings, *, merchant_id: uuid.UUID, payload: dict[str, Any]) -> dict[str, Any]:
+    if not (
+        settings.r2_account_id
+        and settings.r2_access_key_id
+        and settings.r2_secret_access_key
+    ):
+        raise AppError(
+            503, "MEDIA_NOT_CONFIGURED", "Media upload unavailable", "R2 is not configured."
+        )
+    import boto3
+
+    key = (
+        f"merchant/{merchant_id}/items/{payload.get('item_id') or 'staging'}/"
+        f"{new_uuid7().hex}.webp"
+    )
+    client = boto3.client(
+        "s3",
+        endpoint_url=f"https://{settings.r2_account_id}.r2.cloudflarestorage.com",
+        aws_access_key_id=settings.r2_access_key_id,
+        aws_secret_access_key=settings.r2_secret_access_key,
+        region_name="auto",
+    )
+    url = client.generate_presigned_url(
+        "put_object",
+        Params={
+            "Bucket": settings.r2_bucket,
+            "Key": key,
+            "ContentType": payload.get("content_type", "image/webp"),
+        },
+        ExpiresIn=settings.r2_presign_ttl_seconds,
+    )
+    return {
+        "upload_url": url,
+        "media_key": key,
+        "public_url": f"{settings.media_base_url}/{key}",
+        "expires_in": settings.r2_presign_ttl_seconds,
+        "headers": {"Content-Type": payload.get("content_type", "image/webp")},
+    }

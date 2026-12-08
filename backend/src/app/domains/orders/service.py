@@ -1,0 +1,2264 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from psycopg import AsyncConnection
+from psycopg.types.json import Jsonb
+
+from app.config import Settings
+from app.db.context import (
+    auth_transaction,
+    public_order_transaction,
+    public_storefront_transaction,
+)
+from app.deps import WorkspaceContext
+from app.domains.billing.entitlements import (
+    check_monthly_cap,
+    require_feature,
+)
+from app.domains.customers.service import post_ledger_entry_tx
+from app.domains.orders.schemas import PublicOrderCreate
+from app.domains.orders.totals import (
+    ExtraCharge,
+    OrderTotals,
+    calculate_order_totals,
+)
+from app.domains.orders.totals import (
+    LineInput as TotalsLine,
+)
+from app.errors import AppError
+from app.middleware.rbac import redact_order_item_for_role
+from app.security import (
+    build_upi_link,
+    build_whatsapp_url,
+    new_public_token,
+    new_uuid7,
+)
+
+_PRIVATE_ITEM_FIELDS = ("cost_price_paise", "line_cogs_paise")
+_ORDER_JSON = frozenset({"extra_charges", "invoice_snapshot"})
+_ITEM_JSON = frozenset({"selected_modifiers", "digital_delivery_snapshot"})
+
+
+async def _finance(conn: AsyncConnection, merchant_id: uuid.UUID) -> dict[str, Any]:
+    row = await (
+        await conn.execute(
+            "SELECT * FROM merchant_finance_profiles WHERE merchant_id = %s",
+            (merchant_id,),
+        )
+    ).fetchone()
+    return dict(row or {})
+
+
+async def _merchant_timezone(conn: AsyncConnection, merchant_id: uuid.UUID) -> str:
+    row = await (
+        await conn.execute("SELECT timezone FROM merchants WHERE id = %s", (merchant_id,))
+    ).fetchone()
+    return (row["timezone"] if row else None) or "Asia/Kolkata"
+
+
+# ---------------------------------------------------------------------------
+# Line resolution & totals.
+# ---------------------------------------------------------------------------
+async def _resolve_catalog_line(
+    conn: AsyncConnection,
+    merchant_id: uuid.UUID,
+    line: dict[str, Any],
+    *,
+    public: bool,
+    allow_price_override: bool,
+) -> dict[str, Any]:
+    item_id = line.get("catalog_item_id") or line.get("item_id")
+    item = await (
+        await conn.execute(
+            "SELECT * FROM catalog_items WHERE id = %s AND merchant_id = %s",
+            (item_id, merchant_id),
+        )
+    ).fetchone()
+    if item is None or (public and item["visibility"] != "public"):
+        raise AppError(404, "ITEM_NOT_FOUND", "Item unavailable", "This item is not on the menu.")
+
+    variant = None
+    variant_id = line.get("variant_id")
+    if variant_id:
+        variant = await (
+            await conn.execute(
+                "SELECT * FROM catalog_item_variants WHERE id = %s AND item_id = %s",
+                (variant_id, item_id),
+            )
+        ).fetchone()
+        if variant is None or (public and not variant["is_active"]):
+            raise AppError(404, "VARIANT_NOT_FOUND", "Variant unavailable", "Choose another option.")
+
+    price = None
+    if variant is not None and variant["price_paise"] is not None:
+        price = int(variant["price_paise"])
+    elif item["base_price_paise"] is not None:
+        price = int(item["base_price_paise"])
+    if price is None:
+        raise AppError(
+            422,
+            "ITEM_PRICE_ON_REQUEST",
+            "Price on request",
+            "This item cannot be ordered online; please contact the shop.",
+        )
+
+    explicit_price = line.get("unit_price_paise")
+    if explicit_price is not None:
+        if public:
+            raise AppError(
+                422, "PRICE_OVERRIDE_FORBIDDEN", "Invalid request", "Prices come from the shop."
+            )
+        if not allow_price_override:
+            raise AppError(
+                403,
+                "PERMISSION_DENIED",
+                "Permission denied",
+                "Changing prices needs the pricing permission.",
+            )
+        price = int(explicit_price)
+
+    selected = await _resolve_modifiers(
+        conn,
+        item["id"],
+        line.get("selected_modifiers") or line.get("selected_modifier_option_ids"),
+        public=public,
+    )
+    modifier_delta = sum(int(modifier["price_delta_paise"]) for modifier in selected)
+    unit_price = price + modifier_delta
+
+    qty = Decimal(str(line["qty"]))
+    min_qty = Decimal(str(item["min_order_qty"] or 1))
+    if qty < min_qty:
+        raise AppError(
+            422,
+            "QTY_BELOW_MINIMUM",
+            "Quantity too low",
+            f"Minimum order quantity is {min_qty}.",
+        )
+    if item["max_order_qty"] is not None and qty > Decimal(str(item["max_order_qty"])):
+        raise AppError(
+            422,
+            "QTY_ABOVE_MAXIMUM",
+            "Quantity too high",
+            f"Maximum order quantity is {item['max_order_qty']}.",
+        )
+
+    if public and item["track_stock"]:
+        if item["is_out_of_stock"] or (
+            variant is not None and variant["is_out_of_stock"]
+        ):
+            raise AppError(409, "ITEM_OUT_OF_STOCK", "Out of stock", "This item just sold out.")
+        available = (
+            int(variant["stock_qty"] or 0)
+            if variant is not None
+            else int(item["stock_qty"] or 0)
+        )
+        if available < int(qty):
+            raise AppError(409, "ITEM_OUT_OF_STOCK", "Out of stock", "This item just sold out.")
+
+    cost = None
+    if variant is not None and variant["cost_price_paise"] is not None:
+        cost = int(variant["cost_price_paise"])
+    elif item["cost_price_paise"] is not None:
+        cost = int(item["cost_price_paise"])
+
+    digital_snapshot = None
+    if item["item_type"] == "digital" and item["digital_delivery_type"]:
+        digital_snapshot = {
+            "delivery_type": item["digital_delivery_type"],
+            "url": item["digital_delivery_url"],
+            "file_key": item["digital_file_key"],
+            "instructions": item["digital_instructions"],
+        }
+
+    return {
+        "catalog_item_id": item["id"],
+        "variant_id": variant["id"] if variant is not None else None,
+        "item_type": item["item_type"],
+        "name": item["name"],
+        "variant_label": variant["label"] if variant is not None else None,
+        "selected_modifiers": selected,
+        "unit_label": item["unit_label"],
+        "qty": qty,
+        "unit_price_paise": unit_price,
+        "cost_price_paise": cost,
+        "line_discount_paise": int(line.get("line_discount_paise") or 0),
+        "is_tax_inclusive": bool(item["is_tax_inclusive"]),
+        "tax_rate_bps": int(
+            (variant["tax_rate_bps"] if variant and variant["tax_rate_bps"] is not None else None)
+            or item["tax_rate_bps"]
+            or 0
+        ),
+        "hsn_sac_code": item["hsn_sac_code"],
+        "billing_cycle": item["billing_cycle"],
+        "customer_note": line.get("customer_note"),
+        "digital_delivery_snapshot": digital_snapshot,
+        "scheduling_mode": line.get("scheduling_mode", "none"),
+        "preferred_label": line.get("preferred_label"),
+        "starts_at": line.get("starts_at"),
+        "ends_at": line.get("ends_at"),
+        "schedule_label": line.get("schedule_label"),
+        "track_stock": bool(item["track_stock"]),
+        "max_bookings_per_slot": int(item["max_bookings_per_slot"] or 1),
+    }
+
+
+async def _resolve_modifiers(
+    conn: AsyncConnection,
+    item_id: uuid.UUID,
+    selections: list[Any],
+    *,
+    public: bool,
+) -> list[dict[str, Any]]:
+    if not selections:
+        return []
+    groups = await (
+        await conn.execute(
+            """
+            SELECT g.* FROM catalog_item_modifier_groups im
+            JOIN catalog_modifier_groups g ON g.id = im.group_id
+            WHERE im.item_id = %s AND g.is_active = true
+            ORDER BY im.sort_order ASC
+            """,
+            (item_id,),
+        )
+    ).fetchall()
+    options_by_group: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for group in groups:
+        options = await (
+            await conn.execute(
+                "SELECT * FROM catalog_modifier_options WHERE group_id = %s AND is_active = true",
+                (group["id"],),
+            )
+        ).fetchall()
+        options_by_group[group["id"]] = [dict(option) for option in options]
+
+    resolved: list[dict[str, Any]] = []
+    chosen_by_group: dict[uuid.UUID, int] = {}
+    for selection in selections:
+        option_id = (
+            selection.get("option_id") if isinstance(selection, dict) else selection
+        )
+        if option_id is None:
+            if isinstance(selection, dict):
+                resolved.append(
+                    {
+                        "group_name": selection.get("group_name"),
+                        "option_label": selection.get("option_label"),
+                        "price_delta_paise": int(selection.get("price_delta_paise") or 0),
+                    }
+                )
+            continue
+        option = None
+        owning_group = None
+        for group in groups:
+            for candidate in options_by_group[group["id"]]:
+                if candidate["id"] == option_id:
+                    option = candidate
+                    owning_group = group
+                    break
+            if option is not None:
+                break
+        if option is None:
+            raise AppError(404, "MODIFIER_NOT_FOUND", "Add-on unavailable", "Choose from the menu.")
+        chosen_by_group[owning_group["id"]] = chosen_by_group.get(owning_group["id"], 0) + 1
+        resolved.append(
+            {
+                "group_name": owning_group["name"],
+                "option_label": option["label"],
+                "price_delta_paise": int(option["price_delta_paise"] or 0),
+            }
+        )
+
+    if public:
+        for group in groups:
+            chosen = chosen_by_group.get(group["id"], 0)
+            if group["is_required"] and chosen < int(group["min_select"] or 1):
+                raise AppError(
+                    422,
+                    "MODIFIER_REQUIRED",
+                    "Choose required add-ons",
+                    f"Please choose from {group['name']}.",
+                )
+            if group["max_select"] is not None and chosen > int(group["max_select"]):
+                raise AppError(
+                    422,
+                    "MODIFIER_LIMIT",
+                    "Too many add-ons",
+                    f"Choose at most {group['max_select']} from {group['name']}.",
+                )
+    return resolved
+
+
+async def _resolve_lines(
+    conn: AsyncConnection,
+    merchant_id: uuid.UUID,
+    lines: list[Any],
+    *,
+    public: bool,
+    allow_price_override: bool,
+) -> list[dict[str, Any]]:
+    resolved: list[dict[str, Any]] = []
+    for index, raw in enumerate(lines):
+        line = raw if isinstance(raw, dict) else raw.model_dump()
+        if line.get("catalog_item_id") or line.get("item_id"):
+            item = await _resolve_catalog_line(
+                conn,
+                merchant_id,
+                line,
+                public=public,
+                allow_price_override=allow_price_override,
+            )
+        else:
+            if public:
+                raise AppError(422, "ITEM_REQUIRED", "Item required", "Choose items from the menu.")
+            if not line.get("name") or line.get("unit_price_paise") is None:
+                raise AppError(
+                    422,
+                    "CUSTOM_LINE_INCOMPLETE",
+                    "Custom line incomplete",
+                    "Custom lines need a description and price.",
+                )
+            if not allow_price_override:
+                raise AppError(
+                    403,
+                    "PERMISSION_DENIED",
+                    "Permission denied",
+                    "Adding custom-priced lines needs the pricing permission.",
+                )
+            item = {
+                "catalog_item_id": None,
+                "variant_id": None,
+                "item_type": line.get("item_type", "custom"),
+                "name": line["name"],
+                "variant_label": None,
+                "selected_modifiers": [],
+                "unit_label": None,
+                "qty": Decimal(str(line["qty"])),
+                "unit_price_paise": int(line["unit_price_paise"]),
+                "cost_price_paise": None,
+                "line_discount_paise": int(line.get("line_discount_paise") or 0),
+                "is_tax_inclusive": True,
+                "tax_rate_bps": int(line.get("tax_rate_bps") or 0),
+                "hsn_sac_code": line.get("hsn_sac_code"),
+                "billing_cycle": "one_time",
+                "customer_note": line.get("customer_note"),
+                "digital_delivery_snapshot": None,
+                "scheduling_mode": line.get("scheduling_mode", "none"),
+                "preferred_label": line.get("preferred_label"),
+                "starts_at": line.get("starts_at"),
+                "ends_at": line.get("ends_at"),
+                "schedule_label": line.get("schedule_label"),
+                "track_stock": False,
+                "max_bookings_per_slot": 1,
+            }
+        item["sort_order"] = index
+        resolved.append(item)
+    return resolved
+
+
+def _compute_totals(
+    resolved: list[dict[str, Any]],
+    *,
+    header: dict[str, Any],
+    gst_enabled: bool,
+    merchant_state_code: str | None,
+    buyer_state_code: str | None,
+) -> OrderTotals:
+    totals_lines = [
+        TotalsLine(
+            qty=line["qty"],
+            unit_price_paise=line["unit_price_paise"],
+            line_discount_paise=line["line_discount_paise"],
+            tax_rate_bps=line["tax_rate_bps"],
+            is_tax_inclusive=line["is_tax_inclusive"],
+            cost_price_paise=line["cost_price_paise"],
+            item_type=line["item_type"],
+        )
+        for line in resolved
+    ]
+    extras = [
+        ExtraCharge(
+            label=charge["label"],
+            amount_paise=int(charge["amount_paise"]),
+            is_taxable=bool(charge.get("is_taxable", True)),
+            charge_type=charge.get("charge_type", "other"),
+            tax_rate_bps=int(charge.get("tax_rate_bps") or 0),
+            is_tax_inclusive=bool(charge.get("is_tax_inclusive", True)),
+        )
+        for charge in header.get("extra_charges") or []
+    ]
+    return calculate_order_totals(
+        totals_lines,
+        is_gst_invoice=gst_enabled,
+        merchant_state_code=merchant_state_code,
+        buyer_state_code=buyer_state_code,
+        discount_type=header.get("discount_type", "none"),
+        discount_value=int(header.get("discount_value") or 0),
+        extra_charges=extras,
+        round_to_rupee=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Persistence helpers.
+# ---------------------------------------------------------------------------
+async def _insert_order(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    order_id: uuid.UUID,
+    order_number: str,
+    public_token: str,
+    source: str,
+    header: dict[str, Any],
+    totals: OrderTotals,
+    order_status: str,
+    created_by: uuid.UUID | None,
+    confirmed_at: datetime | None,
+    recurring_plan_id: uuid.UUID | None = None,
+) -> None:
+    await conn.execute(
+        """
+        INSERT INTO orders
+            (id, merchant_id, order_number, public_token, source, customer_id,
+             buyer_name, buyer_phone, buyer_address, buyer_company_name,
+             buyer_gstin, buyer_state_code, fulfillment_mode, order_status,
+             payment_status, confirmed_at, discount_type, discount_value,
+             discount_label, extra_charges, subtotal_paise, discount_paise,
+             extra_charges_paise, taxable_paise, cgst_paise, sgst_paise,
+             igst_paise, total_tax_paise, round_off_paise, grand_total_paise,
+             is_gst_invoice, recurring_plan_id, customer_note, internal_note,
+             created_by)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, false, %s, %s, %s, %s)
+        """,
+        (
+            order_id,
+            merchant_id,
+            order_number,
+            public_token,
+            source,
+            header.get("customer_id"),
+            header.get("buyer_name"),
+            header.get("buyer_phone"),
+            header.get("buyer_address"),
+            header.get("buyer_company_name"),
+            header.get("buyer_gstin"),
+            header.get("buyer_state_code"),
+            header.get("fulfillment_mode"),
+            order_status,
+            "unpaid",
+            confirmed_at,
+            header.get("discount_type", "none"),
+            int(header.get("discount_value") or 0),
+            header.get("discount_label"),
+            Jsonb(header.get("extra_charges") or []),
+            totals.subtotal_paise,
+            totals.discount_paise,
+            totals.extra_charges_paise,
+            totals.taxable_paise,
+            totals.cgst_paise,
+            totals.sgst_paise,
+            totals.igst_paise,
+            totals.total_tax_paise,
+            totals.round_off_paise,
+            totals.grand_total_paise,
+            recurring_plan_id,
+            header.get("customer_note"),
+            header.get("internal_note"),
+            created_by,
+        ),
+    )
+
+
+async def _insert_items(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    order_id: uuid.UUID,
+    resolved: list[dict[str, Any]],
+    totals: OrderTotals,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for index, line in enumerate(resolved):
+        totals_line = totals.lines[index]
+        row = await (
+            await conn.execute(
+                """
+                INSERT INTO order_items
+                    (merchant_id, order_id, catalog_item_id, variant_id, item_type,
+                     name, variant_label, selected_modifiers, unit_label, qty,
+                     unit_price_paise, cost_price_paise, line_discount_paise,
+                     is_tax_inclusive, tax_rate_bps, hsn_sac_code,
+                     taxable_value_paise, tax_amount_paise, line_total_paise,
+                     billing_cycle, customer_note, digital_delivery_snapshot,
+                     sort_order)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    merchant_id,
+                    order_id,
+                    line["catalog_item_id"],
+                    line["variant_id"],
+                    line["item_type"],
+                    line["name"],
+                    line["variant_label"],
+                    Jsonb(line["selected_modifiers"]),
+                    line["unit_label"],
+                    line["qty"],
+                    line["unit_price_paise"],
+                    line["cost_price_paise"],
+                    line["line_discount_paise"],
+                    line["is_tax_inclusive"],
+                    line["tax_rate_bps"],
+                    line["hsn_sac_code"],
+                    totals_line.taxable_value_paise,
+                    totals_line.tax_amount_paise,
+                    totals_line.line_total_paise,
+                    line["billing_cycle"],
+                    line["customer_note"],
+                    Jsonb(line["digital_delivery_snapshot"])
+                    if line["digital_delivery_snapshot"] is not None
+                    else None,
+                    index,
+                ),
+            )
+        ).fetchone()
+        rows.append({**line, "id": row["id"], "totals_line": totals_line})
+    return rows
+
+
+async def _insert_bookings(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    order_id: uuid.UUID,
+    items: list[dict[str, Any]],
+    timezone: str,
+    confirmed: bool,
+) -> None:
+    tz = ZoneInfo(timezone)
+    for item in items:
+        mode = item.get("scheduling_mode") or "none"
+        if mode == "none":
+            continue
+        starts_at = item.get("starts_at")
+        ends_at = item.get("ends_at")
+        if mode == "exact_slot":
+            if starts_at is None or ends_at is None:
+                raise AppError(
+                    422, "SLOT_REQUIRED", "Choose a time slot", "This item needs a booking time."
+                )
+            local_day = starts_at.astimezone(tz).date().isoformat()
+            key = f"{merchant_id}:{item['catalog_item_id']}:{local_day}"
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (key,))
+            existing = await (
+                await conn.execute(
+                    """
+                    SELECT count(*) AS c FROM order_bookings
+                    WHERE merchant_id = %s AND catalog_item_id = %s
+                      AND scheduling_mode = 'exact_slot'
+                      AND booking_status IN ('soft_held', 'confirmed')
+                      AND slot_range && tstzrange(%s, %s, '[)')
+                    """,
+                    (merchant_id, item["catalog_item_id"], starts_at, ends_at),
+                )
+            ).fetchone()
+            if int(existing["c"] if existing else 0) >= int(item["max_bookings_per_slot"]):
+                raise AppError(
+                    409,
+                    "SLOT_TAKEN",
+                    "Slot just filled",
+                    "Someone else grabbed this slot. Pick another time.",
+                )
+        await conn.execute(
+            """
+            INSERT INTO order_bookings
+                (merchant_id, order_id, order_item_id, catalog_item_id, variant_id,
+                 scheduling_mode, starts_at, ends_at, preferred_label, schedule_label,
+                 booking_status)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                merchant_id,
+                order_id,
+                item["id"],
+                item["catalog_item_id"],
+                item["variant_id"],
+                mode,
+                starts_at,
+                ends_at,
+                item.get("preferred_label"),
+                item.get("schedule_label"),
+                "confirmed" if confirmed else "soft_held",
+            ),
+        )
+
+
+async def _stock_move(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    order_id: uuid.UUID,
+    items: list[dict[str, Any]],
+    direction: int,
+    reason: str,
+    actor_user_id: uuid.UUID | None,
+) -> None:
+    """direction = -1 deduct on confirm, +1 restock on cancel/edit."""
+    for item in items:
+        if not item.get("catalog_item_id"):
+            continue
+        if direction < 0:
+            if not item.get("track_stock"):
+                continue
+            qty = Decimal(str(item["qty"]))
+            units = int(qty)
+            if qty != units:
+                raise AppError(
+                    422,
+                    "STOCK_QTY_NOT_INTEGER",
+                    "Whole units only",
+                    "Stock-tracked items must be ordered in whole units.",
+                )
+            if units <= 0:
+                continue
+            deducted = units
+        else:
+            units = int(item.get("stock_deducted_qty") or 0)
+            deducted = 0
+            if units <= 0:
+                continue
+        delta = direction * units
+        if item.get("variant_id"):
+            row = await (
+                await conn.execute(
+                    """
+                    UPDATE catalog_item_variants
+                       SET stock_qty = COALESCE(stock_qty, 0) + %s
+                     WHERE id = %s AND merchant_id = %s
+                    RETURNING new.stock_qty AS balance
+                    """,
+                    (delta, item["variant_id"], merchant_id),
+                )
+            ).fetchone()
+        else:
+            row = await (
+                await conn.execute(
+                    """
+                    UPDATE catalog_items
+                       SET stock_qty = COALESCE(stock_qty, 0) + %s
+                     WHERE id = %s AND merchant_id = %s
+                    RETURNING new.stock_qty AS balance
+                    """,
+                    (delta, item["catalog_item_id"], merchant_id),
+                )
+            ).fetchone()
+        if row is None:
+            continue
+        await conn.execute(
+            """
+            INSERT INTO catalog_stock_movements
+                (merchant_id, item_id, variant_id, delta_qty, balance_after,
+                 reason, reference_order_id, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                merchant_id,
+                item["catalog_item_id"],
+                item.get("variant_id"),
+                delta,
+                int(row["balance"] or 0),
+                reason,
+                order_id,
+                actor_user_id,
+            ),
+        )
+        if item.get("id"):
+            await conn.execute(
+                "UPDATE order_items SET stock_deducted_qty = %s WHERE id = %s",
+                (deducted, item["id"]),
+            )
+
+
+async def _recalc_paid(conn: AsyncConnection, order_id: uuid.UUID) -> None:
+    row = await (
+        await conn.execute(
+            """
+            SELECT COALESCE(SUM(
+                       CASE WHEN direction = 'inflow' THEN amount_paise
+                            ELSE -amount_paise END
+                   ) FILTER (WHERE status = 'verified'), 0) AS paid
+            FROM order_payments
+            WHERE order_id = %s
+            """,
+            (order_id,),
+        )
+    ).fetchone()
+    paid = int(row["paid"] if row else 0)
+    order = await (
+        await conn.execute(
+            "SELECT grand_total_paise FROM orders WHERE id = %s", (order_id,)
+        )
+    ).fetchone()
+    grand = int(order["grand_total_paise"] if order else 0)
+    if paid <= 0:
+        status = "unpaid"
+    elif paid < grand:
+        status = "partial"
+    elif paid == grand:
+        status = "paid"
+    else:
+        status = "overpaid"
+    await conn.execute(
+        "UPDATE orders SET paid_paise = %s, payment_status = %s WHERE id = %s",
+        (paid, status, order_id),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Order detail / DTOs.
+# ---------------------------------------------------------------------------
+async def _order_row(
+    conn: AsyncConnection, order_id: uuid.UUID, *, for_update: bool = False
+) -> dict[str, Any]:
+    query = "SELECT * FROM orders WHERE id = %s"
+    if for_update:
+        query += " FOR UPDATE"
+    row = await (await conn.execute(query, (order_id,))).fetchone()
+    if row is None:
+        raise AppError(404, "ORDER_NOT_FOUND", "Order not found", "It may have been removed.")
+    return dict(row)
+
+
+async def _order_detail(
+    conn: AsyncConnection,
+    order_id: uuid.UUID,
+    permissions: frozenset[str] | None,
+) -> dict[str, Any]:
+    order = await _order_row(conn, order_id)
+    items = await (
+        await conn.execute(
+            "SELECT * FROM order_items WHERE order_id = %s ORDER BY sort_order ASC, id ASC",
+            (order_id,),
+        )
+    ).fetchall()
+    payments = await (
+        await conn.execute(
+            "SELECT * FROM order_payments WHERE order_id = %s ORDER BY created_at ASC, id ASC",
+            (order_id,),
+        )
+    ).fetchall()
+    bookings = await (
+        await conn.execute(
+            "SELECT * FROM order_bookings WHERE order_id = %s ORDER BY starts_at ASC NULLS LAST, id ASC",
+            (order_id,),
+        )
+    ).fetchall()
+    customer = None
+    if order["customer_id"] is not None:
+        row = await (
+            await conn.execute(
+                "SELECT id, name, phone, balance_paise FROM customers WHERE id = %s",
+                (order["customer_id"],),
+            )
+        ).fetchone()
+        customer = dict(row) if row else None
+    item_payloads = []
+    for row in items:
+        payload = dict(row)
+        if permissions is not None:
+            payload = redact_order_item_for_role(payload, permissions)
+        else:
+            payload = {key: value for key, value in payload.items() if key not in _PRIVATE_ITEM_FIELDS}
+        payload.pop("digital_delivery_snapshot", None)
+        item_payloads.append(payload)
+    return {
+        **order,
+        "items": item_payloads,
+        "payments": [dict(row) for row in payments],
+        "bookings": [dict(row) for row in bookings],
+        "customer": customer,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Workspace: list / create / update.
+# ---------------------------------------------------------------------------
+async def list_orders(
+    ctx: WorkspaceContext,
+    *,
+    order_status: str | None,
+    payment_status: str | None,
+    source: str | None,
+    customer_id: uuid.UUID | None,
+    q: str | None,
+    date_from: datetime | None,
+    date_to: datetime | None,
+    limit: int,
+    offset: int,
+) -> dict[str, Any]:
+    clauses = ["merchant_id = %s"]
+    params: list[Any] = [ctx.merchant_id]
+    if order_status:
+        clauses.append("order_status = %s")
+        params.append(order_status)
+    if payment_status:
+        clauses.append("payment_status = %s")
+        params.append(payment_status)
+    if source:
+        clauses.append("source = %s")
+        params.append(source)
+    if customer_id:
+        clauses.append("customer_id = %s")
+        params.append(customer_id)
+    if q:
+        clauses.append("(order_number ILIKE %s OR buyer_name ILIKE %s OR buyer_phone ILIKE %s)")
+        like = f"%{q.strip()}%"
+        params.extend([like, like, like])
+    if date_from:
+        clauses.append("created_at >= %s")
+        params.append(date_from)
+    if date_to:
+        clauses.append("created_at < %s")
+        params.append(date_to)
+    history_days = ctx.entitlements.limits.get("history_window_days")
+    if history_days is not None:
+        clauses.append("created_at >= now() - make_interval(days => %s)")
+        params.append(int(history_days))
+    where = " AND ".join(clauses)
+    rows = await (
+        await ctx.conn.execute(
+            "SELECT id, order_number, source, customer_id, buyer_name, buyer_phone,"
+            " fulfillment_mode, order_status, payment_status, grand_total_paise,"
+            " paid_paise, balance_due_paise, billed_to_khata_paise, invoice_number,"
+            " created_at, confirmed_at, completed_at, canceled_at"
+            f" FROM orders WHERE {where} ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s",
+            [*params, limit, offset],
+        )
+    ).fetchall()
+    total = await (
+        await ctx.conn.execute(f"SELECT count(*) AS c FROM orders WHERE {where}", params)
+    ).fetchone()
+    counts = await (
+        await ctx.conn.execute(
+            """
+            SELECT
+                COUNT(*) FILTER (WHERE order_status = 'requested') AS requested,
+                COUNT(*) FILTER (WHERE order_status IN ('confirmed', 'in_progress')) AS active,
+                COUNT(*) FILTER (WHERE order_status = 'completed') AS completed,
+                COUNT(*) FILTER (WHERE order_status IN ('declined', 'canceled')) AS closed,
+                COUNT(*) FILTER (WHERE payment_status IN ('unpaid', 'partial')
+                                  AND order_status NOT IN ('declined', 'canceled')) AS unpaid
+            FROM orders
+            """
+        )
+    ).fetchone()
+    return {
+        "items": [dict(row) for row in rows],
+        "total": int(total["c"] if total else 0),
+        "limit": limit,
+        "offset": offset,
+        "counts": {
+            "requested": int(counts["requested"] if counts else 0),
+            "active": int(counts["active"] if counts else 0),
+            "completed": int(counts["completed"] if counts else 0),
+            "closed": int(counts["closed"] if counts else 0),
+            "unpaid": int(counts["unpaid"] if counts else 0),
+        },
+        "history_window_days": history_days,
+    }
+
+
+async def _monthly_workspace_orders(ctx: WorkspaceContext) -> int:
+    row = await (
+        await ctx.conn.execute(
+            """
+            SELECT count(*) AS c FROM orders
+            WHERE source = 'workspace'
+              AND created_at >= date_trunc('month', now() AT TIME ZONE %s) AT TIME ZONE %s
+            """,
+            (ctx.merchant["timezone"], ctx.merchant["timezone"]),
+        )
+    ).fetchone()
+    return int(row["c"] if row else 0)
+
+
+async def _customer_snapshot(
+    conn: AsyncConnection, merchant_id: uuid.UUID, customer_id: uuid.UUID | None
+) -> dict[str, Any]:
+    if customer_id is None:
+        return {}
+    customer = await (
+        await conn.execute(
+            "SELECT * FROM customers WHERE id = %s AND merchant_id = %s",
+            (customer_id, merchant_id),
+        )
+    ).fetchone()
+    if customer is None:
+        raise AppError(404, "CUSTOMER_NOT_FOUND", "Customer not found", "Pick another customer.")
+    if customer["merged_into_customer_id"] is not None:
+        raise AppError(409, "CUSTOMER_MERGED", "Customer was merged", "Pick the active profile.")
+    return dict(customer)
+
+
+def _apply_customer_snapshot(header: dict[str, Any], customer: dict[str, Any]) -> None:
+    if not customer:
+        return
+    for key, source in (
+        ("buyer_name", "name"),
+        ("buyer_phone", "phone"),
+        ("buyer_address", "address"),
+        ("buyer_company_name", "company_name"),
+        ("buyer_gstin", "gstin"),
+        ("buyer_state_code", "state_code"),
+    ):
+        if header.get(key) is None and customer.get(source) is not None:
+            header[key] = customer[source]
+
+
+async def create_order(
+    ctx: WorkspaceContext, settings: Settings, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("orders.create_and_progress")
+    if ctx.entitlements.is_free_basic:
+        check_monthly_cap(
+            ctx.entitlements, "max_manual_orders_mo", await _monthly_workspace_orders(ctx)
+        )
+
+    finance = await _finance(ctx.conn, ctx.merchant_id)
+    gst_enabled = bool(finance.get("gst_enabled"))
+    header = {**payload}
+    header["customer_id"] = payload.get("customer_id")
+    customer = await _customer_snapshot(ctx.conn, ctx.merchant_id, payload.get("customer_id"))
+    _apply_customer_snapshot(header, customer)
+
+    allow_price_override = "orders.edit_pricing_discounts" in ctx.permissions
+    resolved = await _resolve_lines(
+        ctx.conn,
+        ctx.merchant_id,
+        payload["lines"],
+        public=False,
+        allow_price_override=allow_price_override,
+    )
+    confirmed = bool(payload.get("confirmed", True))
+    totals = _compute_totals(
+        resolved,
+        header=header,
+        gst_enabled=gst_enabled,
+        merchant_state_code=finance.get("state_code"),
+        buyer_state_code=header.get("buyer_state_code"),
+    )
+
+    order_id = new_uuid7()
+    number_row = await (
+        await ctx.conn.execute(
+            "SELECT app.next_order_number(%s) AS n", (ctx.merchant_id,)
+        )
+    ).fetchone()
+    order_number = number_row["n"]
+    await _insert_order(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        order_id=order_id,
+        order_number=order_number,
+        public_token=new_public_token(),
+        source="workspace",
+        header=header,
+        totals=totals,
+        order_status="confirmed" if confirmed else "requested",
+        created_by=ctx.user.user_id,
+        confirmed_at=datetime.now(UTC) if confirmed else None,
+    )
+    items = await _insert_items(
+        ctx.conn, merchant_id=ctx.merchant_id, order_id=order_id, resolved=resolved, totals=totals
+    )
+    await _insert_bookings(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        order_id=order_id,
+        items=items,
+        timezone=ctx.merchant["timezone"],
+        confirmed=confirmed,
+    )
+    if confirmed:
+        await _stock_move(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order_id=order_id,
+            items=items,
+            direction=-1,
+            reason="order_confirmed",
+            actor_user_id=ctx.user.user_id,
+        )
+    if customer:
+        await ctx.conn.execute(
+            """
+            UPDATE customers
+               SET last_activity_at = now(),
+                   lifecycle_status = CASE WHEN lifecycle_status = 'lead' AND %s
+                                           THEN 'active' ELSE lifecycle_status END
+             WHERE id = %s
+            """,
+            (confirmed, customer["id"]),
+        )
+    await _recalc_paid(ctx.conn, order_id)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+async def get_order(ctx: WorkspaceContext, order_id: uuid.UUID) -> dict[str, Any]:
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+async def update_order(
+    ctx: WorkspaceContext, order_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    order = await _order_row(ctx.conn, order_id, for_update=True)
+    if order["invoice_number"] is not None:
+        raise AppError(
+            409, "INVOICE_LOCKED", "Invoice locked", "This order is invoiced and cannot be edited."
+        )
+    if order["order_status"] in ("completed", "canceled", "declined"):
+        raise AppError(
+            409, "ORDER_NOT_EDITABLE", "Order closed", "Completed or closed orders cannot be edited."
+        )
+    ctx.require("orders.edit_qty_notes")
+
+    header = {**order, **{k: v for k, v in payload.items() if v is not None}}
+    if "extra_charges" in payload and payload["extra_charges"] is not None:
+        header["extra_charges"] = payload["extra_charges"]
+    lines_payload = payload.get("lines")
+    pricing_changed = any(
+        key in payload and payload[key] is not None
+        for key in ("discount_type", "discount_value", "extra_charges")
+    )
+    explicit_lines = lines_payload is not None
+    if explicit_lines and "orders.edit_qty_notes" not in ctx.permissions:
+        raise AppError(403, "PERMISSION_DENIED", "Permission denied", "Cannot edit lines.")
+
+    finance = await _finance(ctx.conn, ctx.merchant_id)
+    gst_enabled = bool(finance.get("gst_enabled"))
+    allow_price_override = "orders.edit_pricing_discounts" in ctx.permissions
+
+    existing_items = await (
+        await ctx.conn.execute(
+            "SELECT * FROM order_items WHERE order_id = %s ORDER BY sort_order, id", (order_id,)
+        )
+    ).fetchall()
+
+    if explicit_lines:
+        if not allow_price_override:
+            for line in lines_payload:
+                line_dict = line if isinstance(line, dict) else line.model_dump()
+                if line_dict.get("catalog_item_id") is None or line_dict.get("unit_price_paise") is not None:
+                    pricing_changed = True
+        if pricing_changed and not allow_price_override:
+            raise AppError(
+                403,
+                "PERMISSION_DENIED",
+                "Permission denied",
+                "Changing prices needs the pricing permission.",
+            )
+        resolved = await _resolve_lines(
+            ctx.conn,
+            ctx.merchant_id,
+            lines_payload,
+            public=False,
+            allow_price_override=allow_price_override,
+        )
+        totals = _compute_totals(
+            resolved,
+            header=header,
+            gst_enabled=gst_enabled,
+            merchant_state_code=finance.get("state_code"),
+            buyer_state_code=header.get("buyer_state_code"),
+        )
+        if order["order_status"] in ("confirmed", "in_progress"):
+            await _stock_move(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                order_id=order_id,
+                items=[dict(row) for row in existing_items],
+                direction=1,
+                reason="order_canceled",
+                actor_user_id=ctx.user.user_id,
+            )
+        await ctx.conn.execute("DELETE FROM order_items WHERE order_id = %s", (order_id,))
+        items = await _insert_items(
+            ctx.conn, merchant_id=ctx.merchant_id, order_id=order_id, resolved=resolved, totals=totals
+        )
+        await _insert_bookings(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order_id=order_id,
+            items=items,
+            timezone=ctx.merchant["timezone"],
+            confirmed=order["order_status"] in ("confirmed", "in_progress"),
+        )
+        if order["order_status"] in ("confirmed", "in_progress"):
+            await _stock_move(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                order_id=order_id,
+                items=items,
+                direction=-1,
+                reason="order_confirmed",
+                actor_user_id=ctx.user.user_id,
+            )
+        await _update_order_totals(ctx.conn, order_id, header, totals)
+    else:
+        if pricing_changed:
+            ctx.require("orders.edit_pricing_discounts")
+        existing_resolved = [
+            {
+                "qty": row["qty"],
+                "unit_price_paise": row["unit_price_paise"],
+                "line_discount_paise": row["line_discount_paise"],
+                "tax_rate_bps": row["tax_rate_bps"],
+                "is_tax_inclusive": row["is_tax_inclusive"],
+                "cost_price_paise": row["cost_price_paise"],
+                "item_type": row["item_type"],
+            }
+            for row in existing_items
+        ]
+        totals = _compute_totals(
+            existing_resolved,
+            header=header,
+            gst_enabled=gst_enabled,
+            merchant_state_code=finance.get("state_code"),
+            buyer_state_code=header.get("buyer_state_code"),
+        )
+        await ctx.conn.execute(
+            """
+            UPDATE orders
+               SET buyer_name = %s, buyer_phone = %s, buyer_address = %s,
+                   buyer_company_name = %s, buyer_gstin = %s, buyer_state_code = %s,
+                   fulfillment_mode = %s, discount_type = %s, discount_value = %s,
+                   discount_label = %s, extra_charges = %s, customer_note = %s,
+                   internal_note = %s
+             WHERE id = %s
+            """,
+            (
+                header.get("buyer_name"),
+                header.get("buyer_phone"),
+                header.get("buyer_address"),
+                header.get("buyer_company_name"),
+                header.get("buyer_gstin"),
+                header.get("buyer_state_code"),
+                header.get("fulfillment_mode"),
+                header.get("discount_type", "none"),
+                int(header.get("discount_value") or 0),
+                header.get("discount_label"),
+                Jsonb(header.get("extra_charges") or []),
+                header.get("customer_note"),
+                header.get("internal_note"),
+                order_id,
+            ),
+        )
+        await _update_order_totals(ctx.conn, order_id, header, totals)
+
+    await _recalc_paid(ctx.conn, order_id)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+async def _update_order_totals(
+    conn: AsyncConnection,
+    order_id: uuid.UUID,
+    header: dict[str, Any],
+    totals: OrderTotals,
+) -> None:
+    await conn.execute(
+        """
+        UPDATE orders
+           SET subtotal_paise = %s, discount_paise = %s, extra_charges_paise = %s,
+               taxable_paise = %s, cgst_paise = %s, sgst_paise = %s, igst_paise = %s,
+               total_tax_paise = %s, round_off_paise = %s, grand_total_paise = %s
+         WHERE id = %s
+        """,
+        (
+            totals.subtotal_paise,
+            totals.discount_paise,
+            totals.extra_charges_paise,
+            totals.taxable_paise,
+            totals.cgst_paise,
+            totals.sgst_paise,
+            totals.igst_paise,
+            totals.total_tax_paise,
+            totals.round_off_paise,
+            totals.grand_total_paise,
+            order_id,
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Transitions.
+# ---------------------------------------------------------------------------
+async def transition_order(
+    ctx: WorkspaceContext, order_id: uuid.UUID, action: str, reason: str | None
+) -> dict[str, Any]:
+    order = await _order_row(ctx.conn, order_id, for_update=True)
+    status = order["order_status"]
+    items = await (
+        await ctx.conn.execute(
+            "SELECT * FROM order_items WHERE order_id = %s ORDER BY sort_order, id", (order_id,)
+        )
+    ).fetchall()
+
+    if action == "confirm":
+        ctx.require("orders.create_and_progress")
+        if status != "requested":
+            raise AppError(409, "ORDER_STATE_INVALID", "Cannot confirm", "Order is not requested.")
+        await ctx.conn.execute(
+            "UPDATE orders SET order_status = 'confirmed', confirmed_at = now() WHERE id = %s",
+            (order_id,),
+        )
+        await _stock_move(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order_id=order_id,
+            items=[dict(row) for row in items],
+            direction=-1,
+            reason="order_confirmed",
+            actor_user_id=ctx.user.user_id,
+        )
+        await ctx.conn.execute(
+            "UPDATE order_bookings SET booking_status = 'confirmed' "
+            "WHERE order_id = %s AND booking_status = 'soft_held'",
+            (order_id,),
+        )
+        if order["customer_id"]:
+            await ctx.conn.execute(
+                """
+                UPDATE customers SET lifecycle_status = 'active', last_activity_at = now()
+                 WHERE id = %s AND lifecycle_status = 'lead'
+                """,
+                (order["customer_id"],),
+            )
+    elif action == "decline":
+        ctx.require("orders.create_and_progress")
+        if status != "requested":
+            raise AppError(409, "ORDER_STATE_INVALID", "Cannot decline", "Order is not requested.")
+        await ctx.conn.execute(
+            "UPDATE orders SET order_status = 'declined', status_reason = %s WHERE id = %s",
+            (reason, order_id),
+        )
+        await ctx.conn.execute(
+            "UPDATE order_bookings SET booking_status = 'released' WHERE order_id = %s",
+            (order_id,),
+        )
+    elif action == "start":
+        ctx.require("orders.create_and_progress")
+        if status != "confirmed":
+            raise AppError(409, "ORDER_STATE_INVALID", "Cannot start", "Order is not confirmed.")
+        await ctx.conn.execute(
+            "UPDATE orders SET order_status = 'in_progress' WHERE id = %s", (order_id,)
+        )
+    elif action == "complete":
+        ctx.require("orders.create_and_progress")
+        if status not in ("confirmed", "in_progress"):
+            raise AppError(409, "ORDER_STATE_INVALID", "Cannot complete", "Order is not active.")
+        await ctx.conn.execute(
+            "UPDATE orders SET order_status = 'completed', completed_at = now() WHERE id = %s",
+            (order_id,),
+        )
+        await ctx.conn.execute(
+            "UPDATE order_bookings SET booking_status = 'completed' WHERE order_id = %s",
+            (order_id,),
+        )
+    elif action == "cancel":
+        ctx.require("orders.cancel_confirmed")
+        if status not in ("requested", "confirmed", "in_progress"):
+            raise AppError(409, "ORDER_STATE_INVALID", "Cannot cancel", "Order is already closed.")
+        await ctx.conn.execute(
+            "UPDATE orders SET order_status = 'canceled', canceled_at = now(), status_reason = %s WHERE id = %s",
+            (reason, order_id),
+        )
+        if status in ("confirmed", "in_progress"):
+            await _stock_move(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                order_id=order_id,
+                items=[dict(row) for row in items],
+                direction=1,
+                reason="order_canceled",
+                actor_user_id=ctx.user.user_id,
+            )
+        await ctx.conn.execute(
+            "UPDATE order_bookings SET booking_status = 'released' WHERE order_id = %s",
+            (order_id,),
+        )
+        if int(order["billed_to_khata_paise"]) > 0 and order["customer_id"]:
+            await post_ledger_entry_tx(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                customer_id=order["customer_id"],
+                entry_type="order_credit",
+                signed_amount_paise=-int(order["billed_to_khata_paise"]),
+                actor_user_id=ctx.user.user_id,
+                reference_order_id=order_id,
+                note="Order canceled; Khata charge reversed",
+            )
+            await ctx.conn.execute(
+                "UPDATE orders SET billed_to_khata_paise = 0 WHERE id = %s", (order_id,)
+            )
+    else:
+        raise AppError(422, "ORDER_ACTION_INVALID", "Unknown action", "Choose a valid action.")
+
+    await _recalc_paid(ctx.conn, order_id)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+async def finalize_invoice(
+    ctx: WorkspaceContext, order_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("orders.invoice.finalize")
+    order = await _order_row(ctx.conn, order_id, for_update=True)
+    if order["invoice_number"] is not None:
+        raise AppError(409, "INVOICE_ALREADY_ISSUED", "Invoice issued", "This order is invoiced.")
+    if order["order_status"] in ("declined", "canceled"):
+        raise AppError(409, "ORDER_NOT_INVOICEABLE", "Order closed", "Closed orders cannot be invoiced.")
+    is_gst = bool(payload.get("is_gst_invoice", False))
+    finance = await _finance(ctx.conn, ctx.merchant_id)
+    if is_gst:
+        require_feature(ctx.entitlements, "gst_invoicing")
+        if not finance.get("gst_enabled") or not finance.get("gstin"):
+            raise AppError(
+                422,
+                "GST_PROFILE_INCOMPLETE",
+                "GST profile incomplete",
+                "Enable GST and add GSTIN in settings first.",
+            )
+        if order["order_status"] == "requested":
+            raise AppError(409, "ORDER_NOT_CONFIRMED", "Confirm first", "Only confirmed orders can be invoiced.")
+        if not order["buyer_state_code"] and not order["buyer_gstin"]:
+            raise AppError(
+                422,
+                "BUYER_STATE_REQUIRED",
+                "Buyer state required",
+                "Add the buyer state code for a GST invoice.",
+            )
+    items = await (
+        await ctx.conn.execute(
+            "SELECT * FROM order_items WHERE order_id = %s ORDER BY sort_order, id", (order_id,)
+        )
+    ).fetchall()
+    resolved = [
+        {
+            "qty": row["qty"],
+            "unit_price_paise": row["unit_price_paise"],
+            "line_discount_paise": row["line_discount_paise"],
+            "tax_rate_bps": row["tax_rate_bps"],
+            "is_tax_inclusive": row["is_tax_inclusive"],
+            "cost_price_paise": row["cost_price_paise"],
+            "item_type": row["item_type"],
+        }
+        for row in items
+    ]
+    header = {"extra_charges": order["extra_charges"]}
+    totals = calculate_order_totals(
+        [
+            TotalsLine(
+                qty=line["qty"],
+                unit_price_paise=line["unit_price_paise"],
+                line_discount_paise=line["line_discount_paise"],
+                tax_rate_bps=line["tax_rate_bps"],
+                is_tax_inclusive=line["is_tax_inclusive"],
+                cost_price_paise=line["cost_price_paise"],
+                item_type=line["item_type"],
+            )
+            for line in resolved
+        ],
+        is_gst_invoice=is_gst,
+        merchant_state_code=finance.get("state_code"),
+        buyer_state_code=order["buyer_state_code"],
+        discount_type=order["discount_type"],
+        discount_value=int(order["discount_value"]),
+        extra_charges=[
+            ExtraCharge(
+                label=charge["label"],
+                amount_paise=int(charge["amount_paise"]),
+                is_taxable=bool(charge.get("is_taxable", True)),
+                charge_type=charge.get("charge_type", "other"),
+                tax_rate_bps=int(charge.get("tax_rate_bps") or 0),
+                is_tax_inclusive=bool(charge.get("is_tax_inclusive", True)),
+            )
+            for charge in (order["extra_charges"] or [])
+        ],
+        round_to_rupee=True,
+    )
+    for row, line_totals in zip(items, totals.lines, strict=True):
+        await ctx.conn.execute(
+            """
+            UPDATE order_items
+               SET taxable_value_paise = %s, tax_amount_paise = %s, line_total_paise = %s
+             WHERE id = %s
+            """,
+            (
+                line_totals.taxable_value_paise,
+                line_totals.tax_amount_paise,
+                line_totals.line_total_paise,
+                row["id"],
+            ),
+        )
+    await _update_order_totals(ctx.conn, order_id, header, totals)
+
+    number_row = await (
+        await ctx.conn.execute(
+            "SELECT app.next_invoice_number(%s) AS n", (ctx.merchant_id,)
+        )
+    ).fetchone()
+    invoice_number = number_row["n"]
+    snapshot = {
+        "seller_legal_name": finance.get("legal_name"),
+        "seller_gstin": finance.get("gstin"),
+        "seller_state_code": finance.get("state_code"),
+        "seller_billing_address": finance.get("billing_address"),
+        "buyer_name": order["buyer_name"],
+        "buyer_company_name": order["buyer_company_name"],
+        "buyer_gstin": order["buyer_gstin"],
+        "buyer_state_code": order["buyer_state_code"],
+        "buyer_address": order["buyer_address"],
+        "place_of_supply_state_code": order["buyer_state_code"] or finance.get("state_code"),
+        "is_inter_state": totals.is_inter_state,
+        "sac_or_hsn": [
+            {"name": row["name"], "hsn_sac_code": row["hsn_sac_code"]} for row in items
+        ],
+    }
+    await ctx.conn.execute(
+        """
+        UPDATE orders
+           SET is_gst_invoice = %s, invoice_number = %s, invoiced_at = now(),
+               invoice_snapshot = %s
+         WHERE id = %s
+        """,
+        (is_gst, invoice_number, Jsonb(snapshot), order_id),
+    )
+    await _recalc_paid(ctx.conn, order_id)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+async def bill_to_khata(
+    ctx: WorkspaceContext, order_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("orders.create_and_progress")
+    order = await _order_row(ctx.conn, order_id, for_update=True)
+    if order["customer_id"] is None:
+        raise AppError(
+            409,
+            "ORDER_HAS_NO_CUSTOMER",
+            "No customer on order",
+            "Attach a customer before billing to Khata.",
+        )
+    available = (
+        int(order["grand_total_paise"])
+        - int(order["paid_paise"])
+        - int(order["billed_to_khata_paise"])
+    )
+    amount = int(payload.get("amount_paise") or available)
+    if amount <= 0:
+        raise AppError(409, "NOTHING_TO_BILL", "Nothing to bill", "This order is already settled.")
+    if amount > available:
+        raise AppError(
+            422,
+            "KHATA_AMOUNT_EXCEEDS_DUE",
+            "Amount exceeds due",
+            f"At most {available} paise can be billed to Khata.",
+        )
+    await post_ledger_entry_tx(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        customer_id=order["customer_id"],
+        entry_type="order_charge",
+        signed_amount_paise=amount,
+        actor_user_id=ctx.user.user_id,
+        reference_order_id=order_id,
+        note=payload.get("note") or f"Bill {order['order_number']}",
+    )
+    await ctx.conn.execute(
+        "UPDATE orders SET billed_to_khata_paise = billed_to_khata_paise + %s WHERE id = %s",
+        (amount, order_id),
+    )
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+# ---------------------------------------------------------------------------
+# Payments.
+# ---------------------------------------------------------------------------
+async def add_payment(
+    ctx: WorkspaceContext, order_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    await _order_row(ctx.conn, order_id)
+    verified = bool(payload.get("verified", True))
+    if verified:
+        ctx.require("orders.payment.verify")
+    else:
+        ctx.require("orders.create_and_progress")
+    row = await (
+        await ctx.conn.execute(
+            """
+            INSERT INTO order_payments
+                (merchant_id, order_id, direction, status, amount_paise, payment_mode,
+                 utr_reference, claimed_by_customer, occurred_at, verified_by,
+                 verified_at, note, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, false, %s, %s, %s, %s, %s)
+            RETURNING *
+            """,
+            (
+                ctx.merchant_id,
+                order_id,
+                payload.get("direction", "inflow"),
+                "verified" if verified else "claimed",
+                int(payload["amount_paise"]),
+                payload["payment_mode"],
+                payload.get("utr_reference"),
+                payload.get("occurred_at") or datetime.now(UTC),
+                ctx.user.user_id if verified else None,
+                datetime.now(UTC) if verified else None,
+                payload.get("note"),
+                ctx.user.user_id,
+            ),
+        )
+    ).fetchone()
+    await _recalc_paid(ctx.conn, order_id)
+    return dict(row)
+
+
+async def verify_payment(
+    ctx: WorkspaceContext,
+    order_id: uuid.UUID,
+    payment_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    ctx.require("orders.payment.verify")
+    payment = await (
+        await ctx.conn.execute(
+            "SELECT * FROM order_payments WHERE id = %s AND order_id = %s FOR UPDATE",
+            (payment_id, order_id),
+        )
+    ).fetchone()
+    if payment is None:
+        raise AppError(404, "PAYMENT_NOT_FOUND", "Payment not found", "It may be gone.")
+    if payment["status"] != "claimed":
+        raise AppError(409, "PAYMENT_NOT_CLAIMED", "Not a pending claim", "Only claims can be verified.")
+    await ctx.conn.execute(
+        """
+        UPDATE order_payments
+           SET status = 'verified', verified_by = %s, verified_at = now(),
+               utr_reference = COALESCE(%s, utr_reference),
+               note = COALESCE(%s, note)
+         WHERE id = %s
+        """,
+        (ctx.user.user_id, payload.get("utr_reference"), payload.get("note"), payment_id),
+    )
+    await _recalc_paid(ctx.conn, order_id)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+async def reject_payment(
+    ctx: WorkspaceContext,
+    order_id: uuid.UUID,
+    payment_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    ctx.require("orders.payment.refund_void")
+    payment = await (
+        await ctx.conn.execute(
+            "SELECT * FROM order_payments WHERE id = %s AND order_id = %s FOR UPDATE",
+            (payment_id, order_id),
+        )
+    ).fetchone()
+    if payment is None:
+        raise AppError(404, "PAYMENT_NOT_FOUND", "Payment not found", "It may be gone.")
+    if payment["status"] != "claimed":
+        raise AppError(409, "PAYMENT_NOT_CLAIMED", "Not a pending claim", "Only claims can be rejected.")
+    await ctx.conn.execute(
+        "UPDATE order_payments SET status = 'rejected', rejected_reason = %s WHERE id = %s",
+        (payload["reason"], payment_id),
+    )
+    await _recalc_paid(ctx.conn, order_id)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+async def void_payment(
+    ctx: WorkspaceContext, order_id: uuid.UUID, payment_id: uuid.UUID
+) -> dict[str, Any]:
+    ctx.require("orders.payment.refund_void")
+    payment = await (
+        await ctx.conn.execute(
+            "SELECT * FROM order_payments WHERE id = %s AND order_id = %s FOR UPDATE",
+            (payment_id, order_id),
+        )
+    ).fetchone()
+    if payment is None:
+        raise AppError(404, "PAYMENT_NOT_FOUND", "Payment not found", "It may be gone.")
+    if payment["status"] == "voided":
+        raise AppError(409, "PAYMENT_ALREADY_VOID", "Already voided", "This payment is void.")
+    await ctx.conn.execute(
+        "UPDATE order_payments SET status = 'voided', voided_by = %s, voided_at = now() WHERE id = %s",
+        (ctx.user.user_id, payment_id),
+    )
+    await _recalc_paid(ctx.conn, order_id)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+# ---------------------------------------------------------------------------
+# Recurring plans.
+# ---------------------------------------------------------------------------
+def _advance_date(value: date, cycle: str) -> date:
+    if cycle == "daily":
+        return value + timedelta(days=1)
+    if cycle == "weekly":
+        return value + timedelta(days=7)
+    months = {"monthly": 1, "quarterly": 3, "yearly": 12}.get(cycle)
+    if months is None:
+        return value
+    month_index = value.month - 1 + months
+    year = value.year + month_index // 12
+    month = month_index % 12 + 1
+    day = value.day
+    while True:
+        try:
+            return date(year, month, day)
+        except ValueError:
+            day -= 1
+
+
+async def create_recurring_plan(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
+    ctx.require("recurring_plans.manage")
+    require_feature(ctx.entitlements, "recurring_bills")
+    customer = await _customer_snapshot(ctx.conn, ctx.merchant_id, payload["customer_id"])
+    unit_price = payload.get("unit_price_paise")
+    tax_rate = int(payload.get("tax_rate_bps") or 0)
+    if payload.get("catalog_item_id"):
+        item = await _resolve_catalog_line(
+            ctx.conn,
+            ctx.merchant_id,
+            {
+                "catalog_item_id": payload["catalog_item_id"],
+                "variant_id": payload.get("variant_id"),
+                "qty": payload["qty"],
+                "unit_price_paise": unit_price,
+            },
+            public=False,
+            allow_price_override="orders.edit_pricing_discounts" in ctx.permissions,
+        )
+        unit_price = item["unit_price_paise"]
+        tax_rate = item["tax_rate_bps"]
+    if unit_price is None:
+        raise AppError(422, "RECURRING_PRICE_REQUIRED", "Price required", "Set the recurring amount.")
+    due = payload.get("next_due_date")
+    next_due = due.date() if due else datetime.now(ZoneInfo(ctx.merchant["timezone"])).date()
+    row = await (
+        await ctx.conn.execute(
+            """
+            INSERT INTO recurring_plans
+                (merchant_id, customer_id, origin_order_id, catalog_item_id, variant_id,
+                 title, schedule_label, billing_cycle, qty, unit_price_paise, tax_rate_bps,
+                 hsn_sac_code, is_tax_inclusive, next_due_date, note, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING *
+            """,
+            (
+                ctx.merchant_id,
+                customer["id"],
+                payload.get("origin_order_id"),
+                payload.get("catalog_item_id"),
+                payload.get("variant_id"),
+                payload["title"],
+                payload.get("schedule_label"),
+                payload["billing_cycle"],
+                payload["qty"],
+                int(unit_price),
+                tax_rate,
+                payload.get("hsn_sac_code"),
+                bool(payload.get("is_tax_inclusive", True)),
+                next_due,
+                payload.get("note"),
+                ctx.user.user_id,
+            ),
+        )
+    ).fetchone()
+    return dict(row)
+
+
+async def list_recurring_plans(
+    ctx: WorkspaceContext, *, status: str | None, limit: int, offset: int
+) -> dict[str, Any]:
+    clauses = ["merchant_id = %s"]
+    params: list[Any] = [ctx.merchant_id]
+    if status:
+        clauses.append("status = %s")
+        params.append(status)
+    where = " AND ".join(clauses)
+    rows = await (
+        await ctx.conn.execute(
+            f"SELECT * FROM recurring_plans WHERE {where} ORDER BY next_due_date ASC, id ASC LIMIT %s OFFSET %s",
+            [*params, limit, offset],
+        )
+    ).fetchall()
+    total = await (
+        await ctx.conn.execute(f"SELECT count(*) AS c FROM recurring_plans WHERE {where}", params)
+    ).fetchone()
+    return {"items": [dict(row) for row in rows], "total": int(total["c"] if total else 0)}
+
+
+async def update_recurring_plan(
+    ctx: WorkspaceContext, plan_id: uuid.UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    ctx.require("recurring_plans.manage")
+    plan = await (
+        await ctx.conn.execute(
+            "SELECT * FROM recurring_plans WHERE id = %s FOR UPDATE", (plan_id,)
+        )
+    ).fetchone()
+    if plan is None:
+        raise AppError(404, "RECURRING_PLAN_NOT_FOUND", "Plan not found", "It may be gone.")
+    values = {key: value for key, value in payload.items() if value is not None}
+    if "next_due_date" in values:
+        values["next_due_date"] = values["next_due_date"].date()
+    if "status" in values and values["status"] == "ended":
+        values["ended_at"] = datetime.now(UTC)
+    if values:
+        from psycopg import sql
+
+        columns = list(values)
+        params = list(values.values()) + [plan_id]
+        await ctx.conn.execute(
+            sql.SQL("UPDATE recurring_plans SET {} WHERE id = {}").format(
+                sql.SQL(", ").join(
+                    sql.SQL("{} = {}").format(sql.Identifier(column), sql.Placeholder())
+                    for column in columns
+                ),
+                sql.Placeholder(),
+            ),
+            params,
+        )
+    row = await (
+        await ctx.conn.execute("SELECT * FROM recurring_plans WHERE id = %s", (plan_id,))
+    ).fetchone()
+    return dict(row)
+
+
+async def bill_recurring_now(
+    ctx: WorkspaceContext, plan_id: uuid.UUID
+) -> dict[str, Any]:
+    ctx.require("recurring_plans.bill")
+    require_feature(ctx.entitlements, "recurring_bills")
+    plan = await (
+        await ctx.conn.execute(
+            "SELECT * FROM recurring_plans WHERE id = %s FOR UPDATE", (plan_id,)
+        )
+    ).fetchone()
+    if plan is None:
+        raise AppError(404, "RECURRING_PLAN_NOT_FOUND", "Plan not found", "It may be gone.")
+    if plan["status"] != "active":
+        raise AppError(409, "RECURRING_PLAN_INACTIVE", "Plan paused or ended", "Reactivate it first.")
+
+    customer = await _customer_snapshot(ctx.conn, ctx.merchant_id, plan["customer_id"])
+    finance = await _finance(ctx.conn, ctx.merchant_id)
+    line = {
+        "catalog_item_id": plan["catalog_item_id"],
+        "variant_id": plan["variant_id"],
+        "name": None,
+        "item_type": "physical",
+        "qty": plan["qty"],
+        "unit_price_paise": plan["unit_price_paise"],
+        "line_discount_paise": 0,
+        "selected_modifiers": [],
+        "customer_note": None,
+        "scheduling_mode": "none",
+        "preferred_label": None,
+        "starts_at": None,
+        "ends_at": None,
+        "schedule_label": plan["schedule_label"],
+    }
+    if plan["catalog_item_id"] is not None:
+        resolved = await _resolve_catalog_line(
+            ctx.conn,
+            ctx.merchant_id,
+            {**line, "unit_price_paise": None},
+            public=False,
+            allow_price_override=False,
+        )
+    else:
+        resolved = {
+            "catalog_item_id": None,
+            "variant_id": None,
+            "item_type": "custom",
+            "name": plan["title"],
+            "variant_label": None,
+            "selected_modifiers": [],
+            "unit_label": None,
+            "qty": Decimal(str(plan["qty"])),
+            "unit_price_paise": int(plan["unit_price_paise"]),
+            "cost_price_paise": None,
+            "line_discount_paise": 0,
+            "is_tax_inclusive": bool(plan["is_tax_inclusive"]),
+            "tax_rate_bps": int(plan["tax_rate_bps"]),
+            "hsn_sac_code": plan["hsn_sac_code"],
+            "billing_cycle": plan["billing_cycle"],
+            "customer_note": None,
+            "digital_delivery_snapshot": None,
+            "scheduling_mode": "none",
+            "preferred_label": None,
+            "starts_at": None,
+            "ends_at": None,
+            "schedule_label": plan["schedule_label"],
+            "track_stock": False,
+            "max_bookings_per_slot": 1,
+        }
+    resolved["sort_order"] = 0
+    header = {
+        "customer_id": customer["id"],
+        "buyer_name": customer["name"],
+        "buyer_phone": customer["phone"],
+        "buyer_address": customer["address"],
+        "buyer_company_name": customer["company_name"],
+        "buyer_gstin": customer["gstin"],
+        "buyer_state_code": customer["state_code"],
+        "discount_type": "none",
+        "discount_value": 0,
+        "extra_charges": [],
+        "customer_note": plan["note"],
+        "internal_note": f"Recurring: {plan['title']}",
+    }
+    totals = _compute_totals(
+        [resolved],
+        header=header,
+        gst_enabled=bool(finance.get("gst_enabled")),
+        merchant_state_code=finance.get("state_code"),
+        buyer_state_code=header.get("buyer_state_code"),
+    )
+    order_id = new_uuid7()
+    number_row = await (
+        await ctx.conn.execute("SELECT app.next_order_number(%s) AS n", (ctx.merchant_id,))
+    ).fetchone()
+    await _insert_order(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        order_id=order_id,
+        order_number=number_row["n"],
+        public_token=new_public_token(),
+        source="recurring",
+        header=header,
+        totals=totals,
+        order_status="confirmed",
+        created_by=ctx.user.user_id,
+        confirmed_at=datetime.now(UTC),
+        recurring_plan_id=plan_id,
+    )
+    items = await _insert_items(
+        ctx.conn, merchant_id=ctx.merchant_id, order_id=order_id, resolved=[resolved], totals=totals
+    )
+    await _stock_move(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        order_id=order_id,
+        items=items,
+        direction=-1,
+        reason="order_confirmed",
+        actor_user_id=ctx.user.user_id,
+    )
+    next_due = _advance_date(plan["next_due_date"], plan["billing_cycle"])
+    await ctx.conn.execute(
+        """
+        UPDATE recurring_plans
+           SET next_due_date = %s, last_billed_order_id = %s, last_billed_at = now()
+         WHERE id = %s
+        """,
+        (next_due, order_id, plan_id),
+    )
+    await _recalc_paid(ctx.conn, order_id)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
+# ---------------------------------------------------------------------------
+# Public storefront submission, tracking and claims.
+# ---------------------------------------------------------------------------
+async def _resolve_slug(pool: Any, slug: str) -> dict[str, Any]:
+    async with auth_transaction(pool) as conn:
+        row = await (
+            await conn.execute(
+                "SELECT * FROM app.resolve_merchant_by_slug(%s)", (slug,)
+            )
+        ).fetchone()
+    if row is None:
+        raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not found", "Check the link.")
+    if not row["is_live"]:
+        raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not found", "This storefront is offline.")
+    return dict(row)
+
+
+async def _resolve_public_token(pool: Any, token: str) -> dict[str, Any]:
+    async with auth_transaction(pool) as conn:
+        row = await (
+            await conn.execute(
+                "SELECT * FROM app.resolve_order_by_public_token(%s)", (token,)
+            )
+        ).fetchone()
+    if row is None:
+        raise AppError(404, "ORDER_NOT_FOUND", "Order not found", "Check the link.")
+    return dict(row)
+
+
+async def _public_tax_profile(conn: AsyncConnection, merchant_id: uuid.UUID) -> dict[str, Any]:
+    row = await (
+        await conn.execute(
+            "SELECT * FROM app.get_public_tax_profile(%s)", (merchant_id,)
+        )
+    ).fetchone()
+    return dict(row or {})
+
+
+async def submit_public_order(
+    pool: Any, slug: str, payload: PublicOrderCreate, settings: Settings
+) -> dict[str, Any]:
+    resolved_merchant = await _resolve_slug(pool, slug)
+    merchant_id = resolved_merchant["merchant_id"]
+    async with public_storefront_transaction(pool, merchant_id=merchant_id) as conn:
+        merchant = await (
+            await conn.execute(
+                "SELECT id, slug, display_name, timezone, currency FROM merchants WHERE id = %s",
+                (merchant_id,),
+            )
+        ).fetchone()
+        storefront = await (
+            await conn.execute(
+                "SELECT * FROM merchant_storefronts WHERE merchant_id = %s", (merchant_id,)
+            )
+        ).fetchone()
+        if storefront is None or not storefront["accepting_orders"]:
+            raise AppError(
+                409,
+                "STORE_NOT_ACCEPTING",
+                "Not accepting orders",
+                "This shop paused new orders. Please try later.",
+            )
+
+        customer_row = await (
+            await conn.execute(
+                "SELECT * FROM app.resolve_or_create_storefront_customer(%s, %s, %s)",
+                (merchant_id, payload.buyer_name.strip(), payload.buyer_phone),
+            )
+        ).fetchone()
+        if customer_row is None:
+            raise AppError(
+                409, "ORDER_REJECTED", "Order could not be placed", "Please try again."
+            )
+        if customer_row["is_blocked"]:
+            raise AppError(
+                409, "ORDER_REJECTED", "Order could not be placed", "Please contact the shop."
+            )
+        customer_id = customer_row["customer_id"]
+
+        open_count = await (
+            await conn.execute(
+                """
+                SELECT count(*) AS c FROM orders
+                WHERE merchant_id = %s AND buyer_phone = %s AND order_status = 'requested'
+                """,
+                (merchant_id, payload.buyer_phone),
+            )
+        ).fetchone()
+        if int(open_count["c"] if open_count else 0) >= 3:
+            raise AppError(
+                429,
+                "TOO_MANY_OPEN_REQUESTS",
+                "Too many open requests",
+                "Please wait for the shop to respond to your earlier requests.",
+            )
+
+        tax_profile = await _public_tax_profile(conn, merchant_id)
+        lines = [
+            {
+                "item_id": line.item_id,
+                "variant_id": line.variant_id,
+                "qty": line.qty,
+                "selected_modifier_option_ids": line.selected_modifier_option_ids,
+                "customer_note": line.customer_note,
+                "scheduling_mode": line.scheduling_mode,
+                "preferred_label": line.preferred_label,
+                "starts_at": line.starts_at,
+                "ends_at": line.ends_at,
+            }
+            for line in payload.lines
+        ]
+        resolved = await _resolve_lines(
+            conn, merchant_id, lines, public=True, allow_price_override=False
+        )
+        header = {
+            "customer_id": customer_id,
+            "buyer_name": payload.buyer_name.strip(),
+            "buyer_phone": payload.buyer_phone,
+            "buyer_address": payload.buyer_address,
+            "fulfillment_mode": payload.fulfillment_mode,
+            "discount_type": "none",
+            "discount_value": 0,
+            "extra_charges": [],
+            "customer_note": payload.customer_note,
+            "internal_note": None,
+        }
+        totals = _compute_totals(
+            resolved,
+            header=header,
+            gst_enabled=bool(tax_profile.get("gst_enabled")),
+            merchant_state_code=tax_profile.get("state_code"),
+            buyer_state_code=None,
+        )
+
+        order_id = new_uuid7()
+        number_row = await (
+            await conn.execute("SELECT app.next_order_number(%s) AS n", (merchant_id,))
+        ).fetchone()
+        token = new_public_token()
+        await conn.execute(
+            "SELECT set_config('app.current_order_id', %s, true)", (str(order_id),)
+        )
+        await _insert_order(
+            conn,
+            merchant_id=merchant_id,
+            order_id=order_id,
+            order_number=number_row["n"],
+            public_token=token,
+            source="storefront",
+            header=header,
+            totals=totals,
+            order_status="requested",
+            created_by=None,
+            confirmed_at=None,
+        )
+        items = await _insert_items(
+            conn, merchant_id=merchant_id, order_id=order_id, resolved=resolved, totals=totals
+        )
+        await _insert_bookings(
+            conn,
+            merchant_id=merchant_id,
+            order_id=order_id,
+            items=items,
+            timezone=merchant["timezone"],
+            confirmed=False,
+        )
+        await conn.execute(
+            "UPDATE customers SET last_activity_at = now() WHERE id = %s", (customer_id,)
+        )
+
+    tracking_url = f"{settings.public_base_url.rstrip('/')}/o/{token}"
+    return {
+        "order_id": order_id,
+        "order_number": number_row["n"],
+        "public_token": token,
+        "tracking_url": tracking_url,
+        "order_status": "requested",
+        "grand_total_paise": totals.grand_total_paise,
+        "whatsapp_share_url": build_whatsapp_url(
+            storefront["whatsapp_number"],
+            f"New order {number_row['n']} from {payload.buyer_name}",
+        ),
+        "merchant": {"slug": merchant["slug"], "display_name": merchant["display_name"]},
+    }
+
+
+def _public_order_payload(
+    order: dict[str, Any],
+    items: list[dict[str, Any]],
+    bookings: list[dict[str, Any]],
+    payments: list[dict[str, Any]],
+    merchant: dict[str, Any],
+    storefront: dict[str, Any] | None,
+    upi_payee: dict[str, Any] | None,
+) -> dict[str, Any]:
+    balance_due = max(
+        int(order["grand_total_paise"]) - int(order["paid_paise"]), 0
+    )
+    upi_link = None
+    if upi_payee and upi_payee.get("upi_id") and balance_due > 0:
+        upi_link = build_upi_link(
+            upi_payee["upi_id"],
+            upi_payee.get("upi_payee_name") or merchant["display_name"],
+            balance_due,
+            note=order["order_number"],
+        )
+    public_items = []
+    for row in items:
+        digital = row.get("digital_delivery_snapshot")
+        is_paid = int(order["paid_paise"]) >= int(order["grand_total_paise"])
+        public_items.append(
+            {
+                "name": row["name"],
+                "variant_label": row["variant_label"],
+                "selected_modifiers": row["selected_modifiers"],
+                "qty": float(row["qty"]),
+                "unit_price_paise": row["unit_price_paise"],
+                "line_total_paise": row["line_total_paise"],
+                "tax_rate_bps": row["tax_rate_bps"],
+                "customer_note": row["customer_note"],
+                "digital_delivery": digital if is_paid else None,
+            }
+        )
+    return {
+        "order_number": order["order_number"],
+        "public_token": order["public_token"],
+        "order_status": order["order_status"],
+        "payment_status": order["payment_status"],
+        "status_reason": order["status_reason"],
+        "buyer_name": order["buyer_name"],
+        "buyer_phone": order["buyer_phone"],
+        "fulfillment_mode": order["fulfillment_mode"],
+        "customer_note": order["customer_note"],
+        "subtotal_paise": order["subtotal_paise"],
+        "discount_paise": order["discount_paise"],
+        "extra_charges_paise": order["extra_charges_paise"],
+        "taxable_paise": order["taxable_paise"],
+        "cgst_paise": order["cgst_paise"],
+        "sgst_paise": order["sgst_paise"],
+        "igst_paise": order["igst_paise"],
+        "total_tax_paise": order["total_tax_paise"],
+        "round_off_paise": order["round_off_paise"],
+        "grand_total_paise": order["grand_total_paise"],
+        "paid_paise": order["paid_paise"],
+        "balance_due_paise": balance_due,
+        "invoice_number": order["invoice_number"],
+        "items": public_items,
+        "bookings": [
+            {
+                "scheduling_mode": row["scheduling_mode"],
+                "starts_at": row["starts_at"],
+                "ends_at": row["ends_at"],
+                "preferred_label": row["preferred_label"],
+                "schedule_label": row["schedule_label"],
+                "booking_status": row["booking_status"],
+            }
+            for row in bookings
+        ],
+        "payments": [
+            {
+                "amount_paise": row["amount_paise"],
+                "direction": row["direction"],
+                "status": row["status"],
+                "payment_mode": row["payment_mode"],
+                "utr_reference": row["utr_reference"],
+                "occurred_at": row["occurred_at"],
+            }
+            for row in payments
+            if row["status"] in ("verified", "claimed")
+        ],
+        "upi_link": upi_link,
+        "merchant": {
+            "slug": merchant["slug"],
+            "display_name": merchant["display_name"],
+            "whatsapp_number": (storefront or {}).get("whatsapp_number"),
+            "tagline": (storefront or {}).get("tagline"),
+            "logo_url": (storefront or {}).get("logo_key") and
+            f"/media/{(storefront or {}).get('logo_key')}",
+        },
+        "created_at": order["created_at"],
+        "confirmed_at": order["confirmed_at"],
+        "completed_at": order["completed_at"],
+    }
+
+
+async def get_public_order(pool: Any, token: str) -> dict[str, Any]:
+    resolved = await _resolve_public_token(pool, token)
+    merchant_id = resolved["merchant_id"]
+    order_id = resolved["order_id"]
+    async with public_order_transaction(
+        pool, merchant_id=merchant_id, order_id=order_id
+    ) as conn:
+        order = await (
+            await conn.execute("SELECT * FROM orders WHERE id = %s", (order_id,))
+        ).fetchone()
+        if order is None:
+            raise AppError(404, "ORDER_NOT_FOUND", "Order not found", "Check the link.")
+        items = await (
+            await conn.execute(
+                "SELECT * FROM order_items WHERE order_id = %s ORDER BY sort_order, id",
+                (order_id,),
+            )
+        ).fetchall()
+        bookings = await (
+            await conn.execute(
+                "SELECT * FROM order_bookings WHERE order_id = %s ORDER BY starts_at NULLS LAST",
+                (order_id,),
+            )
+        ).fetchall()
+        payments = await (
+            await conn.execute(
+                "SELECT * FROM order_payments WHERE order_id = %s ORDER BY created_at",
+                (order_id,),
+            )
+        ).fetchall()
+        merchant = await (
+            await conn.execute(
+                "SELECT id, slug, display_name FROM merchants WHERE id = %s", (merchant_id,)
+            )
+        ).fetchone()
+        storefront = await (
+            await conn.execute(
+                "SELECT whatsapp_number, tagline, logo_key FROM merchant_storefronts WHERE merchant_id = %s",
+                (merchant_id,),
+            )
+        ).fetchone()
+        payee = await (
+            await conn.execute(
+                "SELECT * FROM app.get_public_upi_payee(%s)", (merchant_id,)
+            )
+        ).fetchone()
+    return _public_order_payload(
+        dict(order),
+        [dict(row) for row in items],
+        [dict(row) for row in bookings],
+        [dict(row) for row in payments],
+        dict(merchant),
+        dict(storefront) if storefront else None,
+        dict(payee) if payee else None,
+    )
+
+
+async def claim_public_payment(
+    pool: Any, token: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    resolved = await _resolve_public_token(pool, token)
+    merchant_id = resolved["merchant_id"]
+    order_id = resolved["order_id"]
+    async with public_order_transaction(
+        pool, merchant_id=merchant_id, order_id=order_id
+    ) as conn:
+        order = await (
+            await conn.execute(
+                "SELECT id, order_status FROM orders WHERE id = %s", (order_id,)
+            )
+        ).fetchone()
+        if order is None:
+            raise AppError(404, "ORDER_NOT_FOUND", "Order not found", "Check the link.")
+        if order["order_status"] in ("declined", "canceled"):
+            raise AppError(409, "ORDER_CLOSED", "Order closed", "This order is no longer active.")
+        await conn.execute(
+            """
+            INSERT INTO order_payments
+                (merchant_id, order_id, direction, status, amount_paise, payment_mode,
+                 utr_reference, claimed_by_customer, occurred_at, note)
+            VALUES (%s, %s, 'inflow', 'claimed', %s, %s, %s, true, now(), %s)
+            """,
+            (
+                merchant_id,
+                order_id,
+                int(payload["amount_paise"]),
+                payload["payment_mode"],
+                payload.get("utr_reference"),
+                payload.get("note"),
+            ),
+        )
+    return {
+        "message": "Payment claim submitted. The shop will verify it shortly.",
+        "order_number": None,
+    }

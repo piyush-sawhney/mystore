@@ -1,0 +1,836 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from psycopg import AsyncConnection, sql
+from psycopg import errors as pg_errors
+from psycopg.types.json import Jsonb
+
+from app.config import Settings
+from app.db.context import auth_transaction, tenant_transaction
+from app.deps import WorkspaceContext
+from app.domains.billing.entitlements import resolve_effective_entitlements
+from app.errors import AppError
+from app.security import (
+    build_whatsapp_share_url,
+    is_reserved_slug,
+    is_valid_slug,
+    new_invite_token,
+    new_uuid7,
+    sha256_hex,
+    slug_candidate,
+)
+
+_JSON_COLUMNS = frozenset({"feature_flags", "settings", "order_notes", "links", "weekly_hours"})
+_STOREFRONT_FIELDS = frozenset(
+    {
+        "is_live",
+        "accepting_orders",
+        "contact_name",
+        "tagline",
+        "logo_key",
+        "pinned_notice",
+        "whatsapp_number",
+        "location_label",
+        "full_address",
+        "maps_url",
+        "show_full_address",
+        "fulfillment_modes",
+        "service_area",
+        "order_notes",
+        "links",
+        "weekly_hours",
+        "away_until",
+        "away_note",
+    }
+)
+_FINANCE_FIELDS = frozenset(
+    {
+        "upi_id",
+        "upi_payee_name",
+        "legal_name",
+        "billing_address",
+        "gst_enabled",
+        "gstin",
+        "state_code",
+        "invoice_prefix",
+    }
+)
+
+
+def _value(column: str, value: Any) -> Any:
+    if column in _JSON_COLUMNS:
+        return Jsonb(value)
+    return value
+
+
+async def _update_row(
+    conn: AsyncConnection,
+    table: str,
+    *,
+    key_column: str,
+    key_value: Any,
+    values: dict[str, Any],
+) -> None:
+    if not values:
+        return
+    assignments = [
+        sql.SQL("{} = {}").format(sql.Identifier(column), sql.Placeholder())
+        for column in values
+    ]
+    query = sql.SQL("UPDATE {} SET {} WHERE {} = {}").format(
+        sql.Identifier(table),
+        sql.SQL(", ").join(assignments),
+        sql.Identifier(key_column),
+        sql.Placeholder(),
+    )
+    params = [_value(column, value) for column, value in values.items()]
+    params.append(key_value)
+    await conn.execute(query, params)
+
+
+def _serialize_entitlements(subscription: dict[str, Any], seats: int) -> dict[str, Any]:
+    return resolve_effective_entitlements(
+        subscription, active_seats_count=seats
+    ).as_dict()
+
+
+# ---------------------------------------------------------------------------
+# Onboarding.
+# ---------------------------------------------------------------------------
+async def _onboarding_core(
+    pool: Any,
+    *,
+    user_id: uuid.UUID,
+    display_name: str,
+    whatsapp_number: str,
+    slug: str | None,
+    referred_by_slug: str | None,
+) -> uuid.UUID:
+    attempts = 1 if slug else 20
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        candidate = slug or slug_candidate(display_name, attempt)
+        if is_reserved_slug(candidate) or not is_valid_slug(candidate):
+            if slug:
+                raise AppError(
+                    422, "SLUG_UNAVAILABLE", "Slug unavailable", "Choose a different slug."
+                )
+            continue
+        merchant_id = new_uuid7()
+        try:
+            async with auth_transaction(pool, user_id=user_id) as conn:
+                await conn.execute(
+                    "SELECT app.create_merchant_onboarding(%s, %s, %s, %s, %s)",
+                    (user_id, merchant_id, display_name.strip(), candidate, whatsapp_number),
+                )
+            if referred_by_slug:
+                async with tenant_transaction(
+                    pool, user_id=user_id, merchant_id=merchant_id
+                ) as conn:
+                    referrer = await (
+                        await conn.execute(
+                            "SELECT merchant_id FROM app.resolve_merchant_by_slug(%s)",
+                            (referred_by_slug,),
+                        )
+                    ).fetchone()
+                    if referrer and referrer["merchant_id"] != merchant_id:
+                        await conn.execute(
+                            "UPDATE merchants SET referred_by_merchant_id = %s WHERE id = %s",
+                            (referrer["merchant_id"], merchant_id),
+                        )
+            return merchant_id
+        except (pg_errors.UniqueViolation, pg_errors.RaiseException) as exc:
+            last_error = exc
+            if slug:
+                raise AppError(
+                    409, "SLUG_TAKEN", "Slug already taken", "Choose a different slug."
+                ) from exc
+            continue
+    raise AppError(
+        409,
+        "SLUG_GENERATION_FAILED",
+        "Could not generate a slug",
+        "Pass an explicit slug.",
+    ) from last_error
+
+
+async def create_onboarding(
+    pool: Any,
+    *,
+    user_id: uuid.UUID,
+    display_name: str,
+    whatsapp_number: str,
+    slug: str | None,
+    referred_by_slug: str | None,
+) -> dict[str, Any]:
+    merchant_id = await _onboarding_core(
+        pool,
+        user_id=user_id,
+        display_name=display_name,
+        whatsapp_number=whatsapp_number,
+        slug=slug,
+        referred_by_slug=referred_by_slug,
+    )
+    async with tenant_transaction(pool, user_id=user_id, merchant_id=merchant_id) as conn:
+        merchant = await (
+            await conn.execute(
+                "SELECT id, slug, display_name FROM merchants WHERE id = %s", (merchant_id,)
+            )
+        ).fetchone()
+        storefront = await (
+            await conn.execute(
+                "SELECT * FROM merchant_storefronts WHERE merchant_id = %s", (merchant_id,)
+            )
+        ).fetchone()
+        subscription = await (
+            await conn.execute(
+                "SELECT * FROM merchant_subscriptions WHERE merchant_id = %s", (merchant_id,)
+            )
+        ).fetchone()
+    return {
+        "merchant_id": merchant_id,
+        "slug": merchant["slug"],
+        "display_name": merchant["display_name"],
+        "role": "owner",
+        "storefront": dict(storefront or {}),
+        "entitlements": _serialize_entitlements(subscription or {}, 1),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Settings.
+# ---------------------------------------------------------------------------
+async def get_settings(ctx: WorkspaceContext) -> dict[str, Any]:
+    storefront = await (
+        await ctx.conn.execute(
+            "SELECT * FROM merchant_storefronts WHERE merchant_id = %s", (ctx.merchant_id,)
+        )
+    ).fetchone()
+    finance = None
+    if "finance_profile.read" in ctx.permissions:
+        finance = await (
+            await ctx.conn.execute(
+                "SELECT * FROM merchant_finance_profiles WHERE merchant_id = %s",
+                (ctx.merchant_id,),
+            )
+        ).fetchone()
+    seats = await (
+        await ctx.conn.execute(
+            "SELECT count(*) AS c FROM merchant_members WHERE is_active = true"
+        )
+    ).fetchone()
+    return {
+        "merchant": ctx.merchant,
+        "storefront": dict(storefront) if storefront else None,
+        "finance": dict(finance) if finance else None,
+        "entitlements": resolve_effective_entitlements(
+            await _subscription(ctx.conn, ctx.merchant_id),
+            active_seats_count=int(seats["c"] if seats else 0),
+        ).as_dict(),
+        "permissions": sorted(ctx.permissions),
+    }
+
+
+async def _subscription(conn: AsyncConnection, merchant_id: uuid.UUID) -> dict[str, Any]:
+    row = await (
+        await conn.execute(
+            "SELECT * FROM merchant_subscriptions WHERE merchant_id = %s", (merchant_id,)
+        )
+    ).fetchone()
+    return dict(row or {})
+
+
+async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
+    merchant_payload = payload.get("merchant") or {}
+    storefront_payload = payload.get("storefront") or {}
+    finance_payload = payload.get("finance") or {}
+
+    if merchant_payload:
+        ctx.require("merchant.core.write")
+        values = {key: value for key, value in merchant_payload.items() if value is not None}
+        await _update_row(
+            ctx.conn, "merchants", key_column="id", key_value=ctx.merchant_id, values=values
+        )
+
+    if storefront_payload:
+        ctx.require("storefront.write")
+        values = {
+            key: value
+            for key, value in storefront_payload.items()
+            if value is not None and key in _STOREFRONT_FIELDS
+        }
+        await _update_row(
+            ctx.conn,
+            "merchant_storefronts",
+            key_column="merchant_id",
+            key_value=ctx.merchant_id,
+            values=values,
+        )
+
+    if finance_payload:
+        ctx.require("finance_profile.write")
+        current = await (
+            await ctx.conn.execute(
+                "SELECT * FROM merchant_finance_profiles WHERE merchant_id = %s",
+                (ctx.merchant_id,),
+            )
+        ).fetchone()
+        merged = dict(current or {})
+        merged.update(
+            {
+                key: value
+                for key, value in finance_payload.items()
+                if value is not None and key in _FINANCE_FIELDS
+            }
+        )
+        if merged.get("gst_enabled") and (
+            not merged.get("gstin") or not merged.get("legal_name") or not merged.get("state_code")
+        ):
+            raise AppError(
+                422,
+                "GST_PROFILE_INCOMPLETE",
+                "GST profile incomplete",
+                "GSTIN, legal name and state code are required when GST is enabled.",
+            )
+        values = {
+            key: value
+            for key, value in finance_payload.items()
+            if value is not None and key in _FINANCE_FIELDS
+        }
+        await _update_row(
+            ctx.conn,
+            "merchant_finance_profiles",
+            key_column="merchant_id",
+            key_value=ctx.merchant_id,
+            values=values,
+        )
+
+    return await get_settings(ctx)
+
+
+async def update_slug(ctx: WorkspaceContext, new_slug: str) -> dict[str, Any]:
+    ctx.require("merchant.slug.write")
+    if is_reserved_slug(new_slug) or not is_valid_slug(new_slug):
+        raise AppError(422, "SLUG_INVALID", "Invalid slug", "Choose another slug.")
+
+    current = await (
+        await ctx.conn.execute(
+            "SELECT slug, slug_changed_at FROM merchants WHERE id = %s FOR UPDATE",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
+    if current is None:
+        raise AppError(404, "MERCHANT_NOT_FOUND", "Shop not found", "No such workspace.")
+    if current["slug"] == new_slug:
+        return {"slug": new_slug, "changed": False}
+
+    changed_at = current["slug_changed_at"]
+    if changed_at is not None:
+        elapsed = datetime.now(UTC) - changed_at.astimezone(UTC)
+        if elapsed < timedelta(hours=24):
+            raise AppError(
+                429,
+                "SLUG_CHANGE_RATE_LIMITED",
+                "Slug change too soon",
+                "A slug can be changed once every 24 hours.",
+            )
+
+    history_count = await (
+        await ctx.conn.execute(
+            "SELECT count(*) AS c FROM merchant_slug_history WHERE merchant_id = %s",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
+    if history_count and int(history_count["c"]) >= 10:
+        raise AppError(
+            409,
+            "SLUG_HISTORY_LIMIT",
+            "Too many previous slugs",
+            "Contact support to recycle old storefront links.",
+        )
+
+    try:
+        await ctx.conn.execute(
+            "INSERT INTO merchant_slug_history (slug, merchant_id) VALUES (%s, %s)",
+            (current["slug"], ctx.merchant_id),
+        )
+        await ctx.conn.execute(
+            "UPDATE merchants SET slug = %s, slug_changed_at = now() WHERE id = %s",
+            (new_slug, ctx.merchant_id),
+        )
+    except pg_errors.UniqueViolation as exc:
+        raise AppError(409, "SLUG_TAKEN", "Slug already taken", "Choose another slug.") from exc
+    except pg_errors.RaiseException as exc:
+        raise AppError(409, "SLUG_TAKEN", "Slug already taken", "Choose another slug.") from exc
+    return {"slug": new_slug, "changed": True}
+
+
+# ---------------------------------------------------------------------------
+# Team.
+# ---------------------------------------------------------------------------
+async def list_team(ctx: WorkspaceContext) -> dict[str, Any]:
+    members = await (
+        await ctx.conn.execute(
+            """
+            SELECT mm.user_id, u.full_name, u.primary_email, mm.role, mm.is_active,
+                   mm.joined_at, mm.deactivated_at
+            FROM merchant_members mm
+            JOIN users u ON u.id = mm.user_id
+            ORDER BY mm.is_active DESC, mm.joined_at ASC
+            """
+        )
+    ).fetchall()
+    invites = await (
+        await ctx.conn.execute(
+            """
+            SELECT id, role, invitee_label, restricted_email, status, expires_at, created_at
+            FROM merchant_invites
+            WHERE status = 'pending'
+            ORDER BY created_at DESC
+            """
+        )
+    ).fetchall()
+    seats = await (
+        await ctx.conn.execute(
+            "SELECT count(*) AS c FROM merchant_members WHERE is_active = true"
+        )
+    ).fetchone()
+    return {
+        "members": [
+            {
+                "user_id": row["user_id"],
+                "full_name": row["full_name"],
+                "email": row["primary_email"],
+                "role": row["role"],
+                "is_active": row["is_active"],
+                "joined_at": row["joined_at"],
+                "deactivated_at": row["deactivated_at"],
+            }
+            for row in members
+        ],
+        "invites": [dict(row) for row in invites],
+        "active_seats": int(seats["c"] if seats else 0),
+        "max_active_seats": ctx.entitlements.max_active_seats,
+    }
+
+
+async def _lock_subscription(
+    conn: AsyncConnection, merchant_id: uuid.UUID
+) -> dict[str, Any]:
+    row = await (
+        await conn.execute(
+            "SELECT * FROM app.lock_merchant_subscription(%s)", (merchant_id,)
+        )
+    ).fetchone()
+    if row is None:
+        row = await (
+            await conn.execute(
+                "SELECT * FROM merchant_subscriptions WHERE merchant_id = %s", (merchant_id,)
+            )
+        ).fetchone()
+    return dict(row or {})
+
+
+def _invite_permission(actor_role: str, invite_role: str) -> str:
+    if invite_role in ("owner", "manager"):
+        return "team.leadership.manage"
+    return "team.staff.manage"
+
+
+async def create_invite(
+    ctx: WorkspaceContext,
+    settings: Settings,
+    *,
+    role: str,
+    invitee_label: str | None,
+    restricted_email: str | None,
+) -> dict[str, Any]:
+    ctx.require(_invite_permission(ctx.role, role))
+    if role == "owner" and not restricted_email:
+        raise AppError(
+            422,
+            "INVITE_OWNER_EMAIL_REQUIRED",
+            "Owner invite needs an email",
+            "Co-owner invites must be locked to a verified email address.",
+        )
+
+    subscription = await _lock_subscription(ctx.conn, ctx.merchant_id)
+    seats = await (
+        await ctx.conn.execute(
+            "SELECT count(*) AS c FROM merchant_members WHERE is_active = true"
+        )
+    ).fetchone()
+    active_seats = int(seats["c"] if seats else 0)
+    entitlements = resolve_effective_entitlements(
+        subscription, active_seats_count=active_seats
+    )
+    if active_seats >= entitlements.max_active_seats:
+        raise AppError(
+            402,
+            "PLAN_SEAT_LIMIT_REACHED",
+            "Seat limit reached",
+            "Upgrade the plan or free a seat before inviting.",
+            extra={"max_active_seats": entitlements.max_active_seats},
+        )
+
+    pending = await (
+        await ctx.conn.execute(
+            """
+            SELECT count(*) AS c FROM merchant_invites
+            WHERE status = 'pending' AND expires_at > now()
+            """
+        )
+    ).fetchone()
+    if pending and int(pending["c"]) >= 5:
+        raise AppError(
+            409,
+            "TOO_MANY_PENDING_INVITES",
+            "Too many pending invites",
+            "Revoke or regenerate an existing invite first.",
+        )
+
+    raw_token = new_invite_token()
+    token_hash = sha256_hex(raw_token)
+    expires_at = datetime.now(UTC) + timedelta(hours=72)
+    row = await (
+        await ctx.conn.execute(
+            """
+            INSERT INTO merchant_invites
+                (merchant_id, token_hash, role, invitee_label, restricted_email,
+                 expires_at, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id, expires_at
+            """,
+            (
+                ctx.merchant_id,
+                token_hash,
+                role,
+                invitee_label,
+                restricted_email.strip().lower() if restricted_email else None,
+                expires_at,
+                ctx.user.user_id,
+            ),
+        )
+    ).fetchone()
+    invite_url = f"{settings.invite_base_url.rstrip('/')}/{raw_token}"
+    return {
+        "invite_id": row["id"],
+        "role": role,
+        "expires_at": row["expires_at"],
+        "invite_url": invite_url,
+        "whatsapp_share_url": build_whatsapp_share_url(
+            f"Join {ctx.merchant['display_name']} on MyStore: {invite_url}"
+        ),
+        "raw_token": raw_token,
+    }
+
+
+async def preview_invite(pool: Any, raw_token: str) -> dict[str, Any]:
+    token_hash = sha256_hex(raw_token)
+    async with auth_transaction(pool) as conn:
+        row = await (
+            await conn.execute(
+                "SELECT * FROM app.resolve_invite_by_token_hash(%s)", (token_hash,)
+            )
+        ).fetchone()
+    if row is None:
+        raise AppError(
+            404,
+            "INVITE_INVALID_OR_EXPIRED",
+            "Invite unavailable",
+            "This invite is invalid or has expired.",
+        )
+    return {
+        "merchant_display_name": row["merchant_display_name"],
+        "merchant_logo_key": row["merchant_logo_key"],
+        "role": row["role"],
+        "expires_at": row["expires_at"],
+        "requires_email_match": bool(row["requires_email_match"]),
+    }
+
+
+async def accept_invite(
+    pool: Any, *, raw_token: str, user_id: uuid.UUID
+) -> dict[str, Any]:
+    token_hash = sha256_hex(raw_token)
+    async with auth_transaction(pool) as conn:
+        resolved = await (
+            await conn.execute(
+                "SELECT * FROM app.resolve_invite_by_token_hash(%s)", (token_hash,)
+            )
+        ).fetchone()
+    if resolved is None:
+        raise AppError(
+            404,
+            "INVITE_INVALID_OR_EXPIRED",
+            "Invite unavailable",
+            "This invite is invalid or has expired.",
+        )
+
+    merchant_id = resolved["merchant_id"]
+    async with tenant_transaction(pool, user_id=user_id, merchant_id=merchant_id) as conn:
+        invite = await (
+            await conn.execute(
+                "SELECT * FROM merchant_invites WHERE id = %s FOR UPDATE",
+                (resolved["invite_id"],),
+            )
+        ).fetchone()
+        if invite is None or invite["status"] != "pending" or invite["expires_at"] <= datetime.now(UTC):
+            raise AppError(
+                404,
+                "INVITE_INVALID_OR_EXPIRED",
+                "Invite unavailable",
+                "This invite is invalid or has expired.",
+            )
+
+        user = await (
+            await conn.execute(
+                "SELECT id, primary_email, email_verified_at FROM users WHERE id = %s",
+                (user_id,),
+            )
+        ).fetchone()
+        if user is None:
+            raise AppError(401, "ACCOUNT_INACTIVE", "Account inactive", "Contact support.")
+
+        if invite["restricted_email"] is not None and (
+            not user["email_verified_at"]
+            or (user["primary_email"] or "").lower() != invite["restricted_email"]
+        ):
+            raise AppError(
+                403,
+                "INVITE_EMAIL_MISMATCH",
+                "Email does not match invite",
+                "Sign in with the email this invite was locked to.",
+            )
+
+        subscription = await _lock_subscription(conn, merchant_id)
+        seats = await (
+            await conn.execute(
+                "SELECT count(*) AS c FROM merchant_members WHERE is_active = true"
+            )
+        ).fetchone()
+        active_seats = int(seats["c"] if seats else 0)
+        entitlements = resolve_effective_entitlements(
+            subscription, active_seats_count=active_seats
+        )
+
+        existing = await (
+            await conn.execute(
+                "SELECT id, is_active FROM merchant_members WHERE user_id = %s", (user_id,)
+            )
+        ).fetchone()
+        if existing and existing["is_active"]:
+            raise AppError(
+                409, "ALREADY_A_MEMBER", "Already a member", "You already work at this shop."
+            )
+
+        if active_seats >= entitlements.max_active_seats:
+            raise AppError(
+                402,
+                "PLAN_SEAT_LIMIT_REACHED",
+                "Seat limit reached",
+                "Ask the owner to upgrade before joining.",
+            )
+
+        if existing:
+            await conn.execute(
+                """
+                UPDATE merchant_members
+                   SET is_active = true, role = %s, invited_by = %s, joined_at = now(),
+                       deactivated_at = NULL, deactivated_by = NULL
+                 WHERE id = %s
+                """,
+                (invite["role"], invite["created_by"], existing["id"]),
+            )
+        else:
+            await conn.execute(
+                """
+                INSERT INTO merchant_members (merchant_id, user_id, role, invited_by)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (merchant_id, user_id, invite["role"], invite["created_by"]),
+            )
+
+        await conn.execute(
+            """
+            UPDATE merchant_invites
+               SET status = 'accepted', accepted_by = %s, accepted_at = now()
+             WHERE id = %s
+            """,
+            (user_id, invite["id"]),
+        )
+        merchant = await (
+            await conn.execute(
+                "SELECT slug, display_name FROM merchants WHERE id = %s", (merchant_id,)
+            )
+        ).fetchone()
+
+    return {
+        "merchant_id": merchant_id,
+        "slug": merchant["slug"],
+        "display_name": merchant["display_name"],
+        "role": invite["role"],
+        "message": "Invite accepted.",
+    }
+
+
+async def revoke_invite(ctx: WorkspaceContext, invite_id: uuid.UUID) -> dict[str, Any]:
+    invite = await (
+        await ctx.conn.execute(
+            "SELECT id, role, status FROM merchant_invites WHERE id = %s FOR UPDATE",
+            (invite_id,),
+        )
+    ).fetchone()
+    if invite is None:
+        raise AppError(404, "INVITE_NOT_FOUND", "Invite not found", "It may already be gone.")
+    ctx.require(_invite_permission(ctx.role, invite["role"]))
+    if invite["status"] != "pending":
+        raise AppError(409, "INVITE_NOT_PENDING", "Invite not pending", "Nothing to revoke.")
+    await ctx.conn.execute(
+        """
+        UPDATE merchant_invites
+           SET status = 'revoked', revoked_by = %s, revoked_at = now()
+         WHERE id = %s
+        """,
+        (ctx.user.user_id, invite_id),
+    )
+    return {"message": "Invite revoked."}
+
+
+async def regenerate_invite(
+    ctx: WorkspaceContext, settings: Settings, invite_id: uuid.UUID
+) -> dict[str, Any]:
+    old = await (
+        await ctx.conn.execute(
+            "SELECT * FROM merchant_invites WHERE id = %s FOR UPDATE", (invite_id,)
+        )
+    ).fetchone()
+    if old is None:
+        raise AppError(404, "INVITE_NOT_FOUND", "Invite not found", "It may already be gone.")
+    ctx.require(_invite_permission(ctx.role, old["role"]))
+    if old["status"] != "pending":
+        raise AppError(409, "INVITE_NOT_PENDING", "Invite not pending", "Cannot regenerate.")
+    await ctx.conn.execute(
+        """
+        UPDATE merchant_invites
+           SET status = 'revoked', revoked_by = %s, revoked_at = now()
+         WHERE id = %s
+        """,
+        (ctx.user.user_id, invite_id),
+    )
+    raw_token = new_invite_token()
+    token_hash = sha256_hex(raw_token)
+    expires_at = datetime.now(UTC) + timedelta(hours=72)
+    row = await (
+        await ctx.conn.execute(
+            """
+            INSERT INTO merchant_invites
+                (merchant_id, token_hash, role, invitee_label, restricted_email,
+                 expires_at, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id, expires_at
+            """,
+            (
+                ctx.merchant_id,
+                token_hash,
+                old["role"],
+                old["invitee_label"],
+                old["restricted_email"],
+                expires_at,
+                ctx.user.user_id,
+            ),
+        )
+    ).fetchone()
+    invite_url = f"{settings.invite_base_url.rstrip('/')}/{raw_token}"
+    return {
+        "invite_id": row["id"],
+        "role": old["role"],
+        "expires_at": row["expires_at"],
+        "invite_url": invite_url,
+        "whatsapp_share_url": build_whatsapp_share_url(
+            f"Join {ctx.merchant['display_name']} on MyStore: {invite_url}"
+        ),
+        "raw_token": raw_token,
+    }
+
+
+async def update_member_role(
+    ctx: WorkspaceContext, target_user_id: uuid.UUID, new_role: str
+) -> dict[str, Any]:
+    if target_user_id == ctx.user.user_id:
+        raise AppError(
+            403, "SELF_ROLE_CHANGE_FORBIDDEN", "Cannot change your own role", "Ask another owner."
+        )
+    target = await (
+        await ctx.conn.execute(
+            "SELECT id, role, is_active FROM merchant_members WHERE user_id = %s FOR UPDATE",
+            (target_user_id,),
+        )
+    ).fetchone()
+    if target is None or not target["is_active"]:
+        raise AppError(404, "MEMBER_NOT_FOUND", "Member not found", "They are not active here.")
+    if ctx.role == "manager" and (target["role"] != "staff" or new_role != "staff"):
+        raise AppError(
+            403, "HIERARCHY_VIOLATION", "Not allowed", "Managers can only manage staff."
+        )
+    ctx.require("team.leadership.manage" if new_role in ("owner", "manager") else "team.staff.manage")
+    try:
+        await ctx.conn.execute(
+            "UPDATE merchant_members SET role = %s WHERE id = %s", (new_role, target["id"])
+        )
+    except pg_errors.RaiseException as exc:
+        raise AppError(
+            409,
+            "LAST_OWNER_CANNOT_BE_REMOVED",
+            "Last owner protected",
+            "Promote another owner first.",
+        ) from exc
+    return {"user_id": target_user_id, "role": new_role}
+
+
+async def deactivate_member(
+    ctx: WorkspaceContext, target_user_id: uuid.UUID
+) -> dict[str, Any]:
+    if target_user_id == ctx.user.user_id:
+        raise AppError(
+            403, "SELF_DEACTIVATION_FORBIDDEN", "Cannot deactivate yourself", "Transfer ownership first."
+        )
+    target = await (
+        await ctx.conn.execute(
+            "SELECT id, role, is_active FROM merchant_members WHERE user_id = %s FOR UPDATE",
+            (target_user_id,),
+        )
+    ).fetchone()
+    if target is None or not target["is_active"]:
+        raise AppError(404, "MEMBER_NOT_FOUND", "Member not found", "They are not active here.")
+    if ctx.role == "manager" and target["role"] != "staff":
+        raise AppError(
+            403, "HIERARCHY_VIOLATION", "Not allowed", "Managers can only deactivate staff."
+        )
+    ctx.require(
+        "team.leadership.manage" if target["role"] in ("owner", "manager") else "team.staff.manage"
+    )
+    try:
+        await ctx.conn.execute(
+            """
+            UPDATE merchant_members
+               SET is_active = false, deactivated_at = now(), deactivated_by = %s
+             WHERE id = %s
+            """,
+            (ctx.user.user_id, target["id"]),
+        )
+    except pg_errors.RaiseException as exc:
+        raise AppError(
+            409,
+            "LAST_OWNER_CANNOT_BE_REMOVED",
+            "Last owner protected",
+            "Promote another owner first.",
+        ) from exc
+    await ctx.conn.execute(
+        "UPDATE tasks SET assigned_to_user_id = NULL WHERE assigned_to_user_id = %s AND status = 'open'",
+        (target_user_id,),
+    )
+    return {"message": "Member deactivated."}

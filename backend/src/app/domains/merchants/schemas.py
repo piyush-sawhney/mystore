@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from app.security import normalize_phone, validate_gstin, validate_state_code
+
+
+class OnboardingRequest(BaseModel):
+    display_name: str = Field(min_length=1, max_length=120)
+    whatsapp_number: str
+    slug: str | None = Field(default=None, min_length=3, max_length=50)
+    referred_by_slug: str | None = None
+
+    @field_validator("whatsapp_number")
+    @classmethod
+    def _whatsapp(cls, value: str) -> str:
+        return normalize_phone(value)
+
+
+class OnboardingResponse(BaseModel):
+    merchant_id: uuid.UUID
+    slug: str
+    display_name: str
+    role: str = "owner"
+    storefront: dict[str, Any]
+    entitlements: dict[str, Any]
+
+
+class SlugUpdateRequest(BaseModel):
+    slug: str = Field(min_length=3, max_length=50)
+
+    @field_validator("slug")
+    @classmethod
+    def _slug(cls, value: str) -> str:
+        lowered = value.strip().lower()
+        import re
+
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", lowered):
+            raise ValueError("slug must be lowercase letters, digits and single hyphens")
+        return lowered
+
+
+class StorefrontUpdate(BaseModel):
+    is_live: bool | None = None
+    accepting_orders: bool | None = None
+    contact_name: str | None = Field(default=None, max_length=120)
+    tagline: str | None = Field(default=None, max_length=160)
+    logo_key: str | None = None
+    pinned_notice: str | None = Field(default=None, max_length=160)
+    whatsapp_number: str | None = None
+    location_label: str | None = Field(default=None, max_length=120)
+    full_address: str | None = None
+    maps_url: str | None = None
+    show_full_address: bool | None = None
+    fulfillment_modes: list[Literal["at_my_place", "at_your_place", "online_remote"]] | None = None
+    service_area: str | None = Field(default=None, max_length=100)
+    order_notes: list[str] | None = None
+    links: list[dict[str, str]] | None = None
+    weekly_hours: dict[str, Any] | list[dict[str, Any]] | None = None
+    away_until: datetime | None = None
+    away_note: str | None = Field(default=None, max_length=160)
+
+    @field_validator("whatsapp_number")
+    @classmethod
+    def _whatsapp(cls, value: str | None) -> str | None:
+        return normalize_phone(value) if value else None
+
+    @field_validator("order_notes")
+    @classmethod
+    def _notes(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and len(value) > 5:
+            raise ValueError("at most 5 order notes")
+        return value
+
+    @field_validator("links")
+    @classmethod
+    def _links(cls, value: list[dict[str, str]] | None) -> list[dict[str, str]] | None:
+        if value is not None and len(value) > 5:
+            raise ValueError("at most 5 links")
+        return value
+
+
+class FinanceUpdate(BaseModel):
+    upi_id: str | None = Field(default=None, max_length=120)
+    upi_payee_name: str | None = Field(default=None, max_length=160)
+    legal_name: str | None = Field(default=None, max_length=160)
+    billing_address: str | None = None
+    gst_enabled: bool | None = None
+    gstin: str | None = None
+    state_code: str | None = None
+    invoice_prefix: str | None = Field(default=None, max_length=16)
+
+    @field_validator("gstin")
+    @classmethod
+    def _gstin(cls, value: str | None) -> str | None:
+        return validate_gstin(value) if value else None
+
+    @field_validator("state_code")
+    @classmethod
+    def _state(cls, value: str | None) -> str | None:
+        return validate_state_code(value) if value else None
+
+
+class MerchantUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    timezone: str | None = Field(default=None, max_length=64)
+    feature_flags: dict[str, Any] | None = None
+    settings: dict[str, Any] | None = None
+
+
+class SettingsUpdate(BaseModel):
+    merchant: MerchantUpdate | None = None
+    storefront: StorefrontUpdate | None = None
+    finance: FinanceUpdate | None = None
+
+
+class InviteCreate(BaseModel):
+    role: Literal["owner", "manager", "staff"]
+    invitee_label: str | None = Field(default=None, max_length=80)
+    restricted_email: EmailStr | None = None
+
+
+class InviteCreated(BaseModel):
+    invite_id: uuid.UUID
+    role: str
+    expires_at: datetime
+    invite_url: str
+    whatsapp_share_url: str
+    raw_token: str
+
+
+class MemberOut(BaseModel):
+    user_id: uuid.UUID
+    full_name: str
+    email: str | None
+    role: str
+    is_active: bool
+    joined_at: datetime
+    deactivated_at: datetime | None
+
+
+class InviteOut(BaseModel):
+    id: uuid.UUID
+    role: str
+    invitee_label: str | None
+    restricted_email: str | None
+    status: str
+    expires_at: datetime
+    created_at: datetime
+
+
+class TeamResponse(BaseModel):
+    members: list[MemberOut]
+    invites: list[InviteOut]
+    active_seats: int
+    max_active_seats: int
+
+
+class MemberRoleUpdate(BaseModel):
+    role: Literal["owner", "manager", "staff"]
+
+
+class InvitePreview(BaseModel):
+    merchant_display_name: str
+    merchant_logo_key: str | None
+    role: str
+    expires_at: datetime | None
+    requires_email_match: bool
+
+
+class InviteAcceptResponse(BaseModel):
+    merchant_id: uuid.UUID
+    slug: str
+    display_name: str
+    role: str
+    message: str
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class SettingsResponse(BaseModel):
+    merchant: dict[str, Any]
+    storefront: dict[str, Any] | None
+    finance: dict[str, Any] | None
+    entitlements: dict[str, Any]
+    permissions: list[str]

@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "postgresql-best-practices": {
+      "commit": "eb191ef09bc0a71c64a3916e5ac9f094021e1c7e",
+      "computedHash": "4b4a87152b2ab4cc4d9f7725f14c1d745646d14431971316e9858cfea4c4eb62",
+      "skillPath": "plugin/skills/postgresql-best-practices/SKILL.md",
+      "source": "microsoft/postgres-skills",
+      "sourceType": "github"
+    },
+    "python-v3.14": {
+      "commit": "a6b3c3005cedf056a48b084671c6282426d6e9fc",
+      "computedHash": "90b01b408d278453542234260ded298fdf67a3f74fd2fa217029aa0454308194",
+      "skillPath": "skills/backend/python-v3.14/SKILL.md",
+      "source": "diegosouzapw/awesome-omni-skill",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
