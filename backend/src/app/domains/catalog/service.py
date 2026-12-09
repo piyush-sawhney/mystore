@@ -159,7 +159,8 @@ async def _unique_item_slug(
         candidate = base if attempt == 0 else f"{base[:50]}-{attempt + 1}"
         row = await (
             await conn.execute(
-                "SELECT 1 FROM catalog_items WHERE slug = %s", (candidate,)
+                "SELECT 1 FROM catalog_items WHERE merchant_id = %s AND slug = %s",
+                (merchant_id, candidate),
             )
         ).fetchone()
         if row is None:
@@ -512,8 +513,16 @@ async def update_item(
     if payload.get("cost_price_paise") is not None:
         ctx.require("catalog.cost_price.write")
     existing = await _item_row(ctx.conn, item_id, for_update=True)
+    variants = payload.pop("variants", None)
+    media = payload.pop("media", None)
+    modifier_group_ids = payload.pop("modifier_group_ids", None)
     merged = {**existing, **{key: value for key, value in payload.items() if value is not None}}
     _validate_item_payload(merged)
+    if variants is not None:
+        _validate_variants(merged.get("variant_options") or [], variants)
+        for variant in variants:
+            if variant.get("cost_price_paise") is not None:
+                ctx.require("catalog.cost_price.write")
     values = {key: value for key, value in payload.items() if key in _ITEM_COLUMNS and value is not None}
     if "category_id" in payload:
         values["category_id"] = payload["category_id"]
@@ -524,7 +533,70 @@ async def update_item(
             )
         except pg_errors.CheckViolation as exc:
             raise AppError(422, "ITEM_CONSTRAINT_VIOLATION", "Invalid item", str(exc.diag.message_primary)) from exc
+    if variants is not None:
+        await replace_variants(ctx, settings, item_id, variants)
+    if media is not None:
+        await _replace_media(ctx, item_id, media)
+    if modifier_group_ids is not None:
+        await _replace_modifier_groups(ctx, item_id, modifier_group_ids)
     return await item_detail(ctx, item_id, settings)
+
+
+def _check_image_cap(ctx: WorkspaceContext, count: int) -> None:
+    cap = ctx.entitlements.limits.get("max_images_per_item")
+    if cap is not None and count > int(cap):
+        raise AppError(
+            402,
+            "PLAN_LIMIT_REACHED",
+            "Image limit reached",
+            "This plan supports fewer images per item.",
+            extra={"limit": "max_images_per_item"},
+        )
+
+
+async def _replace_media(
+    ctx: WorkspaceContext, item_id: uuid.UUID, media: list[dict[str, Any]]
+) -> None:
+    await _item_row(ctx.conn, item_id, for_update=True)
+    if ctx.entitlements.is_free_basic and media:
+        require_feature(ctx.entitlements, "new_media")
+    _check_image_cap(ctx, len(media))
+    # Variant media references are ON DELETE SET NULL (media_id), so variants
+    # fall back to the item's primary photo instead of breaking.
+    await ctx.conn.execute("DELETE FROM catalog_item_media WHERE item_id = %s", (item_id,))
+    for index, media_item in enumerate(media):
+        await ctx.conn.execute(
+            """
+            INSERT INTO catalog_item_media (merchant_id, item_id, media_key, alt_text, sort_order)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                ctx.merchant_id,
+                item_id,
+                media_item["media_key"],
+                media_item.get("alt_text"),
+                media_item.get("sort_order", index),
+            ),
+        )
+
+
+async def _replace_modifier_groups(
+    ctx: WorkspaceContext, item_id: uuid.UUID, group_ids: list[uuid.UUID]
+) -> None:
+    await _item_row(ctx.conn, item_id, for_update=True)
+    if ctx.entitlements.is_free_basic and group_ids:
+        require_feature(ctx.entitlements, "new_catalog_structure")
+    await ctx.conn.execute(
+        "DELETE FROM catalog_item_modifier_groups WHERE item_id = %s", (item_id,)
+    )
+    for index, group_id in enumerate(group_ids):
+        await ctx.conn.execute(
+            """
+            INSERT INTO catalog_item_modifier_groups (merchant_id, item_id, group_id, sort_order)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (ctx.merchant_id, item_id, group_id, index),
+        )
 
 
 async def archive_item(ctx: WorkspaceContext, item_id: uuid.UUID) -> dict[str, Any]:

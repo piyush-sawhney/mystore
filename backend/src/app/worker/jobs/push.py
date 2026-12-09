@@ -11,6 +11,7 @@ from typing import Any
 from psycopg import AsyncConnection
 
 from app.config import Settings
+from app.db.context import worker_transaction
 
 logger = logging.getLogger("app.worker.push")
 
@@ -35,6 +36,35 @@ def _send_one(
         vapid_claims={"sub": settings.vapid_subject},
         timeout=10,
     )
+
+
+async def notify_merchant_members(
+    settings: Settings,
+    pool: Any,
+    *,
+    merchant_id: uuid.UUID,
+    category: str,
+    payload: dict[str, Any],
+    user_ids: list[uuid.UUID] | None = None,
+) -> int:
+    """Best-effort event push (new order, payment claim, staff joined...).
+
+    Runs in its own short worker transaction, so it is safe to call after a
+    request transaction has committed. Never raises into the caller.
+    """
+    try:
+        async with worker_transaction(pool) as conn:
+            return await dispatch_push(
+                conn,
+                settings,
+                merchant_id=merchant_id,
+                user_ids=user_ids,
+                category=category,
+                payload=payload,
+            )
+    except Exception as exc:  # noqa: BLE001 - notifications must never break a request
+        logger.info("push.notify_failed", extra={"error": type(exc).__name__})
+        return 0
 
 
 async def dispatch_push(
@@ -90,15 +120,30 @@ async def dispatch_push(
                 settings=settings,
             )
         except Exception as exc:  # noqa: BLE001 - endpoint-specific failure
-            logger.info("push.failed", extra={"subscription_id": str(row["id"]), "error": type(exc).__name__})
+            # 404/410 means the browser subscription is gone for good: prune it
+            # immediately. Transient failures deactivate after 5 attempts.
+            response = getattr(exc, "response", None)
+            status_code = getattr(response, "status_code", None)
+            expired = status_code in (404, 410)
+            logger.info(
+                "push.failed",
+                extra={
+                    "subscription_id": str(row["id"]),
+                    "error": type(exc).__name__,
+                    "status_code": status_code,
+                },
+            )
             await conn.execute(
                 """
                 UPDATE push_subscriptions
                    SET failure_count = failure_count + 1,
-                       is_active = CASE WHEN failure_count + 1 >= 5 THEN false ELSE is_active END
+                       is_active = CASE
+                           WHEN %s THEN false
+                           WHEN failure_count + 1 >= 5 THEN false
+                           ELSE is_active END
                  WHERE id = %s
                 """,
-                (row["id"],),
+                (expired, row["id"]),
             )
         else:
             delivered += 1

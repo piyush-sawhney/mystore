@@ -9,7 +9,8 @@ from psycopg import errors as pg_errors
 from psycopg.types.json import Jsonb
 
 from app.config import Settings
-from app.db.context import auth_transaction, tenant_transaction
+from app.config import get_settings as get_app_settings
+from app.db.context import auth_transaction, tenant_transaction, worker_transaction
 from app.deps import WorkspaceContext
 from app.domains.billing.entitlements import resolve_effective_entitlements
 from app.errors import AppError
@@ -22,6 +23,7 @@ from app.security import (
     sha256_hex,
     slug_candidate,
 )
+from app.worker.jobs.push import dispatch_push
 
 _JSON_COLUMNS = frozenset({"feature_flags", "settings", "order_notes", "links", "weekly_hours"})
 _STOREFRONT_FIELDS = frozenset(
@@ -219,7 +221,8 @@ async def get_settings(ctx: WorkspaceContext) -> dict[str, Any]:
         ).fetchone()
     seats = await (
         await ctx.conn.execute(
-            "SELECT count(*) AS c FROM merchant_members WHERE is_active = true"
+            "SELECT count(*) AS c FROM merchant_members WHERE merchant_id = %s AND is_active = true",
+            (ctx.merchant_id,),
         )
     ).fetchone()
     return {
@@ -379,8 +382,10 @@ async def list_team(ctx: WorkspaceContext) -> dict[str, Any]:
                    mm.joined_at, mm.deactivated_at
             FROM merchant_members mm
             JOIN users u ON u.id = mm.user_id
+            WHERE mm.merchant_id = %s
             ORDER BY mm.is_active DESC, mm.joined_at ASC
-            """
+            """,
+            (ctx.merchant_id,),
         )
     ).fetchall()
     invites = await (
@@ -395,7 +400,8 @@ async def list_team(ctx: WorkspaceContext) -> dict[str, Any]:
     ).fetchall()
     seats = await (
         await ctx.conn.execute(
-            "SELECT count(*) AS c FROM merchant_members WHERE is_active = true"
+            "SELECT count(*) AS c FROM merchant_members WHERE merchant_id = %s AND is_active = true",
+            (ctx.merchant_id,),
         )
     ).fetchone()
     return {
@@ -460,7 +466,8 @@ async def create_invite(
     subscription = await _lock_subscription(ctx.conn, ctx.merchant_id)
     seats = await (
         await ctx.conn.execute(
-            "SELECT count(*) AS c FROM merchant_members WHERE is_active = true"
+            "SELECT count(*) AS c FROM merchant_members WHERE merchant_id = %s AND is_active = true",
+            (ctx.merchant_id,),
         )
     ).fetchone()
     active_seats = int(seats["c"] if seats else 0)
@@ -609,7 +616,8 @@ async def accept_invite(
         subscription = await _lock_subscription(conn, merchant_id)
         seats = await (
             await conn.execute(
-                "SELECT count(*) AS c FROM merchant_members WHERE is_active = true"
+                "SELECT count(*) AS c FROM merchant_members WHERE merchant_id = %s AND is_active = true",
+                (merchant_id,),
             )
         ).fetchone()
         active_seats = int(seats["c"] if seats else 0)
@@ -619,7 +627,8 @@ async def accept_invite(
 
         existing = await (
             await conn.execute(
-                "SELECT id, is_active FROM merchant_members WHERE user_id = %s", (user_id,)
+                "SELECT id, is_active FROM merchant_members WHERE merchant_id = %s AND user_id = %s",
+                (merchant_id, user_id),
             )
         ).fetchone()
         if existing and existing["is_active"]:
@@ -641,9 +650,9 @@ async def accept_invite(
                 UPDATE merchant_members
                    SET is_active = true, role = %s, invited_by = %s, joined_at = now(),
                        deactivated_at = NULL, deactivated_by = NULL
-                 WHERE id = %s
+                 WHERE merchant_id = %s AND id = %s
                 """,
-                (invite["role"], invite["created_by"], existing["id"]),
+                (invite["role"], invite["created_by"], merchant_id, existing["id"]),
             )
         else:
             await conn.execute(
@@ -668,6 +677,7 @@ async def accept_invite(
             )
         ).fetchone()
 
+    await _notify_staff_joined(pool, merchant_id, merchant["display_name"])
     return {
         "merchant_id": merchant_id,
         "slug": merchant["slug"],
@@ -675,6 +685,36 @@ async def accept_invite(
         "role": invite["role"],
         "message": "Invite accepted.",
     }
+
+
+async def _notify_staff_joined(pool: Any, merchant_id: uuid.UUID, display_name: str) -> None:
+    """Forwarded-link safeguard: ping every active owner after an invite is used.
+
+    Runs after the acceptance transaction commits so a dead push endpoint can
+    never roll back the membership change.
+    """
+    settings = get_app_settings()
+    async with worker_transaction(pool) as conn:
+        owners = await (
+            await conn.execute(
+                "SELECT user_id FROM merchant_members "
+                "WHERE merchant_id = %s AND is_active = true AND role = 'owner'",
+                (merchant_id,),
+            )
+        ).fetchall()
+        await dispatch_push(
+            conn,
+            settings,
+            merchant_id=merchant_id,
+            user_ids=[row["user_id"] for row in owners],
+            category="staff_joined",
+            payload={
+                "title": "New team member joined",
+                "body": f"Someone joined {display_name}. If you did not share this invite, revoke access now.",
+                "url": "/app/team",
+                "tag": "staff-joined",
+            },
+        )
 
 
 async def revoke_invite(ctx: WorkspaceContext, invite_id: uuid.UUID) -> dict[str, Any]:
@@ -766,8 +806,9 @@ async def update_member_role(
         )
     target = await (
         await ctx.conn.execute(
-            "SELECT id, role, is_active FROM merchant_members WHERE user_id = %s FOR UPDATE",
-            (target_user_id,),
+            "SELECT id, role, is_active FROM merchant_members "
+            "WHERE merchant_id = %s AND user_id = %s FOR UPDATE",
+            (ctx.merchant_id, target_user_id),
         )
     ).fetchone()
     if target is None or not target["is_active"]:
@@ -779,7 +820,9 @@ async def update_member_role(
     ctx.require("team.leadership.manage" if new_role in ("owner", "manager") else "team.staff.manage")
     try:
         await ctx.conn.execute(
-            "UPDATE merchant_members SET role = %s WHERE id = %s", (new_role, target["id"])
+            "UPDATE merchant_members SET role = %s "
+            "WHERE merchant_id = %s AND id = %s RETURNING old.role, new.role",
+            (new_role, ctx.merchant_id, target["id"]),
         )
     except pg_errors.RaiseException as exc:
         raise AppError(
@@ -800,8 +843,9 @@ async def deactivate_member(
         )
     target = await (
         await ctx.conn.execute(
-            "SELECT id, role, is_active FROM merchant_members WHERE user_id = %s FOR UPDATE",
-            (target_user_id,),
+            "SELECT id, role, is_active FROM merchant_members "
+            "WHERE merchant_id = %s AND user_id = %s FOR UPDATE",
+            (ctx.merchant_id, target_user_id),
         )
     ).fetchone()
     if target is None or not target["is_active"]:
@@ -818,9 +862,10 @@ async def deactivate_member(
             """
             UPDATE merchant_members
                SET is_active = false, deactivated_at = now(), deactivated_by = %s
-             WHERE id = %s
+             WHERE merchant_id = %s AND id = %s
+            RETURNING old.is_active, new.is_active
             """,
-            (ctx.user.user_id, target["id"]),
+            (ctx.user.user_id, ctx.merchant_id, target["id"]),
         )
     except pg_errors.RaiseException as exc:
         raise AppError(
@@ -830,7 +875,8 @@ async def deactivate_member(
             "Promote another owner first.",
         ) from exc
     await ctx.conn.execute(
-        "UPDATE tasks SET assigned_to_user_id = NULL WHERE assigned_to_user_id = %s AND status = 'open'",
-        (target_user_id,),
+        "UPDATE tasks SET assigned_to_user_id = NULL "
+        "WHERE merchant_id = %s AND assigned_to_user_id = %s AND status = 'open'",
+        (ctx.merchant_id, target_user_id),
     )
     return {"message": "Member deactivated."}

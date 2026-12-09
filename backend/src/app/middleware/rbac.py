@@ -4,7 +4,7 @@ from typing import Any, Final, Literal
 
 Role = Literal["owner", "manager", "staff"]
 
-# Canonical 5-domain permission registry (40 keys across the spec tables).
+# Canonical 5-domain permission registry (41 keys across the spec tables: 9+7+7+10+8).
 PERMISSIONS: Final[tuple[str, ...]] = (
     # Domain 1 - merchant, storefront, finance & team.
     "workspace.access",

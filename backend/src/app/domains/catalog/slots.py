@@ -105,10 +105,17 @@ def parse_weekly_hours(raw: Any) -> dict[int, list[TimeWindow]]:
                 if window:
                     windows.append(window)
         elif isinstance(value, list) and value and isinstance(value[0], (dict, list, str)):
-            for item in value:
-                window = _parse_window(item)
-                if window:
-                    windows.append(window)
+            # A bare ``["10:00", "11:00"]`` is a single time window, while a
+            # list of dicts/tuples/strings such as ``["09:00-10:00", ...]`` is
+            # a collection of windows.
+            pair = _parse_window(value)
+            if pair is not None:
+                windows.append(pair)
+            else:
+                for item in value:
+                    window = _parse_window(item)
+                    if window:
+                        windows.append(window)
         else:
             window = _parse_window(value)
             if window:

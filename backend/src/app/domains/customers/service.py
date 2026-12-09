@@ -398,7 +398,12 @@ async def void_ledger_entry(
     customer_id: uuid.UUID,
     entry_id: uuid.UUID,
     payload: dict[str, Any],
+    *,
+    from_order_workflow: bool = False,
 ) -> dict[str, Any]:
+    # `from_order_workflow` is an internal, server-side capability only. It is
+    # never accepted from an HTTP payload: a client could otherwise void an
+    # order-linked charge and desync `orders.billed_to_khata_paise`.
     ctx.require("khata.entry.void")
     customer = await _customer_row(ctx.conn, customer_id, for_update=True)
     await _assert_not_merged(customer)
@@ -419,17 +424,38 @@ async def void_ledger_entry(
             "Entry cannot be voided",
             "System reversal and merge entries are not manually voidable.",
         )
-    if entry["reference_order_id"] is not None and not payload.get("from_order_workflow"):
+    if entry["reference_order_id"] is not None and not from_order_workflow:
         raise AppError(
             409,
             "ORDER_LINKED_ENTRY",
             "Entry is linked to an order",
             "Adjust order-linked entries through the order workflow.",
         )
+    return await revert_ledger_entry_tx(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        customer_id=customer_id,
+        entry=entry,
+        actor_user_id=ctx.user.user_id,
+        note=payload.get("note"),
+    )
+
+
+async def revert_ledger_entry_tx(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    customer_id: uuid.UUID,
+    entry: dict[str, Any],
+    actor_user_id: uuid.UUID | None,
+    note: str | None,
+) -> dict[str, Any]:
+    """Atomic mirror reversal; assumes the caller locked the customer row."""
+    customer = await _customer_row(conn, customer_id, for_update=True)
     reversal_amount = -int(entry["signed_amount_paise"])
     new_balance = int(customer["balance_paise"]) + reversal_amount
     reversal = await (
-        await ctx.conn.execute(
+        await conn.execute(
             """
             INSERT INTO customer_ledger_entries
                 (merchant_id, customer_id, entry_type, signed_amount_paise,
@@ -438,26 +464,26 @@ async def void_ledger_entry(
             RETURNING id
             """,
             (
-                ctx.merchant_id,
+                merchant_id,
                 customer_id,
                 reversal_amount,
                 new_balance,
-                entry_id,
-                payload.get("note"),
-                ctx.user.user_id,
+                entry["id"],
+                note,
+                actor_user_id,
             ),
         )
     ).fetchone()
-    await ctx.conn.execute(
+    await conn.execute(
         "UPDATE customer_ledger_entries SET voided_by_entry_id = %s WHERE id = %s",
-        (reversal["id"], entry_id),
+        (reversal["id"], entry["id"]),
     )
-    await ctx.conn.execute(
+    await conn.execute(
         "UPDATE customers SET balance_paise = %s, last_activity_at = now() WHERE id = %s",
         (new_balance, customer_id),
     )
     return {
-        "voided_entry_id": entry_id,
+        "voided_entry_id": entry["id"],
         "reversal_entry_id": reversal["id"],
         "balance_after_paise": new_balance,
     }

@@ -4,7 +4,7 @@ import csv
 import io
 import uuid
 import zipfile
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from psycopg import AsyncConnection
@@ -239,7 +239,7 @@ async def build_export(ctx: WorkspaceContext) -> tuple[bytes, str]:
             (
                 "MyStore data export\n"
                 f"Merchant: {ctx.merchant['display_name']} ({ctx.merchant['slug']})\n"
-                f"Generated: {datetime.utcnow().isoformat()}Z\n\n"
+                f"Generated: {datetime.now(UTC).isoformat().replace('+00:00', 'Z')}\n\n"
                 "Files are UTF-8 CSV. All money values are integer paise.\n"
                 "Dates ending in Z are UTC; timestamps without Z match the shop timezone.\n"
                 "This export is free on every plan.\n"

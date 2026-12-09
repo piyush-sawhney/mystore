@@ -3,8 +3,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -16,8 +17,10 @@ from app.db.context import worker_transaction
 from app.domains.billing.service import split_gst
 from app.errors import AppError
 from app.security import new_uuid7
+from app.worker.jobs.push import dispatch_push
 
 router = APIRouter(prefix="/webhooks", tags=["billing-webhook"])
+logger = logging.getLogger("app.billing.webhook")
 
 
 def _verify_signature(settings: Settings, raw: bytes, signature: str | None) -> None:
@@ -32,10 +35,49 @@ def _verify_signature(settings: Settings, raw: bytes, signature: str | None) -> 
             )
         return
     if not signature:
-        raise AppError(400, "WEBHOOK_SIGNATURE_MISSING", "Invalid webhook", "Signature missing.")
+        raise AppError(401, "WEBHOOK_SIGNATURE_MISSING", "Invalid webhook", "Signature missing.")
     expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, signature):
-        raise AppError(400, "WEBHOOK_SIGNATURE_INVALID", "Invalid webhook", "Signature mismatch.")
+        raise AppError(401, "WEBHOOK_SIGNATURE_INVALID", "Invalid webhook", "Signature mismatch.")
+
+
+async def _resolve_merchant_id(
+    conn: AsyncConnection, payload: dict[str, Any], notes: dict[str, Any]
+) -> uuid.UUID | None:
+    """Find the tenant before taking any locks (canonical hierarchy: merchants first)."""
+    if notes.get("merchant_id"):
+        try:
+            return uuid.UUID(str(notes["merchant_id"]))
+        except ValueError:
+            return None
+    payment = _entity(payload, "payment")
+    order = _entity(payload, "order")
+    candidates = (
+        ("razorpay_order_id", payment.get("order_id") or order.get("id")),
+        ("razorpay_payment_id", payment.get("id")),
+        ("razorpay_subscription_id", _entity(payload, "subscription").get("id")),
+    )
+    for column, value in candidates:
+        if not value:
+            continue
+        row = await (
+            await conn.execute(
+                f"SELECT merchant_id FROM billing_payments WHERE {column} = %s LIMIT 1",
+                (value,),
+            )
+        ).fetchone()
+        if row is not None:
+            return row["merchant_id"]
+        row = await (
+            await conn.execute(
+                "SELECT merchant_id FROM merchant_subscriptions "
+                "WHERE razorpay_subscription_id = %s LIMIT 1",
+                (value,),
+            )
+        ).fetchone()
+        if row is not None:
+            return row["merchant_id"]
+    return None
 
 
 def _entity(payload: dict[str, Any], key: str) -> dict[str, Any]:
@@ -92,6 +134,22 @@ async def _settle_payment(
 ) -> None:
     if billing["status"] == "captured":
         return
+    # Reject tampered/replayed-for-a-different-order payloads before mutating
+    # any money or entitlement state.
+    paid_amount = payment_entity.get("amount")
+    try:
+        paid_paise = int(paid_amount)
+    except (TypeError, ValueError) as exc:
+        raise AppError(
+            422, "WEBHOOK_AMOUNT_MISMATCH", "Payment amount invalid", "The amount is missing."
+        ) from exc
+    if paid_paise != int(billing["gross_amount_paise"]):
+        raise AppError(
+            422,
+            "WEBHOOK_AMOUNT_MISMATCH",
+            "Payment amount mismatch",
+            "The settled amount does not match the checkout order.",
+        )
     plan = await (
         await conn.execute(
             "SELECT period_days FROM billing_plans WHERE plan_code = %s AND billing_interval = %s",
@@ -130,6 +188,7 @@ async def _settle_payment(
         return
 
     period_start = now
+    grace_until = period_start + timedelta(days=period_days + 7)
     if billing["payment_purpose"] == "plan_renewal":
         row = await (
             await conn.execute(
@@ -151,17 +210,20 @@ async def _settle_payment(
         """,
         (payment_id, method, invoice_number, period_start, period_start, period_days, billing["id"]),
     )
-    await conn.execute(
+    transition = await conn.execute(
         """
         UPDATE merchant_subscriptions
            SET plan_code = %s, billing_interval = %s, status = 'active',
                plan_price_paise = %s,
                current_period_start = %s,
                current_period_end = %s + make_interval(days => %s),
-               grace_until = NULL,
+               grace_until = %s,
                extra_staff_seats = GREATEST(extra_staff_seats, %s),
                scheduled_extra_staff_seats = NULL
          WHERE merchant_id = %s
+         RETURNING old.status AS prev_status, new.status AS next_status,
+                   old.current_period_end AS prev_period_end,
+                   new.current_period_end AS next_period_end
         """,
         (
             billing["target_plan_code"],
@@ -170,10 +232,22 @@ async def _settle_payment(
             period_start,
             period_start,
             period_days,
+            grace_until,
             int(billing["total_extra_seats_snapshot"]),
             billing["merchant_id"],
         ),
-    )
+    ).fetchone()
+    if transition is not None:
+        logger.info(
+            "billing.subscription_settled",
+            extra={
+                "merchant_id": str(billing["merchant_id"]),
+                "prev_status": transition["prev_status"],
+                "next_status": transition["next_status"],
+                "prev_period_end": str(transition["prev_period_end"]),
+                "next_period_end": str(transition["next_period_end"]),
+            },
+        )
 
 
 async def _autopay_charge(
@@ -268,11 +342,18 @@ async def _autopay_charge(
         UPDATE merchant_subscriptions
            SET status = 'active', current_period_start = %s,
                current_period_end = %s + make_interval(days => %s),
-               grace_until = NULL
+               grace_until = %s
          WHERE merchant_id = %s
+         RETURNING old.status AS prev_status, new.status AS next_status
         """,
-        (now, now, period_days, subscription["merchant_id"]),
-    )
+        (
+            now,
+            now,
+            period_days,
+            now + timedelta(days=period_days + 7),
+            subscription["merchant_id"],
+        ),
+    ).fetchone()
     return billing_id
 
 
@@ -346,6 +427,33 @@ async def _process(conn: AsyncConnection, payload: dict[str, Any], settings: Set
     return "ignored"
 
 
+async def _notify_payment_owners(
+    settings: Settings, pool: Any, merchant_id: uuid.UUID, event: str
+) -> None:
+    """Free VAPID confirmation after the settlement transaction commits."""
+    async with worker_transaction(pool) as conn:
+        owners = await (
+            await conn.execute(
+                "SELECT user_id FROM merchant_members "
+                "WHERE merchant_id = %s AND is_active = true AND role = 'owner'",
+                (merchant_id,),
+            )
+        ).fetchall()
+        await dispatch_push(
+            conn,
+            settings,
+            merchant_id=merchant_id,
+            user_ids=[row["user_id"] for row in owners],
+            category="recurring_due",
+            payload={
+                "title": "Payment received",
+                "body": "Your plan payment was received. Thank you!",
+                "url": "/app/billing",
+                "tag": f"billing-{event}",
+            },
+        )
+
+
 @router.post("/razorpay")
 async def razorpay_webhook(request: Request) -> dict[str, Any]:
     settings: Settings = request.app.state.settings
@@ -358,21 +466,22 @@ async def razorpay_webhook(request: Request) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise AppError(400, "WEBHOOK_INVALID", "Invalid webhook", "Unexpected payload shape.")
 
-    event_id = (
-        request.headers.get("x-razorpay-event-id")
-        or payload.get("event_id")
-        or hashlib.sha256(raw).hexdigest()
-    )
+    event_id = request.headers.get("x-razorpay-event-id")
+    if not event_id:
+        raise AppError(
+            400,
+            "WEBHOOK_EVENT_ID_MISSING",
+            "Invalid webhook",
+            "The x-razorpay-event-id header is required.",
+        )
     event_type = str(payload.get("event") or "unknown")[:80]
     notes = _notes(payload)
-    merchant_id: uuid.UUID | None = None
-    if notes.get("merchant_id"):
-        try:
-            merchant_id = uuid.UUID(str(notes["merchant_id"]))
-        except ValueError:
-            merchant_id = None
 
     async with worker_transaction(request.app.state.pools.worker) as conn:
+        merchant_id = await _resolve_merchant_id(conn, payload, notes)
+        if merchant_id is not None:
+            # Canonical lock hierarchy: merchants are always locked first.
+            await conn.execute("SELECT id FROM merchants WHERE id = %s FOR UPDATE", (merchant_id,))
         inserted = await (
             await conn.execute(
                 """
@@ -425,4 +534,9 @@ async def razorpay_webhook(request: Request) -> dict[str, Any]:
                     "UPDATE billing_webhook_events SET merchant_id = %s WHERE id = %s",
                     (billing["merchant_id"], event_row_id),
                 )
+    if status == "processed" and merchant_id is not None:
+        # Post-commit: notifications must never roll back a settled payment.
+        await _notify_payment_owners(
+            settings, request.app.state.pools.worker, merchant_id, event_type
+        )
     return {"status": status}

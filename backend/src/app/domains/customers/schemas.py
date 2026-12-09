@@ -181,7 +181,6 @@ class LedgerStatementResponse(BaseModel):
 
 class VoidRequest(BaseModel):
     note: str | None = Field(default=None, max_length=240)
-    from_order_workflow: bool = False
 
 
 class MergeRequest(BaseModel):

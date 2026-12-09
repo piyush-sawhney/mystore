@@ -81,6 +81,14 @@ class OrderCreate(BaseModel):
     internal_note: str | None = None
     confirmed: bool = True
 
+    @field_validator("discount_value")
+    @classmethod
+    def _percent_cap(cls, value: int, info: Any) -> int:
+        # `percent` discounts are basis points (0..10000); `flat` is paise.
+        if info.data.get("discount_type") == "percent" and value > 10000:
+            raise ValueError("percent discount_value is in basis points (max 10000)")
+        return value
+
     @field_validator("buyer_gstin")
     @classmethod
     def _gstin(cls, value: str | None) -> str | None:
@@ -111,6 +119,17 @@ class OrderUpdate(BaseModel):
     lines: list[LineInput] | None = Field(default=None, max_length=100)
     customer_note: str | None = Field(default=None, max_length=500)
     internal_note: str | None = None
+
+    @field_validator("discount_value")
+    @classmethod
+    def _percent_cap(cls, value: int | None, info: Any) -> int | None:
+        if (
+            value is not None
+            and info.data.get("discount_type") == "percent"
+            and value > 10000
+        ):
+            raise ValueError("percent discount_value is in basis points (max 10000)")
+        return value
 
 
 class PaymentCreate(BaseModel):

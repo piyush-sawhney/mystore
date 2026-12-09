@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, status
+from fastapi.responses import RedirectResponse
 
 from app.deps import WorkspaceDep
 from app.domains.catalog import service
@@ -243,10 +244,17 @@ async def _resolve(request: Request, slug: str, *, require_live: bool = True) ->
 
 
 @public_router.get("")
-async def bootstrap(request: Request, slug: str) -> dict:
-    merchant_id = await _resolve(request, slug)
+async def bootstrap(request: Request, slug: str) -> Any:
+    resolved = await resolve_slug(request.app.state.pools.runtime, slug)
+    if resolved["is_redirect"]:
+        # Historical slug: permanent redirect so old QR codes keep working.
+        return RedirectResponse(
+            url=f"/api/v1/public/s/{resolved['current_slug']}", status_code=301
+        )
     return await service.public_catalog(
-        request.app.state.pools.runtime, merchant_id, request.app.state.settings
+        request.app.state.pools.runtime,
+        resolved["merchant_id"],
+        request.app.state.settings,
     )
 
 

@@ -1,4 +1,4 @@
-"""Canonical 40-key RBAC matrix and DTO firewalls."""
+"""Canonical 5-domain RBAC matrix (41 keys across 5 tables) and DTO firewalls."""
 
 from __future__ import annotations
 
@@ -33,9 +33,11 @@ MANAGER_DENIED = {
 }
 
 
-def test_registry_has_exactly_40_unique_keys() -> None:
-    assert len(PERMISSIONS) == 40  # noqa: PLR2004
-    assert len(set(PERMISSIONS)) == 40  # noqa: PLR2004
+def test_registry_has_exactly_41_unique_keys() -> None:
+    # Prompt 6/8's five permission tables list 9 + 7 + 7 + 10 + 8 = 41 keys.
+    # (The "32 canonical keys" phrase in their deliverables section is stale.)
+    assert len(PERMISSIONS) == 41  # noqa: PLR2004
+    assert len(set(PERMISSIONS)) == 41  # noqa: PLR2004
 
 
 def test_every_permission_belongs_to_owner() -> None:
@@ -44,7 +46,7 @@ def test_every_permission_belongs_to_owner() -> None:
 
 def test_manager_is_owner_minus_the_owner_only_keys() -> None:
     assert MANAGER == ALL - MANAGER_DENIED
-    assert len(MANAGER) == 33  # noqa: PLR2004
+    assert len(MANAGER) == 34  # noqa: PLR2004
     for permission in MANAGER_DENIED:
         assert not has_permission("manager", permission)
 

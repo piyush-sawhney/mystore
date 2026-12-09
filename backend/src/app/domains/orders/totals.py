@@ -147,9 +147,12 @@ def calculate_order_totals(
     if discount_type == "flat":
         order_discount = min(max(int(discount_value), 0), base_after_line_discount)
     elif discount_type == "percent":
-        pct = Decimal(str(discount_value))
-        pct = min(max(pct, Decimal("0")), Decimal("100"))
-        order_discount = round_half_up(Decimal(base_after_line_discount) * pct / Decimal("100"))
+        # discount_value is in basis points (1800 = 18%), never a 0..100 float.
+        bps = Decimal(str(discount_value))
+        bps = min(max(bps, Decimal("0")), Decimal("10000"))
+        order_discount = round_half_up(
+            Decimal(base_after_line_discount) * bps / Decimal("10000")
+        )
         order_discount = min(order_discount, base_after_line_discount)
     else:
         order_discount = 0

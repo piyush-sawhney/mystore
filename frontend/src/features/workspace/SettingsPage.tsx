@@ -1,0 +1,362 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, Download, LogOut, Users, Wallet } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+
+import { api, errorMessage, tokenStore } from "../../api/client";
+import { useAuth } from "../../auth/AuthProvider";
+import { Button } from "../../components/ui/Button";
+import { TextInput } from "../../components/ui/Field";
+import { StatusBadge } from "../../components/ui/StatusBadge";
+import { useWorkspace } from "./hooks";
+
+interface SettingsPayload {
+  merchant: Record<string, unknown>;
+  storefront: Record<string, unknown> | null;
+  finance: Record<string, unknown> | null;
+  entitlements: Record<string, unknown>;
+  permissions: string[];
+}
+
+export function SettingsPage() {
+  const { merchantId } = useWorkspace();
+  const { user, membership, signOut } = useAuth();
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState({
+    display_name: "",
+    slug: "",
+    tagline: "",
+    whatsapp_number: "",
+    is_live: true,
+    accepting_orders: true,
+    show_full_address: false,
+    upi_id: "",
+    upi_payee_name: "",
+    legal_name: "",
+    gst_enabled: false,
+    gstin: "",
+    state_code: "",
+    invoice_prefix: "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const settings = useQuery({
+    queryKey: ["settings", merchantId],
+    queryFn: async () => {
+      const { data, error: apiError } = await api.GET("/api/v1/m/{merchant_id}/settings", {
+        params: { path: { merchant_id: merchantId } },
+      });
+      if (apiError) throw apiError;
+      return data as unknown as SettingsPayload;
+    },
+  });
+
+  useEffect(() => {
+    const data = settings.data;
+    if (!data) return;
+    const merchant = data.merchant;
+    const storefront = data.storefront ?? {};
+    const finance = data.finance ?? {};
+    setForm({
+      display_name: String(merchant.display_name ?? ""),
+      slug: String(merchant.slug ?? ""),
+      tagline: String(storefront.tagline ?? ""),
+      whatsapp_number: String(storefront.whatsapp_number ?? ""),
+      is_live: Boolean(storefront.is_live ?? true),
+      accepting_orders: Boolean(storefront.accepting_orders ?? true),
+      show_full_address: Boolean(storefront.show_full_address ?? false),
+      upi_id: String(finance.upi_id ?? ""),
+      upi_payee_name: String(finance.upi_payee_name ?? ""),
+      legal_name: String(finance.legal_name ?? ""),
+      gst_enabled: Boolean(finance.gst_enabled ?? false),
+      gstin: String(finance.gstin ?? ""),
+      state_code: String(finance.state_code ?? ""),
+      invoice_prefix: String(finance.invoice_prefix ?? "INV"),
+    });
+  }, [settings.data]);
+
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
+        params: { path: { merchant_id: merchantId } },
+        body: {
+          merchant: { display_name: form.display_name },
+          storefront: {
+            tagline: form.tagline || null,
+            whatsapp_number: form.whatsapp_number || null,
+            is_live: form.is_live,
+            accepting_orders: form.accepting_orders,
+            show_full_address: form.show_full_address,
+          },
+          finance: {
+            upi_id: form.upi_id || null,
+            upi_payee_name: form.upi_payee_name || null,
+            legal_name: form.legal_name || null,
+            gst_enabled: form.gst_enabled,
+            gstin: form.gst_enabled ? form.gstin || null : null,
+            state_code: form.gst_enabled ? form.state_code || null : null,
+            invoice_prefix: form.invoice_prefix || "INV",
+          },
+        },
+      });
+      if (apiError) throw apiError;
+      setMessage("Saved.");
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeSlug = async () => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/slug", {
+        params: { path: { merchant_id: merchantId } },
+        body: { slug: form.slug },
+      });
+      if (apiError) throw apiError;
+      setMessage("Shop link updated. Old links now redirect.");
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadExport = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `${(import.meta.env.VITE_API_BASE as string | undefined) ?? ""}/api/v1/m/${merchantId}/billing/export`,
+        { headers: { Authorization: `Bearer ${tokenStore.access}` } },
+      );
+      if (!response.ok) throw new Error("Export failed. Try again in a few minutes.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `mystore-${membership?.slug ?? "export"}.zip`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const financeVisible = (settings.data?.permissions ?? []).includes("finance_profile.read");
+
+  return (
+    <div className="space-y-3">
+      <h1 className="pt-2 text-xl font-semibold tracking-tight">Settings</h1>
+      <p className="text-[13px] text-ink-secondary">
+        {user?.full_name} · {user?.email}
+      </p>
+
+      {message ? (
+        <p className="rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">{message}</p>
+      ) : null}
+      {error ? (
+        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+      ) : null}
+
+      <Section title="Shop">
+        <TextInput
+          label="Business name"
+          value={form.display_name}
+          onChange={(event) => setForm((current) => ({ ...current, display_name: event.target.value }))}
+        />
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <TextInput
+              label="Shop link"
+              hint="app.in/…"
+              value={form.slug}
+              onChange={(event) => setForm((current) => ({ ...current, slug: event.target.value }))}
+            />
+          </div>
+          <Button variant="secondary" loading={busy} onClick={() => void changeSlug()}>
+            Update
+          </Button>
+        </div>
+        <TextInput
+          label="WhatsApp number"
+          type="tel"
+          inputMode="tel"
+          value={form.whatsapp_number}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, whatsapp_number: event.target.value }))
+          }
+        />
+        <TextInput
+          label="Tagline"
+          hint="160 chars"
+          maxLength={160}
+          value={form.tagline}
+          onChange={(event) => setForm((current) => ({ ...current, tagline: event.target.value }))}
+        />
+        <ToggleRow
+          label="Shop page is live"
+          checked={form.is_live}
+          onChange={(value) => setForm((current) => ({ ...current, is_live: value }))}
+        />
+        <ToggleRow
+          label="Accepting orders"
+          checked={form.accepting_orders}
+          onChange={(value) => setForm((current) => ({ ...current, accepting_orders: value }))}
+        />
+        <ToggleRow
+          label="Show full address publicly"
+          checked={form.show_full_address}
+          onChange={(value) => setForm((current) => ({ ...current, show_full_address: value }))}
+        />
+      </Section>
+
+      {financeVisible ? (
+        <Section title="Payments & GST">
+          <TextInput
+            label="UPI ID"
+            placeholder="shop@okaxis"
+            value={form.upi_id}
+            onChange={(event) => setForm((current) => ({ ...current, upi_id: event.target.value }))}
+          />
+          <TextInput
+            label="UPI payee name"
+            value={form.upi_payee_name}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, upi_payee_name: event.target.value }))
+            }
+          />
+          <ToggleRow
+            label="I charge GST"
+            checked={form.gst_enabled}
+            onChange={(value) => setForm((current) => ({ ...current, gst_enabled: value }))}
+          />
+          {form.gst_enabled ? (
+            <>
+              <TextInput
+                label="GSTIN"
+                maxLength={15}
+                value={form.gstin}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, gstin: event.target.value.toUpperCase() }))
+                }
+              />
+              <TextInput
+                label="State code"
+                hint="e.g. 07"
+                maxLength={2}
+                inputMode="numeric"
+                value={form.state_code}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, state_code: event.target.value }))
+                }
+              />
+            </>
+          ) : null}
+          <TextInput
+            label="Legal name"
+            hint="for bills"
+            value={form.legal_name}
+            onChange={(event) => setForm((current) => ({ ...current, legal_name: event.target.value }))}
+          />
+          <TextInput
+            label="Invoice prefix"
+            maxLength={16}
+            value={form.invoice_prefix}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, invoice_prefix: event.target.value }))
+            }
+          />
+        </Section>
+      ) : null}
+
+      <Button className="w-full" size="lg" loading={busy} onClick={() => void save()}>
+        Save changes
+      </Button>
+
+      <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+        <LinkRow to="/app/team" icon={<Users className="h-4 w-4" />} label="Helpers & Staff" />
+        <LinkRow to="/app/billing" icon={<Wallet className="h-4 w-4" />} label="Plan & Billing" />
+        <button
+          onClick={() => void downloadExport()}
+          className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] hover:bg-surface-subtle"
+        >
+          <Download className="h-4 w-4 text-ink-secondary" /> Export all my data
+          <span className="ml-auto text-xs text-ink-muted">Free</span>
+        </button>
+        <button
+          onClick={() => void signOut()}
+          className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] text-danger-700 hover:bg-danger-50"
+        >
+          <LogOut className="h-4 w-4" /> Sign out
+        </button>
+      </div>
+
+      <p className="pb-4 text-center text-xs text-ink-muted">
+        MyStore · <StatusBadge status={String(settings.data?.entitlements?.effective_plan ?? "free_basic")} tone="neutral" />
+      </p>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+      <h2 className="text-base font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function ToggleRow({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
+      {label}
+      <input
+        type="checkbox"
+        className="h-5 w-5 accent-[var(--color-brand-600)]"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  );
+}
+
+function LinkRow({
+  to,
+  icon,
+  label,
+}: {
+  to: string;
+  icon: React.ReactNode;
+  label: string;
+}) {
+  return (
+    <Link to={to} className="flex min-h-12 items-center gap-3 px-4 text-[15px] hover:bg-surface-subtle">
+      <span className="text-ink-secondary">{icon}</span>
+      {label}
+      <ChevronRight className="ml-auto h-4 w-4 text-ink-muted" />
+    </Link>
+  );
+}

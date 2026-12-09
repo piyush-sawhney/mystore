@@ -159,6 +159,11 @@ class ItemUpdate(BaseModel):
     tax_rate_bps: int | None = Field(default=None, ge=0, le=10000)
     hsn_sac_code: str | None = Field(default=None, max_length=16)
     is_tax_inclusive: bool | None = None
+    # Nested collections: omitted = untouched, [] = clear, list = replace.
+    variant_options: list[VariantAxis] | None = Field(default=None, max_length=3)
+    variants: list[VariantInput] | None = Field(default=None, max_length=100)
+    media: list[MediaInput] | None = Field(default=None, max_length=10)
+    modifier_group_ids: list[uuid.UUID] | None = Field(default=None, max_length=20)
 
     @field_validator("tags")
     @classmethod

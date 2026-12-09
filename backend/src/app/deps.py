@@ -102,14 +102,22 @@ async def workspace_context(
         ).fetchone()
         seats_row = await (
             await conn.execute(
-                "SELECT count(*) AS active_seats FROM merchant_members WHERE is_active = true"
+                "SELECT count(*) AS active_seats FROM merchant_members "
+                "WHERE merchant_id = %s AND is_active = true",
+                (merchant_id,),
             )
         ).fetchone()
         entitlements = resolve_effective_entitlements(
             subscription or {}, active_seats_count=int(seats_row["active_seats"] if seats_row else 0)
         )
 
-        if member["role"] != "owner" and entitlements.seats_paused:
+        # Staff seats are paused on the free/solo tiers regardless of the live
+        # count (RLS may only expose a staff member's own row), and whenever the
+        # tenant is above its effective seat allowance. Never mutate membership
+        # rows to enforce this: downgrades must remain non-destructive.
+        if member["role"] != "owner" and (
+            entitlements.effective_plan in {"free_basic", "solo"} or entitlements.seats_paused
+        ):
             raise seat_paused_error()
 
         ctx = WorkspaceContext(

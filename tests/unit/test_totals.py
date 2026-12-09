@@ -81,11 +81,23 @@ def test_order_discount_allocated_by_largest_remainder() -> None:
     assert totals.grand_total_paise == 27000  # noqa: PLR2004
 
 
+def test_percent_discount_is_in_basis_points() -> None:
+    # 1800 bps = 18%, never a 0..100 float.
+    totals = calculate_order_totals(
+        [LineInput(qty=1, unit_price_paise=10000)],
+        discount_type="percent",
+        discount_value=1800,
+        round_to_rupee=False,
+    )
+    assert totals.discount_paise == 1800  # noqa: PLR2004
+    assert totals.grand_total_paise == 8200  # noqa: PLR2004
+
+
 def test_percent_discount_cannot_exceed_base() -> None:
     totals = calculate_order_totals(
         [LineInput(qty=1, unit_price_paise=5000)],
         discount_type="percent",
-        discount_value=150,
+        discount_value=15000,  # 150%
         round_to_rupee=False,
     )
     assert totals.discount_paise == 5000  # noqa: PLR2004

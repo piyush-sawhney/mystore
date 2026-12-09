@@ -24,6 +24,7 @@ async def task_reminders(conn: AsyncConnection, settings: Settings) -> dict[str,
               AND remind_at <= now()
             ORDER BY remind_at ASC
             LIMIT 100
+            FOR UPDATE SKIP LOCKED
             """
         )
     ).fetchall()

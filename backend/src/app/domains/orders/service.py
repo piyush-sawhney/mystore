@@ -10,6 +10,7 @@ from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 
 from app.config import Settings
+from app.config import get_settings as get_app_settings
 from app.db.context import (
     auth_transaction,
     public_order_transaction,
@@ -20,7 +21,7 @@ from app.domains.billing.entitlements import (
     check_monthly_cap,
     require_feature,
 )
-from app.domains.customers.service import post_ledger_entry_tx
+from app.domains.customers.service import post_ledger_entry_tx, revert_ledger_entry_tx
 from app.domains.orders.schemas import PublicOrderCreate
 from app.domains.orders.totals import (
     ExtraCharge,
@@ -38,6 +39,7 @@ from app.security import (
     new_public_token,
     new_uuid7,
 )
+from app.worker.jobs.push import notify_merchant_members
 
 _PRIVATE_ITEM_FIELDS = ("cost_price_paise", "line_cogs_paise")
 _ORDER_JSON = frozenset({"extra_charges", "invoice_snapshot"})
@@ -148,18 +150,9 @@ async def _resolve_catalog_line(
             f"Maximum order quantity is {item['max_order_qty']}.",
         )
 
-    if public and item["track_stock"]:
-        if item["is_out_of_stock"] or (
-            variant is not None and variant["is_out_of_stock"]
-        ):
-            raise AppError(409, "ITEM_OUT_OF_STOCK", "Out of stock", "This item just sold out.")
-        available = (
-            int(variant["stock_qty"] or 0)
-            if variant is not None
-            else int(item["stock_qty"] or 0)
-        )
-        if available < int(qty):
-            raise AppError(409, "ITEM_OUT_OF_STOCK", "Out of stock", "This item just sold out.")
+    # Request-first availability: stock counters and out-of-stock flags are
+    # badges only. They must never hard-block a storefront request; merchants
+    # stop requests by archiving/hiding the item instead.
 
     cost = None
     if variant is not None and variant["cost_price_paise"] is not None:
@@ -422,6 +415,7 @@ async def _insert_order(
     created_by: uuid.UUID | None,
     confirmed_at: datetime | None,
     recurring_plan_id: uuid.UUID | None = None,
+    is_gst_invoice: bool = False,
 ) -> None:
     await conn.execute(
         """
@@ -437,7 +431,7 @@ async def _insert_order(
              created_by)
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, false, %s, %s, %s, %s)
+                %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             order_id,
@@ -470,6 +464,7 @@ async def _insert_order(
             totals.total_tax_paise,
             totals.round_off_paise,
             totals.grand_total_paise,
+            is_gst_invoice,
             recurring_plan_id,
             header.get("customer_note"),
             header.get("internal_note"),
@@ -688,6 +683,140 @@ async def _stock_move(
                 "UPDATE order_items SET stock_deducted_qty = %s WHERE id = %s",
                 (deducted, item["id"]),
             )
+
+
+async def _sync_khata_charge(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    order_id: uuid.UUID,
+    customer_id: uuid.UUID | None,
+    target_paise: int,
+    billed_paise: int,
+    actor_user_id: uuid.UUID | None,
+    note: str,
+) -> int:
+    """Post only the net delta of an order's Khata charge.
+
+    Positive delta -> `order_charge`; negative -> `order_credit` (non-cash, so
+    cashflow reports never double count). The Khata ledger is append-only: past
+    entries are never mutated.
+    """
+    if customer_id is None:
+        return int(billed_paise)
+    delta = int(target_paise) - int(billed_paise)
+    if delta == 0:
+        return int(billed_paise)
+    await post_ledger_entry_tx(
+        conn,
+        merchant_id=merchant_id,
+        customer_id=customer_id,
+        entry_type="order_charge" if delta > 0 else "order_credit",
+        signed_amount_paise=delta,
+        actor_user_id=actor_user_id,
+        reference_order_id=order_id,
+        note=note,
+    )
+    await conn.execute(
+        "UPDATE orders SET billed_to_khata_paise = %s WHERE id = %s",
+        (int(target_paise), order_id),
+    )
+    return int(target_paise)
+
+
+async def _spawn_recurring_from_order(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    order: dict[str, Any],
+    items: list[dict[str, Any]],
+    timezone: str,
+    actor_user_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    """Auto-create a recurring plan when a confirmed order has recurring lines."""
+    if order.get("recurring_plan_id") or order.get("customer_id") is None:
+        return None
+    line = next(
+        (
+            item
+            for item in items
+            if (item.get("billing_cycle") or "one_time") != "one_time"
+        ),
+        None,
+    )
+    if line is None:
+        return None
+    today = datetime.now(ZoneInfo(timezone)).date()
+    title = str(line["name"])
+    if line.get("variant_label"):
+        title = f"{title} / {line['variant_label']}"
+    row = await (
+        await conn.execute(
+            """
+            INSERT INTO recurring_plans
+                (merchant_id, customer_id, origin_order_id, catalog_item_id, variant_id,
+                 title, billing_cycle, qty, unit_price_paise, tax_rate_bps,
+                 hsn_sac_code, is_tax_inclusive, next_due_date, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+            """,
+            (
+                merchant_id,
+                order["customer_id"],
+                order["id"],
+                line.get("catalog_item_id"),
+                line.get("variant_id"),
+                title[:160],
+                line["billing_cycle"],
+                line["qty"],
+                int(line["unit_price_paise"]),
+                int(line.get("tax_rate_bps") or 0),
+                line.get("hsn_sac_code"),
+                bool(line.get("is_tax_inclusive", True)),
+                _advance_date(today, line["billing_cycle"]),
+                actor_user_id,
+            ),
+        )
+    ).fetchone()
+    if row is None:
+        return None
+    await conn.execute(
+        "UPDATE orders SET recurring_plan_id = %s WHERE id = %s", (row["id"], order["id"])
+    )
+    return row["id"]
+
+
+async def _post_payment_ledger(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    order: dict[str, Any],
+    payment: dict[str, Any],
+    actor_user_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    """Post a verified order payment/refund to Khata and link the entry back."""
+    if order.get("customer_id") is None:
+        return None
+    inflow = payment["direction"] == "inflow"
+    entry = await post_ledger_entry_tx(
+        conn,
+        merchant_id=merchant_id,
+        customer_id=order["customer_id"],
+        entry_type="payment_received" if inflow else "refund_given",
+        signed_amount_paise=(
+            -int(payment["amount_paise"]) if inflow else int(payment["amount_paise"])
+        ),
+        actor_user_id=actor_user_id,
+        payment_mode=payment["payment_mode"],
+        payment_reference=payment.get("utr_reference"),
+        reference_order_id=order["id"],
+        note=f"{'Payment' if inflow else 'Refund'} for {order['order_number']}",
+    )
+    await conn.execute(
+        "UPDATE order_payments SET ledger_entry_id = %s WHERE id = %s",
+        (entry["id"], payment["id"]),
+    )
+    return entry["id"]
 
 
 async def _recalc_paid(conn: AsyncConnection, order_id: uuid.UUID) -> None:
@@ -978,6 +1107,7 @@ async def create_order(
         order_status="confirmed" if confirmed else "requested",
         created_by=ctx.user.user_id,
         confirmed_at=datetime.now(UTC) if confirmed else None,
+        is_gst_invoice=gst_enabled,
     )
     items = await _insert_items(
         ctx.conn, merchant_id=ctx.merchant_id, order_id=order_id, resolved=resolved, totals=totals
@@ -998,6 +1128,24 @@ async def create_order(
             items=items,
             direction=-1,
             reason="order_confirmed",
+            actor_user_id=ctx.user.user_id,
+        )
+        await _sync_khata_charge(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order_id=order_id,
+            customer_id=header.get("customer_id"),
+            target_paise=totals.grand_total_paise,
+            billed_paise=0,
+            actor_user_id=ctx.user.user_id,
+            note=f"Order {order_number} confirmed",
+        )
+        await _spawn_recurring_from_order(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order=await _order_row(ctx.conn, order_id),
+            items=items,
+            timezone=ctx.merchant["timezone"],
             actor_user_id=ctx.user.user_id,
         )
     if customer:
@@ -1115,6 +1263,17 @@ async def update_order(
                 actor_user_id=ctx.user.user_id,
             )
         await _update_order_totals(ctx.conn, order_id, header, totals)
+        if order["order_status"] in ("confirmed", "in_progress"):
+            await _sync_khata_charge(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                order_id=order_id,
+                customer_id=order["customer_id"],
+                target_paise=totals.grand_total_paise,
+                billed_paise=int(order["billed_to_khata_paise"]),
+                actor_user_id=ctx.user.user_id,
+                note=f"Order {order['order_number']} edited",
+            )
     else:
         if pricing_changed:
             ctx.require("orders.edit_pricing_discounts")
@@ -1165,6 +1324,17 @@ async def update_order(
             ),
         )
         await _update_order_totals(ctx.conn, order_id, header, totals)
+        if order["order_status"] in ("confirmed", "in_progress"):
+            await _sync_khata_charge(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                order_id=order_id,
+                customer_id=order["customer_id"],
+                target_paise=totals.grand_total_paise,
+                billed_paise=int(order["billed_to_khata_paise"]),
+                actor_user_id=ctx.user.user_id,
+                note=f"Order {order['order_number']} edited",
+            )
 
     await _recalc_paid(ctx.conn, order_id)
     return await _order_detail(ctx.conn, order_id, ctx.permissions)
@@ -1244,6 +1414,24 @@ async def transition_order(
                 """,
                 (order["customer_id"],),
             )
+        await _sync_khata_charge(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order_id=order_id,
+            customer_id=order["customer_id"],
+            target_paise=int(order["grand_total_paise"]),
+            billed_paise=int(order["billed_to_khata_paise"]),
+            actor_user_id=ctx.user.user_id,
+            note=f"Order {order['order_number']} confirmed",
+        )
+        await _spawn_recurring_from_order(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order=order,
+            items=[dict(row) for row in items],
+            timezone=ctx.merchant["timezone"],
+            actor_user_id=ctx.user.user_id,
+        )
     elif action == "decline":
         ctx.require("orders.create_and_progress")
         if status != "requested":
@@ -1331,12 +1519,14 @@ async def finalize_invoice(
     finance = await _finance(ctx.conn, ctx.merchant_id)
     if is_gst:
         require_feature(ctx.entitlements, "gst_invoicing")
-        if not finance.get("gst_enabled") or not finance.get("gstin"):
+        if not finance.get("gst_enabled") or not all(
+            finance.get(key) for key in ("gstin", "legal_name", "state_code")
+        ):
             raise AppError(
                 422,
                 "GST_PROFILE_INCOMPLETE",
                 "GST profile incomplete",
-                "Enable GST and add GSTIN in settings first.",
+                "Enable GST and add GSTIN, legal name and state code in settings first.",
             )
         if order["order_status"] == "requested":
             raise AppError(409, "ORDER_NOT_CONFIRMED", "Confirm first", "Only confirmed orders can be invoiced.")
@@ -1497,7 +1687,7 @@ async def bill_to_khata(
 async def add_payment(
     ctx: WorkspaceContext, order_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any]:
-    await _order_row(ctx.conn, order_id)
+    order = await _order_row(ctx.conn, order_id, for_update=True)
     verified = bool(payload.get("verified", True))
     if verified:
         ctx.require("orders.payment.verify")
@@ -1529,6 +1719,14 @@ async def add_payment(
             ),
         )
     ).fetchone()
+    if verified:
+        await _post_payment_ledger(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order=order,
+            payment=dict(row),
+            actor_user_id=ctx.user.user_id,
+        )
     await _recalc_paid(ctx.conn, order_id)
     return dict(row)
 
@@ -1540,6 +1738,7 @@ async def verify_payment(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     ctx.require("orders.payment.verify")
+    order = await _order_row(ctx.conn, order_id, for_update=True)
     payment = await (
         await ctx.conn.execute(
             "SELECT * FROM order_payments WHERE id = %s AND order_id = %s FOR UPDATE",
@@ -1550,15 +1749,25 @@ async def verify_payment(
         raise AppError(404, "PAYMENT_NOT_FOUND", "Payment not found", "It may be gone.")
     if payment["status"] != "claimed":
         raise AppError(409, "PAYMENT_NOT_CLAIMED", "Not a pending claim", "Only claims can be verified.")
-    await ctx.conn.execute(
-        """
-        UPDATE order_payments
-           SET status = 'verified', verified_by = %s, verified_at = now(),
-               utr_reference = COALESCE(%s, utr_reference),
-               note = COALESCE(%s, note)
-         WHERE id = %s
-        """,
-        (ctx.user.user_id, payload.get("utr_reference"), payload.get("note"), payment_id),
+    verified_row = await (
+        await ctx.conn.execute(
+            """
+            UPDATE order_payments
+               SET status = 'verified', verified_by = %s, verified_at = now(),
+                   utr_reference = COALESCE(%s, utr_reference),
+                   note = COALESCE(%s, note)
+             WHERE id = %s
+            RETURNING *
+            """,
+            (ctx.user.user_id, payload.get("utr_reference"), payload.get("note"), payment_id),
+        )
+    ).fetchone()
+    await _post_payment_ledger(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        order=order,
+        payment=dict(verified_row),
+        actor_user_id=ctx.user.user_id,
     )
     await _recalc_paid(ctx.conn, order_id)
     return await _order_detail(ctx.conn, order_id, ctx.permissions)
@@ -1570,7 +1779,9 @@ async def reject_payment(
     payment_id: uuid.UUID,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    ctx.require("orders.payment.refund_void")
+    # Rejecting a customer claim is part of approving/denying claims, which the
+    # spec grants to `orders.payment.verify` (staff included).
+    ctx.require("orders.payment.verify")
     payment = await (
         await ctx.conn.execute(
             "SELECT * FROM order_payments WHERE id = %s AND order_id = %s FOR UPDATE",
@@ -1593,6 +1804,7 @@ async def void_payment(
     ctx: WorkspaceContext, order_id: uuid.UUID, payment_id: uuid.UUID
 ) -> dict[str, Any]:
     ctx.require("orders.payment.refund_void")
+    await _order_row(ctx.conn, order_id, for_update=True)
     payment = await (
         await ctx.conn.execute(
             "SELECT * FROM order_payments WHERE id = %s AND order_id = %s FOR UPDATE",
@@ -1603,6 +1815,22 @@ async def void_payment(
         raise AppError(404, "PAYMENT_NOT_FOUND", "Payment not found", "It may be gone.")
     if payment["status"] == "voided":
         raise AppError(409, "PAYMENT_ALREADY_VOID", "Already voided", "This payment is void.")
+    if payment["ledger_entry_id"] is not None:
+        entry = await (
+            await ctx.conn.execute(
+                "SELECT * FROM customer_ledger_entries WHERE id = %s FOR UPDATE",
+                (payment["ledger_entry_id"],),
+            )
+        ).fetchone()
+        if entry is not None and entry["voided_by_entry_id"] is None:
+            await revert_ledger_entry_tx(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                customer_id=entry["customer_id"],
+                entry=dict(entry),
+                actor_user_id=ctx.user.user_id,
+                note="Order payment voided",
+            )
     await ctx.conn.execute(
         "UPDATE order_payments SET status = 'voided', voided_by = %s, voided_at = now() WHERE id = %s",
         (ctx.user.user_id, payment_id),
@@ -1856,6 +2084,7 @@ async def bill_recurring_now(
         created_by=ctx.user.user_id,
         confirmed_at=datetime.now(UTC),
         recurring_plan_id=plan_id,
+        is_gst_invoice=bool(finance.get("gst_enabled")),
     )
     items = await _insert_items(
         ctx.conn, merchant_id=ctx.merchant_id, order_id=order_id, resolved=[resolved], totals=totals
@@ -1878,8 +2107,44 @@ async def bill_recurring_now(
         """,
         (next_due, order_id, plan_id),
     )
+    await _sync_khata_charge(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        order_id=order_id,
+        customer_id=customer["id"],
+        target_paise=totals.grand_total_paise,
+        billed_paise=0,
+        actor_user_id=ctx.user.user_id,
+        note=f"Recurring bill {plan['title']}",
+    )
     await _recalc_paid(ctx.conn, order_id)
-    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+    detail = await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+    payee = (
+        finance.get("upi_payee_name")
+        or finance.get("legal_name")
+        or ctx.merchant["display_name"]
+    )
+    upi_link = None
+    if finance.get("upi_id"):
+        upi_link = build_upi_link(
+            finance["upi_id"],
+            payee,
+            int(detail["grand_total_paise"]),
+            note=f"Order {detail['order_number']}",
+        )
+    amount = f"{int(detail['grand_total_paise']) / 100:.2f}"
+    message = (
+        f"Bill for {plan['title']}: Rs {amount} (order {detail['order_number']}). "
+        f"Track it at /o/{detail['public_token']}."
+    )
+    if upi_link:
+        message += f" Pay by UPI: {upi_link}"
+    return {
+        "order": detail,
+        "upi_link": upi_link,
+        "whatsapp_url": build_whatsapp_url(customer.get("phone"), message),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -2036,6 +2301,7 @@ async def submit_public_order(
             order_status="requested",
             created_by=None,
             confirmed_at=None,
+            is_gst_invoice=bool(tax_profile.get("gst_enabled")),
         )
         items = await _insert_items(
             conn, merchant_id=merchant_id, order_id=order_id, resolved=resolved, totals=totals
@@ -2052,6 +2318,18 @@ async def submit_public_order(
             "UPDATE customers SET last_activity_at = now() WHERE id = %s", (customer_id,)
         )
 
+    await notify_merchant_members(
+        settings,
+        pool,
+        merchant_id=merchant_id,
+        category="new_order",
+        payload={
+            "title": f"New order {number_row['n']}",
+            "body": f"{payload.buyer_name} placed a request. Tap to review.",
+            "url": f"/app/orders/{order_id}",
+            "tag": f"order-{order_id}",
+        },
+    )
     tracking_url = f"{settings.public_base_url.rstrip('/')}/o/{token}"
     return {
         "order_id": order_id,
@@ -2089,9 +2367,13 @@ def _public_order_payload(
             note=order["order_number"],
         )
     public_items = []
+    order_open = order["order_status"] not in ("declined", "canceled")
     for row in items:
         digital = row.get("digital_delivery_snapshot")
-        is_paid = int(order["paid_paise"]) >= int(order["grand_total_paise"])
+        is_paid = order_open and (
+            order["payment_status"] in ("paid", "overpaid")
+            or int(order["grand_total_paise"]) == 0
+        )
         public_items.append(
             {
                 "name": row["name"],
@@ -2235,13 +2517,28 @@ async def claim_public_payment(
     ) as conn:
         order = await (
             await conn.execute(
-                "SELECT id, order_status FROM orders WHERE id = %s", (order_id,)
+                "SELECT id, order_number, order_status FROM orders WHERE id = %s FOR UPDATE",
+                (order_id,),
             )
         ).fetchone()
         if order is None:
             raise AppError(404, "ORDER_NOT_FOUND", "Order not found", "Check the link.")
         if order["order_status"] in ("declined", "canceled"):
             raise AppError(409, "ORDER_CLOSED", "Order closed", "This order is no longer active.")
+        pending = await (
+            await conn.execute(
+                "SELECT count(*) AS c FROM order_payments "
+                "WHERE order_id = %s AND status = 'claimed'",
+                (order_id,),
+            )
+        ).fetchone()
+        if int(pending["c"] if pending else 0) >= 3:
+            raise AppError(
+                409,
+                "TOO_MANY_PENDING_CLAIMS",
+                "Claims pending",
+                "The shop is already checking your earlier payment claims.",
+            )
         await conn.execute(
             """
             INSERT INTO order_payments
@@ -2258,7 +2555,19 @@ async def claim_public_payment(
                 payload.get("note"),
             ),
         )
+    await notify_merchant_members(
+        get_app_settings(),
+        pool,
+        merchant_id=merchant_id,
+        category="payment_claim",
+        payload={
+            "title": "Payment claim to verify",
+            "body": f"A customer says they paid for order {order['order_number']}. Verify it.",
+            "url": f"/app/orders/{order_id}",
+            "tag": f"claim-{order_id}",
+        },
+    )
     return {
         "message": "Payment claim submitted. The shop will verify it shortly.",
-        "order_number": None,
+        "order_number": order["order_number"],
     }

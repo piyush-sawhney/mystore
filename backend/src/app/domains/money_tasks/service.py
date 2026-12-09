@@ -893,9 +893,19 @@ async def complete_task(ctx: WorkspaceContext, task_id: uuid.UUID) -> dict[str, 
         next_due = _advance_date(task["due_date"], task["repeat_cycle"])
         next_remind = None
         if task["remind_at"] is not None:
-            next_remind = task["remind_at"] + timedelta(
-                days=(next_due - task["due_date"]).days
-            )
+            # Shift by the same calendar offset (not fixed days) so a monthly
+            # rollover Jan 31 -> Feb 28 keeps the reminder on the new due day,
+            # in the merchant's timezone.
+            tz = ZoneInfo(ctx.merchant["timezone"])
+            remind_local = task["remind_at"].astimezone(tz)
+            delta = next_due - task["due_date"]
+            shifted_date = remind_local.date() + delta
+            try:
+                next_remind = remind_local.replace(
+                    year=shifted_date.year, month=shifted_date.month, day=shifted_date.day
+                ).astimezone(UTC)
+            except ValueError:
+                next_remind = None
         series_id = task["repeat_series_id"] or task["id"]
         row = await (
             await ctx.conn.execute(

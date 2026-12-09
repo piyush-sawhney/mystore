@@ -187,10 +187,11 @@ async def item_og(
     )
     item = page["item"]
     merchant = page["merchant"]
-    price_label = _format_inr(int(item["base_price_paise"]))
-    if item["pricing_mode"] == "starting_from":
+    base_price = item.get("base_price_paise")
+    price_label = _format_inr(int(base_price)) if base_price is not None else ""
+    if item["pricing_mode"] == "starting_from" and price_label:
         price_label = f"From {price_label}"
-    elif item["pricing_mode"] == "on_request":
+    elif item["pricing_mode"] == "on_request" or not price_label:
         price_label = "Price on request"
     description = (
         (item.get("description") or "").strip()
