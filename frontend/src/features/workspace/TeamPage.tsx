@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, MessageCircle, RefreshCw, UserPlus, X } from "lucide-react";
+import { Check, Copy, MessageCircle, RefreshCw, UserPlus, X } from "lucide-react";
 import { useState } from "react";
 
 import { api, errorMessage } from "../../api/client";
@@ -8,7 +8,9 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { copy } from "../../lib/copy";
+import { useCopy } from "../../lib/useCopy";
 import { formatDate } from "../../lib/utils";
 import { useWorkspace } from "./hooks";
 
@@ -122,12 +124,15 @@ export function TeamPage() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between pt-2">
-        <h1 className="text-xl font-semibold tracking-tight">{copy.addHelper}</h1>
-        <Button leading={<UserPlus className="h-4 w-4" />} onClick={() => setInviteOpen(true)}>
-          Invite
-        </Button>
-      </div>
+      <PageHeader
+        title={copy.addHelper}
+        back
+        actions={
+          <Button leading={<UserPlus className="h-4 w-4" />} onClick={() => setInviteOpen(true)}>
+            Invite
+          </Button>
+        }
+      />
 
       <p className="text-[13px] text-ink-secondary">
         {team.data?.active_seats ?? 0} of {team.data?.max_active_seats ?? 1} seats used
@@ -238,6 +243,7 @@ export function TeamPage() {
 }
 
 function InviteCard({ invite, onDone }: { invite: CreatedInvite; onDone: () => void }) {
+  const { copied, copy } = useCopy();
   return (
     <section className="rounded-2xl border border-brand-200 bg-brand-50 p-4">
       <p className="text-[13px] font-medium text-brand-700">Share this invite once</p>
@@ -254,10 +260,10 @@ function InviteCard({ invite, onDone }: { invite: CreatedInvite; onDone: () => v
         <Button
           variant="secondary"
           className="h-10 flex-1"
-          leading={<Copy className="h-4 w-4" />}
-          onClick={() => void navigator.clipboard?.writeText(invite.invite_url)}
+          leading={copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          onClick={() => void copy(invite.invite_url)}
         >
-          Copy
+          {copied ? "Copied!" : "Copy"}
         </Button>
         <Button variant="ghost" className="h-10" onClick={onDone}>
           Done
@@ -325,7 +331,7 @@ function CreateInviteSheet({
     >
       <div className="space-y-3">
         <Select label="Role" value={role} onChange={(event) => setRole(event.target.value)}>
-          <option value="staff">Staff - bills, orders, khata payments</option>
+          <option value="staff">Staff - bills, orders, customer payments</option>
           {membership?.role === "owner" ? <option value="manager">Manager</option> : null}
           {membership?.role === "owner" ? <option value="owner">Owner</option> : null}
         </Select>

@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, Phone, Plus, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { BadgeCheck, Plus, Search, Trash2, X } from "lucide-react";
+import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { ContactActions } from "../../components/ui/ContactActions";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
@@ -27,13 +29,20 @@ export function OrdersPage() {
   const { merchantId } = useWorkspace();
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<string>(params.get("filter") ?? "all");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const selected = params.get("order");
+  const setSelected = (id: string | null) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set("order", id);
+    else next.delete("order");
+    setParams(next, { replace: true });
+  };
   const newOpen = params.get("new") === "1";
 
   const statusQuery = ["requested", "confirmed", "completed"].includes(filter)
     ? filter
     : undefined;
-  const { data, isLoading } = useOrders(merchantId, statusQuery ?? "all");
+  const { data, isLoading } = useOrders(merchantId, statusQuery ?? "all", query);
   const rows = (data?.items ?? []).filter((order) => {
     if (filter === "unpaid") return order.payment_status !== "paid";
     if (filter === "all" || filter === "unpaid") return true;
@@ -49,11 +58,25 @@ export function OrdersPage() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between pt-2">
-        <h1 className="text-xl font-semibold tracking-tight">Orders</h1>
-        <Button size="md" leading={<Plus className="h-4 w-4" />} onClick={() => setNew(true)}>
-          New Bill
-        </Button>
+      <PageHeader
+        title="Orders"
+        actions={
+          <Button size="md" leading={<Plus className="h-4 w-4" />} onClick={() => setNew(true)}>
+            New Bill
+          </Button>
+        }
+      />
+
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+        <input
+          type="search"
+          aria-label="Search orders"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search order number, customer or phone"
+          className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
+        />
       </div>
 
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
@@ -74,14 +97,35 @@ export function OrdersPage() {
 
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
-      {rows.length === 0 && !isLoading ? (
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
-          <p className="text-base font-semibold">{copy.empty.orders.title}</p>
-          <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.orders.body}</p>
-          <Button className="mt-4" onClick={() => setNew(true)}>
-            {copy.empty.orders.cta}
-          </Button>
-        </div>
+      {rows.length === 0 && !isLoading && filter !== "claims" ? (
+        query.trim() || filter !== "all" ? (
+          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+            <p className="text-base font-semibold">Nothing here</p>
+            <p className="mt-1 text-[15px] text-ink-secondary">
+              {query.trim()
+                ? `No orders match "${query.trim()}".`
+                : "No orders in this list right now."}
+            </p>
+            <Button
+              variant="secondary"
+              className="mt-4"
+              onClick={() => {
+                setQuery("");
+                setFilter("all");
+              }}
+            >
+              Show all orders
+            </Button>
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+            <p className="text-base font-semibold">{copy.empty.orders.title}</p>
+            <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.orders.body}</p>
+            <Button className="mt-4" onClick={() => setNew(true)}>
+              {copy.empty.orders.cta}
+            </Button>
+          </div>
+        )
       ) : null}
 
       {filter === "claims" ? (
@@ -120,8 +164,7 @@ export function OrdersPage() {
       )}
 
       <NewBillSheet open={newOpen} onOpenChange={setNew} onCreated={(id) => setSelected(id)} />
-      <OrderDetailSheet orderId={selected} onOpenChange={() => setSelected(null)} />
-    </div>
+      <OrderDetailSheet orderId={selected} onOpenChange={() => setSelected(null)} />    </div>
   );
 }
 
@@ -242,19 +285,83 @@ function NewBillSheet({
 }) {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
-  const { data: items } = useItems(merchantId);
+  const { data: items, isLoading: itemsLoading } = useItems(merchantId);
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [lines, setLines] = useState<BillLine[]>([{ key: 1, catalog_item_id: "", qty: "1" }]);
+  const [newItemOpen, setNewItemOpen] = useState(false);
+  const [newItem, setNewItem] = useState({ name: "", price: "" });
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const activeItems = (items?.items ?? []).filter((item) => item.visibility !== "archived");
+  const noItems = !itemsLoading && activeItems.length === 0;
 
   const updateLine = (key: number, patch: Partial<BillLine>) =>
     setLines((current) =>
       current.map((line) => (line.key === key ? { ...line, ...patch } : line)),
     );
+
+  const createAndAddItem = async () => {
+    const name = newItem.name.trim();
+    if (!name) return;
+    setCreating(true);
+    setError("");
+    try {
+      const { data, error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/catalog/items",
+        {
+          params: { path: { merchant_id: merchantId } },
+          body: {
+            name,
+            visibility: "public",
+            is_featured: false,
+            sort_order: 0,
+            item_type: "physical",
+            pricing_mode: "fixed",
+            billing_cycle: "one_time",
+            min_order_qty: 1,
+            qty_step: 1,
+            is_out_of_stock: false,
+            buffer_mins: 0,
+            max_bookings_per_slot: 1,
+            is_tax_inclusive: true,
+            base_price_paise: newItem.price ? rupeesToPaise(newItem.price) : null,
+            category_id: null,
+            track_stock: false,
+            stock_qty: null,
+            cost_price_paise: null,
+            tax_rate_bps: null,
+            hsn_sac_code: null,
+            scheduling_mode: "none",
+            duration_mins: null,
+            media: [],
+            variant_options: [],
+            variants: [],
+          },
+        },
+      );
+      if (apiError || !data) throw apiError ?? new Error("Could not create item");
+      const created = data as unknown as { id: string };
+      await queryClient.invalidateQueries({ queryKey: ["items", merchantId] });
+      setLines((current) => {
+        const empty = current.find((line) => !line.catalog_item_id);
+        if (empty) {
+          return current.map((line) =>
+            line.key === empty.key ? { ...line, catalog_item_id: created.id } : line,
+          );
+        }
+        return [...current, { key: Date.now(), catalog_item_id: created.id, qty: "1" }];
+      });
+      setNewItem({ name: "", price: "" });
+      setNewItemOpen(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -300,7 +407,7 @@ function NewBillSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="New Bill"
-      description="Pick items, then save. Khata and stock update automatically."
+      description="Pick items, then save. Customer dues and stock update automatically."
       desktop="drawer"
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
@@ -334,7 +441,9 @@ function NewBillSheet({
                   label="Item"
                   value={line.catalog_item_id}
                   onChange={(event) =>
-                    updateLine(line.key, { catalog_item_id: event.target.value })
+                    event.target.value === "__new"
+                      ? setNewItemOpen(true)
+                      : updateLine(line.key, { catalog_item_id: event.target.value })
                   }
                 >
                   <option value="">Choose item…</option>
@@ -344,6 +453,7 @@ function NewBillSheet({
                       {item.base_price_paise ? ` · ₹${(item.base_price_paise / 100).toFixed(0)}` : ""}
                     </option>
                   ))}
+                  <option value="__new">＋ Add new item</option>
                 </Select>
               </div>
               <div className="w-20">
@@ -365,19 +475,59 @@ function NewBillSheet({
             </div>
           ))}
         </div>
-        <Button
-          variant="secondary"
-          className="w-full"
-          leading={<Plus className="h-4 w-4" />}
-          onClick={() =>
-            setLines((current) => [
-              ...current,
-              { key: Date.now(), catalog_item_id: "", qty: "1" },
-            ])
-          }
-        >
-          Add another item
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            variant="secondary"
+            className="flex-1"
+            leading={<Plus className="h-4 w-4" />}
+            onClick={() =>
+              setLines((current) => [
+                ...current,
+                { key: Date.now(), catalog_item_id: "", qty: "1" },
+              ])
+            }
+          >
+            Add item
+          </Button>
+        </div>
+        {noItems ? (
+          <p className="rounded-xl border border-dashed border-border-strong px-3 py-2 text-center text-[13px] text-ink-secondary">
+            No items in your shop yet - create your first one here.
+          </p>
+        ) : null}
+        {newItemOpen || noItems ? (
+          <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-subtle/50 p-3">
+            <p className="text-[13px] font-medium text-ink-secondary">
+              Create an item and add it to this bill
+            </p>
+            <TextInput
+              label="Name"
+              autoFocus
+              placeholder="Sugar 1kg"
+              value={newItem.name}
+              onChange={(event) =>
+                setNewItem((current) => ({ ...current, name: event.target.value }))
+              }
+            />
+            <MoneyInput
+              label="Price"
+              hint="optional"
+              placeholder="0"
+              value={newItem.price}
+              onChange={(event) =>
+                setNewItem((current) => ({ ...current, price: event.target.value }))
+              }
+            />
+            <Button
+              className="w-full"
+              loading={creating}
+              disabled={!newItem.name.trim()}
+              onClick={() => void createAndAddItem()}
+            >
+              Create & add to bill
+            </Button>
+          </div>
+        ) : null}
         {error ? (
           <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
@@ -397,12 +547,31 @@ function OrderDetailSheet({
   const { membership } = useAuth();
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [buyer, setBuyer] = useState({ name: "", phone: "", address: "", note: "" });
   const [amount, setAmount] = useState("");
   const [mode, setMode] = useState("cash");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const { data: order } = useOrderQuery(orderId);
+
+  useEffect(() => {
+    const row = order as unknown as {
+      buyer_name?: string | null;
+      buyer_phone?: string | null;
+      buyer_address?: string | null;
+      customer_note?: string | null;
+    } | null;
+    if (!row) return;
+    setBuyer({
+      name: row.buyer_name ?? "",
+      phone: row.buyer_phone ?? "",
+      address: row.buyer_address ?? "",
+      note: row.customer_note ?? "",
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId]);
 
   const runAction = async (action: "confirm" | "decline" | "start" | "complete" | "cancel") => {
     if (!orderId) return;
@@ -456,7 +625,36 @@ function OrderDetailSheet({
   const row = order as unknown as (OrderRow & {
     items?: Array<Record<string, unknown>>;
     payments?: Array<Record<string, unknown>>;
+    buyer_address?: string | null;
+    customer_note?: string | null;
   }) | null;
+
+  const saveBuyer = async () => {
+    if (!orderId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/orders/{order_id}",
+        {
+          params: { path: { merchant_id: merchantId, order_id: orderId } },
+          body: {
+            buyer_name: buyer.name.trim() || null,
+            buyer_phone: buyer.phone.trim() || null,
+            buyer_address: buyer.address.trim() || null,
+            customer_note: buyer.note.trim() || null,
+          },
+        },
+      );
+      if (apiError) throw apiError;
+      setEditOpen(false);
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const canProgress =
     membership?.role === "owner" || membership?.role === "manager" || membership?.role === "staff";
@@ -549,13 +747,59 @@ function OrderDetailSheet({
             </div>
           </div>
           {row.buyer_phone ? (
-            <a
-              href={`tel:${row.buyer_phone}`}
-              className="flex h-11 items-center justify-center gap-2 rounded-xl border border-border-strong text-[15px]"
-            >
-              <Phone className="h-4 w-4" /> Call {row.buyer_phone}
-            </a>
+            <ContactActions phone={row.buyer_phone} name={row.buyer_name} />
           ) : null}
+          <div className="rounded-xl border border-border-subtle">
+            <button
+              onClick={() => setEditOpen((value) => !value)}
+              className="flex w-full items-center justify-between px-3 py-2 text-[13px] font-medium text-ink-secondary"
+            >
+              <span>Buyer details</span>
+              <span className="text-brand-600">{editOpen ? "Close" : "Edit"}</span>
+            </button>
+            {editOpen ? (
+              <div className="space-y-2 border-t border-border-subtle p-3">
+                <TextInput
+                  label="Name"
+                  value={buyer.name}
+                  onChange={(event) =>
+                    setBuyer((current) => ({ ...current, name: event.target.value }))
+                  }
+                />
+                <TextInput
+                  label="WhatsApp number"
+                  type="tel"
+                  inputMode="tel"
+                  value={buyer.phone}
+                  onChange={(event) =>
+                    setBuyer((current) => ({ ...current, phone: event.target.value }))
+                  }
+                />
+                <TextInput
+                  label="Address"
+                  value={buyer.address}
+                  onChange={(event) =>
+                    setBuyer((current) => ({ ...current, address: event.target.value }))
+                  }
+                />
+                <TextInput
+                  label="Note"
+                  value={buyer.note}
+                  onChange={(event) =>
+                    setBuyer((current) => ({ ...current, note: event.target.value }))
+                  }
+                />
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  loading={busy}
+                  onClick={() => void saveBuyer()}
+                >
+                  Save buyer details
+                </Button>
+              </div>
+            ) : null}
+          </div>
           <div>
             <p className="mb-1 text-[13px] font-medium text-ink-secondary">Payments</p>
             {(row.payments ?? []).length === 0 ? (

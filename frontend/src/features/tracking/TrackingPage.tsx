@@ -10,6 +10,7 @@ import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { waLink } from "../../lib/customerLinks";
 import { rupeesToPaise } from "../../lib/money";
+import { useCopy } from "../../lib/useCopy";
 import { cn, formatDateTime } from "../../lib/utils";
 import { usePublicOrder } from "./usePublicOrder";
 
@@ -28,6 +29,8 @@ export function TrackingPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const { copied: upiCopied, copy: copyUpi } = useCopy();
+  const { copied: linkCopied, copy: copyLink } = useCopy();
 
   if (order.isLoading) {
     return <div className="grid min-h-dvh place-items-center bg-canvas text-sm text-ink-muted">Loading…</div>;
@@ -46,6 +49,20 @@ export function TrackingPage() {
   const data = order.data;
   const currentStep = data.order_status === "completed" ? 2 : data.order_status === "confirmed" || data.order_status === "in_progress" ? 1 : 0;
   const closed = ["declined", "canceled"].includes(data.order_status);
+
+  const share = async () => {
+    const payload = { title: `Order ${data.order_number}`, url: window.location.href };
+    if (navigator.share) {
+      try {
+        await navigator.share(payload);
+        return;
+      } catch (err) {
+        // Dismissed by the user: do nothing. Any other failure falls back to copy.
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+    }
+    await copyLink(payload.url);
+  };
 
   const submitClaim = async () => {
     setBusy(true);
@@ -221,10 +238,11 @@ export function TrackingPage() {
                   className="mt-2 flex items-center gap-1 text-xs text-ink-secondary"
                   onClick={() => {
                     const upiId = new URLSearchParams(data.upi_link!.split("?")[1]).get("pa");
-                    if (upiId) void navigator.clipboard?.writeText(upiId);
+                    if (upiId) void copyUpi(upiId);
                   }}
                 >
-                  <Copy className="h-3 w-3" /> Copy UPI ID
+                  {upiCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {upiCopied ? "UPI ID copied" : "Copy UPI ID"}
                 </button>
               ) : null}
             </section>
@@ -275,15 +293,11 @@ export function TrackingPage() {
               <ReceiptText className="h-4 w-4" /> View Bill
             </Link>
             <button
-              onClick={() =>
-                void navigator.share?.({
-                  title: `Order ${data.order_number}`,
-                  url: window.location.href,
-                })
-              }
+              onClick={() => void share()}
               className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border-strong text-[13px] font-medium"
             >
-              <Share2 className="h-4 w-4" /> Share
+              {linkCopied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+              {linkCopied ? "Link copied" : "Share"}
             </button>
           </div>
         </div>

@@ -1,13 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Download, LogOut, Users, Wallet } from "lucide-react";
+import { ChevronRight, Download, LogOut, Plus, Trash2, Users, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage, tokenStore } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
-import { TextInput } from "../../components/ui/Field";
+import { TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { PageHeader } from "../../components/ui/PageHeader";
+import { cn } from "../../lib/utils";
 import { useWorkspace } from "./hooks";
 
 interface SettingsPayload {
@@ -30,6 +32,9 @@ export function SettingsPage() {
     is_live: true,
     accepting_orders: true,
     show_full_address: false,
+    location_label: "",
+    full_address: "",
+    links: [] as Array<{ label: string; url: string }>,
     upi_id: "",
     upi_payee_name: "",
     legal_name: "",
@@ -38,6 +43,7 @@ export function SettingsPage() {
     state_code: "",
     invoice_prefix: "",
   });
+  const [initialForm, setInitialForm] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -59,7 +65,7 @@ export function SettingsPage() {
     const merchant = data.merchant;
     const storefront = data.storefront ?? {};
     const finance = data.finance ?? {};
-    setForm({
+    const loaded = {
       display_name: String(merchant.display_name ?? ""),
       slug: String(merchant.slug ?? ""),
       tagline: String(storefront.tagline ?? ""),
@@ -67,6 +73,11 @@ export function SettingsPage() {
       is_live: Boolean(storefront.is_live ?? true),
       accepting_orders: Boolean(storefront.accepting_orders ?? true),
       show_full_address: Boolean(storefront.show_full_address ?? false),
+      location_label: String(storefront.location_label ?? ""),
+      full_address: String(storefront.full_address ?? ""),
+      links: Array.isArray(storefront.links)
+        ? (storefront.links as Array<{ label: string; url: string }>)
+        : [],
       upi_id: String(finance.upi_id ?? ""),
       upi_payee_name: String(finance.upi_payee_name ?? ""),
       legal_name: String(finance.legal_name ?? ""),
@@ -74,8 +85,12 @@ export function SettingsPage() {
       gstin: String(finance.gstin ?? ""),
       state_code: String(finance.state_code ?? ""),
       invoice_prefix: String(finance.invoice_prefix ?? "INV"),
-    });
+    };
+    setForm(loaded);
+    setInitialForm(JSON.stringify(loaded));
   }, [settings.data]);
+
+  const dirty = initialForm !== "" && JSON.stringify(form) !== initialForm;
 
   const save = async () => {
     setBusy(true);
@@ -92,6 +107,11 @@ export function SettingsPage() {
             is_live: form.is_live,
             accepting_orders: form.accepting_orders,
             show_full_address: form.show_full_address,
+            location_label: form.location_label || null,
+            full_address: form.full_address || null,
+            links: form.links
+              .map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
+              .filter((link) => link.label && link.url),
           },
           finance: {
             upi_id: form.upi_id || null,
@@ -106,6 +126,7 @@ export function SettingsPage() {
       });
       if (apiError) throw apiError;
       setMessage("Saved.");
+      setInitialForm(JSON.stringify(form));
       await queryClient.invalidateQueries();
     } catch (err) {
       setError(errorMessage(err));
@@ -160,7 +181,7 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-3">
-      <h1 className="pt-2 text-xl font-semibold tracking-tight">Settings</h1>
+      <PageHeader title="Settings" />
       <p className="text-[13px] text-ink-secondary">
         {user?.full_name} · {user?.email}
       </p>
@@ -191,6 +212,14 @@ export function SettingsPage() {
             Update
           </Button>
         </div>
+        <a
+          href={`/${membership?.slug ?? form.slug}`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-[13px] text-brand-600 underline"
+        >
+          Preview my shop page <ChevronRight className="h-3 w-3" />
+        </a>
         <TextInput
           label="WhatsApp number"
           type="tel"
@@ -207,6 +236,98 @@ export function SettingsPage() {
           value={form.tagline}
           onChange={(event) => setForm((current) => ({ ...current, tagline: event.target.value }))}
         />
+        <TextInput
+          label="Area / city label"
+          hint="shown on your page"
+          placeholder="Kothrud, Pune"
+          value={form.location_label}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, location_label: event.target.value }))
+          }
+        />
+        <TextArea
+          label="Full address"
+          hint="only shown when the toggle below is on"
+          rows={3}
+          placeholder="Shop 4, MG Road, Kothrud, Pune 411038"
+          value={form.full_address}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, full_address: event.target.value }))
+          }
+        />
+        <ToggleRow
+          label="Show full address publicly"
+          checked={form.show_full_address}
+          onChange={(value) => setForm((current) => ({ ...current, show_full_address: value }))}
+        />
+        <div className="space-y-2">
+          <p className="text-[13px] font-medium text-ink-secondary">
+            Links - website, Instagram, Google Maps…
+          </p>
+          {form.links.map((link, index) => (
+            <div key={index} className="flex items-end gap-2">
+              <div className="w-28 shrink-0">
+                <TextInput
+                  aria-label={`Link ${index + 1} label`}
+                  placeholder="Label"
+                  value={link.label}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      links: current.links.map((row, rowIndex) =>
+                        rowIndex === index ? { ...row, label: event.target.value } : row,
+                      ),
+                    }))
+                  }
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <TextInput
+                  aria-label={`Link ${index + 1} URL`}
+                  placeholder="https://…"
+                  inputMode="url"
+                  value={link.url}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      links: current.links.map((row, rowIndex) =>
+                        rowIndex === index ? { ...row, url: event.target.value } : row,
+                      ),
+                    }))
+                  }
+                />
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Remove link"
+                onClick={() =>
+                  setForm((current) => ({
+                    ...current,
+                    links: current.links.filter((_, rowIndex) => rowIndex !== index),
+                  }))
+                }
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+          {form.links.length < 5 ? (
+            <Button
+              variant="secondary"
+              className="w-full"
+              leading={<Plus className="h-4 w-4" />}
+              onClick={() =>
+                setForm((current) => ({
+                  ...current,
+                  links: [...current.links, { label: "", url: "" }],
+                }))
+              }
+            >
+              Add link
+            </Button>
+          ) : null}
+        </div>
         <ToggleRow
           label="Shop page is live"
           checked={form.is_live}
@@ -283,9 +404,22 @@ export function SettingsPage() {
         </Section>
       ) : null}
 
-      <Button className="w-full" size="lg" loading={busy} onClick={() => void save()}>
-        Save changes
-      </Button>
+      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 rounded-2xl border border-border-subtle bg-surface/95 p-2 shadow-sheet backdrop-blur md:bottom-4">
+        <div className="flex items-center gap-2">
+          <span className="flex-1 px-2 text-[13px] text-ink-secondary">
+            {message ? (
+              <span className="text-positive-700">{message}</span>
+            ) : dirty ? (
+              "Unsaved changes"
+            ) : (
+              "All changes saved"
+            )}
+          </span>
+          <Button loading={busy} disabled={!dirty} onClick={() => void save()}>
+            Save changes
+          </Button>
+        </div>
+      </div>
 
       <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
         <LinkRow to="/app/team" icon={<Users className="h-4 w-4" />} label="Helpers & Staff" />
@@ -331,15 +465,28 @@ function ToggleRow({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-[15px]"
+    >
       {label}
-      <input
-        type="checkbox"
-        className="h-5 w-5 accent-[var(--color-brand-600)]"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-    </label>
+      <span
+        className={cn(
+          "relative h-6 w-10 shrink-0 rounded-full transition-colors",
+          checked ? "bg-brand-600" : "bg-border-strong",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-card transition-transform",
+            checked && "translate-x-4",
+          )}
+        />
+      </span>
+    </button>
   );
 }
 

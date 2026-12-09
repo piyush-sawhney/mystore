@@ -9,6 +9,7 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { copy } from "../../lib/copy";
 import { rupeesToPaise } from "../../lib/money";
 import { formatDate } from "../../lib/utils";
@@ -51,12 +52,14 @@ export function MoneyPage() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between pt-2">
-        <h1 className="text-xl font-semibold tracking-tight">Money</h1>
-        <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
-          Expense
-        </Button>
-      </div>
+      <PageHeader
+        title="Money"
+        actions={
+          <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+            Expense
+          </Button>
+        }
+      />
 
       <div className="grid grid-cols-3 gap-2">
         <SummaryTile label="Cash In" paise={cashflow?.total_cash_in_paise} tone="positive" />

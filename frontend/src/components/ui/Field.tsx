@@ -1,3 +1,5 @@
+import { Eye, EyeOff } from "lucide-react";
+import { useState } from "react";
 import type {
   InputHTMLAttributes,
   ReactNode,
@@ -53,14 +55,19 @@ export function TextInput({
 
 export function MoneyInput({
   label,
+  hint,
   id,
   className,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label?: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string }) {
   const inputId = id ?? props.name;
   return (
     <div>
-      {label ? <Label htmlFor={inputId}>{label}</Label> : null}
+      {label ? (
+        <Label htmlFor={inputId} hint={hint}>
+          {label}
+        </Label>
+      ) : null}
       <div className="relative">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-ink-secondary">
           ₹
@@ -71,6 +78,43 @@ export function MoneyInput({
           className={cn(control, "h-12 pl-8 text-lg font-semibold tabular-nums", className)}
           {...props}
         />
+      </div>
+    </div>
+  );
+}
+
+export function PasswordInput({
+  label,
+  hint,
+  id,
+  className,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string }) {
+  const [visible, setVisible] = useState(false);
+  const inputId = id ?? props.name;
+  return (
+    <div>
+      {label ? (
+        <Label htmlFor={inputId} hint={hint}>
+          {label}
+        </Label>
+      ) : null}
+      <div className="relative">
+        <input
+          id={inputId}
+          type={visible ? "text" : "password"}
+          className={cn(control, "h-11 pr-12", className)}
+          {...props}
+        />
+        <button
+          type="button"
+          aria-label={visible ? "Hide password" : "Show password"}
+          aria-pressed={visible}
+          onClick={() => setVisible((value) => !value)}
+          className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-ink-muted hover:text-ink-primary"
+        >
+          {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
       </div>
     </div>
   );

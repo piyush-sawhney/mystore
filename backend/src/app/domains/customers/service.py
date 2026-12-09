@@ -38,13 +38,27 @@ _CUSTOMER_COLUMNS = frozenset(
     {
         "name", "phone", "email", "address", "notes", "tags", "lifecycle_status",
         "company_name", "gstin", "state_code",
+        "address_line1", "address_line2", "locality", "city", "state", "country",
+        "pincode",
     }
+)
+
+_ADDRESS_FIELDS = (
+    "address_line1",
+    "address_line2",
+    "locality",
+    "city",
+    "state",
+    "pincode",
+    "country",
 )
 
 CUSTOMER_SELECT = """
     SELECT id, name, phone, email, address, notes, tags, lifecycle_status,
-           company_name, gstin, state_code, balance_paise, last_activity_at,
-           is_blocked, merged_into_customer_id, created_at, updated_at
+           company_name, gstin, state_code, address_line1, address_line2,
+           locality, city, state, country, pincode,
+           balance_paise, last_activity_at, is_blocked, merged_into_customer_id,
+           created_at, updated_at
     FROM customers
 """
 
@@ -90,6 +104,30 @@ async def _assert_not_merged(customer: dict[str, Any]) -> None:
         )
 
 
+def _compose_address(values: dict[str, Any]) -> str | None:
+    """Single-line display address for legacy consumers (orders, invoices)."""
+    parts = [
+        values.get(key)
+        for key in ("address_line1", "address_line2", "locality", "city", "state", "pincode")
+    ]
+    text = ", ".join(str(part).strip() for part in parts if part and str(part).strip())
+    country = str(values.get("country") or "").strip()
+    if country and country.lower() != "india":
+        text = f"{text}, {country}" if text else country
+    return text or None
+
+
+def _with_composed_address(
+    payload: dict[str, Any], existing: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Keep the legacy `address` column in sync with the structured fields."""
+    if not any(key in payload for key in _ADDRESS_FIELDS) or "address" in payload:
+        return payload
+    merged = {key: (existing or {}).get(key) for key in _ADDRESS_FIELDS}
+    merged.update({key: payload[key] for key in _ADDRESS_FIELDS if key in payload})
+    return {**payload, "address": _compose_address(merged)}
+
+
 def _clean_values(payload: dict[str, Any]) -> dict[str, Any]:
     values = {
         key: value
@@ -104,6 +142,14 @@ def _clean_values(payload: dict[str, Any]) -> dict[str, Any]:
         values["company_name"] = payload["company_name"]
     if "gstin" in payload:
         values["gstin"] = payload["gstin"]
+    for key in _ADDRESS_FIELDS:
+        if key not in payload:
+            continue
+        raw = payload[key]
+        cleaned = raw.strip() if isinstance(raw, str) else raw
+        if key == "country" and not cleaned:
+            continue  # never null out the NOT NULL country column
+        values[key] = cleaned or None
     return values
 
 
@@ -164,7 +210,7 @@ async def list_customers(
 
 async def create_customer(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
     ctx.require("customers.write")
-    values = _clean_values(payload)
+    values = _clean_values(_with_composed_address(payload))
     values["merchant_id"] = ctx.merchant_id
     values["created_by"] = ctx.user.user_id
     values.setdefault("lifecycle_status", "active")
@@ -204,8 +250,8 @@ async def update_customer(
     ctx: WorkspaceContext, customer_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any]:
     ctx.require("customers.write")
-    await _customer_row(ctx.conn, customer_id)
-    values = _clean_values(payload)
+    existing = await _customer_row(ctx.conn, customer_id)
+    values = _clean_values(_with_composed_address(payload, existing))
     if values:
         from psycopg import sql
 

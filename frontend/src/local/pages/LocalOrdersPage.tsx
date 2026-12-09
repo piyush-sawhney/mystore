@@ -3,9 +3,11 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
-import { Select, TextInput } from "../../components/ui/Field";
+import { PageHeader } from "../../components/ui/PageHeader";
+import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { rupeesToPaise } from "../../lib/money";
 import { formatDateTime } from "../../lib/utils";
 import { useLocal } from "../LocalProvider";
 import type { LocalItem, LocalOrder, LocalOrderLine } from "../types";
@@ -28,13 +30,19 @@ export function LocalOrdersPage({
   intent: string | null;
   onIntentDone: () => void;
 }) {
-  const { items, customers, orders, createOrder, setOrderStatus, recordPayment } = useLocal();
+  const { items, customers, orders, createOrder, setOrderStatus, recordPayment, addItem, addCustomer } =
+    useLocal();
   const [filter, setFilter] = useState<string>("all");
   const [createOpen, setCreateOpen] = useState(false);
   const [customerId, setCustomerId] = useState("");
+  const [customerFormOpen, setCustomerFormOpen] = useState(false);
+  const [customerForm, setCustomerForm] = useState({ name: "", phone: "" });
   const [lines, setLines] = useState<LocalOrderLine[]>([]);
   const [note, setNote] = useState("");
   const [variantChoice, setVariantChoice] = useState<Record<string, string>>({});
+  const [newItemOpen, setNewItemOpen] = useState(false);
+  const [newItem, setNewItem] = useState({ name: "", price: "" });
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     if (intent === "create") {
@@ -86,9 +94,34 @@ export function LocalOrdersPage({
 
   const resetCreate = () => {
     setCustomerId("");
+    setCustomerFormOpen(false);
+    setCustomerForm({ name: "", phone: "" });
     setLines([]);
     setNote("");
     setVariantChoice({});
+  };
+
+  const createCustomer = async () => {
+    const name = customerForm.name.trim();
+    if (!name) return;
+    const created = await addCustomer({ name, phone: customerForm.phone || null });
+    setCustomerId(created.id);
+    setCustomerForm({ name: "", phone: "" });
+    setCustomerFormOpen(false);
+  };
+
+  const createAndAddItem = async () => {
+    const name = newItem.name.trim();
+    if (!name) return;
+    setCreating(true);
+    try {
+      const item = await addItem({ name, pricePaise: rupeesToPaise(newItem.price) });
+      addLine(item);
+      setNewItem({ name: "", price: "" });
+      setNewItemOpen(false);
+    } finally {
+      setCreating(false);
+    }
   };
 
   const saveOrder = async () => {
@@ -105,12 +138,14 @@ export function LocalOrdersPage({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between pt-1">
-        <h1 className="text-xl font-semibold tracking-tight">Orders</h1>
-        <Button leading={<Plus className="h-4 w-4" />} onClick={() => setCreateOpen(true)}>
-          New Bill
-        </Button>
-      </div>
+      <PageHeader
+        title="Orders"
+        actions={
+          <Button leading={<Plus className="h-4 w-4" />} onClick={() => setCreateOpen(true)}>
+            New Bill
+          </Button>
+        }
+      />
 
       <div className="flex gap-2">
         {filters.map((entry) => (
@@ -260,7 +295,13 @@ export function LocalOrdersPage({
             label="Customer"
             hint="optional"
             value={customerId}
-            onChange={(event) => setCustomerId(event.target.value)}
+            onChange={(event) => {
+              if (event.target.value === "__new") {
+                setCustomerFormOpen(true);
+                return;
+              }
+              setCustomerId(event.target.value);
+            }}
           >
             <option value="">Walk-in</option>
             {customers.map((customer) => (
@@ -268,7 +309,47 @@ export function LocalOrdersPage({
                 {customer.name}
               </option>
             ))}
+            <option value="__new">＋ New customer</option>
           </Select>
+          {customerFormOpen ? (
+            <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-subtle/50 p-3">
+              <TextInput
+                label="Name"
+                autoFocus
+                placeholder="Ramesh"
+                value={customerForm.name}
+                onChange={(event) =>
+                  setCustomerForm((current) => ({ ...current, name: event.target.value }))
+                }
+              />
+              <TextInput
+                label="WhatsApp number"
+                hint="optional"
+                type="tel"
+                inputMode="tel"
+                value={customerForm.phone}
+                onChange={(event) =>
+                  setCustomerForm((current) => ({ ...current, phone: event.target.value }))
+                }
+              />
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  onClick={() => setCustomerFormOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1"
+                  disabled={!customerForm.name.trim()}
+                  onClick={() => void createCustomer()}
+                >
+                  Add customer
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           <div>
             <p className="mb-1 text-[13px] font-medium text-ink-secondary">Add items</p>
@@ -314,10 +395,50 @@ export function LocalOrdersPage({
               ))}
               {items.length === 0 ? (
                 <li className="text-[13px] text-ink-muted">
-                  Add an item first, then come back to bill it.
+                  No items yet - create your first one right here.
                 </li>
               ) : null}
             </ul>
+            <Button
+              variant="secondary"
+              className="mt-2 w-full"
+              leading={<Plus className="h-4 w-4" />}
+              onClick={() => setNewItemOpen((open) => !open)}
+            >
+              New item
+            </Button>
+            {newItemOpen || items.length === 0 ? (
+              <div className="mt-2 space-y-2 rounded-xl border border-border-subtle bg-surface-subtle/50 p-3">
+                <p className="text-[13px] font-medium text-ink-secondary">
+                  Create an item and add it to this bill
+                </p>
+                <TextInput
+                  label="Name"
+                  autoFocus
+                  placeholder="Sugar 1kg"
+                  value={newItem.name}
+                  onChange={(event) =>
+                    setNewItem((current) => ({ ...current, name: event.target.value }))
+                  }
+                />
+                <MoneyInput
+                  label="Price"
+                  hint="optional"
+                  value={newItem.price}
+                  onChange={(event) =>
+                    setNewItem((current) => ({ ...current, price: event.target.value }))
+                  }
+                />
+                <Button
+                  className="w-full"
+                  loading={creating}
+                  disabled={!newItem.name.trim()}
+                  onClick={() => void createAndAddItem()}
+                >
+                  Create & add to bill
+                </Button>
+              </div>
+            ) : null}
           </div>
 
           {lines.length > 0 ? (

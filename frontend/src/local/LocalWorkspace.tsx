@@ -17,7 +17,7 @@ type LocalTab = "home" | "orders" | "customers" | "items";
 const navItems = [
   { key: "home", label: "Home", icon: Home },
   { key: "orders", label: "Orders", icon: ListOrdered },
-  { key: "customers", label: "Khata", icon: Users },
+  { key: "customers", label: "Customers", icon: Users },
   { key: "items", label: "Items", icon: Package },
 ] as const;
 

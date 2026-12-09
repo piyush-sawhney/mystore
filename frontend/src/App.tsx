@@ -1,6 +1,9 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PageSpinner } from "./components/ui/PageSpinner";
+
 // Route-level code splitting isolates the 4 bundles:
 // storefront, order tracking, workspace and auth/join.
 const AuthLayout = lazy(() =>
@@ -39,43 +42,37 @@ const TrackingPage = lazy(() =>
 const BillPage = lazy(() => import("./features/tracking/BillPage").then((m) => ({ default: m.BillPage })));
 const JoinPage = lazy(() => import("./features/invite/JoinPage").then((m) => ({ default: m.JoinPage })));
 
-function FullPageSpinner() {
-  return (
-    <div className="grid min-h-dvh place-items-center bg-canvas">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-border-strong border-t-brand-600" />
-    </div>
-  );
-}
-
 export function App() {
   return (
-    <Suspense fallback={<FullPageSpinner />}>
-      <Routes>
-        {/* Lazily wrapped in <AuthProvider> only when these routes load. */}
-        <Route element={<AuthLayout />}>
-          <Route path="/login" element={<AuthPage />} />
-          <Route path="/signup" element={<AuthPage />} />
-          <Route path="/onboarding" element={<OnboardingPage />} />
-          <Route path="/join/:token" element={<JoinPage />} />
-          <Route path="/app" element={<WorkspaceShell />}>
-            <Route index element={<HomePage />} />
-            <Route path="orders" element={<OrdersPage />} />
-            <Route path="customers" element={<CustomersPage />} />
-            <Route path="items" element={<ItemsPage />} />
-            <Route path="money" element={<MoneyPage />} />
-            <Route path="tasks" element={<TasksPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="team" element={<TeamPage />} />
-            <Route path="billing" element={<BillingPage />} />
+    <ErrorBoundary>
+      <Suspense fallback={<PageSpinner />}>
+        <Routes>
+          {/* Lazily wrapped in <AuthProvider> only when these routes load. */}
+          <Route element={<AuthLayout />}>
+            <Route path="/login" element={<AuthPage />} />
+            <Route path="/signup" element={<AuthPage />} />
+            <Route path="/onboarding" element={<OnboardingPage />} />
+            <Route path="/join/:token" element={<JoinPage />} />
+            <Route path="/app" element={<WorkspaceShell />}>
+              <Route index element={<HomePage />} />
+              <Route path="orders" element={<OrdersPage />} />
+              <Route path="customers" element={<CustomersPage />} />
+              <Route path="items" element={<ItemsPage />} />
+              <Route path="money" element={<MoneyPage />} />
+              <Route path="tasks" element={<TasksPage />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="team" element={<TeamPage />} />
+              <Route path="billing" element={<BillingPage />} />
+            </Route>
           </Route>
-        </Route>
 
-        {/* Public, zero-login surfaces. */}
-        <Route path="/o/:token" element={<TrackingPage />} />
-        <Route path="/o/:token/bill" element={<BillPage />} />
-        <Route path="/:slug" element={<StorefrontPage />} />
-        <Route path="*" element={<Navigate to="/app" replace />} />
-      </Routes>
-    </Suspense>
+          {/* Public, zero-login surfaces. */}
+          <Route path="/o/:token" element={<TrackingPage />} />
+          <Route path="/o/:token/bill" element={<BillPage />} />
+          <Route path="/:slug" element={<StorefrontPage />} />
+          <Route path="*" element={<Navigate to="/app" replace />} />
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
   );
 }

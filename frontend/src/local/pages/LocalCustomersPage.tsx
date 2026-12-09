@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { ContactActions } from "../../components/ui/ContactActions";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyInput, Segmented, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { formatDateTime } from "../../lib/utils";
@@ -66,12 +68,14 @@ export function LocalCustomersPage({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between pt-1">
-        <h1 className="text-xl font-semibold tracking-tight">Khata</h1>
-        <Button leading={<Plus className="h-4 w-4" />} onClick={openAdd}>
-          Customer
-        </Button>
-      </div>
+      <PageHeader
+        title="Customers"
+        actions={
+          <Button leading={<Plus className="h-4 w-4" />} onClick={openAdd}>
+            Customer
+          </Button>
+        }
+      />
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
@@ -280,6 +284,10 @@ function CustomerDetailSheet({
               size="hero"
             />
           </div>
+
+          {customer.phone ? (
+            <ContactActions phone={customer.phone} name={customer.name} />
+          ) : null}
 
           <div className="rounded-xl border border-border-subtle p-3">
             <Segmented

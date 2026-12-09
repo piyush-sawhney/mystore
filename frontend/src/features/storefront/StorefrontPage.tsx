@@ -1,16 +1,32 @@
-import { Clock, MapPin, Minus, MessageCircle, Plus, Search, ShoppingBag } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  Clock,
+  Copy,
+  MapPin,
+  Minus,
+  MessageCircle,
+  Phone,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { Button } from "../../components/ui/Button";
+import { AddressFields } from "../../components/ui/AddressFields";
 import { PublicSheet } from "../../components/ui/PublicSheet";
 import { TextArea, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
 import { StatusBadge } from "../../components/ui/StatusBadge";
-import { waLink } from "../../lib/customerLinks";
+import { emptyAddress, formatAddress, cityFromLocationLabel, type AddressValue } from "../../lib/address";
+import { telLink, waLink } from "../../lib/customerLinks";
 import { formatPaise } from "../../lib/money";
 import { useAsync } from "../../lib/useAsync";
+import { useCopy } from "../../lib/useCopy";
 import { cn, initials } from "../../lib/utils";
 
 interface ModifierOption {
@@ -116,6 +132,7 @@ export function StorefrontPage() {
   const [activeItem, setActiveItem] = useState<StoreItem | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [requestOpen, setRequestOpen] = useState(false);
+  const { copied, copy } = useCopy();
   const [confirmation, setConfirmation] = useState<{
     tracking_url: string;
     order_number: string;
@@ -133,6 +150,14 @@ export function StorefrontPage() {
   );
 
   const data = store.data;
+  useEffect(() => {
+    if (!data) return;
+    const previous = document.title;
+    document.title = `${data.merchant.display_name} | Powered by MyStore`;
+    return () => {
+      document.title = previous;
+    };
+  }, [data]);
   const allCategories = useMemo(() => {
     const flat: Array<{ id: string; name: string }> = [];
     for (const root of data?.categories ?? []) {
@@ -152,6 +177,24 @@ export function StorefrontPage() {
       return true;
     });
   }, [data, category, search]);
+
+  // When browsing everything, keep the shop's own category order with
+  // headers instead of one endless flat list.
+  const groups = useMemo(() => {
+    if (search.trim() || category !== "all") return null;
+    const byCategory = new Map<string, StoreItem[]>();
+    for (const item of items) {
+      const key = item.category_id ?? "__more";
+      byCategory.set(key, [...(byCategory.get(key) ?? []), item]);
+    }
+    const named = allCategories
+      .filter((entry) => byCategory.has(entry.id))
+      .map((entry) => ({ id: entry.id, name: entry.name, items: byCategory.get(entry.id)! }));
+    const covered = new Set(named.flatMap((group) => group.items.map((item) => item.id)));
+    const leftovers = items.filter((item) => !covered.has(item.id));
+    if (leftovers.length) named.push({ id: "__more", name: "More items", items: leftovers });
+    return named;
+  }, [items, allCategories, search, category]);
 
   const cartCount = cart.reduce((total, line) => total + line.qty, 0);
   const cartTotal = cart.reduce(
@@ -177,7 +220,7 @@ export function StorefrontPage() {
   };
 
   if (store.isLoading) {
-    return <div className="grid min-h-dvh place-items-center bg-canvas text-sm text-ink-muted">Loading shop…</div>;
+    return <StorefrontSkeleton />;
   }
 
   if (store.error || !data) {
@@ -198,55 +241,106 @@ export function StorefrontPage() {
 
   const { merchant, storefront } = data;
   const closed = !storefront.is_live || Boolean(storefront.away_until && new Date(storefront.away_until) > new Date());
+  const orderingOpen = storefront.accepting_orders && !closed;
 
   return (
     <div className="min-h-dvh bg-canvas pb-24">
       <header className="border-b border-border-subtle bg-surface px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))]">
-        <div className="mx-auto flex max-w-2xl items-center gap-3">
-          {storefront.logo_url ? (
-            <img src={storefront.logo_url} alt="" className="h-11 w-11 rounded-full object-cover" />
-          ) : (
-            <span className="grid h-11 w-11 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700">
-              {initials(merchant.display_name)}
-            </span>
-          )}
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-semibold tracking-tight">{merchant.display_name}</h1>
-            <p className="truncate text-[13px] text-ink-secondary">
-              {storefront.tagline || storefront.contact_name || "Local shop"}
-            </p>
-          </div>
-          <span
-            className={cn(
-              "rounded-full border px-2.5 py-1 text-xs font-medium",
-              closed
-                ? "border-danger-200 bg-danger-50 text-danger-700"
-                : "border-positive-200 bg-positive-50 text-positive-700",
+        <div className="mx-auto max-w-2xl">
+          <div className="flex items-start gap-3">
+            {storefront.logo_url ? (
+              <img
+                src={storefront.logo_url}
+                alt=""
+                className="h-14 w-14 shrink-0 rounded-2xl object-cover"
+              />
+            ) : (
+              <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-brand-50 text-base font-semibold text-brand-700">
+                {initials(merchant.display_name)}
+              </span>
             )}
-          >
-            {closed ? "Closed" : "Open"}
-          </span>
-          <a
-            href={waLink(storefront.whatsapp_number, `Hi ${merchant.display_name}!`)}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="WhatsApp the shop"
-            className="grid h-11 w-11 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
-          >
-            <MessageCircle className="h-5 w-5" />
-          </a>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-xl font-semibold tracking-tight">
+                {merchant.display_name}
+              </h1>
+              <p className="truncate text-[13px] text-ink-secondary">
+                {storefront.tagline || storefront.contact_name || "Local shop"}
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-xs font-medium",
+                    closed
+                      ? "border-danger-200 bg-danger-50 text-danger-700"
+                      : "border-positive-200 bg-positive-50 text-positive-700",
+                  )}
+                >
+                  {closed ? "Closed now" : "Open now"}
+                </span>
+                {storefront.location_label ? (
+                  <span className="flex items-center gap-1 text-xs text-ink-muted">
+                    <MapPin className="h-3 w-3" /> {storefront.location_label}
+                  </span>
+                ) : null}
+                {storefront.service_area ? (
+                  <span className="text-xs text-ink-muted">· {storefront.service_area}</span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="no-scrollbar -mx-1 mt-3 flex gap-2 overflow-x-auto px-1">
+            <a
+              href={waLink(storefront.whatsapp_number, `Hi ${merchant.display_name}!`)}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-whatsapp-600 px-3.5 text-[13px] font-medium text-white"
+            >
+              <MessageCircle className="h-4 w-4" /> WhatsApp
+            </a>
+            {storefront.whatsapp_number ? (
+              <a
+                href={telLink(storefront.whatsapp_number)}
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] font-medium text-ink-secondary"
+              >
+                <Phone className="h-4 w-4" /> Call
+              </a>
+            ) : null}
+            {storefront.maps_url ? (
+              <a
+                href={storefront.maps_url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] font-medium text-ink-secondary"
+              >
+                <MapPin className="h-4 w-4" /> Directions
+              </a>
+            ) : null}
+            {storefront.links.map((link) => (
+              <a
+                key={`${link.label}-${link.url}`}
+                href={link.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex h-9 shrink-0 items-center rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] font-medium text-ink-secondary"
+              >
+                {link.label}
+              </a>
+            ))}
+          </div>
+
+          {storefront.pinned_notice ? (
+            <p className="mt-2 rounded-lg bg-attention-50 px-3 py-1.5 text-[13px] text-attention-700">
+              {storefront.pinned_notice}
+            </p>
+          ) : null}
+          {storefront.full_address ? (
+            <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-surface-subtle px-3 py-1.5 text-xs text-ink-secondary">
+              <MapPin className="mt-0.5 h-3 w-3 shrink-0" />
+              {storefront.full_address}
+            </p>
+          ) : null}
         </div>
-        {storefront.pinned_notice ? (
-          <p className="mx-auto mt-2 max-w-2xl rounded-lg bg-attention-50 px-3 py-1.5 text-[13px] text-attention-700">
-            {storefront.pinned_notice}
-          </p>
-        ) : null}
-        {storefront.location_label || storefront.service_area ? (
-          <p className="mx-auto mt-1 max-w-2xl flex items-center gap-1 text-xs text-ink-muted">
-            <MapPin className="h-3 w-3" />
-            {[storefront.location_label, storefront.service_area].filter(Boolean).join(" · ")}
-          </p>
-        ) : null}
       </header>
 
       <div className="sticky top-0 z-20 border-b border-border-subtle bg-canvas/95 backdrop-blur">
@@ -254,11 +348,22 @@ export function StorefrontPage() {
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
+              type="search"
+              aria-label="Search items"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search items"
-              className="h-11 w-full rounded-xl border border-border-subtle bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600"
+              className="h-11 w-full appearance-none rounded-xl border border-border-subtle bg-surface pl-9 pr-10 text-[15px] outline-none focus:border-brand-600"
             />
+            {search ? (
+              <button
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+                className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-ink-muted hover:bg-surface-subtle"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : null}
           </div>
           <div className="no-scrollbar -mx-1 mt-2 flex gap-2 overflow-x-auto px-1">
             <CategoryPill active={category === "all"} onClick={() => setCategory("all")}>
@@ -278,6 +383,39 @@ export function StorefrontPage() {
       </div>
 
       <main className="mx-auto max-w-2xl px-4 pt-3">
+        {data.featured.length > 0 && category === "all" && !search.trim() ? (
+          <section className="mb-4">
+            <h2 className="mb-2 text-[15px] font-semibold">Popular right now</h2>
+            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+              {data.featured.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveItem(item)}
+                  className="w-36 shrink-0 overflow-hidden rounded-2xl border border-border-subtle bg-surface text-left shadow-card"
+                >
+                  {item.media[0] ? (
+                    <img src={item.media[0].url} alt="" className="h-24 w-full object-cover" />
+                  ) : (
+                    <span className="grid h-24 w-full place-items-center bg-surface-subtle text-lg font-semibold text-ink-muted">
+                      {item.name.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="block p-2">
+                    <span className="line-clamp-2 block text-[13px] font-medium leading-snug">
+                      {item.name}
+                    </span>
+                    <MoneyAmount
+                      paise={item.base_price_paise}
+                      size="sm"
+                      tone="muted"
+                      className="mt-0.5 block"
+                    />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {!storefront.accepting_orders ? (
           <p className="mb-3 rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
             Shop is not accepting new orders right now. You can still browse.
@@ -292,56 +430,45 @@ export function StorefrontPage() {
         ) : null}
 
         {items.length === 0 ? (
-          <p className="py-10 text-center text-[15px] text-ink-secondary">
-            No items match your search.
-          </p>
+          search.trim() || category !== "all" ? (
+            <div className="py-10 text-center">
+              <p className="text-[15px] text-ink-secondary">No items match your search.</p>
+              <Button
+                variant="secondary"
+                className="mt-3"
+                onClick={() => {
+                  setSearch("");
+                  setCategory("all");
+                }}
+              >
+                Clear search
+              </Button>
+            </div>
+          ) : (
+            <p className="py-10 text-center text-[15px] text-ink-secondary">
+              This shop hasn't listed items yet. Check back soon.
+            </p>
+          )
+        ) : groups ? (
+          <div className="space-y-5">
+            {groups.map((group) => (
+              <section key={group.id}>
+                <h2 className="mb-2 text-[15px] font-semibold">{group.name}</h2>
+                <ul className="space-y-2">
+                  {group.items.map((item) => (
+                    <li key={item.id}>
+                      <ItemCard item={item} onOpen={setActiveItem} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
         ) : (
           <ul className="space-y-2">
             {items.map((item) => (
               <li key={item.id}>
-                <button
-                  onClick={() => setActiveItem(item)}
-                  className="flex w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface p-3 text-left shadow-card hover:border-border-strong"
-                >
-                  {item.media[0] ? (
-                    <img
-                      src={item.media[0].url}
-                      alt=""
-                      className="h-16 w-16 shrink-0 rounded-xl object-cover"
-                    />
-                  ) : (
-                    <span className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-surface-subtle text-lg font-semibold text-ink-muted">
-                      {item.name.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[15px] font-medium">{item.name}</p>
-                    {item.description ? (
-                      <p className="line-clamp-1 text-[13px] text-ink-secondary">{item.description}</p>
-                    ) : null}
-                    <div className="mt-1 flex items-center gap-2">
-                      {item.base_price_paise != null ? (
-                        <MoneyAmount paise={item.base_price_paise} />
-                      ) : (
-                        <span className="text-[15px] font-semibold text-ink-secondary">
-                          Ask for price
-                        </span>
-                      )}
-                      {item.availability_badge !== "available" ? (
-                        <StatusBadge
-                          status={item.availability_badge}
-                          tone={item.availability_badge === "low_stock" ? "attention" : "danger"}
-                          label={
-                            item.availability_badge === "low_stock"
-                              ? "Low Stock"
-                              : "Out of Stock • Tap to inquire"
-                          }
-                        />
-                      ) : null}
-                    </div>
-                  </div>
-                  <Plus className="h-5 w-5 shrink-0 text-ink-muted" />
-                </button>
+                <ItemCard item={item} onOpen={setActiveItem} />
               </li>
             ))}
           </ul>
@@ -362,16 +489,19 @@ export function StorefrontPage() {
       </main>
 
       {cartCount > 0 ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button
             onClick={() => setRequestOpen(true)}
-            className="mx-auto flex h-12 w-full max-w-2xl items-center justify-between rounded-xl bg-brand-600 px-4 text-white"
+            className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between rounded-2xl bg-brand-600 px-4 text-white shadow-sheet"
           >
             <span className="flex items-center gap-2 text-[15px] font-medium">
-              <ShoppingBag className="h-4 w-4" /> {cartCount} {cartCount === 1 ? "item" : "items"}
+              <span className="grid h-6 min-w-6 place-items-center rounded-full bg-white/20 px-1.5 text-xs font-semibold tabular-nums">
+                {cartCount}
+              </span>
+              {formatPaise(cartTotal)}
             </span>
-            <span className="flex items-center gap-2 text-[15px] font-semibold tabular-nums">
-              {formatPaise(cartTotal)} · Review Request →
+            <span className="flex items-center gap-1 text-[15px] font-semibold">
+              Review request <ArrowRight className="h-4 w-4" />
             </span>
           </button>
         </div>
@@ -381,6 +511,7 @@ export function StorefrontPage() {
         key={activeItem?.id ?? "none"}
         item={activeItem}
         slug={slug}
+        orderingOpen={orderingOpen}
         onClose={() => setActiveItem(null)}
         onAdd={addToCart}
       />
@@ -390,7 +521,10 @@ export function StorefrontPage() {
         onOpenChange={setRequestOpen}
         slug={slug}
         cart={cart}
+        onCartChange={setCart}
         merchant={merchant}
+        defaultCity={cityFromLocationLabel(storefront.location_label)}
+        orderingOpen={orderingOpen}
         onSent={(result) => {
           setCart([]);
           setRequestOpen(false);
@@ -432,6 +566,14 @@ export function StorefrontPage() {
             >
               {confirmation.tracking_url}
             </a>
+            <Button
+              variant="secondary"
+              className="w-full"
+              leading={copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              onClick={() => void copy(confirmation.tracking_url)}
+            >
+              {copied ? "Copied!" : "Copy tracking link"}
+            </Button>
           </div>
         ) : null}
       </PublicSheet>
@@ -466,17 +608,19 @@ function CategoryPill({
 function ItemSheet({
   item,
   slug,
+  orderingOpen,
   onClose,
   onAdd,
 }: {
   item: StoreItem | null;
   slug: string;
+  orderingOpen: boolean;
   onClose: () => void;
   onAdd: (line: CartLine) => void;
 }) {
   const [variantId, setVariantId] = useState<string | null>(null);
   const [modifierIds, setModifierIds] = useState<string[]>([]);
-  const [qty, setQty] = useState(1);
+  const [qty, setQty] = useState(item?.min_order_qty || 1);
   const [note, setNote] = useState("");
   const [slot, setSlot] = useState<{ startsAt: string; endsAt: string; label: string } | null>(null);
 
@@ -524,7 +668,22 @@ function ItemSheet({
     return true;
   };
 
+  const firstInvalidGroup = item.modifier_groups.find((group) => !groupValid(group));
+  const hasPrice =
+    item.base_price_paise != null ||
+    item.variants.some((entry) => entry.is_active && entry.price_paise != null);
+  const blockReason = !orderingOpen
+    ? "This shop is not accepting orders right now"
+    : item.variants.length > 0 && variantId === null
+      ? "Choose an option to continue"
+      : firstInvalidGroup
+        ? `Choose ${firstInvalidGroup.name} to continue`
+        : needsSlot && slot === null
+          ? "Pick a time to continue"
+          : null;
+
   const canAdd =
+    orderingOpen &&
     item.modifier_groups.every(groupValid) &&
     (item.variants.length === 0 || variantId !== null) &&
     (!needsSlot || slot !== null);
@@ -538,31 +697,36 @@ function ItemSheet({
       title={item.name}
       description={item.description ?? undefined}
       footer={
-        <Button
-          className="w-full"
-          size="lg"
-          disabled={!canAdd}
-          onClick={() =>
-            onAdd({
-              key: [
-                item.id,
-                variantId ?? "",
-                [...modifierIds].sort().join(","),
-                slot?.startsAt ?? "",
-              ].join("|"),
-              item,
-              variant,
-              modifiers: selectedModifiers,
-              qty,
-              note,
-              startsAt: slot?.startsAt ?? null,
-              endsAt: slot?.endsAt ?? null,
-              slotLabel: slot?.label,
-            })
-          }
-        >
-          Add · {formatPaise(total)}
-        </Button>
+        <div className="space-y-2">
+          {blockReason ? (
+            <p className="text-center text-[13px] text-ink-secondary">{blockReason}</p>
+          ) : null}
+          <Button
+            className="w-full"
+            size="lg"
+            disabled={!canAdd}
+            onClick={() =>
+              onAdd({
+                key: [
+                  item.id,
+                  variantId ?? "",
+                  [...modifierIds].sort().join(","),
+                  slot?.startsAt ?? "",
+                ].join("|"),
+                item,
+                variant,
+                modifiers: selectedModifiers,
+                qty,
+                note,
+                startsAt: slot?.startsAt ?? null,
+                endsAt: slot?.endsAt ?? null,
+                slotLabel: slot?.label,
+              })
+            }
+          >
+            {hasPrice ? `Add · ${formatPaise(total)}` : "Add to request"}
+          </Button>
+        </div>
       }
     >
       <div className="space-y-3 pb-2">
@@ -714,35 +878,55 @@ function RequestSheet({
   onOpenChange,
   slug,
   cart,
+  onCartChange,
   merchant,
+  defaultCity,
+  orderingOpen,
   onSent,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   slug: string;
   cart: CartLine[];
+  onCartChange: (cart: CartLine[]) => void;
   merchant: { display_name: string };
+  defaultCity?: string;
+  orderingOpen: boolean;
   onSent: (result: {
     tracking_url: string;
     order_number: string;
     whatsapp_share_url: string;
   }) => void;
 }) {
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
+  const [saved] = useState(readSavedBuyer);
+  const [name, setName] = useState(saved.name ?? "");
+  const [phone, setPhone] = useState(saved.phone ?? "");
+  const [address, setAddress] = useState<AddressValue>(() =>
+    emptyAddress({ ...(saved.address ?? {}), city: saved.address?.city || defaultCity }),
+  );
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const total = cart.reduce(
-    (sum, line) =>
-      sum +
-      line.qty *
-        ((line.variant?.price_paise ?? line.item.base_price_paise ?? 0) +
-          line.modifiers.reduce((acc, option) => acc + option.price_delta_paise, 0)),
-    0,
-  );
+  const lineTotal = (line: CartLine) =>
+    line.qty *
+    ((line.variant?.price_paise ?? line.item.base_price_paise ?? 0) +
+      line.modifiers.reduce((sum, option) => sum + option.price_delta_paise, 0));
+
+  const updateQty = (key: string, delta: number) =>
+    onCartChange(
+      cart.map((line) =>
+        line.key === key ? { ...line, qty: Math.max(1, line.qty + delta) } : line,
+      ),
+    );
+
+  const removeLine = (key: string) => {
+    const next = cart.filter((line) => line.key !== key);
+    onCartChange(next);
+    if (next.length === 0) onOpenChange(false);
+  };
+
+  const total = cart.reduce((sum, line) => sum + lineTotal(line), 0);
 
   const submit = async () => {
     setBusy(true);
@@ -754,7 +938,7 @@ function RequestSheet({
         body: JSON.stringify({
           buyer_name: name.trim(),
           buyer_phone: phone.trim(),
-          buyer_address: address || null,
+          buyer_address: formatAddress(address) || null,
           customer_note: note || null,
           lines: cart.map((line) => ({
             item_id: line.item.id,
@@ -771,6 +955,14 @@ function RequestSheet({
       const payload = (await response.json()) as Record<string, unknown>;
       if (!response.ok) {
         throw new Error(String(payload.detail ?? "Could not send request"));
+      }
+      try {
+        localStorage.setItem(
+          BUYER_KEY,
+          JSON.stringify({ name: name.trim(), phone: phone.trim(), address }),
+        );
+      } catch {
+        /* private mode: keep going without remembering */
       }
       onSent({
         tracking_url: String(payload.tracking_url),
@@ -791,15 +983,22 @@ function RequestSheet({
       title="Send request"
       description={`To ${merchant.display_name}. No account needed.`}
       footer={
-        <Button
-          className="w-full"
-          size="lg"
-          loading={busy}
-          disabled={!name.trim() || phone.trim().length < 6}
-          onClick={() => void submit()}
-        >
-          Send Request · {formatPaise(total)}
-        </Button>
+        <div className="space-y-2">
+          {!orderingOpen ? (
+            <p className="text-center text-[13px] text-attention-700">
+              This shop is not accepting new orders right now.
+            </p>
+          ) : null}
+          <Button
+            className="w-full"
+            size="lg"
+            loading={busy}
+            disabled={!orderingOpen || !name.trim() || phone.trim().length < 6}
+            onClick={() => void submit()}
+          >
+            Send Request · {formatPaise(total)}
+          </Button>
+        </div>
       }
     >
       <div className="space-y-3 pb-2">
@@ -807,21 +1006,47 @@ function RequestSheet({
           {cart.map((line) => (
             <div
               key={line.key}
-              className="flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-2 text-[13px] last:border-0"
+              className="border-b border-border-subtle px-3 py-2 last:border-0"
             >
-              <span className="min-w-0 truncate">
-                {line.qty} × {line.item.name}
-                {line.variant ? ` (${line.variant.label})` : ""}
-                {line.slotLabel ? ` · ${line.slotLabel}` : ""}
-              </span>
-              <MoneyAmount
-                paise={
-                  line.qty *
-                  ((line.variant?.price_paise ?? line.item.base_price_paise ?? 0) +
-                    line.modifiers.reduce((sum, option) => sum + option.price_delta_paise, 0))
-                }
-                size="sm"
-              />
+              <div className="flex items-start justify-between gap-2 text-[13px]">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">
+                    {line.item.name}
+                    {line.variant ? ` · ${line.variant.label}` : ""}
+                  </p>
+                  {line.slotLabel ? (
+                    <p className="text-xs text-ink-muted">{line.slotLabel}</p>
+                  ) : null}
+                </div>
+                <MoneyAmount paise={lineTotal(line)} size="sm" />
+              </div>
+              <div className="mt-1 flex items-center gap-1">
+                <button
+                  aria-label={`One less ${line.item.name}`}
+                  disabled={line.qty <= 1}
+                  onClick={() => updateQty(line.key, -1)}
+                  className="grid h-10 w-10 place-items-center rounded-full border border-border-strong text-ink-secondary disabled:opacity-40"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <span className="w-7 text-center text-[13px] font-semibold tabular-nums">
+                  {line.qty}
+                </span>
+                <button
+                  aria-label={`One more ${line.item.name}`}
+                  onClick={() => updateQty(line.key, 1)}
+                  className="grid h-10 w-10 place-items-center rounded-full border border-border-strong text-ink-secondary"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  aria-label={`Remove ${line.item.name}`}
+                  onClick={() => removeLine(line.key)}
+                  className="ml-auto grid h-10 w-10 place-items-center rounded-full text-danger-700 hover:bg-danger-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -839,12 +1064,7 @@ function RequestSheet({
           value={phone}
           onChange={(event) => setPhone(event.target.value)}
         />
-        <TextInput
-          label="Address / delivery area"
-          hint="optional"
-          value={address}
-          onChange={(event) => setAddress(event.target.value)}
-        />
+        <AddressFields value={address} onChange={setAddress} compact />
         <TextArea
           label="Anything else?"
           hint="optional"
@@ -860,5 +1080,114 @@ function RequestSheet({
       </div>
     </PublicSheet>
   );
+}
+
+function ItemCard({ item, onOpen }: { item: StoreItem; onOpen: (item: StoreItem) => void }) {
+  const variantPrices = item.variants
+    .filter((entry) => entry.is_active && entry.price_paise != null)
+    .map((entry) => entry.price_paise as number);
+  const price = item.base_price_paise ?? (variantPrices.length ? Math.min(...variantPrices) : null);
+  const hasOptions = item.variants.length > 0;
+  const soldOut = item.availability_badge === "out_of_stock";
+
+  return (
+    <button
+      onClick={() => onOpen(item)}
+      className="flex w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface p-3 text-left shadow-card transition-colors hover:border-border-strong"
+    >
+      {item.media[0] ? (
+        <img
+          src={item.media[0].url}
+          alt=""
+          loading="lazy"
+          className="h-20 w-20 shrink-0 rounded-xl object-cover"
+        />
+      ) : (
+        <span className="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-surface-subtle text-lg font-semibold text-ink-muted">
+          {item.name.slice(0, 1).toUpperCase()}
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-medium">{item.name}</span>
+        {item.description ? (
+          <span className="line-clamp-2 block text-[13px] text-ink-secondary">
+            {item.description}
+          </span>
+        ) : null}
+        <span className="mt-1 flex flex-wrap items-center gap-2">
+          {price != null ? (
+            <span className="flex items-baseline gap-1">
+              <MoneyAmount paise={price} />
+              {hasOptions ? <span className="text-xs text-ink-muted">onwards</span> : null}
+            </span>
+          ) : (
+            <span className="text-[15px] font-semibold text-ink-secondary">Ask for price</span>
+          )}
+          {item.availability_badge !== "available" ? (
+            <StatusBadge
+              status={item.availability_badge}
+              tone={item.availability_badge === "low_stock" ? "attention" : "danger"}
+              label={
+                item.availability_badge === "low_stock" ? "Low Stock" : "Out of Stock · Ask"
+              }
+            />
+          ) : null}
+        </span>
+      </span>
+      <span
+        className={cn(
+          "grid h-10 w-10 shrink-0 place-items-center rounded-full",
+          soldOut ? "bg-surface-subtle text-ink-muted" : "bg-brand-50 text-brand-700",
+        )}
+        aria-hidden
+      >
+        {soldOut ? <MessageCircle className="h-4 w-4" /> : <Plus className="h-5 w-5" />}
+      </span>
+    </button>
+  );
+}
+
+function StorefrontSkeleton() {
+  return (
+    <div className="min-h-dvh bg-canvas px-4 pt-[max(1rem,env(safe-area-inset-top))]">
+      <div className="mx-auto max-w-2xl animate-pulse space-y-3">
+        <div className="flex items-center gap-3">
+          <div className="h-14 w-14 rounded-2xl bg-surface-subtle" />
+          <div className="flex-1 space-y-2">
+            <div className="h-4 w-2/3 rounded bg-surface-subtle" />
+            <div className="h-3 w-1/2 rounded bg-surface-subtle" />
+          </div>
+        </div>
+        <div className="h-9 w-2/3 rounded-full bg-surface-subtle" />
+        <div className="h-11 rounded-xl bg-surface-subtle" />
+        {[0, 1, 2].map((index) => (
+          <div key={index} className="flex gap-3 rounded-2xl bg-surface p-3">
+            <div className="h-20 w-20 rounded-xl bg-surface-subtle" />
+            <div className="flex-1 space-y-2 pt-1">
+              <div className="h-4 w-3/4 rounded bg-surface-subtle" />
+              <div className="h-3 w-1/2 rounded bg-surface-subtle" />
+              <div className="h-3 w-1/3 rounded bg-surface-subtle" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const BUYER_KEY = "mystore:buyer";
+
+interface SavedBuyer {
+  name?: string;
+  phone?: string;
+  address?: Partial<AddressValue>;
+}
+
+function readSavedBuyer(): SavedBuyer {
+  try {
+    return JSON.parse(localStorage.getItem(BUYER_KEY) ?? "{}") as SavedBuyer;
+  } catch {
+    return {};
+  }
 }
 

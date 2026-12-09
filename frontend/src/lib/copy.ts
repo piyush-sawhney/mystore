@@ -31,10 +31,10 @@ export interface NotifyTemplate {
 
 export const copy = {
   appName: "MyStore",
-  tagline: "Your shop, your khata, your page — all in one place.",
+  tagline: "Your shop, your customers, your page — all in one place.",
 
-  // === Khata / customers -------------------------------------------------
-  khata: "Khata",
+  // === Customers ---------------------------------------------------------
+  customers: "Customers",
   statement: "Statement",
   pendingDue: "Pending Due",
   advance: "Advance",
@@ -120,7 +120,7 @@ export const copy = {
     },
     customers: {
       title: "No customers yet",
-      body: "All clear! No pending dues right now. Add a customer to start a Khata.",
+      body: "All clear! No pending dues right now. Add a customer to start tracking dues.",
       cta: "Add Customer",
     },
     tasks: {

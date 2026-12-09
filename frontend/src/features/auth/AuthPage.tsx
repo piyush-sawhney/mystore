@@ -4,7 +4,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
-import { TextInput } from "../../components/ui/Field";
+import { PasswordInput, TextInput } from "../../components/ui/Field";
 import { copy } from "../../lib/copy";
 import { GoogleButton } from "./GoogleButton";
 
@@ -14,7 +14,7 @@ export function AuthPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ full_name: "", email: "", password: "", phone: "" });
+  const [form, setForm] = useState({ full_name: "", email: "", password: "" });
 
   if (user) return <Navigate to={merchantId ? "/app" : "/onboarding"} replace />;
 
@@ -32,7 +32,6 @@ export function AuthPage() {
           email: form.email,
           password: form.password,
           full_name: form.full_name,
-          phone: form.phone || undefined,
         });
       navigate("/app", { replace: true });
     } catch (err) {
@@ -76,14 +75,17 @@ export function AuthPage() {
             type="email"
             inputMode="email"
             autoComplete="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoFocus
             value={form.email}
             onChange={update("email")}
             required
           />
-          <TextInput
+          <PasswordInput
             label="Password"
             name="password"
-            type="password"
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             value={form.password}
             onChange={update("password")}
@@ -91,21 +93,17 @@ export function AuthPage() {
             required
           />
           {mode === "register" && (
-            <TextInput
-              label="WhatsApp number"
-              hint="optional"
-              name="phone"
-              type="tel"
-              inputMode="tel"
-              placeholder="+91 98111 22334"
-              value={form.phone}
-              onChange={update("phone")}
-            />
+            <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+              You'll add your shop's WhatsApp number in the next step.
+            </p>
           )}
         </div>
 
         {error ? (
-          <p className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+          <p
+            role="alert"
+            className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+          >
             {error}
           </p>
         ) : null}
@@ -131,6 +129,16 @@ export function AuthPage() {
           {mode === "login" ? "New here? Create your shop" : "Already have an account? Sign in"}
         </Button>
       </form>
+
+      <p className="mt-5 text-center text-[13px] text-ink-secondary">
+        Just exploring?{" "}
+        <button
+          className="font-medium text-brand-600 underline"
+          onClick={() => navigate("/app")}
+        >
+          Use it without an account
+        </button>
+      </p>
     </div>
   );
 }

@@ -9,6 +9,10 @@ diagrams where a picture is clearer than a paragraph.
 | [Data models](data-models.md) | What information do we store, and how is it connected? |
 | [Development](development.md) | How do I set it up, run it, and change it? |
 | [Testing](testing.md) | How do I know it still works? |
+| [Founder admin](admin.md) | How do I reach the admin API? |
+| [Login security](auth-security.md) | Is signup/login secure? What is still missing? |
+| [Design system](design-system.md) | What do the colours and type sizes mean? |
+| [PWA roadmap](pwa-roadmap.md) | Which native-feeling features exist, and what comes next? |
 
 ## The one-paragraph version
 

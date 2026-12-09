@@ -7,6 +7,7 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { Segmented, TextArea, TextInput } from "../../components/ui/Field";
 import { UndoToast } from "../../components/ui/UndoToast";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { copy } from "../../lib/copy";
 import { formatDate } from "../../lib/utils";
 import { useTasks, useWorkspace, type TaskRow } from "./hooks";
@@ -42,12 +43,14 @@ export function TasksPage() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between pt-2">
-        <h1 className="text-xl font-semibold tracking-tight">Tasks</h1>
-        <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
-          Reminder
-        </Button>
-      </div>
+      <PageHeader
+        title="Tasks"
+        actions={
+          <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+            Reminder
+          </Button>
+        }
+      />
 
       <Segmented
         value={scope}

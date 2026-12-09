@@ -39,10 +39,12 @@ export function Button({
   className,
   children,
   disabled,
+  type = "button",
   ...props
 }: ButtonProps) {
   return (
     <button
+      type={type}
       className={cn(
         "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl font-medium",
         "transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand-200",

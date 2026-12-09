@@ -80,6 +80,7 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
         name: customer.name,
         phone: customer.phone,
         address: customer.address,
+        country: "India",
         lifecycle_status: "active",
       },
     });

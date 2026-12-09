@@ -1,4 +1,8 @@
 import {
+  Check,
+  ChevronDown,
+  CloudUpload,
+  Copy,
   Home,
   ListOrdered,
   Package,
@@ -8,7 +12,6 @@ import {
   CheckSquare,
   Settings,
   WifiOff,
-  ChevronDown,
 } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -17,11 +20,14 @@ import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { ImportLocalData } from "../local/ImportLocalData";
 import { LocalWorkspace } from "../local/LocalWorkspace";
+import { useStoreStatus } from "../features/workspace/hooks";
 import { waShareLink } from "../lib/customerLinks";
+import { useCopy } from "../lib/useCopy";
 import { cn, initials } from "../lib/utils";
 import { outboxAll } from "../offline/db";
 import { AdaptiveSheet } from "./ui/AdaptiveSheet";
 import { Button } from "./ui/Button";
+import { PageSpinner } from "./ui/PageSpinner";
 
 // Query is only needed inside the workspace; keeping it here lets the public
 // storefront and Digital Parchi bundles stay under the 90 KB budget.
@@ -36,20 +42,10 @@ const primaryNav = [
   { to: "/app/orders", label: "Orders", icon: ListOrdered },
   { to: "/app/customers", label: "Customers", icon: Users },
   { to: "/app/items", label: "Items", icon: Package },
-] as const;
-
-const secondaryNav = [
   { to: "/app/money", label: "Money", icon: Wallet },
-  { to: "/app/tasks", label: "Tasks", icon: CheckSquare },
 ] as const;
 
-function FullPageSpinner() {
-  return (
-    <div className="grid min-h-dvh place-items-center bg-canvas">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-border-strong border-t-brand-600" />
-    </div>
-  );
-}
+const secondaryNav = [{ to: "/app/tasks", label: "Tasks", icon: CheckSquare }] as const;
 
 function useOnline(): boolean {
   const [online, setOnline] = useState(navigator.onLine);
@@ -94,7 +90,7 @@ function useOutboxCount(): number {
  */
 export function WorkspaceShell({ title }: { title?: string }) {
   const { user, loading } = useAuth();
-  if (loading) return <FullPageSpinner />;
+  if (loading) return <PageSpinner />;
   if (!user) return <LocalWorkspace />;
   return <ServerWorkspaceShell title={title} />;
 }
@@ -104,13 +100,22 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
   const navigate = useNavigate();
   const online = useOnline();
   const queued = useOutboxCount();
+  const { copied, copy } = useCopy();
+  const { accepting, toggle, busy: statusBusy } = useStoreStatus(merchantId ?? "");
+  const canToggle = membership?.role === "owner" || membership?.role === "manager";
   const [shareOpen, setShareOpen] = useState(false);
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
 
   if (!merchantId) return <Navigate to="/onboarding" replace />;
 
   const navItem = (
-    { to, label, icon: Icon, end }: { to: string; label: string; icon: typeof Home; end?: boolean },
+    {
+      to,
+      label,
+      shortLabel,
+      icon: Icon,
+      end,
+    }: { to: string; label: string; shortLabel?: string; icon: typeof Home; end?: boolean },
     compact = false,
   ) => (
     <NavLink
@@ -130,7 +135,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       }
     >
       <Icon className={compact ? "h-5 w-5" : "h-[18px] w-[18px]"} strokeWidth={1.75} />
-      <span>{label}</span>
+      <span>{compact ? (shortLabel ?? label) : label}</span>
     </NavLink>
   );
 
@@ -153,14 +158,40 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             <ChevronDown className="h-4 w-4 text-ink-muted" />
           </button>
           <div className="flex items-center gap-1">
-            <Button
-              variant="secondary"
-              className="h-9 min-h-9 gap-1.5 rounded-full px-3 text-[13px]"
-              leading={<Share2 className="h-4 w-4" />}
+            {canToggle ? (
+              <button
+                role="switch"
+                aria-checked={accepting}
+                aria-label={
+                  accepting
+                    ? "Shop is open for orders. Tap to close."
+                    : "Shop is closed. Tap to open."
+                }
+                disabled={statusBusy}
+                onClick={() => void toggle()}
+                className={cn(
+                  "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium disabled:opacity-60",
+                  accepting
+                    ? "border-positive-200 bg-positive-50 text-positive-700"
+                    : "border-danger-200 bg-danger-50 text-danger-700",
+                )}
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    accepting ? "bg-positive-700" : "bg-danger-700",
+                  )}
+                />
+                {accepting ? "Open" : "Closed"}
+              </button>
+            ) : null}
+            <button
+              aria-label="Share my shop page"
+              className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
               onClick={() => setShareOpen(true)}
             >
-              Share
-            </Button>
+              <Share2 className="h-5 w-5" strokeWidth={1.75} />
+            </button>
             <button
               aria-label="Settings"
               className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
@@ -171,10 +202,19 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
           </div>
         </div>
         {(!online || queued > 0) && (
-          <div className="flex items-center gap-2 bg-attention-50 px-4 py-1.5 text-xs text-attention-700">
-            <WifiOff className="h-3.5 w-3.5" />
-            {!online ? "Offline" : "Online"}
-            {queued > 0 ? ` • ${queued} ${queued === 1 ? "entry" : "entries"} waiting to sync` : ""}
+          <div
+            aria-live="polite"
+            className="flex items-center gap-2 bg-attention-50 px-4 py-1.5 text-xs text-attention-700"
+          >
+            {online ? (
+              <CloudUpload className="h-3.5 w-3.5" />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5" />
+            )}
+            {!online ? "You're offline" : "Back online"}
+            {queued > 0
+              ? ` · ${queued} ${queued === 1 ? "entry" : "entries"} waiting to sync`
+              : ""}
           </div>
         )}
       </header>
@@ -193,6 +233,43 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
               {membership?.role ?? ""}
             </p>
           </div>
+        </div>
+        <div className="px-3 pb-2">
+          {canToggle ? (
+            <button
+              role="switch"
+              aria-checked={accepting}
+              aria-label={
+                accepting ? "Shop is open for orders. Tap to close." : "Shop is closed. Tap to open."
+              }
+              disabled={statusBusy}
+              onClick={() => void toggle()}
+              className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] text-ink-secondary hover:bg-surface-subtle disabled:opacity-60"
+            >
+              <span className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    accepting ? "bg-positive-700" : "bg-danger-700",
+                  )}
+                />
+                {accepting ? "Open for orders" : "Closed for orders"}
+              </span>
+              <span
+                className={cn(
+                  "relative h-5 w-9 rounded-full transition-colors",
+                  accepting ? "bg-positive-700" : "bg-border-strong",
+                )}
+              >
+                <span
+                  className={cn(
+                    "absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform",
+                    accepting && "translate-x-4",
+                  )}
+                />
+              </span>
+            </button>
+          ) : null}
         </div>
         <div className="px-3 pb-3">
           <Button
@@ -250,9 +327,10 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
           <Button
             variant="secondary"
             className="w-full"
-            onClick={() => void navigator.clipboard?.writeText(shopUrl)}
+            leading={copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            onClick={() => void copy(shopUrl)}
           >
-            Copy link
+            {copied ? "Copied!" : "Copy link"}
           </Button>
           <a
             href={shopUrl}

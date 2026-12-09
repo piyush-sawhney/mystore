@@ -1,8 +1,9 @@
-import { CheckCircle2, Copy, MessageSquare, PencilLine } from "lucide-react";
+import { Check, CheckCircle2, Copy, MessageSquare, PencilLine } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { languageLabels, type NotifyLanguage } from "../lib/copy";
 import { smsLink, waLink } from "../lib/customerLinks";
+import { useCopy } from "../lib/useCopy";
 import { AdaptiveSheet } from "./ui/AdaptiveSheet";
 import { Button } from "./ui/Button";
 
@@ -35,6 +36,7 @@ export function PostActionNotifySheet({
   const [language, setLanguage] = useState<NotifyLanguage>("en");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const { copied, copy } = useCopy();
 
   const base = useMemo(() => (message ? message[language] : ""), [message, language]);
 
@@ -79,10 +81,10 @@ export function PostActionNotifySheet({
               variant="secondary"
               size="lg"
               className="flex-1"
-              leading={<Copy className="h-4 w-4" />}
-              onClick={() => void navigator.clipboard?.writeText(text)}
+              leading={copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              onClick={() => void copy(text)}
             >
-              Copy Text
+              {copied ? "Copied!" : "Copy Text"}
             </Button>
           )}
         </div>

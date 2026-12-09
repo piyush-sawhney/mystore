@@ -4,9 +4,11 @@ import {
   BadgeCheck,
   CalendarClock,
   CheckSquare,
+  ListOrdered,
   Plus,
   ReceiptText,
   Repeat,
+  UserRound,
   Wallet,
 } from "lucide-react";
 import { useState } from "react";
@@ -17,9 +19,10 @@ import { useAuth } from "../../auth/AuthProvider";
 import { PostActionNotifySheet, type NotifyMessage } from "../../components/PostActionNotifySheet";
 import { Button } from "../../components/ui/Button";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
+import { StatusBadge } from "../../components/ui/StatusBadge";
 import { copy } from "../../lib/copy";
-import { formatDate } from "../../lib/utils";
-import { useCashflow, useCustomers, useToday, useWorkspace } from "./hooks";
+import { formatDate, formatDateTime } from "../../lib/utils";
+import { useCashflow, useCustomers, useOrders, useToday, useWorkspace } from "./hooks";
 
 interface NotifyState {
   title: string;
@@ -33,7 +36,8 @@ export function HomePage() {
   const queryClient = useQueryClient();
   const { data: today } = useToday(merchantId);
   const { data: cashflow } = useCashflow(merchantId);
-  const { data: customers } = useCustomers(merchantId);
+  const { data: customers } = useCustomers(merchantId, "", "dues");
+  const { data: orders } = useOrders(merchantId);
   const [notify, setNotify] = useState<NotifyState | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -75,11 +79,17 @@ export function HomePage() {
 
   const firstName = user?.full_name.split(" ")[0] ?? "there";
   const counts = today?.counts;
+  const recentOrders = (orders?.items ?? []).slice(0, 5);
+  const dueCustomers = (customers?.items ?? [])
+    .filter((customer) => customer.balance_paise > 0)
+    .slice(0, 4);
 
   return (
     <div className="space-y-4">
       <header className="pt-2">
-        <p className="text-[13px] text-ink-secondary">{membership?.display_name}</p>
+        <p className="text-[13px] text-ink-secondary">
+          {membership?.display_name} · {formatDate(new Date())}
+        </p>
         <h1 className="text-xl font-semibold tracking-tight">Namaste, {firstName}</h1>
       </header>
 
@@ -106,7 +116,7 @@ export function HomePage() {
             className="mt-1 block"
           />
           <span className="mt-1 inline-flex items-center gap-1 text-xs text-brand-600">
-            Khata <ArrowRight className="h-3 w-3" />
+            Customers <ArrowRight className="h-3 w-3" />
           </span>
         </Link>
       </div>
@@ -123,6 +133,18 @@ export function HomePage() {
           className="flex min-h-14 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface text-[15px] font-medium"
         >
           <Plus className="h-5 w-5" /> Expense
+        </Link>
+        <Link
+          to="/app/items?new=1"
+          className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface text-[15px] font-medium"
+        >
+          <Plus className="h-4 w-4" /> Item
+        </Link>
+        <Link
+          to="/app/customers?new=1"
+          className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface text-[15px] font-medium"
+        >
+          <Plus className="h-4 w-4" /> Customer
         </Link>
       </div>
 
@@ -142,10 +164,7 @@ export function HomePage() {
           </div>
           <ul className="space-y-2">
             {today?.pending_orders.map((order) => (
-              <li
-                key={String(order.id)}
-                className="rounded-xl bg-surface p-3 shadow-card"
-              >
+              <li key={String(order.id)} className="rounded-xl bg-surface p-3 shadow-card">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-[15px] font-medium">
@@ -186,6 +205,72 @@ export function HomePage() {
               <ArrowRight className="h-4 w-4" />
             </Link>
           ) : null}
+        </section>
+      ) : null}
+
+      <section className="rounded-2xl border border-border-subtle bg-surface shadow-card">
+        <div className="flex items-center justify-between px-4 pt-3">
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <ListOrdered className="h-4 w-4 text-ink-secondary" /> Recent orders
+          </h2>
+          <Link to="/app/orders" className="text-xs text-brand-600 underline">
+            All orders
+          </Link>
+        </div>
+        {recentOrders.length ? (
+          <ul className="divide-y divide-border-subtle px-4 pb-1">
+            {recentOrders.map((order) => (
+              <li key={order.id}>
+                <Link
+                  to={`/app/orders?order=${order.id}`}
+                  className="flex items-center justify-between gap-2 py-2"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px]">
+                      {order.order_number} · {order.buyer_name || "Walk-in"}
+                    </span>
+                    <span className="block text-xs text-ink-muted">
+                      {formatDateTime(order.created_at)}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <MoneyAmount paise={order.grand_total_paise} size="sm" />
+                    <StatusBadge status={order.order_status} />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="px-4 pb-3 pt-1 text-[15px] text-ink-secondary">
+            No orders yet. Tap New Bill to make your first one.
+          </p>
+        )}
+      </section>
+
+      {dueCustomers.length ? (
+        <section className="rounded-2xl border border-border-subtle bg-surface shadow-card">
+          <div className="flex items-center justify-between px-4 pt-3">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <UserRound className="h-4 w-4 text-ink-secondary" /> Dues to collect
+            </h2>
+            <Link to="/app/customers" className="text-xs text-brand-600 underline">
+              All customers
+            </Link>
+          </div>
+          <ul className="divide-y divide-border-subtle px-4 pb-1">
+            {dueCustomers.map((customer) => (
+              <li key={customer.id} className="flex items-center justify-between gap-2 py-2">
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px]">{customer.name}</span>
+                  <span className="block text-xs text-ink-muted">
+                    {customer.phone || "No phone"}
+                  </span>
+                </span>
+                <MoneyAmount paise={customer.balance_paise} tone="due" size="sm" />
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 

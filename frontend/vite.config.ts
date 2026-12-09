@@ -24,7 +24,7 @@ export default defineConfig({
       manifest: {
         name: "MyStore",
         short_name: "MyStore",
-        description: "Your shop, your khata, your page - all in one place.",
+        description: "Your shop, your customers, your page - all in one place.",
         theme_color: "#FAF8F5",
         background_color: "#FAF8F5",
         display: "standalone",
@@ -32,6 +32,11 @@ export default defineConfig({
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+        ],
+        shortcuts: [
+          { name: "New Bill", url: "/app/orders?new=1", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+          { name: "Add Expense", url: "/app/money?new=1", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+          { name: "Customers", url: "/app/customers", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
         ],
       },
     }),

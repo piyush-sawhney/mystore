@@ -348,6 +348,7 @@ sequenceDiagram
 | Run web dev server | `cd frontend && npm run dev` |
 | Black-box API tests | see [Testing](testing.md) |
 | Regenerate API types | `cd frontend && npm run gen:api` |
+| Seed demo shops | `cd backend && uv run python scripts/seed_demo.py` |
 
 ## Conventions that keep the codebase healthy
 
@@ -368,7 +369,7 @@ sequenceDiagram
 
 ### Add a database change
 
-1. Create `backend/db/migrations/0014_short_description.sql` (next number).
+1. Create `backend/db/migrations/0015_short_description.sql` (next number).
 2. Write idempotent-ish DDL with CHECK constraints, indexes, RLS policies and
    grants for the new table.
 3. Apply it locally: `docker compose -f infra/compose.yml run --rm migrate`.
@@ -397,6 +398,60 @@ Development only - this deletes data:
 docker compose -f infra/compose.yml down -v   # removes the pgdata volume
 docker compose -f infra/compose.yml up -d db
 docker compose -f infra/compose.yml run --rm migrate
+```
+
+### Seed demo shops (8 businesses, months-to-years of history)
+
+`backend/scripts/seed_demo.py` creates eight realistic shops through the real
+HTTP API, then backdates their rows and assigns their plans with direct SQL.
+
+Prerequisites: PostgreSQL running, migrations applied, `backend/.env` present.
+
+```bash
+cd backend
+uv run python scripts/seed_demo.py            # add missing demo shops
+uv run python scripts/seed_demo.py --reset    # delete demo shops and re-seed
+```
+
+`--reset` removes every merchant whose slug starts with `demo-` and its demo
+users before seeding again. The script also needs the local PostgreSQL
+superuser (default `postgresql://postgres:postgres@localhost:55432/mystore`);
+override it with `SEED_SUPERUSER_DSN` if your password or port differs.
+
+Each shop gets categories, items (some with variants), customers with
+structured addresses, orders in every state (requested, confirmed, in progress,
+completed, declined, canceled) with full/partial/no payments, customer ledger
+entries, expenses and tasks - spread over 3 months to 3 years.
+
+#### Demo logins
+
+Every demo account uses the password **`DemoPass123!`**:
+
+| Email | Shop | Plan |
+|---|---|---|
+| `kirana@demo.mystore.dev` | Sharma Kirana Store (Pune) | Shop Pro, yearly |
+| `bakery@demo.mystore.dev` | Sweet Crumb Bakery (Mumbai) | Solo, quarterly |
+| `tailor@demo.mystore.dev` | Perfect Fit Tailors (Delhi) | Trial |
+| `mobile@demo.mystore.dev` | QuickFix Mobile Repair (Jaipur) | Free Basic |
+| `tiffin@demo.mystore.dev` | Ghar Ka Tiffin (Nashik) | Shop Pro, quarterly |
+| `salon@demo.mystore.dev` | Style Zone Salon (Bengaluru) | Solo, yearly |
+| `stationery@demo.mystore.dev` | Jain Stationery Mart (Indore) | Free Basic |
+| `clinic@demo.mystore.dev` | Arogya Family Clinic (Nagpur) | Trial |
+
+How to sign in:
+
+1. Open `http://localhost:5173/login` (frontend dev server) or
+   `http://localhost:8000/login` (API serving the built app).
+2. Enter one of the emails above and `DemoPass123!`.
+3. Each demo account owns one shop - sign in with a different email to see
+   another business.
+
+Or get a token from the command line:
+
+```bash
+curl -s http://localhost:8000/api/v1/auth/login \
+  -H "content-type: application/json" \
+  -d '{"email":"kirana@demo.mystore.dev","password":"DemoPass123!"}'
 ```
 
 ## Troubleshooting

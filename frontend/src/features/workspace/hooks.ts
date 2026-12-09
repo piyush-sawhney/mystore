@@ -1,7 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
 import { api } from "../../api/client";
+import { cityFromLocationLabel } from "../../lib/address";
 
 export interface WorkspaceOutletContext {
   merchantId: string;
@@ -67,6 +69,13 @@ export interface CustomerRow {
   name: string;
   phone?: string | null;
   address?: string | null;
+  address_line1?: string | null;
+  address_line2?: string | null;
+  locality?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  pincode?: string | null;
   email?: string | null;
   notes?: string | null;
   company_name?: string | null;
@@ -138,12 +147,13 @@ export function useCashflow(merchantId: string) {
   });
 }
 
-export function useOrders(merchantId: string, statusFilter = "all") {
+export function useOrders(merchantId: string, statusFilter = "all", search = "") {
   return useQuery({
-    queryKey: ["orders", merchantId, statusFilter],
+    queryKey: ["orders", merchantId, statusFilter, search],
     queryFn: async () => {
       const query: Record<string, string | number> = { limit: 50 };
       if (statusFilter !== "all") query.order_status = statusFilter;
+      if (search.trim()) query.q = search.trim();
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/orders", {
         params: { path: { merchant_id: merchantId }, query },
       });
@@ -153,14 +163,15 @@ export function useOrders(merchantId: string, statusFilter = "all") {
   });
 }
 
-export function useCustomers(merchantId: string, search = "", filter = "all") {
+export function useCustomers(merchantId: string, search = "", filter = "all", sort = "recent") {
   return useQuery({
-    queryKey: ["customers", merchantId, search, filter],
+    queryKey: ["customers", merchantId, search, filter, sort],
     queryFn: async () => {
       const query: Record<string, string | number | boolean> = { limit: 50 };
       if (search) query.q = search;
       if (filter === "dues") query.has_dues = true;
       if (filter === "advance") query.sort = "advances";
+      else if (sort !== "recent") query.sort = sort;
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/customers", {
         params: { path: { merchant_id: merchantId }, query },
       });
@@ -174,8 +185,7 @@ export function useCustomers(merchantId: string, search = "", filter = "all") {
   });
 }
 
-export function useItems(merchantId: string) {
-  return useQuery({
+export function useItems(merchantId: string) {  return useQuery({
     queryKey: ["items", merchantId],
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/catalog/items", {
@@ -185,6 +195,75 @@ export function useItems(merchantId: string) {
       return data as unknown as { items: ItemRow[]; total: number };
     },
   });
+}
+
+interface SettingsSummary {
+  storefront?: {
+    location_label?: string | null;
+    accepting_orders?: boolean | null;
+    is_live?: boolean | null;
+  } | null;
+  finance?: { gst_enabled?: boolean | null } | null;
+}
+
+function useSettingsSummary(merchantId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["settings", merchantId],
+    enabled: Boolean(merchantId) && enabled,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/m/{merchant_id}/settings", {
+        params: { path: { merchant_id: merchantId } },
+      });
+      if (error) throw error;
+      return data as unknown as SettingsSummary;
+    },
+  });
+}
+
+export function useStoreCity(merchantId: string, enabled = true): string {
+  const { data } = useSettingsSummary(merchantId, enabled);
+  return cityFromLocationLabel(data?.storefront?.location_label);
+}
+
+export function useGstEnabled(merchantId: string): boolean {
+  const { data } = useSettingsSummary(merchantId);
+  return Boolean(data?.finance?.gst_enabled);
+}
+
+/**
+ * Open/closed for the day. "Closed" keeps the shop page online (customers can
+ * still browse) but stops new order requests - unlike `is_live`, which
+ * unpublishes the page entirely.
+ */
+export function useStoreStatus(merchantId: string) {
+  const queryClient = useQueryClient();
+  const { data } = useSettingsSummary(merchantId);
+  const accepting = data?.storefront?.accepting_orders ?? true;
+  const [busy, setBusy] = useState(false);
+  const [next, setNext] = useState<boolean | null>(null);
+  const shown = next ?? accepting;
+
+  const toggle = async () => {
+    const target = !shown;
+    setNext(target);
+    setBusy(true);
+    try {
+      const { error } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
+        params: { path: { merchant_id: merchantId } },
+        body: { storefront: { accepting_orders: target } },
+      });
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["settings", merchantId] });
+      setNext(null);
+    } catch {
+      setNext(null); // revert to the server value
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return { accepting: shown, toggle, busy };
 }
 
 export function useTasks(merchantId: string, scope = "all") {

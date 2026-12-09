@@ -19,6 +19,17 @@ from app.security import (
     verify_password,
 )
 
+# Verified against when the email is unknown, so a missing account costs the
+# same Argon2 time as a wrong password (no user enumeration by timing).
+_DUMMY_HASH: str | None = None
+
+
+def _burn_password_check(password: str) -> None:
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = hash_password(new_refresh_token())
+    verify_password(password, _DUMMY_HASH)
+
 
 def _tokens(
     conn: AsyncConnection,
@@ -143,17 +154,17 @@ async def login_user(
                 (normalized_email,),
             )
         ).fetchone()
-        if (
-            login_row is None
-            or login_row["credential_hash"] is None
-            or not verify_password(password, login_row["credential_hash"])
-        ):
+        credential_hash = login_row["credential_hash"] if login_row else None
+        if credential_hash is None:
+            _burn_password_check(password)
+            raise AppError(401, "INVALID_CREDENTIALS", "Invalid credentials", "Check and retry.")
+        if not verify_password(password, credential_hash):
             raise AppError(401, "INVALID_CREDENTIALS", "Invalid credentials", "Check and retry.")
         if login_row["status"] != "active":
             raise AppError(401, "ACCOUNT_INACTIVE", "Account inactive", "Contact support.")
         user_id = login_row["user_id"]
         await apply_context(conn, mode="auth", user_id=user_id)
-        if password_needs_rehash(login_row["credential_hash"]):
+        if password_needs_rehash(credential_hash):
             await conn.execute(
                 "UPDATE user_identities SET credential_hash = %s "
                 "WHERE user_id = %s AND provider = 'email_password'",

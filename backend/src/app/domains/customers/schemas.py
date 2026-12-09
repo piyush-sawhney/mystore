@@ -38,6 +38,13 @@ class CustomerCreate(BaseModel):
     phone: str | None = None
     email: EmailStr | None = None
     address: str | None = None
+    address_line1: str | None = Field(default=None, max_length=160)
+    address_line2: str | None = Field(default=None, max_length=160)
+    locality: str | None = Field(default=None, max_length=120)
+    city: str | None = Field(default=None, max_length=120)
+    state: str | None = Field(default=None, max_length=120)
+    country: str | None = Field(default="India", max_length=80)
+    pincode: str | None = Field(default=None, max_length=12)
     notes: str | None = None
     tags: list[str] = Field(default_factory=list)
     company_name: str | None = Field(default=None, max_length=160)
@@ -76,6 +83,13 @@ class CustomerUpdate(BaseModel):
     phone: str | None = None
     email: EmailStr | None = None
     address: str | None = None
+    address_line1: str | None = Field(default=None, max_length=160)
+    address_line2: str | None = Field(default=None, max_length=160)
+    locality: str | None = Field(default=None, max_length=120)
+    city: str | None = Field(default=None, max_length=120)
+    state: str | None = Field(default=None, max_length=120)
+    country: str | None = Field(default=None, max_length=80)
+    pincode: str | None = Field(default=None, max_length=12)
     notes: str | None = None
     tags: list[str] | None = Field(default=None, max_length=8)
     company_name: str | None = Field(default=None, max_length=160)
@@ -115,6 +129,13 @@ class CustomerOut(BaseModel):
     phone: str | None
     email: str | None
     address: str | None
+    address_line1: str | None
+    address_line2: str | None
+    locality: str | None
+    city: str | None
+    state: str | None
+    country: str | None
+    pincode: str | None
     notes: str | None
     tags: list[str]
     lifecycle_status: str

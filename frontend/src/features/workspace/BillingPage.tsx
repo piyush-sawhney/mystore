@@ -8,6 +8,7 @@ import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { formatDate } from "../../lib/utils";
 import { useSubscription, useWorkspace } from "./hooks";
 
@@ -180,7 +181,7 @@ export function BillingPage() {
 
   return (
     <div className="space-y-3">
-      <h1 className="pt-2 text-xl font-semibold tracking-tight">Plan & Billing</h1>
+      <PageHeader title="Plan & Billing" back />
       {notice ? (
         <p className="rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">{notice}</p>
       ) : null}

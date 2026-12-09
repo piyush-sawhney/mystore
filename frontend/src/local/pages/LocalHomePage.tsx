@@ -51,7 +51,7 @@ export function LocalHomePage({
           <p className="text-[13px] text-ink-secondary">Pending Dues</p>
           <MoneyAmount paise={pendingDuesPaise} tone="due" size="hero" className="mt-1 block" />
           <span className="mt-1 inline-flex items-center gap-1 text-xs text-brand-600">
-            Khata <ArrowRight className="h-3 w-3" />
+            Customers <ArrowRight className="h-3 w-3" />
           </span>
         </div>
       </div>

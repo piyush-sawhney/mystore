@@ -1,17 +1,22 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, Plus, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
+import { AddressFields } from "../../components/ui/AddressFields";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyInput, Segmented, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { PageHeader } from "../../components/ui/PageHeader";
+import { emptyAddress, addressBody, type AddressValue } from "../../lib/address";
 import { copy } from "../../lib/copy";
 import { rupeesToPaise } from "../../lib/money";
 import { formatDateTime } from "../../lib/utils";
-import { useCustomers, useWorkspace, type CustomerRow } from "./hooks";
+import { useCustomers, useStoreCity, useWorkspace, type CustomerRow } from "./hooks";
 
 const tabs = [
   { key: "all", label: "All" },
@@ -23,9 +28,17 @@ export function CustomersPage() {
   const { merchantId } = useWorkspace();
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<string>("all");
+  const [sort, setSort] = useState<string>("recent");
   const [selected, setSelected] = useState<CustomerRow | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
-  const { data, isLoading } = useCustomers(merchantId, search, tab);
+  const [params, setParams] = useSearchParams();
+  const addOpen = params.get("new") === "1";
+  const setAddOpen = (open: boolean) => {
+    const next = new URLSearchParams(params);
+    if (open) next.set("new", "1");
+    else next.delete("new");
+    setParams(next, { replace: true });
+  };
+  const { data, isLoading } = useCustomers(merchantId, search, tab, sort);
 
   const remind = async (customer: CustomerRow) => {
     const { data: reminder } = await api.GET(
@@ -38,12 +51,43 @@ export function CustomersPage() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between pt-2">
-        <h1 className="text-xl font-semibold tracking-tight">{copy.khata}</h1>
-        <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
-          Customer
-        </Button>
-      </div>
+      <PageHeader
+        title={copy.customers}
+        actions={
+          <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+            Customer
+          </Button>
+        }
+      />
+
+      {data?.summary ? (
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-xl border border-border-subtle bg-surface p-3">
+            <p className="text-xs text-ink-secondary">Pending dues</p>
+            <MoneyAmount
+              paise={Number(data.summary.total_receivable_paise ?? 0)}
+              tone="due"
+              size="lg"
+              className="mt-0.5 block"
+            />
+            <p className="text-xs text-ink-muted">
+              {Number(data.summary.customers_with_dues_count ?? 0)} customers
+            </p>
+          </div>
+          <div className="rounded-xl border border-border-subtle bg-surface p-3">
+            <p className="text-xs text-ink-secondary">Advance held</p>
+            <MoneyAmount
+              paise={Number(data.summary.total_advances_held_paise ?? 0)}
+              tone="positive"
+              size="lg"
+              className="mt-0.5 block"
+            />
+            <p className="text-xs text-ink-muted">
+              {Number(data.summary.customers_with_advances_count ?? 0)} customers
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
@@ -55,33 +99,64 @@ export function CustomersPage() {
         />
       </div>
 
-      <div className="flex gap-2">
-        {tabs.map((entry) => (
-          <button
-            key={entry.key}
-            onClick={() => setTab(entry.key)}
-            className={
-              tab === entry.key
-                ? "min-h-9 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                : "min-h-9 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
-            }
-          >
-            {entry.label}
-          </button>
-        ))}
+      <div className="flex items-center gap-2">
+        <div className="flex flex-1 gap-2">
+          {tabs.map((entry) => (
+            <button
+              key={entry.key}
+              onClick={() => setTab(entry.key)}
+              className={
+                tab === entry.key
+                  ? "min-h-9 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+                  : "min-h-9 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+              }
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+        <select
+          aria-label="Sort customers"
+          value={sort}
+          onChange={(event) => setSort(event.target.value)}
+          className="h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-2 text-[13px] text-ink-secondary outline-none focus:border-brand-600"
+        >
+          <option value="recent">Recent</option>
+          <option value="name">Name</option>
+          <option value="dues">Dues</option>
+          <option value="advances">Advance</option>
+        </select>
       </div>
 
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
       {!isLoading && (data?.items.length ?? 0) === 0 ? (
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
-          <UserRound className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
-          <p className="text-base font-semibold">{copy.empty.customers.title}</p>
-          <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.customers.body}</p>
-          <Button className="mt-4" onClick={() => setAddOpen(true)}>
-            {copy.empty.customers.cta}
-          </Button>
-        </div>
+        search.trim() || tab !== "all" ? (
+          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+            <Search className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
+            <p className="text-base font-semibold">{copy.empty.search.title}</p>
+            <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.search.body}</p>
+            <Button
+              variant="secondary"
+              className="mt-4"
+              onClick={() => {
+                setSearch("");
+                setTab("all");
+              }}
+            >
+              {copy.empty.search.cta}
+            </Button>
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+            <UserRound className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
+            <p className="text-base font-semibold">{copy.empty.customers.title}</p>
+            <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.customers.body}</p>
+            <Button className="mt-4" onClick={() => setAddOpen(true)}>
+              {copy.empty.customers.cta}
+            </Button>
+          </div>
+        )
       ) : null}
 
       <ul className="space-y-2">
@@ -144,9 +219,20 @@ function AddCustomerSheet({
 }) {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ name: "", phone: "", address: "" });
+  const [form, setForm] = useState({ name: "", phone: "" });
+  const [address, setAddress] = useState<AddressValue>(emptyAddress());
+  const storeCity = useStoreCity(merchantId, open);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setAddress((current) => ({
+      ...current,
+      city: current.city || storeCity,
+      country: current.country || "India",
+    }));
+  }, [open, storeCity]);
 
   const submit = async () => {
     setBusy(true);
@@ -157,12 +243,13 @@ function AddCustomerSheet({
         body: {
           name: form.name.trim(),
           phone: form.phone || null,
-          address: form.address.trim() || null,
+          ...addressBody(address),
           lifecycle_status: "active",
         },
       });
       if (apiError) throw apiError;
-      setForm({ name: "", phone: "", address: "" });
+      setForm({ name: "", phone: "" });
+      setAddress(emptyAddress({ city: storeCity }));
       onOpenChange(false);
       await queryClient.invalidateQueries();
     } catch (err) {
@@ -198,15 +285,7 @@ function AddCustomerSheet({
           value={form.phone}
           onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
         />
-        <TextInput
-          label="Address"
-          hint="optional"
-          placeholder="12, Gandhi Market, Pune"
-          value={form.address}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, address: event.target.value }))
-          }
-        />
+        <AddressFields value={address} onChange={setAddress} compact />
         {error ? (
           <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
@@ -227,8 +306,13 @@ function CustomerSheet({
   const [mode, setMode] = useState<"you_gave" | "you_got">("you_got");
   const [amount, setAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("cash");
+  const [profile, setProfile] = useState({ name: "", phone: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    setProfile({ name: customer?.name ?? "", phone: customer?.phone ?? "" });
+  }, [customer?.id]);
 
   const ledger = useQuery({
     queryKey: ["ledger", merchantId, customer?.id],
@@ -302,6 +386,28 @@ function CustomerSheet({
     }
   };
 
+  const saveProfile = async () => {
+    if (!customer) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/customers/{customer_id}",
+        {
+          params: { path: { merchant_id: merchantId, customer_id: customer.id } },
+          body: { name: profile.name.trim(), phone: profile.phone.trim() || null },
+        },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+      await ledger.refetch();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveAddress = async () => {
     if (!customer) return;
     setBusy(true);
@@ -311,7 +417,7 @@ function CustomerSheet({
         "/api/v1/m/{merchant_id}/customers/{customer_id}",
         {
           params: { path: { merchant_id: merchantId, customer_id: customer.id } },
-          body: { address: address.trim() || null },
+          body: addressBody(address),
         },
       );
       if (apiError) throw apiError;
@@ -325,14 +431,24 @@ function CustomerSheet({
   };
 
   const balance = Number(ledger.data?.customer.balance_paise ?? customer?.balance_paise ?? 0);
-  const customerAddress =
-    (ledger.data?.customer as { address?: string | null } | undefined)?.address ??
-    customer?.address ??
-    "";
-  const [address, setAddress] = useState(customerAddress);
+  const ledgerCustomer = ledger.data?.customer as (CustomerRow & { country?: string | null }) | undefined;
+  const addressSource = emptyAddress({
+    address_line1: ledgerCustomer?.address_line1 ?? customer?.address_line1 ?? "",
+    address_line2: ledgerCustomer?.address_line2 ?? customer?.address_line2 ?? "",
+    locality: ledgerCustomer?.locality ?? customer?.locality ?? "",
+    city: ledgerCustomer?.city ?? customer?.city ?? "",
+    state: ledgerCustomer?.state ?? customer?.state ?? "",
+    country: ledgerCustomer?.country ?? customer?.country ?? "India",
+    pincode: ledgerCustomer?.pincode ?? customer?.pincode ?? "",
+  });
+  const [address, setAddress] = useState<AddressValue>(addressSource);
   useEffect(() => {
-    setAddress(customerAddress);
-  }, [customer?.id, customerAddress]);
+    setAddress((current) => ({
+      ...addressSource,
+      city: addressSource.city || current.city,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer?.id, ledger.data?.customer]);
 
   return (
     <AdaptiveSheet
@@ -356,19 +472,53 @@ function CustomerSheet({
           />
         </div>
 
+        {customer?.phone ? (
+          <ContactActions phone={customer.phone} name={customer.name} />
+        ) : null}
+
         <div className="rounded-xl border border-border-subtle p-3">
-          <p className="mb-1 text-[13px] font-medium text-ink-secondary">Address</p>
-          <div className="flex gap-2">
+          <p className="mb-2 text-[13px] font-medium text-ink-secondary">Details</p>
+          <div className="space-y-2">
             <TextInput
-              className="flex-1"
-              placeholder="Add an address"
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
+              label="Name"
+              value={profile.name}
+              onChange={(event) =>
+                setProfile((current) => ({ ...current, name: event.target.value }))
+              }
             />
-            <Button variant="secondary" loading={busy} onClick={() => void saveAddress()}>
-              Save
+            <TextInput
+              label="WhatsApp number"
+              hint="optional"
+              type="tel"
+              inputMode="tel"
+              value={profile.phone}
+              onChange={(event) =>
+                setProfile((current) => ({ ...current, phone: event.target.value }))
+              }
+            />
+            <Button
+              variant="secondary"
+              className="w-full"
+              loading={busy}
+              disabled={!profile.name.trim()}
+              onClick={() => void saveProfile()}
+            >
+              Save details
             </Button>
           </div>
+        </div>
+
+        <div className="rounded-xl border border-border-subtle p-3">
+          <p className="mb-2 text-[13px] font-medium text-ink-secondary">Address</p>
+          <AddressFields value={address} onChange={setAddress} compact />
+          <Button
+            variant="secondary"
+            className="mt-2 w-full"
+            loading={busy}
+            onClick={() => void saveAddress()}
+          >
+            Save address
+          </Button>
         </div>
 
         <div className="rounded-xl border border-border-subtle p-3">

@@ -111,7 +111,7 @@ erDiagram
         bool is_active
     }
     MERCHANT_STOREFRONTS {
-        uuid merchant_id PK, FK
+        uuid merchant_id PK "also FK"
         bool is_live
         bool accepting_orders
         text whatsapp_number
@@ -119,7 +119,7 @@ erDiagram
         jsonb order_notes
     }
     MERCHANT_FINANCE_PROFILES {
-        uuid merchant_id PK, FK
+        uuid merchant_id PK "also FK"
         text upi_id
         bool gst_enabled
         text gstin
@@ -127,7 +127,7 @@ erDiagram
         int next_invoice_seq
     }
     MERCHANT_SUBSCRIPTIONS {
-        uuid merchant_id PK, FK
+        uuid merchant_id PK "also FK"
         text plan_code FK
         text status
         timestamptz trial_ends_at

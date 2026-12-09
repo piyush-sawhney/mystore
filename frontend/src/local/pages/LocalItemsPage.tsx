@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyInput, Segmented, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import {
@@ -128,12 +129,14 @@ export function LocalItemsPage({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between pt-1">
-        <h1 className="text-xl font-semibold tracking-tight">Items</h1>
-        <Button leading={<Plus className="h-4 w-4" />} onClick={openAdd}>
-          Add Item
-        </Button>
-      </div>
+      <PageHeader
+        title="Items"
+        actions={
+          <Button leading={<Plus className="h-4 w-4" />} onClick={openAdd}>
+            Add Item
+          </Button>
+        }
+      />
 
       {items.length === 0 ? (
         <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">

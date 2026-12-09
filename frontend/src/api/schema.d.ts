@@ -1689,6 +1689,23 @@ export interface components {
             email?: string | null;
             /** Address */
             address?: string | null;
+            /** Address Line1 */
+            address_line1?: string | null;
+            /** Address Line2 */
+            address_line2?: string | null;
+            /** Locality */
+            locality?: string | null;
+            /** City */
+            city?: string | null;
+            /** State */
+            state?: string | null;
+            /**
+             * Country
+             * @default India
+             */
+            country: string | null;
+            /** Pincode */
+            pincode?: string | null;
             /** Notes */
             notes?: string | null;
             /** Tags */
@@ -1768,6 +1785,20 @@ export interface components {
             email: string | null;
             /** Address */
             address: string | null;
+            /** Address Line1 */
+            address_line1: string | null;
+            /** Address Line2 */
+            address_line2: string | null;
+            /** Locality */
+            locality: string | null;
+            /** City */
+            city: string | null;
+            /** State */
+            state: string | null;
+            /** Country */
+            country: string | null;
+            /** Pincode */
+            pincode: string | null;
             /** Notes */
             notes: string | null;
             /** Tags */
@@ -1812,6 +1843,20 @@ export interface components {
             email?: string | null;
             /** Address */
             address?: string | null;
+            /** Address Line1 */
+            address_line1?: string | null;
+            /** Address Line2 */
+            address_line2?: string | null;
+            /** Locality */
+            locality?: string | null;
+            /** City */
+            city?: string | null;
+            /** State */
+            state?: string | null;
+            /** Country */
+            country?: string | null;
+            /** Pincode */
+            pincode?: string | null;
             /** Notes */
             notes?: string | null;
             /** Tags */
