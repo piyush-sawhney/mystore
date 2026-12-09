@@ -76,7 +76,7 @@ export function MoneyPage() {
               size="hero"
             />
             <span className="text-[13px] text-ink-secondary">
-              {Number(profit.data.cogs_coverage_pct)}% costed
+              {Number(profit.data.cogs_coverage_pct)}% with buying cost
             </span>
           </div>
           <p className="mt-1 text-[13px] text-ink-secondary">

@@ -1,0 +1,241 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.14"
+  NODE_VERSION: "22"
+
+jobs:
+  backend:
+    name: Backend lint & unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install
+        run: pip install -e "./backend[dev]"
+
+      - name: Ruff
+        run: ruff check backend/src tests
+
+      - name: Pytest (unit)
+        working-directory: backend
+        run: pytest -q
+
+  frontend:
+    name: Frontend typecheck, build & bundle budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Build (includes PWA service worker)
+        working-directory: frontend
+        run: npm run build
+
+      - name: Public storefront / Digital Parchi JS budget
+        working-directory: frontend
+        run: node scripts/check-bundle-budget.mjs
+
+      - name: npm audit
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
+  openapi-drift:
+    name: OpenAPI & generated client drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install backend
+        run: pip install -e ./backend
+
+      - name: Regenerate backend OpenAPI document
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import json
+
+          from app.main import app
+
+          with open("openapi.json", "w", encoding="utf-8") as handle:
+              json.dump(app.openapi(), handle, indent=1)
+          PY
+
+      - name: Install frontend
+        working-directory: frontend
+        run: npm ci
+
+      - name: Regenerate typed API client
+        working-directory: frontend
+        run: npm run gen:api
+
+      - name: Fail on drift
+        run: git diff --exit-code -- backend/openapi.json frontend/src/api/schema.d.ts
+
+  postgres-rls:
+    name: PostgreSQL 18 RLS & API integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mystore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mystore"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: mystore
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install backend
+        run: pip install -e "./backend[dev]"
+
+      - name: Apply migrations
+        run: |
+          set -euo pipefail
+          for migration in backend/db/migrations/*.sql; do
+            echo "applying ${migration}"
+            psql -v ON_ERROR_STOP=1 -f "${migration}"
+          done
+
+      - name: Set app role passwords
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER ROLE app_migrator PASSWORD 'app_migrator';
+          ALTER ROLE app_runtime  PASSWORD 'app_runtime';
+          ALTER ROLE app_worker   PASSWORD 'app_worker';
+          ALTER ROLE app_admin    PASSWORD 'app_admin';
+          SQL
+
+      - name: RLS, privileges & PG18 invariants
+        run: psql -v ON_ERROR_STOP=1 -f backend/db/verification/0011_rls_and_pg18_verification.sql
+
+      - name: API integration tests
+        working-directory: backend
+        env:
+          MYSTORE_INTEGRATION: "1"
+          DATABASE_URL_RUNTIME: postgresql://app_runtime:app_runtime@localhost:5432/mystore
+          DATABASE_URL_WORKER: postgresql://app_worker:app_worker@localhost:5432/mystore
+          DATABASE_URL_ADMIN: postgresql://app_admin:app_admin@localhost:5432/mystore
+        run: pytest -q ../tests/integration
+
+      - name: Install black-box API suite
+        run: pip install "pytest>=8.4" "httpx>=0.28" h2 "pydantic>=2.11" "pydantic-settings>=2.6" pytest-timeout pytest-xdist
+
+      - name: Start API server
+        working-directory: backend
+        env:
+          APP_ENV: development
+          DATABASE_URL_RUNTIME: postgresql://app_runtime:app_runtime@localhost:5432/mystore
+          DATABASE_URL_WORKER: postgresql://app_worker:app_worker@localhost:5432/mystore
+          DATABASE_URL_ADMIN: postgresql://app_admin:app_admin@localhost:5432/mystore
+          RAZORPAY_WEBHOOK_SECRET: test-secret-123
+          PUBLIC_BASE_URL: http://127.0.0.1:8000
+        run: |
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
+          for _ in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8000/healthz > /dev/null; then exit 0; fi
+            sleep 0.5
+          done
+          cat /tmp/api.log
+          exit 1
+
+      - name: Black-box API tests
+        env:
+          TEST_ENV: local
+          API_BASE_URL: http://127.0.0.1:8000
+          WEB_BASE_URL: http://127.0.0.1:8000
+          WEBHOOK_TEST_SECRET: test-secret-123
+        run: pytest api-tests -q
+
+      - name: API server logs
+        if: failure()
+        run: tail -200 /tmp/api.log
+
+      - name: Stop API server
+        if: always()
+        run: pkill -f "uvicorn app.main:app" || true
+
+  security-audit:
+    name: Dependency security audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: pip-audit
+        run: |
+          pip install -e "./backend[dev]" pip-audit
+          pip-audit --skip-editable
+
+      - name: npm audit
+        working-directory: frontend
+        run: |
+          npm ci
+          npm audit --omit=dev --audit-level=high

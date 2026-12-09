@@ -1,0 +1,143 @@
+# Hardened local / small-production stack for MyStore.
+#
+#   cp .env.example .env        # (create one from the variables below)
+#   (cd frontend && npm ci && npm run build)
+#   docker compose -f infra/compose.yml up --build
+#
+# Postgres is the only stateful service. Migrations run once in `migrate`
+# before the API and worker start. The API serves the built SPA from
+# frontend/dist, so no separate web container is needed.
+name: mystore
+
+x-backend-image: &backend-image
+  image: mystore-backend:local
+  build:
+    context: ..
+    dockerfile: infra/Dockerfile.backend
+
+x-backend-env: &backend-env
+  APP_ENV: production
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+  INVITE_BASE_URL: ${INVITE_BASE_URL:-http://localhost:8000/join}
+  FRONTEND_DIST: /srv/frontend/dist
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8000}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-use-at-least-32-bytes}
+  DATABASE_URL_RUNTIME: postgresql://app_runtime:${APP_RUNTIME_PASSWORD:-app_runtime}@db:5432/${POSTGRES_DB:-mystore}
+  DATABASE_URL_WORKER: postgresql://app_worker:${APP_WORKER_PASSWORD:-app_worker}@db:5432/${POSTGRES_DB:-mystore}
+  DATABASE_URL_ADMIN: postgresql://app_admin:${APP_ADMIN_PASSWORD:-app_admin}@db:5432/${POSTGRES_DB:-mystore}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+  RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+  RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+  R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+  R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+  R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+  R2_BUCKET: ${R2_BUCKET:-mystore-media}
+  R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL:-https://media.app.in}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@app.in}
+
+x-app-hardening: &app-hardening
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mystore}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      # PostgreSQL 18 keeps PGDATA under a versioned directory; the image
+      # declares its volume at /var/lib/postgresql.
+      - pgdata:/var/lib/postgresql
+    ports:
+      # Never expose the primary on a public interface.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-mystore}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+
+  migrate:
+    image: postgres:18
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: ${POSTGRES_DB:-mystore}
+      APP_MIGRATOR_PASSWORD: ${APP_MIGRATOR_PASSWORD:-app_migrator}
+      APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD:-app_runtime}
+      APP_WORKER_PASSWORD: ${APP_WORKER_PASSWORD:-app_worker}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-app_admin}
+    volumes:
+      - ../backend/db/migrations:/migrations:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        until pg_isready -h db -U postgres -d "$$PGDATABASE"; do sleep 1; done
+        psql -v ON_ERROR_STOP=1 -h db -U postgres -d "$$PGDATABASE" \
+          -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
+        for migration in /migrations/*.sql; do
+          name=$$(basename "$$migration")
+          if [ "$$(psql -tAc "SELECT 1 FROM public.schema_migrations WHERE name = '$$name'" -h db -U postgres -d "$$PGDATABASE")" = "1" ]; then
+            echo "skipping $$name (already applied)"
+            continue
+          fi
+          echo "applying $$name"
+          psql -v ON_ERROR_STOP=1 -h db -U postgres -d "$$PGDATABASE" -f "$$migration"
+          psql -v ON_ERROR_STOP=1 -h db -U postgres -d "$$PGDATABASE" \
+            -c "INSERT INTO public.schema_migrations (name) VALUES ('$$name')"
+        done
+        psql -v ON_ERROR_STOP=1 -h db -U postgres -d "$$PGDATABASE" \
+          -v migrator_pw="$$APP_MIGRATOR_PASSWORD" \
+          -v runtime_pw="$$APP_RUNTIME_PASSWORD" \
+          -v worker_pw="$$APP_WORKER_PASSWORD" \
+          -v admin_pw="$$APP_ADMIN_PASSWORD" <<'SQL'
+        ALTER ROLE app_migrator PASSWORD :'migrator_pw';
+        ALTER ROLE app_runtime  PASSWORD :'runtime_pw';
+        ALTER ROLE app_worker   PASSWORD :'worker_pw';
+        ALTER ROLE app_admin    PASSWORD :'admin_pw';
+        SQL
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+
+  backend:
+    <<: [*backend-image, *app-hardening]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *backend-env
+    volumes:
+      - ../frontend/dist:/srv/frontend/dist:ro
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+
+  worker:
+    <<: [*backend-image, *app-hardening]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *backend-env
+    command: ["python", "-m", "app.worker.runner"]
+
+volumes:
+  pgdata:

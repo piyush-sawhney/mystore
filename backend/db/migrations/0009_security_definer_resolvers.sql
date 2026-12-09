@@ -181,7 +181,7 @@ BEGIN
     BEGIN
         INSERT INTO customers (merchant_id, name, phone, lifecycle_status, created_by)
         VALUES (p_merchant_id, p_name, p_phone, 'lead', NULL)
-        RETURNING id, is_blocked INTO found_id, found_blocked;
+        RETURNING customers.id, customers.is_blocked INTO found_id, found_blocked;
     EXCEPTION WHEN unique_violation THEN
         SELECT c.id, c.is_blocked
           INTO found_id, found_blocked

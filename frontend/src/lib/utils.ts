@@ -1,0 +1,82 @@
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+/** Merge conditional class names without duplicating Tailwind utilities. */
+export function cn(...inputs: ClassValue[]): string {
+  return twMerge(clsx(inputs));
+}
+
+export type DateInput = string | number | Date | null | undefined;
+
+function toDate(value: DateInput): Date | null {
+  if (value === null || value === undefined || value === "") return null;
+  // Date-only strings are parsed as UTC by the platform; pin them to local
+  // midnight so "9 Dec" never becomes "8 Dec" for merchants east of UTC.
+  const date =
+    typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+      ? new Date(`${value}T00:00:00`)
+      : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+const dateFormatter = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+const dateTimeFormatter = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+
+/** "9 Dec 2026" (Indian English). Returns "" for missing/invalid values. */
+export function formatDate(value: DateInput): string {
+  const date = toDate(value);
+  return date ? dateFormatter.format(date) : "";
+}
+
+/** "9 Dec, 6:30 pm" (Indian English). Returns "" for missing/invalid values. */
+export function formatDateTime(value: DateInput): string {
+  const date = toDate(value);
+  return date ? dateTimeFormatter.format(date) : "";
+}
+
+const ACRONYMS: Record<string, string> = {
+  upi: "UPI",
+  gst: "GST",
+  gstin: "GSTIN",
+  utr: "UTR",
+  sms: "SMS",
+  otp: "OTP",
+  id: "ID",
+  cgst: "CGST",
+  sgst: "SGST",
+  igst: "IGST",
+  hsn: "HSN",
+};
+
+/** Turn snake_case / kebab-case into readable labels ("bank_transfer" -> "Bank Transfer"). */
+export function titleCase(value?: string | null): string {
+  if (!value) return "";
+  return value
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      return ACRONYMS[lower] ?? lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+}
+
+/** Up to two initials for avatars: "Sharma General Store" -> "SG". */
+export function initials(name?: string | null): string {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  const letters = words.slice(0, 2).map((word) => word.charAt(0));
+  return letters.join("").toUpperCase();
+}

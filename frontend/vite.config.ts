@@ -40,5 +40,7 @@ export default defineConfig({
     // Route-level dynamic imports isolate the 4 bundles; Rollup then keeps
     // workspace-only deps (Radix, Query) out of the public storefront path.
     target: "es2022",
+    // Consumed by scripts/check-bundle-budget.mjs in CI.
+    manifest: true,
   },
 });

@@ -2515,9 +2515,15 @@ async def claim_public_payment(
     async with public_order_transaction(
         pool, merchant_id=merchant_id, order_id=order_id
     ) as conn:
+        # The public_order RLS context can read the order but not lock it
+        # (FOR UPDATE needs an UPDATE policy). Serialize claims per order with
+        # an advisory lock instead, then read under the SELECT policy.
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"claim:{order_id}",)
+        )
         order = await (
             await conn.execute(
-                "SELECT id, order_number, order_status FROM orders WHERE id = %s FOR UPDATE",
+                "SELECT id, order_number, order_status FROM orders WHERE id = %s",
                 (order_id,),
             )
         ).fetchone()

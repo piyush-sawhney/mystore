@@ -1,0 +1,54 @@
+# syntax=docker/dockerfile:1.7
+# Build context: repository root (see infra/compose.yml).
+#   docker build -f infra/Dockerfile.backend -t mystore-backend .
+
+# ---------------------------------------------------------------------------
+# Build stage: resolve the Python deps once, in a throwaway layer.
+# ---------------------------------------------------------------------------
+FROM python:3.14-slim AS builder
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /build
+
+# pyproject declares `readme = "README.md"`; the repo README satisfies hatchling.
+COPY backend/pyproject.toml README.md ./
+COPY backend/src ./src
+
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --upgrade pip \
+    && /opt/venv/bin/pip install .
+
+# ---------------------------------------------------------------------------
+# Runtime stage: slim, non-root, no build tooling.
+# ---------------------------------------------------------------------------
+FROM python:3.14-slim AS runtime
+
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONFAULTHANDLER=1
+
+RUN groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --home-dir /srv --no-create-home app
+
+WORKDIR /srv
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=app:app backend/src ./src
+
+# The SPA build is mounted (or copied) here; see FRONTEND_DIST.
+RUN mkdir -p /srv/frontend/dist && chown -R app:app /srv/frontend
+
+USER app
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
+
+WORKDIR /srv/src
+
+# One worker per small container; scale with replicas, not threads.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

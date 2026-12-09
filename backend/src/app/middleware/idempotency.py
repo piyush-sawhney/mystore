@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import jwt
+from psycopg.types.json import Jsonb
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -15,10 +16,16 @@ _MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _MAX_CAPTURE = 2 * 1024 * 1024
 
 
-def _json_response(status: int, payload: dict[str, Any], *, replayed: bool = False) -> list[Message]:
+def _json_response(
+    status: int,
+    payload: dict[str, Any],
+    *,
+    replayed: bool = False,
+    media_type: str = "application/json",
+) -> list[Message]:
     body = json.dumps(payload, separators=(",", ":"), default=str).encode("utf-8")
     headers = [
-        (b"content-type", b"application/json"),
+        (b"content-type", media_type.encode()),
         (b"content-length", str(len(body)).encode()),
     ]
     if replayed:
@@ -115,6 +122,7 @@ class IdempotencyMiddleware:
                             "detail": "This Idempotency-Key was used with different request data.",
                             "code": "IDEMPOTENCY_KEY_REUSED",
                         },
+                        media_type="application/problem+json",
                     ):
                         await send(message)
                     return
@@ -136,6 +144,7 @@ class IdempotencyMiddleware:
                             "detail": "Retry after the original request finishes.",
                             "code": "IDEMPOTENCY_IN_PROGRESS",
                         },
+                        media_type="application/problem+json",
                     ):
                         await send(message)
                     return
@@ -199,7 +208,7 @@ class IdempotencyMiddleware:
                 (
                     "completed" if 200 <= captured["status"] < 500 else "failed",
                     captured["status"],
-                    response_body,
+                    Jsonb(response_body) if response_body is not None else None,
                     stored_key,
                 ),
             )

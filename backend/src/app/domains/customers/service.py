@@ -170,12 +170,8 @@ async def create_customer(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
     values.setdefault("lifecycle_status", "active")
     columns = list(values)
     from psycopg import sql
-    from psycopg.types.json import Jsonb
 
-    adapted = [
-        Jsonb(value) if column == "tags" else value
-        for column, value in values.items()
-    ]
+    adapted = list(values.values())
     try:
         row = await (
             await ctx.conn.execute(
@@ -212,11 +208,9 @@ async def update_customer(
     values = _clean_values(payload)
     if values:
         from psycopg import sql
-        from psycopg.types.json import Jsonb
 
         columns = list(values)
-        adapted = [Jsonb(value) if column == "tags" else value for column, value in values.items()]
-        adapted.append(customer_id)
+        adapted = [*values.values(), customer_id]
         try:
             await ctx.conn.execute(
                 sql.SQL("UPDATE customers SET {} WHERE id = {}").format(
@@ -580,10 +574,9 @@ async def merge_customers(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
 
     if merged:
         from psycopg import sql
-        from psycopg.types.json import Jsonb
 
         columns = list(merged)
-        params = [Jsonb(value) if column == "tags" else value for column, value in merged.items()]
+        params = [*merged.values()]
         params.append(target_id)
         await ctx.conn.execute(
             sql.SQL("UPDATE customers SET {} WHERE id = {}").format(

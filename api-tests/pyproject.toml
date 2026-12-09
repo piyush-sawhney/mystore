@@ -1,0 +1,40 @@
+[project]
+name = "mystore-api-tests"
+version = "0.1.0"
+description = "Black-box HTTP API test suite for MyStore (no app imports, no DB access)."
+requires-python = ">=3.14"
+dependencies = [
+    "pytest>=8.4",
+    "httpx>=0.28",
+    "h2>=4.2",
+    "pydantic>=2.11",
+    "pydantic-settings>=2.6",
+    "pytest-timeout>=2.3",
+    "pytest-xdist>=3.6",
+]
+
+[tool.pytest.ini_options]
+minversion = "8.4"
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    "--timeout=15",
+]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = [
+    "prod_sanity: read-only checks that are safe against production",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "C4", "SIM"]
+
+[tool.uv]
+package = false

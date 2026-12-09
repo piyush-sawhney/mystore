@@ -58,6 +58,21 @@ def problem_response(
     )
 
 
+def _json_safe(value: Any) -> Any:
+    """Make Pydantic/FastAPI validation errors JSON-serializable.
+
+    `exc.errors()` can embed exception objects (for example a `ValueError`
+    raised by a model validator) in `ctx`, which `JSONResponse` cannot encode.
+    """
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     logger = structlog.get_logger("app.errors")
 
@@ -80,7 +95,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             code="VALIDATION_ERROR",
             title="Request validation failed",
             detail="One or more fields are invalid.",
-            extra={"errors": exc.errors()},
+            extra={"errors": _json_safe(exc.errors())},
         )
 
     @app.exception_handler(StarletteHTTPException)
