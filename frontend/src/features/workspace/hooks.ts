@@ -66,12 +66,16 @@ export interface CustomerRow {
   id: string;
   name: string;
   phone?: string | null;
+  address?: string | null;
+  email?: string | null;
+  notes?: string | null;
+  company_name?: string | null;
+  gstin?: string | null;
+  state_code?: string | null;
   balance_paise: number;
   last_activity_at: string;
   is_blocked: boolean;
   tags: string[];
-  company_name?: string | null;
-  gstin?: string | null;
 }
 
 export interface ItemRow {

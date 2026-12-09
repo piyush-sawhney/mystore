@@ -10,6 +10,14 @@ import { Button } from "../../components/ui/Button";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import {
+  VariantEditor,
+  emptyVariantDraft,
+  parseVariantAxes,
+  variantCombinations,
+  variantKey,
+  type VariantDraft,
+} from "../../components/ui/VariantEditor";
 import { copy } from "../../lib/copy";
 import { compressImage } from "../../lib/imageCompress";
 import { rupeesToPaise } from "../../lib/money";
@@ -165,6 +173,7 @@ function AddItemSheet({
   });
   const [mediaKey, setMediaKey] = useState<string | null>(null);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  const [variants, setVariants] = useState<VariantDraft>(emptyVariantDraft);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -210,6 +219,8 @@ function AddItemSheet({
     setBusy(true);
     setError("");
     try {
+      const axes = parseVariantAxes(variants.axes);
+      const combinations = variantCombinations(axes);
       const { error: apiError } = await api.POST("/api/v1/m/{merchant_id}/catalog/items", {
         params: { path: { merchant_id: merchantId } },
         body: {
@@ -229,7 +240,10 @@ function AddItemSheet({
           base_price_paise: form.price ? rupeesToPaise(form.price) : null,
           category_id: form.category_id || null,
           track_stock: form.track_stock,
-          stock_qty: form.track_stock && form.stock_qty ? Number(form.stock_qty) : null,
+          stock_qty:
+            form.track_stock && combinations.length === 0 && form.stock_qty
+              ? Number(form.stock_qty)
+              : null,
           cost_price_paise:
             form.cost_price && membership?.role !== "staff" ? rupeesToPaise(form.cost_price) : null,
           tax_rate_bps: form.tax_rate ? Math.round(Number(form.tax_rate) * 100) : null,
@@ -237,6 +251,22 @@ function AddItemSheet({
           scheduling_mode: form.duration_mins ? "exact_slot" : "none",
           duration_mins: form.duration_mins ? Number(form.duration_mins) : null,
           media: mediaKey ? [{ media_key: mediaKey, sort_order: 0 }] : [],
+          variant_options: axes,
+          variants: combinations.map((options, index) => ({
+            option1: options[0],
+            option2: options[1] ?? null,
+            option3: options[2] ?? null,
+            price_paise: variants.rows[variantKey(options)]?.price
+              ? rupeesToPaise(variants.rows[variantKey(options)].price)
+              : null,
+            stock_qty:
+              form.track_stock && variants.rows[variantKey(options)]?.stock
+                ? Number(variants.rows[variantKey(options)].stock)
+                : null,
+            is_out_of_stock: false,
+            is_active: true,
+            sort_order: index,
+          })),
         },
       });
       if (apiError) throw apiError;
@@ -253,6 +283,7 @@ function AddItemSheet({
       });
       setMediaKey(null);
       setMediaUrl(null);
+      setVariants(emptyVariantDraft);
       onOpenChange(false);
       await queryClient.invalidateQueries();
     } catch (err) {
@@ -328,6 +359,14 @@ function AddItemSheet({
         </Select>
 
         <AccordionSection title="More details">
+          <div className="rounded-xl border border-border-subtle p-3">
+            <p className="mb-2 text-[15px] font-semibold">Options & variants</p>
+            <VariantEditor
+              value={variants}
+              onChange={setVariants}
+              trackStock={form.track_stock}
+            />
+          </div>
           <label className="flex items-center justify-between gap-2 text-[15px]">
             Track stock
             <input

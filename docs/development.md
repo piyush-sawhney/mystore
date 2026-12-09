@@ -1,0 +1,417 @@
+# Development
+
+> **In plain words:** the backend is a Python web server, the frontend is a
+> React web app, and PostgreSQL is the notebook they share. The easiest setup
+> is to let Docker run PostgreSQL 18 while Python and Node run directly on
+> your machine - that is what this guide walks through.
+
+## What you need
+
+| Tool | Version | Why |
+|---|---|---|
+| Python | 3.14+ | Backend, worker and API tests |
+| Node.js | 24 LTS | Frontend build |
+| Docker + Compose | recent | Runs PostgreSQL 18 (and optionally everything else) |
+| git | any recent | Getting the code |
+
+No local PostgreSQL installation is required - Docker provides it.
+
+---
+
+## Start local development in 6 steps
+
+Run everything from the repository root unless a step says otherwise.
+
+### Step 0 - Check the tools
+
+```bash
+python3.14 --version    # Python 3.14.x
+node --version         # v24.x
+docker --version
+docker compose version
+```
+
+If `python3.14` is missing, install it with your package manager or
+`uv python install 3.14`.
+
+### Step 1 - Start PostgreSQL 18 in Docker
+
+```bash
+docker compose -f infra/compose.yml up -d db
+docker compose -f infra/compose.yml ps       # db should become "healthy"
+```
+
+This starts the official `postgres:18` image with:
+
+- database `mystore`, superuser `postgres` / password `postgres`
+- port `127.0.0.1:55432` (only reachable from your machine). 55432 is used by
+  default so it never clashes with a PostgreSQL already running on 5432 - set
+  `POSTGRES_PORT` to change it.
+- data persisted in the `mystore_pgdata` Docker volume
+
+Check it is really PostgreSQL 18:
+
+```bash
+docker compose -f infra/compose.yml exec db psql -U postgres -d mystore -c "select version();"
+```
+
+> **Port already in use?** The default host port is 55432. If even that is
+> taken, pick another one, e.g.
+> `POSTGRES_PORT=55440 docker compose -f infra/compose.yml up -d db`, and use
+> `55440` in the connection URLs below.
+
+### Step 2 - Create the schema and app roles
+
+The repository ships a one-shot `migrate` service that applies every SQL
+migration in order and sets the passwords for the four least-privilege
+database roles:
+
+```bash
+docker compose -f infra/compose.yml run --rm migrate
+```
+
+It records applied files in `schema_migrations`, so running it again is safe -
+already-applied migrations are skipped.
+
+Verify:
+
+```bash
+docker compose -f infra/compose.yml exec db \
+  psql -U postgres -d mystore -c "\dt public.*"
+```
+
+You should see 30+ tables (`merchants`, `orders`, `customers`,
+`customer_ledger_entries`, `catalog_items`, ...).
+
+<details>
+<summary>Prefer to run the migrations yourself with psql?</summary>
+
+If you have a local `psql`, the equivalent is:
+
+```bash
+for migration in backend/db/migrations/*.sql; do
+  echo "applying $migration"
+  psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mystore -f "$migration"
+done
+
+psql -h localhost -U postgres -d mystore <<'SQL'
+ALTER ROLE app_migrator PASSWORD 'app_migrator';
+ALTER ROLE app_runtime  PASSWORD 'app_runtime';
+ALTER ROLE app_worker   PASSWORD 'app_worker';
+ALTER ROLE app_admin    PASSWORD 'app_admin';
+SQL
+```
+
+(When psql asks for a password, use `postgres`.)
+
+</details>
+
+### Step 3 - Backend (terminal 1)
+
+```bash
+cd backend
+python3.14 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+Create `backend/.env` once - the app reads it automatically, so you do not have
+to export variables in every new terminal:
+
+```bash
+cat > .env <<'ENV'
+DATABASE_URL_RUNTIME=postgresql://app_runtime:app_runtime@localhost:55432/mystore
+DATABASE_URL_WORKER=postgresql://app_worker:app_worker@localhost:55432/mystore
+DATABASE_URL_ADMIN=postgresql://app_admin:app_admin@localhost:55432/mystore
+APP_ENV=development
+ENV
+```
+
+Start the API:
+
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+
+Check it in another terminal:
+
+```bash
+curl http://localhost:8000/healthz   # {"status":"ok"}
+curl http://localhost:8000/readyz    # {"status":"ready","database":"up"}
+```
+
+- API: <http://localhost:8000>
+- Interactive docs (non-production only): <http://localhost:8000/api/v1/docs>
+
+Keep this terminal running.
+
+> If you changed `POSTGRES_PORT` in Step 1, use that port in the URLs above.
+> The defaults in `config.py` point at 6432 (PgBouncer); for local development
+> we use the direct PostgreSQL port 55432.
+>
+> Using a native PostgreSQL on the standard port instead (Option C)? Use
+> `5432` in `backend/.env`.
+
+### Step 4 - Frontend (terminal 2)
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open <http://localhost:5173>. The Vite dev server proxies `/api` requests to
+`http://localhost:8000`, so the UI and API talk to each other with no extra
+configuration.
+
+Useful frontend scripts:
+
+```bash
+npm run typecheck    # strict TypeScript, no emit
+npm run build        # typecheck + production build + PWA service worker
+npm run gen:api      # regenerate src/api/schema.d.ts from backend/openapi.json
+```
+
+### Step 5 - Background worker (optional, terminal 3)
+
+Only needed if you want reminders, billing lifecycle jobs or webhook retries to
+run while you develop:
+
+```bash
+cd backend
+source .venv/bin/activate
+python -m app.worker.runner        # loop forever
+python -m app.worker.runner --once # one pass, then exit
+```
+
+### Step 6 - First run in the browser
+
+1. Open <http://localhost:5173>. The app opens in **local mode** - no account
+   needed. Add items, customers, Khata entries and bills; everything is saved
+   in this browser only.
+2. When you want the server-backed workspace (shareable shop page, helpers,
+   billing, sync), tap **Sign in** and sign up with any email/password.
+3. Onboarding asks only for a **shop name** and **WhatsApp number** - that is
+   deliberate. Your storefront goes live immediately at `/:slug`.
+4. After signing in, the app offers to bring your local items, customers and
+   orders into the new shop. Nothing is uploaded until you tap the button.
+5. In **Items**, add an item with a name and price (variants live under
+   **Options & variants**).
+6. Open your shop link (`http://localhost:5173/<your-slug>`) in an incognito
+   window - that is exactly what a customer sees - and send an order request.
+7. Back in the workspace, **Orders** shows the new request. Confirm it, record
+   a payment, and open the Digital Parchi link.
+8. In **Money**, add an expense and check the cashflow card.
+
+That path exercises local mode, the storefront, orders, Khata, payments and
+money in one go.
+
+---
+
+## Everyday startup (after the first setup)
+
+Terminal 1 - database:
+
+```bash
+docker compose -f infra/compose.yml up -d db
+```
+
+Terminal 2 - API:
+
+```bash
+cd backend
+source .venv/bin/activate
+uvicorn app.main:app --reload --port 8000
+```
+
+Terminal 3 - web app:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Stopping at the end of the day:
+
+```bash
+# Ctrl+C the two dev servers, then:
+docker compose -f infra/compose.yml stop db
+```
+
+`stop` keeps your data. `docker compose -f infra/compose.yml down -v` removes
+the containers **and the database volume** (you will lose all local data).
+
+## Option B - run everything in Docker
+
+If you prefer one command and do not need hot reload for the backend:
+
+```bash
+# The API serves the built SPA, so build it first
+cd frontend
+npm ci
+npm run build
+cd ..
+
+docker compose -f infra/compose.yml up --build
+```
+
+The app is then at <http://localhost:8000/app> and the API at
+<http://localhost:8000>. The stack contains PostgreSQL 18, a one-shot migration
+runner, the API and the background worker. Put any overrides in a `.env` next
+to `infra/compose.yml` (ports, secrets, Razorpay/R2 keys...).
+
+## Option C - use an existing native PostgreSQL 18
+
+If you already run PostgreSQL 18 on your machine, skip Docker and create a
+database, then apply migrations as a superuser:
+
+```bash
+createdb mystore
+for migration in backend/db/migrations/*.sql; do
+  psql -v ON_ERROR_STOP=1 -d mystore -f "$migration"
+done
+
+psql -d mystore <<'SQL'
+ALTER ROLE app_migrator PASSWORD 'app_migrator';
+ALTER ROLE app_runtime  PASSWORD 'app_runtime';
+ALTER ROLE app_worker   PASSWORD 'app_worker';
+ALTER ROLE app_admin    PASSWORD 'app_admin';
+SQL
+```
+
+Then continue from Step 3.
+
+## Environment variables (backend)
+
+Defined in `backend/src/app/config.py` and read from the environment or a
+`.env` file in the directory you start the server from.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `APP_ENV` | `development` | `development`, `test` or `production`. Production hides API docs and requires payment secrets. |
+| `API_PREFIX` | `/api/v1` | Base path for the JSON API. |
+| `PUBLIC_BASE_URL` | `https://app.in` | Used in share links and tracking URLs. |
+| `FRONTEND_DIST` | `../frontend/dist` | Where the built SPA lives (served by the API). |
+| `DATABASE_URL_RUNTIME` | `...@localhost:6432/mystore` | Pool for normal API requests. |
+| `DATABASE_URL_WORKER` | `...@localhost:6432/mystore` | Pool for the background worker and webhooks. |
+| `DATABASE_URL_ADMIN` | `...@localhost:6432/mystore` | Pool for the founder admin surface. |
+| `JWT_SECRET` | dev placeholder | **Must** be a long random value in production. |
+| `ACCESS_TOKEN_TTL_SECONDS` | `900` | Access-token lifetime (15 min). |
+| `REFRESH_TOKEN_TTL_SECONDS` | `2592000` | Refresh-token lifetime (30 days). |
+| `GOOGLE_CLIENT_ID` | unset | Enables Google sign-in. |
+| `RAZORPAY_KEY_ID` / `_SECRET` / `_WEBHOOK_SECRET` | unset | Enables real checkout and signed webhooks. |
+| `R2_ACCOUNT_ID` / `_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` / `R2_BUCKET` | unset | Presigned image uploads. |
+| `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` / `VAPID_SUBJECT` | unset | Web Push notifications. |
+| `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed browser origins. |
+| `ADMIN_HOST` / `ADMIN_ALLOWED_CIDRS` | unset | Extra network gate in front of `/admin`. |
+
+## How a request flows
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant MW as Middleware
+    participant R as Router
+    participant D as Workspace dependency
+    participant S as Service
+    participant PG as PostgreSQL
+
+    B->>MW: HTTP request + Bearer token
+    MW->>MW: request id, CORS, idempotency key
+    MW->>R: route match
+    R->>D: require_user + merchant_id
+    D->>PG: BEGIN + set_config(access_mode, user, merchant)
+    D->>PG: check live membership + entitlements
+    D-->>R: WorkspaceContext (role, permissions, connection)
+    R->>S: validate payload (Pydantic)
+    S->>S: ctx.require("permission")
+    S->>PG: parameterized SQL
+    PG-->>S: rows (RLS-filtered)
+    S-->>R: response DTO
+    R-->>B: JSON
+    Note over D,PG: COMMIT happens when the dependency closes
+```
+
+## Everyday commands
+
+| Task | Command |
+|---|---|
+| Start PostgreSQL only | `docker compose -f infra/compose.yml up -d db` |
+| Apply pending migrations | `docker compose -f infra/compose.yml run --rm migrate` |
+| Open a database shell | `docker compose -f infra/compose.yml exec db psql -U postgres -d mystore` |
+| Run the API | `cd backend && uvicorn app.main:app --reload` |
+| Run the worker once | `cd backend && python -m app.worker.runner --once` |
+| Backend unit tests | `cd backend && pytest` |
+| Lint backend | `cd backend && ruff check src ../tests` |
+| Type-check frontend | `cd frontend && npm run typecheck` |
+| Build frontend | `cd frontend && npm run build` |
+| Run web dev server | `cd frontend && npm run dev` |
+| Black-box API tests | see [Testing](testing.md) |
+| Regenerate API types | `cd frontend && npm run gen:api` |
+
+## Conventions that keep the codebase healthy
+
+1. **Money is always integer paise.** Convert at the edge with
+   `rupeesToPaise` / `formatPaise`; never do rupee math in floats.
+2. **Every tenant query runs inside a workspace context.** Never build your own
+   raw connection in a router - use `WorkspaceDep`.
+3. **Check permissions in the service**, not just the UI:
+   `ctx.require("orders.payment.verify")`.
+4. **Errors are problem documents.** Raise `AppError(status, CODE, title,
+   detail, extra=...)`; the handler produces RFC 9457 JSON.
+5. **Types are strict.** TypeScript `strict: true` and Pydantic v2 models at
+   every boundary.
+6. **User-facing words live in `frontend/src/lib/copy.ts`.** No ERP jargon in
+   components.
+
+## Common tasks
+
+### Add a database change
+
+1. Create `backend/db/migrations/0014_short_description.sql` (next number).
+2. Write idempotent-ish DDL with CHECK constraints, indexes, RLS policies and
+   grants for the new table.
+3. Apply it locally: `docker compose -f infra/compose.yml run --rm migrate`.
+   (The migrate service tracks applied files, so it picks up the new one.)
+4. Update `backend/openapi.json` only if the API shape changes (see below).
+
+### Add an API endpoint
+
+1. Add the route in the relevant `backend/src/app/domains/<area>/router.py`.
+2. Add request/response models in `schemas.py` (or a response model for a DTO).
+3. Implement the logic in `service.py`, using `ctx.conn` and
+   `ctx.require(...)`.
+4. Regenerate the OpenAPI document and the frontend types:
+   ```bash
+   cd backend
+   python -c "import json; from app.main import app; open('openapi.json','w').write(json.dumps(app.openapi(), indent=1))"
+   cd ../frontend && npm run gen:api
+   ```
+5. Add a backend test and (if it is a user-visible flow) an `api-tests` case.
+
+### Reset a local database
+
+Development only - this deletes data:
+
+```bash
+docker compose -f infra/compose.yml down -v   # removes the pgdata volume
+docker compose -f infra/compose.yml up -d db
+docker compose -f infra/compose.yml run --rm migrate
+```
+
+## Troubleshooting
+
+| Symptom | Likely cause / fix |
+|---|---|
+| `Cannot connect to the Docker daemon` | Start Docker Desktop / `sudo systemctl start docker`. |
+| `Bind for 127.0.0.1:55432 failed: port is already allocated` | Another process uses 55432. Use `POSTGRES_PORT=55440 ... up -d db` and matching URLs. |
+| `/readyz` returns 503 | The API cannot reach the database: check `docker compose ... ps` (db healthy) and the DSNs in `backend/.env`. |
+| `Connection refused` from the frontend or api-tests | The API is not running. Start uvicorn (or set `API_BASE_URL` to where it runs). |
+| `role "yourname" does not exist` from psql | Connect with `-U postgres` (or a role that exists). |
+| `permission denied for table ...` | You connected as the wrong DB role, or RLS has no matching policy for the context. |
+| A row exists in psql but the API says 404 | RLS: the request's `merchant_id`/`user_id` context does not match the row. |
+| migrate fails with `relation ... already exists` | The database already has tables but no `schema_migrations` (e.g. from before the tracker). Recreate the volume with `down -v`, or run the remaining files manually. |
+| `SLUG_CHANGE_RATE_LIMITED` | Slugs can change once per 24 hours. |
+| Frontend shows no data | Check the Vite proxy target (`http://localhost:8000`) and the API logs. |
+| `npm run gen:api` fails | `backend/openapi.json` is missing; regenerate it from `app.main:app`. |
+| PWA icons missing | Add `frontend/public/icons/icon-192.png` and `icon-512.png` (referenced by the manifest). |

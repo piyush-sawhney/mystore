@@ -15,6 +15,8 @@ import { useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
+import { ImportLocalData } from "../local/ImportLocalData";
+import { LocalWorkspace } from "../local/LocalWorkspace";
 import { waShareLink } from "../lib/customerLinks";
 import { cn, initials } from "../lib/utils";
 import { outboxAll } from "../offline/db";
@@ -40,6 +42,14 @@ const secondaryNav = [
   { to: "/app/money", label: "Money", icon: Wallet },
   { to: "/app/tasks", label: "Tasks", icon: CheckSquare },
 ] as const;
+
+function FullPageSpinner() {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-canvas">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-border-strong border-t-brand-600" />
+    </div>
+  );
+}
 
 function useOnline(): boolean {
   const [online, setOnline] = useState(navigator.onLine);
@@ -78,22 +88,25 @@ function useOutboxCount(): number {
   return count;
 }
 
+/**
+ * One entry component for both worlds: guests get the browser-only counter
+ * (no login wall), signed-in merchants get the server-backed workspace.
+ */
 export function WorkspaceShell({ title }: { title?: string }) {
-  const { membership, merchantId, user, loading } = useAuth();
+  const { user, loading } = useAuth();
+  if (loading) return <FullPageSpinner />;
+  if (!user) return <LocalWorkspace />;
+  return <ServerWorkspaceShell title={title} />;
+}
+
+function ServerWorkspaceShell({ title }: { title?: string }) {
+  const { membership, merchantId } = useAuth();
   const navigate = useNavigate();
   const online = useOnline();
   const queued = useOutboxCount();
   const [shareOpen, setShareOpen] = useState(false);
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
 
-  if (loading) {
-    return (
-      <div className="grid min-h-dvh place-items-center bg-canvas">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-border-strong border-t-brand-600" />
-      </div>
-    );
-  }
-  if (!user) return <Navigate to="/login" replace />;
   if (!merchantId) return <Navigate to="/onboarding" replace />;
 
   const navItem = (
@@ -211,6 +224,8 @@ export function WorkspaceShell({ title }: { title?: string }) {
           {primaryNav.map((entry) => navItem(entry, true))}
         </div>
       </nav>
+
+      <ImportLocalData merchantId={merchantId} />
 
       <AdaptiveSheet
         open={shareOpen}

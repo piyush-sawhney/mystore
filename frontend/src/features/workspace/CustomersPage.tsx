@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, Plus, Search, UserRound } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api, errorMessage } from "../../api/client";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
@@ -144,7 +144,7 @@ function AddCustomerSheet({
 }) {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ name: "", phone: "" });
+  const [form, setForm] = useState({ name: "", phone: "", address: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -157,11 +157,12 @@ function AddCustomerSheet({
         body: {
           name: form.name.trim(),
           phone: form.phone || null,
+          address: form.address.trim() || null,
           lifecycle_status: "active",
         },
       });
       if (apiError) throw apiError;
-      setForm({ name: "", phone: "" });
+      setForm({ name: "", phone: "", address: "" });
       onOpenChange(false);
       await queryClient.invalidateQueries();
     } catch (err) {
@@ -196,6 +197,15 @@ function AddCustomerSheet({
           inputMode="tel"
           value={form.phone}
           onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
+        />
+        <TextInput
+          label="Address"
+          hint="optional"
+          placeholder="12, Gandhi Market, Pune"
+          value={form.address}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, address: event.target.value }))
+          }
         />
         {error ? (
           <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
@@ -292,7 +302,37 @@ function CustomerSheet({
     }
   };
 
+  const saveAddress = async () => {
+    if (!customer) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/customers/{customer_id}",
+        {
+          params: { path: { merchant_id: merchantId, customer_id: customer.id } },
+          body: { address: address.trim() || null },
+        },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+      await ledger.refetch();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const balance = Number(ledger.data?.customer.balance_paise ?? customer?.balance_paise ?? 0);
+  const customerAddress =
+    (ledger.data?.customer as { address?: string | null } | undefined)?.address ??
+    customer?.address ??
+    "";
+  const [address, setAddress] = useState(customerAddress);
+  useEffect(() => {
+    setAddress(customerAddress);
+  }, [customer?.id, customerAddress]);
 
   return (
     <AdaptiveSheet
@@ -314,6 +354,21 @@ function CustomerSheet({
             tone={balance > 0 ? "due" : balance < 0 ? "positive" : "muted"}
             size="hero"
           />
+        </div>
+
+        <div className="rounded-xl border border-border-subtle p-3">
+          <p className="mb-1 text-[13px] font-medium text-ink-secondary">Address</p>
+          <div className="flex gap-2">
+            <TextInput
+              className="flex-1"
+              placeholder="Add an address"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+            <Button variant="secondary" loading={busy} onClick={() => void saveAddress()}>
+              Save
+            </Button>
+          </div>
         </div>
 
         <div className="rounded-xl border border-border-subtle p-3">

@@ -62,8 +62,9 @@ services:
       # declares its volume at /var/lib/postgresql.
       - pgdata:/var/lib/postgresql
     ports:
-      # Never expose the primary on a public interface.
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+      # Never expose the primary on a public interface. 55432 avoids clashing
+      # with a PostgreSQL that may already run on 5432; override with POSTGRES_PORT.
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-mystore}"]
       interval: 5s
