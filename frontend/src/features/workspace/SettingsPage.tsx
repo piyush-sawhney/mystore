@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Download, LogOut, Plus, Trash2, Users, Wallet } from "lucide-react";
+import { Bell, BellOff, ChevronRight, Download, LogOut, Plus, Smartphone, Trash2, Users, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -9,6 +9,8 @@ import { Button } from "../../components/ui/Button";
 import { TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { isIosSafari, isStandalone, useInstallPrompt } from "../../lib/install";
+import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
 import { MESSAGE_TEMPLATES, TEMPLATE_KEYS } from "../../lib/templates";
 import { cn } from "../../lib/utils";
 import { useWorkspace } from "./hooks";
@@ -20,6 +22,7 @@ interface SettingsPayload {
   message_template_overrides?: Record<string, string>;
   entitlements: Record<string, unknown>;
   permissions: string[];
+  push_public_key?: string | null;
 }
 
 export function SettingsPage() {
@@ -50,6 +53,10 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const { canInstall, install } = useInstallPrompt();
+  const [pushOn, setPushOn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState("");
 
   const settings = useQuery({
     queryKey: ["settings", merchantId],
@@ -93,6 +100,30 @@ export function SettingsPage() {
     setForm(loaded);
     setInitialForm(JSON.stringify(loaded));
   }, [settings.data]);
+
+  useEffect(() => {
+    void currentPushSubscription().then((subscription) => setPushOn(Boolean(subscription)));
+  }, []);
+
+  const togglePush = async () => {
+    setPushBusy(true);
+    setPushError("");
+    try {
+      if (pushOn) {
+        await disablePush();
+        setPushOn(false);
+      } else {
+        const key = settings.data?.push_public_key;
+        if (!key) throw new Error("Notifications are not configured for this shop yet.");
+        await enablePush(key);
+        setPushOn(true);
+      }
+    } catch (err) {
+      setPushError(err instanceof Error ? err.message : "Could not update notifications.");
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const dirty = initialForm !== "" && JSON.stringify(form) !== initialForm;
   const entitlements = settings.data?.entitlements as
@@ -354,6 +385,54 @@ export function SettingsPage() {
           checked={form.show_full_address}
           onChange={(value) => setForm((current) => ({ ...current, show_full_address: value }))}
         />
+      </Section>
+
+      <Section title="App">
+        {isStandalone() ? (
+          <p className="text-[13px] text-ink-secondary">Installed - running as an app.</p>
+        ) : canInstall ? (
+          <Button
+            variant="secondary"
+            className="w-full"
+            leading={<Download className="h-4 w-4" />}
+            onClick={() => void install()}
+          >
+            Install MyStore
+          </Button>
+        ) : isIosSafari() ? (
+          <div className="rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
+            <p className="flex items-center gap-1.5 font-medium text-ink-primary">
+              <Smartphone className="h-4 w-4" /> Add to Home Screen
+            </p>
+            <p className="mt-1">In Safari, tap Share, then “Add to Home Screen”.</p>
+          </div>
+        ) : (
+          <p className="text-[13px] text-ink-secondary">
+            Open this page in Chrome or Edge to install the app.
+          </p>
+        )}
+
+        {pushSupported() ? (
+          <div className="space-y-2">
+            <Button
+              variant={pushOn ? "secondary" : "primary"}
+              className="w-full"
+              loading={pushBusy}
+              leading={pushOn ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+              onClick={() => void togglePush()}
+            >
+              {pushOn ? "Turn off notifications" : "Enable notifications"}
+            </Button>
+            <p className="text-xs text-ink-muted">
+              New order requests and payment claims arrive as free Web Push notifications.
+            </p>
+            {pushError ? (
+              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+                {pushError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </Section>
 
       <Section title="Message templates">

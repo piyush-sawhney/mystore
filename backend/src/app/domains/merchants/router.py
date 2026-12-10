@@ -45,13 +45,19 @@ async def create_merchant(
 
 
 @workspace_router.get("/settings", response_model=SettingsResponse)
-async def read_settings(ctx: WorkspaceDep) -> dict:
-    return await service.get_settings(ctx)
+async def read_settings(request: Request, ctx: WorkspaceDep) -> dict:
+    data = await service.get_settings(ctx)
+    data["push_public_key"] = request.app.state.settings.vapid_public_key
+    return data
 
 
 @workspace_router.patch("/settings", response_model=SettingsResponse)
-async def write_settings(ctx: WorkspaceDep, payload: SettingsUpdate) -> dict:
-    return await service.update_settings(ctx, payload.model_dump(exclude_none=True))
+async def write_settings(
+    request: Request, ctx: WorkspaceDep, payload: SettingsUpdate
+) -> dict:
+    data = await service.update_settings(ctx, payload.model_dump(exclude_none=True))
+    data["push_public_key"] = request.app.state.settings.vapid_public_key
+    return data
 
 
 @workspace_router.patch("/slug")

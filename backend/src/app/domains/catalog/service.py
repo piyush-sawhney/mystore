@@ -47,6 +47,22 @@ _VARIANT_COLUMNS = frozenset(
     }
 )
 
+# An explicit null in a PATCH clears these nullable columns. Every other field
+# treats null as "leave unchanged" (name, booleans, quantities...).
+_ITEM_CLEARABLE = frozenset(
+    {
+        "category_id",
+        "description",
+        "base_price_paise",
+        "compare_at_price_paise",
+        "cost_price_paise",
+        "low_stock_threshold",
+        "duration_mins",
+        "tax_rate_bps",
+        "hsn_sac_code",
+    }
+)
+
 
 def _adapt(column: str, value: Any) -> Any:
     if column in _ITEM_JSON:
@@ -516,16 +532,25 @@ async def update_item(
     variants = payload.pop("variants", None)
     media = payload.pop("media", None)
     modifier_group_ids = payload.pop("modifier_group_ids", None)
-    merged = {**existing, **{key: value for key, value in payload.items() if value is not None}}
+    merged = {
+        **existing,
+        **{
+            key: value
+            for key, value in payload.items()
+            if value is not None or key in _ITEM_CLEARABLE
+        },
+    }
     _validate_item_payload(merged)
     if variants is not None:
         _validate_variants(merged.get("variant_options") or [], variants)
         for variant in variants:
             if variant.get("cost_price_paise") is not None:
                 ctx.require("catalog.cost_price.write")
-    values = {key: value for key, value in payload.items() if key in _ITEM_COLUMNS and value is not None}
-    if "category_id" in payload:
-        values["category_id"] = payload["category_id"]
+    values = {
+        key: value
+        for key, value in payload.items()
+        if key in _ITEM_COLUMNS and (value is not None or key in _ITEM_CLEARABLE)
+    }
     if values:
         try:
             await _update(

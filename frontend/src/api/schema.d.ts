@@ -3127,6 +3127,8 @@ export interface components {
             };
             /** Permissions */
             permissions: string[];
+            /** Push Public Key */
+            push_public_key?: string | null;
         };
         /** SettingsUpdate */
         SettingsUpdate: {

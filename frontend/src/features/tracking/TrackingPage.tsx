@@ -12,6 +12,7 @@ import { waLink } from "../../lib/customerLinks";
 import { rupeesToPaise, formatPaise } from "../../lib/money";
 import { buildCustomerMessage } from "../../lib/templates";
 import { useCopy } from "../../lib/useCopy";
+import { useWakeLock } from "../../lib/useWakeLock";
 import { cn, formatDateTime } from "../../lib/utils";
 import { usePublicOrder } from "./usePublicOrder";
 
@@ -32,6 +33,8 @@ export function TrackingPage() {
   const [error, setError] = useState("");
   const { copied: upiCopied, copy: copyUpi } = useCopy();
   const { copied: linkCopied, copy: copyLink } = useCopy();
+  // Keep the screen awake while the customer scans the UPI QR.
+  useWakeLock(Boolean(order.data?.upi_link) && (order.data?.balance_due_paise ?? 0) > 0);
 
   if (order.isLoading) {
     return <div className="grid min-h-dvh place-items-center bg-canvas text-sm text-ink-muted">Loading…</div>;

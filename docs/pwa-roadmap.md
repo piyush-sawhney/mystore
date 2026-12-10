@@ -16,11 +16,11 @@ users degrade cleanly.
 | Web Share API | Done on the order tracking page (falls back to copying the link). |
 | Receipt / GST invoice printing (`@media print`) | Done - A4 and 80mm styles in `tokens.css`. |
 | Deep links into New Bill / Expense / Customer | Done - `/app/orders?new=1`, `/app/money?new=1`, `/app/customers?new=1`, `/app/items?new=1`. |
-| Push notifications | Backend endpoints exist (`/auth/push/subscriptions`); the frontend enable-flow is not wired yet. |
-| Custom install prompt | Not implemented - `beforeinstallprompt` on Chromium, "Share → Add to Home Screen" card on iOS Safari. |
-| Badging API (`navigator.setAppBadge`) | Not implemented - could show pending requests / unverified claims on the icon. |
-| Screen Wake Lock | Not implemented - useful while a customer scans the UPI QR. |
-| Contact Picker API | Not implemented - import phonebook contacts into Customers (Android Chrome only). |
+| Push notifications | Done - Settings → App enables Web Push (VAPID key served by `/settings`); `sw.ts` shows the notification and deep-links on tap. |
+| Custom install prompt | Done - `beforeinstallprompt` captured in `lib/install.ts` with an Install card in Settings; iOS Safari gets the "Share → Add to Home Screen" card. |
+| Badging API (`navigator.setAppBadge`) | Done - the workspace shell badges pending requests + payment claims + queued outbox entries. |
+| Screen Wake Lock | Done - the tracking page holds the screen awake while the UPI QR is shown. |
+| Contact Picker API | Done - "Import from contacts" in Add Customer on Android Chrome. |
 | Web Share Target | Not implemented - share a photo from the gallery into "new item". |
 | Background Sync | Not implemented - the foreground outbox is the universal flusher. |
 | Passkeys / WebAuthn | Not implemented - today email+password or Google sign-in. |

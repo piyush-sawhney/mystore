@@ -12264,6 +12264,17 @@
             },
             "type": "array",
             "title": "Permissions"
+          },
+          "push_public_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Public Key"
           }
         },
         "type": "object",

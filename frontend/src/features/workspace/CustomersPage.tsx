@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageCircle, Plus, Search, UserRound } from "lucide-react";
+import { Contact, MessageCircle, Plus, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -276,6 +276,31 @@ function AddCustomerSheet({
   const storeCity = useStoreCity(merchantId, open);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const canPickContacts = typeof navigator !== "undefined" && "contacts" in navigator;
+
+  const pickContact = async () => {
+    const picker = (
+      navigator as Navigator & {
+        contacts?: {
+          select: (
+            properties: string[],
+            options?: { multiple?: boolean },
+          ) => Promise<Array<{ name?: string[]; tel?: string[] }>>;
+        };
+      }
+    ).contacts;
+    if (!picker) return;
+    try {
+      const [picked] = await picker.select(["name", "tel"], { multiple: false });
+      if (!picked) return;
+      setForm((current) => ({
+        name: picked.name?.[0] ?? current.name,
+        phone: picked.tel?.[0] ?? current.phone,
+      }));
+    } catch {
+      // Cancelled or not allowed: leave the form untouched.
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -323,6 +348,16 @@ function AddCustomerSheet({
       }
     >
       <div className="space-y-3">
+        {canPickContacts ? (
+          <Button
+            variant="secondary"
+            className="w-full"
+            leading={<Contact className="h-4 w-4" />}
+            onClick={() => void pickContact()}
+          >
+            Import from contacts
+          </Button>
+        ) : null}
         <TextInput
           label="Name"
           autoFocus

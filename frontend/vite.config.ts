@@ -22,6 +22,8 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,woff2,svg,png,webp}"],
       },
       manifest: {
+        id: "/",
+        scope: "/",
         name: "MyStore",
         short_name: "MyStore",
         description: "Your shop, your customers, your page - all in one place.",

@@ -100,7 +100,7 @@ async def update_item(
     request: Request, ctx: WorkspaceDep, item_id: uuid.UUID, payload: ItemUpdate
 ) -> dict:
     return await service.update_item(
-        ctx, request.app.state.settings, item_id, payload.model_dump(exclude_none=True)
+        ctx, request.app.state.settings, item_id, payload.model_dump(exclude_unset=True)
     )
 
 

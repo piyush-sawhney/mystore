@@ -20,7 +20,7 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { AccordionSection } from "../../components/ui/AccordionSection";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { MoneyInput, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import {
@@ -35,7 +35,7 @@ import { copy } from "../../lib/copy";
 import { waShareLink } from "../../lib/customerLinks";
 import { buildCustomerMessage } from "../../lib/templates";
 import { compressImage } from "../../lib/imageCompress";
-import { rupeesToPaise } from "../../lib/money";
+import { rupeesToPaise, paiseToRupees } from "../../lib/money";
 import { cn } from "../../lib/utils";
 import { useItems, useGstEnabled, useWorkspace, type ItemRow } from "./hooks";
 
@@ -236,15 +236,15 @@ export function ItemsPage() {
         </button>
       ) : null}
 
-      <AddItemSheet
-        open={addOpen}
-        onOpenChange={setAddOpen}
+      <ItemSheet
+        open={addOpen || editItem !== null}
+        itemId={editItem?.id ?? null}
+        onOpenChange={(open) => {
+          if (open) return;
+          setAddOpen(false);
+          setEditItem(null);
+        }}
         categories={categories.data ?? []}
-      />
-      <EditItemSheet
-        item={editItem}
-        categories={categories.data ?? []}
-        onClose={() => setEditItem(null)}
       />
 
       <AdaptiveSheet
@@ -398,180 +398,64 @@ function ItemCard({ item, onOpen }: { item: ItemRow; onOpen: (item: ItemRow) => 
   );
 }
 
-function EditItemSheet({
-  item,
-  categories,
-  onClose,
-}: {
-  item: ItemRow | null;
-  categories: Array<{ id: string; name: string }>;
-  onClose: () => void;
-}) {
-  const { merchantId } = useWorkspace();
-  const queryClient = useQueryClient();
-  const [form, setForm] = useState({
-    name: "",
-    price: "",
-    category_id: "",
-    stock_qty: "",
-    out_of_stock: false,
-    visibility: "public",
-  });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!item) return;
-    setForm({
-      name: item.name,
-      price: item.base_price_paise != null ? String(item.base_price_paise / 100) : "",
-      category_id: item.category_id ?? "",
-      stock_qty: item.stock_qty != null ? String(item.stock_qty) : "",
-      out_of_stock: item.is_out_of_stock,
-      visibility: item.visibility,
-    });
-    setError("");
-  }, [item]);
-
-  const save = async () => {
-    if (!item) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { error: apiError } = await api.PATCH(
-        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
-        {
-          params: { path: { merchant_id: merchantId, item_id: item.id } },
-          body: {
-            name: form.name.trim(),
-            base_price_paise: form.price ? rupeesToPaise(form.price) : null,
-            category_id: form.category_id || undefined,
-            stock_qty: item.track_stock && form.stock_qty ? Number(form.stock_qty) : undefined,
-            is_out_of_stock: form.out_of_stock,
-            visibility: form.visibility as "public",
-          },
-        },
-      );
-      if (apiError) throw apiError;
-      onClose();
-      await queryClient.invalidateQueries();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const archive = async () => {
-    if (!item) return;
-    if (!window.confirm(`Archive "${item.name}"? It disappears from your shop page.`)) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { error: apiError } = await api.DELETE(
-        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
-        { params: { path: { merchant_id: merchantId, item_id: item.id } } },
-      );
-      if (apiError) throw apiError;
-      onClose();
-      await queryClient.invalidateQueries();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <AdaptiveSheet
-      open={item !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={item?.name ?? "Item"}
-      description="Changes appear on your shop page right away."
-      footer={
-        <Button className="w-full" size="lg" loading={busy} onClick={() => void save()}>
-          Save changes
-        </Button>
-      }
-    >
-      <div className="space-y-3">
-        <TextInput
-          label="Item name"
-          value={form.name}
-          onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
-        />
-        <MoneyInput
-          label="Price"
-          hint="blank = ask for price"
-          value={form.price}
-          onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))}
-        />
-        <Select
-          label="Category"
-          value={form.category_id}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, category_id: event.target.value }))
-          }
-        >
-          <option value="">No category</option>
-          {categories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          label="Visibility"
-          value={form.visibility}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, visibility: event.target.value }))
-          }
-        >
-          <option value="public">Public - shown on your page</option>
-          <option value="internal">Internal - only in your workspace</option>
-        </Select>
-        {item?.track_stock ? (
-          <>
-            <TextInput
-              label="Stock quantity"
-              inputMode="numeric"
-              value={form.stock_qty}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, stock_qty: event.target.value }))
-              }
-            />
-            <label className="flex items-center justify-between gap-2 text-[15px]">
-              Mark as out of stock
-              <input
-                type="checkbox"
-                className="h-5 w-5 accent-[var(--color-brand-600)]"
-                checked={form.out_of_stock}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, out_of_stock: event.target.checked }))
-                }
-              />
-            </label>
-          </>
-        ) : null}
-        {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
-        ) : null}
-        <Button variant="danger" className="w-full" disabled={busy} onClick={() => void archive()}>
-          Archive item
-        </Button>
-      </div>
-    </AdaptiveSheet>
-  );
+interface ItemDetail {
+  id: string;
+  name: string;
+  description?: string | null;
+  category_id?: string | null;
+  visibility: string;
+  base_price_paise?: number | null;
+  compare_at_price_paise?: number | null;
+  cost_price_paise?: number | null;
+  track_stock?: boolean;
+  stock_qty?: number | null;
+  low_stock_threshold?: number | null;
+  is_out_of_stock?: boolean;
+  tax_rate_bps?: number | null;
+  hsn_sac_code?: string | null;
+  is_tax_inclusive?: boolean;
+  duration_mins?: number | null;
+  variant_options?: Array<{ name: string; values: string[] }>;
+  media?: Array<{ id: string; media_key: string; url: string; sort_order?: number }>;
+  variants?: Array<{
+    option1: string;
+    option2?: string | null;
+    option3?: string | null;
+    price_paise?: number | null;
+    stock_qty?: number | null;
+  }>;
 }
 
-function AddItemSheet({
+const emptyItemForm = {
+  name: "",
+  price: "",
+  compare: "",
+  category_id: "",
+  visibility: "public",
+  description: "",
+  track_stock: false,
+  stock_qty: "",
+  low_stock: "",
+  out_of_stock: false,
+  cost_price: "",
+  tax_rate: "",
+  hsn: "",
+  tax_inclusive: true,
+  duration_mins: "",
+};
+
+/**
+ * One sheet for both modes: `itemId` null creates, otherwise the full detail is
+ * loaded and every field (GST, photos, variants, stock...) can be edited.
+ */
+function ItemSheet({
   open,
+  itemId,
   onOpenChange,
   categories,
 }: {
   open: boolean;
+  itemId: string | null;
   onOpenChange: (open: boolean) => void;
   categories: Array<{ id: string; name: string }>;
 }) {
@@ -580,19 +464,27 @@ function AddItemSheet({
   const gstEnabled = useGstEnabled(merchantId);
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState({
-    name: "",
-    price: "",
-    category_id: "",
-    track_stock: false,
-    stock_qty: "",
-    cost_price: "",
-    tax_rate: "",
-    hsn: "",
-    duration_mins: "",
+  const editing = itemId !== null;
+
+  const detailQuery = useQuery({
+    queryKey: ["item", merchantId, itemId],
+    enabled: open && Boolean(itemId),
+    queryFn: async () => {
+      const { data, error } = await api.GET(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
+        { params: { path: { merchant_id: merchantId, item_id: itemId! } } },
+      );
+      if (error) throw error;
+      return data as unknown as ItemDetail;
+    },
   });
+  const detail = detailQuery.data;
+
+  const [form, setForm] = useState(emptyItemForm);
   const [media, setMedia] = useState<Array<{ key: string; url: string }>>([]);
+  const [mediaDirty, setMediaDirty] = useState(false);
   const [variants, setVariants] = useState<VariantDraft>(emptyVariantDraft);
+  const [variantsDirty, setVariantsDirty] = useState(false);
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
   const [categoryName, setCategoryName] = useState("");
   const [creatingCategory, setCreatingCategory] = useState(false);
@@ -601,6 +493,62 @@ function AddItemSheet({
   const [error, setError] = useState("");
 
   const MAX_PHOTOS = 4;
+
+  useEffect(() => {
+    if (!open) return;
+    setError("");
+    if (!editing) {
+      setForm(emptyItemForm);
+      setMedia([]);
+      setMediaDirty(false);
+      setVariants(emptyVariantDraft);
+      setVariantsDirty(false);
+      return;
+    }
+    if (!detail) return;
+    setForm({
+      name: detail.name,
+      price: detail.base_price_paise != null ? paiseToRupees(detail.base_price_paise) : "",
+      compare:
+        detail.compare_at_price_paise != null
+          ? paiseToRupees(detail.compare_at_price_paise)
+          : "",
+      category_id: detail.category_id ?? "",
+      visibility: detail.visibility,
+      description: detail.description ?? "",
+      track_stock: Boolean(detail.track_stock),
+      stock_qty: detail.stock_qty != null ? String(detail.stock_qty) : "",
+      low_stock:
+        detail.low_stock_threshold != null ? String(detail.low_stock_threshold) : "",
+      out_of_stock: Boolean(detail.is_out_of_stock),
+      cost_price:
+        detail.cost_price_paise != null ? paiseToRupees(detail.cost_price_paise) : "",
+      tax_rate: detail.tax_rate_bps ? String(detail.tax_rate_bps / 100) : "",
+      hsn: detail.hsn_sac_code ?? "",
+      tax_inclusive: detail.is_tax_inclusive !== false,
+      duration_mins: detail.duration_mins != null ? String(detail.duration_mins) : "",
+    });
+    setMedia((detail.media ?? []).map((photo) => ({ key: photo.media_key, url: photo.url })));
+    setMediaDirty(false);
+    const rows: Record<string, { price: string; stock: string }> = {};
+    for (const variant of detail.variants ?? []) {
+      rows[variantKey([variant.option1, variant.option2 ?? null, variant.option3 ?? null])] = {
+        price: variant.price_paise != null ? paiseToRupees(variant.price_paise) : "",
+        stock: variant.stock_qty != null ? String(variant.stock_qty) : "",
+      };
+    }
+    setVariants({
+      axes: (detail.variant_options ?? []).map((axis) => ({
+        name: axis.name,
+        values: axis.values.join(", "),
+      })),
+      rows,
+    });
+    setVariantsDirty(false);
+    // Re-seed when the sheet opens or the fetched detail arrives, never on a
+    // background refetch of the same item.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, itemId, detail?.id]);
 
   const update = (key: keyof typeof form, value: string | boolean) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -636,6 +584,7 @@ function AddItemSheet({
         setMedia((current) =>
           [...current, { key: target.media_key, url: target.public_url }].slice(0, MAX_PHOTOS),
         );
+        setMediaDirty(true);
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -672,11 +621,33 @@ function AddItemSheet({
     try {
       const axes = parseVariantAxes(variants.axes);
       const combinations = variantCombinations(axes);
-      const { error: apiError } = await api.POST("/api/v1/m/{merchant_id}/catalog/items", {
-        params: { path: { merchant_id: merchantId } },
-        body: {
-          name: form.name.trim(),
-          visibility: "public",
+      const payload: Record<string, unknown> = {
+        name: form.name.trim(),
+        base_price_paise: form.price ? rupeesToPaise(form.price) : null,
+        compare_at_price_paise: form.compare ? rupeesToPaise(form.compare) : null,
+        category_id: form.category_id || null,
+        visibility: form.visibility,
+        description: form.description.trim() || null,
+        track_stock: form.track_stock,
+        stock_qty:
+          form.track_stock && combinations.length === 0 && form.stock_qty
+            ? Number(form.stock_qty)
+            : undefined,
+        low_stock_threshold: form.low_stock ? Number(form.low_stock) : null,
+        is_out_of_stock: form.out_of_stock,
+        scheduling_mode: form.duration_mins ? "exact_slot" : "none",
+        duration_mins: form.duration_mins ? Number(form.duration_mins) : null,
+      };
+      if (gstEnabled) {
+        payload.tax_rate_bps = form.tax_rate ? Math.round(Number(form.tax_rate) * 100) : null;
+        payload.hsn_sac_code = form.hsn.trim() || null;
+        payload.is_tax_inclusive = form.tax_inclusive;
+      }
+      if (membership?.role !== "staff") {
+        payload.cost_price_paise = form.cost_price ? rupeesToPaise(form.cost_price) : null;
+      }
+      if (!editing) {
+        Object.assign(payload, {
           is_featured: false,
           sort_order: 0,
           item_type: "physical",
@@ -684,56 +655,66 @@ function AddItemSheet({
           billing_cycle: "one_time",
           min_order_qty: 1,
           qty_step: 1,
-          is_out_of_stock: false,
           buffer_mins: 0,
           max_bookings_per_slot: 1,
-          is_tax_inclusive: true,
-          base_price_paise: form.price ? rupeesToPaise(form.price) : null,
-          category_id: form.category_id || null,
-          track_stock: form.track_stock,
+        });
+      }
+      // Nested collections: omitted = untouched, [] = clear, list = replace.
+      if (!editing || mediaDirty) {
+        payload.media = media.map((photo, index) => ({
+          media_key: photo.key,
+          sort_order: index,
+        }));
+      }
+      if (!editing || variantsDirty) {
+        payload.variant_options = axes;
+        payload.variants = combinations.map((options, index) => ({
+          option1: options[0],
+          option2: options[1] ?? null,
+          option3: options[2] ?? null,
+          price_paise: variants.rows[variantKey(options)]?.price
+            ? rupeesToPaise(variants.rows[variantKey(options)].price)
+            : null,
           stock_qty:
-            form.track_stock && combinations.length === 0 && form.stock_qty
-              ? Number(form.stock_qty)
+            form.track_stock && variants.rows[variantKey(options)]?.stock
+              ? Number(variants.rows[variantKey(options)].stock)
               : null,
-          cost_price_paise:
-            form.cost_price && membership?.role !== "staff" ? rupeesToPaise(form.cost_price) : null,
-          tax_rate_bps: form.tax_rate ? Math.round(Number(form.tax_rate) * 100) : null,
-          hsn_sac_code: form.hsn || null,
-          scheduling_mode: form.duration_mins ? "exact_slot" : "none",
-          duration_mins: form.duration_mins ? Number(form.duration_mins) : null,
-          media: media.map((photo, index) => ({ media_key: photo.key, sort_order: index })),
-          variant_options: axes,
-          variants: combinations.map((options, index) => ({
-            option1: options[0],
-            option2: options[1] ?? null,
-            option3: options[2] ?? null,
-            price_paise: variants.rows[variantKey(options)]?.price
-              ? rupeesToPaise(variants.rows[variantKey(options)].price)
-              : null,
-            stock_qty:
-              form.track_stock && variants.rows[variantKey(options)]?.stock
-                ? Number(variants.rows[variantKey(options)].stock)
-                : null,
-            is_out_of_stock: false,
-            is_active: true,
-            sort_order: index,
-          })),
-        },
-      });
+          is_out_of_stock: false,
+          is_active: true,
+          sort_order: index,
+        }));
+      }
+
+      const { error: apiError } = editing
+        ? await api.PATCH("/api/v1/m/{merchant_id}/catalog/items/{item_id}", {
+            params: { path: { merchant_id: merchantId, item_id: itemId! } },
+            body: payload as never,
+          })
+        : await api.POST("/api/v1/m/{merchant_id}/catalog/items", {
+            params: { path: { merchant_id: merchantId } },
+            body: payload as never,
+          });
       if (apiError) throw apiError;
-      setForm({
-        name: "",
-        price: "",
-        category_id: "",
-        track_stock: false,
-        stock_qty: "",
-        cost_price: "",
-        tax_rate: "",
-        hsn: "",
-        duration_mins: "",
-      });
-      setMedia([]);
-      setVariants(emptyVariantDraft);
+      onOpenChange(false);
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const archive = async () => {
+    if (!itemId) return;
+    if (!window.confirm(`Archive "${form.name}"? It disappears from your shop page.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.DELETE(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
+        { params: { path: { merchant_id: merchantId, item_id: itemId } } },
+      );
+      if (apiError) throw apiError;
       onOpenChange(false);
       await queryClient.invalidateQueries();
     } catch (err) {
@@ -747,215 +728,289 @@ function AddItemSheet({
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Add Item"
+      title={editing ? (detail?.name ?? "Edit item") : "Add Item"}
+      description={editing ? "Changes appear on your shop page right away." : undefined}
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
-          Save Item
+          {editing ? "Save changes" : "Save Item"}
         </Button>
       }
     >
-      <div className="space-y-3">
-        {media.length === 0 ? (
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="flex h-24 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-[13px] text-ink-secondary"
-          >
-            {uploading ? (
-              "Uploading…"
-            ) : (
-              <>
-                <ImagePlus className="h-5 w-5" /> Tap to add a photo
-              </>
-            )}
-          </button>
-        ) : (
-          <div className="grid grid-cols-4 gap-2">
-            {media.map((photo) => (
-              <div key={photo.key} className="relative aspect-square">
-                <img src={photo.url} alt="" className="h-full w-full rounded-xl object-cover" />
+      {editing && detailQuery.isLoading ? (
+        <p className="py-6 text-center text-sm text-ink-muted">Loading item…</p>
+      ) : editing && detailQuery.isError ? (
+        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+          {errorMessage(detailQuery.error)}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {media.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="flex h-24 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-[13px] text-ink-secondary"
+            >
+              {uploading ? (
+                "Uploading…"
+              ) : (
+                <>
+                  <ImagePlus className="h-5 w-5" /> Tap to add a photo
+                </>
+              )}
+            </button>
+          ) : (
+            <div className="grid grid-cols-4 gap-2">
+              {media.map((photo) => (
+                <div key={photo.key} className="relative aspect-square">
+                  <img src={photo.url} alt="" className="h-full w-full rounded-xl object-cover" />
+                  <button
+                    type="button"
+                    aria-label="Remove photo"
+                    onClick={() => {
+                      setMedia((current) => current.filter((entry) => entry.key !== photo.key));
+                      setMediaDirty(true);
+                    }}
+                    className="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-ink-primary text-ink-inverse"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+              {media.length < MAX_PHOTOS ? (
                 <button
                   type="button"
-                  aria-label="Remove photo"
-                  onClick={() =>
-                    setMedia((current) => current.filter((entry) => entry.key !== photo.key))
-                  }
-                  className="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-ink-primary text-ink-inverse"
+                  aria-label="Add another photo"
+                  onClick={() => fileRef.current?.click()}
+                  className="grid aspect-square place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-5 w-5" />}
                 </button>
-              </div>
-            ))}
-            {media.length < MAX_PHOTOS ? (
-              <button
-                type="button"
-                aria-label="Add another photo"
-                onClick={() => fileRef.current?.click()}
-                className="grid aspect-square place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary"
-              >
-                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-5 w-5" />}
-              </button>
-            ) : null}
-          </div>
-        )}
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            if (files.length) void pickPhotos(files);
-            event.target.value = "";
-          }}
-        />
-        <TextInput
-          label="Item name"
-          autoFocus
-          value={form.name}
-          onChange={(event) => update("name", event.target.value)}
-        />
-        <MoneyInput
-          label="Price"
-          value={form.price}
-          onChange={(event) => update("price", event.target.value)}
-        />
-        <Select
-          label="Category"
-          hint="optional"
-          value={form.category_id}
-          onChange={(event) => {
-            if (event.target.value === "__new") {
-              setCategoryFormOpen(true);
-              return;
-            }
-            update("category_id", event.target.value);
-          }}
-        >
-          <option value="">No category</option>
-          {categories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
-          <option value="__new">＋ New category</option>
-        </Select>
-        {categoryFormOpen ? (
-          <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              <TextInput
-                label="New category"
-                autoFocus
-                placeholder="Snacks"
-                value={categoryName}
-                onChange={(event) => setCategoryName(event.target.value)}
-              />
+              ) : null}
             </div>
-            <Button
-              variant="secondary"
-              loading={creatingCategory}
-              disabled={!categoryName.trim()}
-              onClick={() => void createCategory()}
-            >
-              Add
-            </Button>
-          </div>
-        ) : null}
-
-        <AccordionSection
-          title="Options & variants"
-          hint={variantCount ? `${variantCount} prices` : undefined}
-        >
-          <VariantEditor
-            value={variants}
-            onChange={setVariants}
-            trackStock={form.track_stock}
-          />
-        </AccordionSection>
-
-        <AccordionSection title="Stock" hint={form.track_stock ? "Tracked" : undefined}>
-          <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
-            Track stock for this item
-            <input
-              type="checkbox"
-              className="h-5 w-5 accent-[var(--color-brand-600)]"
-              checked={form.track_stock}
-              onChange={(event) => update("track_stock", event.target.checked)}
-            />
-          </label>
-          {form.track_stock ? (
-            <TextInput
-              label="Stock quantity"
-              inputMode="numeric"
-              value={form.stock_qty}
-              onChange={(event) => update("stock_qty", event.target.value)}
-            />
-          ) : (
-            <p className="text-[13px] text-ink-secondary">
-              Turn on to get an out-of-stock badge on your shop page.
-            </p>
           )}
-        </AccordionSection>
-
-        <AccordionSection
-          title="Bookings"
-          hint={form.duration_mins ? `${form.duration_mins} min` : undefined}
-        >
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              if (files.length) void pickPhotos(files);
+              event.target.value = "";
+            }}
+          />
           <TextInput
-            label="Duration (minutes)"
-            hint="customers pick a time slot"
-            inputMode="numeric"
-            value={form.duration_mins}
-            onChange={(event) => update("duration_mins", event.target.value)}
+            label="Item name"
+            autoFocus={!editing}
+            value={form.name}
+            onChange={(event) => update("name", event.target.value)}
           />
-        </AccordionSection>
-
-        <AccordionSection
-          title="GST & tax"
-          hint={gstEnabled ? (form.tax_rate ? `${form.tax_rate}%` : "Not set") : "Off"}
-        >
-          {gstEnabled ? (
-            <>
-              <TextInput
-                label="GST rate (%)"
-                inputMode="decimal"
-                value={form.tax_rate}
-                onChange={(event) => update("tax_rate", event.target.value)}
-              />
-              <TextInput
-                label="HSN / SAC"
-                value={form.hsn}
-                onChange={(event) => update("hsn", event.target.value)}
-              />
-            </>
-          ) : (
-            <p className="text-[13px] text-ink-secondary">
-              Turn on GST in Settings to add a tax rate and HSN code.
-            </p>
-          )}
-        </AccordionSection>
-
-        {membership?.role !== "staff" ? (
-          <AccordionSection
-            title="Buying cost"
-            hint={form.cost_price ? `₹${form.cost_price}` : "For profit only"}
-          >
+          <TextArea
+            label="Description"
+            hint="optional"
+            rows={2}
+            value={form.description}
+            onChange={(event) => update("description", event.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-2">
             <MoneyInput
-              label={copy.buyingCost}
-              value={form.cost_price}
-              onChange={(event) => update("cost_price", event.target.value)}
+              label="Price"
+              hint="blank = ask"
+              value={form.price}
+              onChange={(event) => update("price", event.target.value)}
             />
-            <p className="text-[13px] text-ink-secondary">
-              Only owners see this. It powers the profit estimate.
-            </p>
-          </AccordionSection>
-        ) : null}
+            <MoneyInput
+              label="Compare at"
+              hint="optional"
+              value={form.compare}
+              onChange={(event) => update("compare", event.target.value)}
+            />
+          </div>
+          <Select
+            label="Category"
+            hint="optional"
+            value={form.category_id}
+            onChange={(event) => {
+              if (event.target.value === "__new") {
+                setCategoryFormOpen(true);
+                return;
+              }
+              update("category_id", event.target.value);
+            }}
+          >
+            <option value="">No category</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+            <option value="__new">＋ New category</option>
+          </Select>
+          {categoryFormOpen ? (
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <TextInput
+                  label="New category"
+                  autoFocus
+                  placeholder="Snacks"
+                  value={categoryName}
+                  onChange={(event) => setCategoryName(event.target.value)}
+                />
+              </div>
+              <Button
+                variant="secondary"
+                loading={creatingCategory}
+                disabled={!categoryName.trim()}
+                onClick={() => void createCategory()}
+              >
+                Add
+              </Button>
+            </div>
+          ) : null}
+          <Select
+            label="Visibility"
+            value={form.visibility}
+            onChange={(event) => update("visibility", event.target.value)}
+          >
+            <option value="public">Public - shown on your page</option>
+            <option value="internal">Internal - only in your workspace</option>
+          </Select>
 
-        {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
-        ) : null}
-      </div>
+          <AccordionSection
+            title="Options & variants"
+            hint={variantCount ? `${variantCount} prices` : undefined}
+          >
+            <VariantEditor
+              value={variants}
+              onChange={(next) => {
+                setVariants(next);
+                setVariantsDirty(true);
+              }}
+              trackStock={form.track_stock}
+            />
+          </AccordionSection>
+
+          <AccordionSection title="Stock" hint={form.track_stock ? "Tracked" : undefined}>
+            <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
+              Track stock for this item
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-[var(--color-brand-600)]"
+                checked={form.track_stock}
+                onChange={(event) => update("track_stock", event.target.checked)}
+              />
+            </label>
+            {form.track_stock ? (
+              <>
+                <TextInput
+                  label="Stock quantity"
+                  inputMode="numeric"
+                  value={form.stock_qty}
+                  onChange={(event) => update("stock_qty", event.target.value)}
+                />
+                <TextInput
+                  label="Low stock alert at"
+                  hint="optional"
+                  inputMode="numeric"
+                  value={form.low_stock}
+                  onChange={(event) => update("low_stock", event.target.value)}
+                />
+                <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
+                  Mark as out of stock
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-[var(--color-brand-600)]"
+                    checked={form.out_of_stock}
+                    onChange={(event) => update("out_of_stock", event.target.checked)}
+                  />
+                </label>
+              </>
+            ) : (
+              <p className="text-[13px] text-ink-secondary">
+                Turn on to get an out-of-stock badge on your shop page.
+              </p>
+            )}
+          </AccordionSection>
+
+          <AccordionSection
+            title="Bookings"
+            hint={form.duration_mins ? `${form.duration_mins} min` : undefined}
+          >
+            <TextInput
+              label="Duration (minutes)"
+              hint="customers pick a time slot"
+              inputMode="numeric"
+              value={form.duration_mins}
+              onChange={(event) => update("duration_mins", event.target.value)}
+            />
+          </AccordionSection>
+
+          <AccordionSection
+            title="GST & tax"
+            hint={gstEnabled ? (form.tax_rate ? `${form.tax_rate}%` : "Not set") : "Off"}
+          >
+            {gstEnabled ? (
+              <>
+                <TextInput
+                  label="GST rate (%)"
+                  inputMode="decimal"
+                  value={form.tax_rate}
+                  onChange={(event) => update("tax_rate", event.target.value)}
+                />
+                <TextInput
+                  label="HSN / SAC"
+                  value={form.hsn}
+                  onChange={(event) => update("hsn", event.target.value)}
+                />
+                <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
+                  Price includes GST
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-[var(--color-brand-600)]"
+                    checked={form.tax_inclusive}
+                    onChange={(event) => update("tax_inclusive", event.target.checked)}
+                  />
+                </label>
+              </>
+            ) : (
+              <p className="text-[13px] text-ink-secondary">
+                Turn on GST in Settings to add a tax rate and HSN code.
+              </p>
+            )}
+          </AccordionSection>
+
+          {membership?.role !== "staff" ? (
+            <AccordionSection
+              title="Buying cost"
+              hint={form.cost_price ? `₹${form.cost_price}` : "For profit only"}
+            >
+              <MoneyInput
+                label={copy.buyingCost}
+                value={form.cost_price}
+                onChange={(event) => update("cost_price", event.target.value)}
+              />
+              <p className="text-[13px] text-ink-secondary">
+                Only owners see this. It powers the profit estimate.
+              </p>
+            </AccordionSection>
+          ) : null}
+
+          {error ? (
+            <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          ) : null}
+          {editing ? (
+            <Button
+              variant="danger"
+              className="w-full"
+              disabled={busy}
+              onClick={() => void archive()}
+            >
+              Archive item
+            </Button>
+          ) : null}
+        </div>
+      )}
     </AdaptiveSheet>
   );
 }

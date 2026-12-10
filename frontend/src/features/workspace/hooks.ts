@@ -212,9 +212,10 @@ export interface SubscriptionOverview {
   plan?: Record<string, unknown> | null;
 }
 
-export function useToday(merchantId: string) {
+export function useToday(merchantId: string, enabled = true) {
   return useQuery({
     queryKey: ["today", merchantId],
+    enabled: Boolean(merchantId) && enabled,
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/tasks/today", {
         params: { path: { merchant_id: merchantId }, query: { scope: "all" } },

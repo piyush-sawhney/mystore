@@ -192,3 +192,4 @@ class SettingsResponse(BaseModel):
     message_template_overrides: dict[str, str]
     entitlements: dict[str, Any]
     permissions: list[str]
+    push_public_key: str | None = None

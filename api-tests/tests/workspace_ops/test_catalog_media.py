@@ -58,6 +58,44 @@ def test_stock_adjustment_price_update_and_archive(
     assert item["id"] not in {row["id"] for row in after_archive["items"]}
 
 
+def test_full_item_edit_and_clear(owner: Account, create_item) -> None:
+    item = create_item(name="GST Item", base_price_paise=11800)
+    item_path = f"/api/v1/m/{owner.merchant_id}/catalog/items/{item['id']}"
+
+    edited = owner.client.patch(
+        item_path,
+        json={
+            "description": "Handmade",
+            "tax_rate_bps": 1800,
+            "hsn_sac_code": "2106",
+            "is_tax_inclusive": False,
+            "low_stock_threshold": 3,
+            "variant_options": [{"name": "Size", "values": ["S", "L"]}],
+            "variants": [
+                {"option1": "S", "price_paise": 10000},
+                {"option1": "L", "price_paise": 15000},
+            ],
+        },
+        expected=200,
+    ).json()
+    assert edited["tax_rate_bps"] == 1800
+    assert edited["hsn_sac_code"] == "2106"
+    assert edited["description"] == "Handmade"
+    assert edited["is_tax_inclusive"] is False
+    assert {variant["option1"] for variant in edited["variants"]} == {"S", "L"}
+
+    cleared = owner.client.patch(
+        item_path,
+        json={"description": None, "tax_rate_bps": None, "hsn_sac_code": None},
+        expected=200,
+    ).json()
+    assert cleared["description"] is None
+    assert cleared["tax_rate_bps"] is None
+    assert cleared["hsn_sac_code"] is None
+    # An omitted nested list leaves the variants untouched.
+    assert len(cleared["variants"]) == 2
+
+
 def test_presign_validates_media_type_and_size(owner: Account) -> None:
     path = f"/api/v1/m/{owner.merchant_id}/catalog/presign"
     owner.client.post(

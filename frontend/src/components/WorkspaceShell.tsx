@@ -20,9 +20,10 @@ import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { ImportLocalData } from "../local/ImportLocalData";
 import { LocalWorkspace } from "../local/LocalWorkspace";
-import { useStoreStatus } from "../features/workspace/hooks";
+import { useStoreStatus, useToday } from "../features/workspace/hooks";
 import { waShareLink } from "../lib/customerLinks";
 import { buildCustomerMessage } from "../lib/templates";
+import { useAppBadge } from "../lib/useAppBadge";
 import { useCopy } from "../lib/useCopy";
 import { cn, initials } from "../lib/utils";
 import { outboxAll } from "../offline/db";
@@ -140,6 +141,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
 
   return (
     <QueryClientProvider client={queryClient}>
+    <AppBadge merchantId={merchantId} queued={queued} />
     <div className="min-h-dvh bg-canvas">
       {/* Mobile top bar */}
       <header className="sticky top-0 z-30 safe-top md:hidden">
@@ -289,6 +291,18 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
     </div>
     </QueryClientProvider>
   );
+}
+
+/**
+ * App-icon badge for pending work. Lives inside the QueryClientProvider so it
+ * can reuse the dashboard's `today` query.
+ */
+function AppBadge({ merchantId, queued }: { merchantId: string; queued: number }) {
+  const { data: today } = useToday(merchantId);
+  const pending =
+    (today?.counts.pending_orders ?? 0) + (today?.counts.unverified_claims ?? 0);
+  useAppBadge(pending + queued);
+  return null;
 }
 
 /**
