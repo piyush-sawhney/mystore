@@ -22,6 +22,7 @@ import { ImportLocalData } from "../local/ImportLocalData";
 import { LocalWorkspace } from "../local/LocalWorkspace";
 import { useStoreStatus } from "../features/workspace/hooks";
 import { waShareLink } from "../lib/customerLinks";
+import { buildCustomerMessage } from "../lib/templates";
 import { useCopy } from "../lib/useCopy";
 import { cn, initials } from "../lib/utils";
 import { outboxAll } from "../offline/db";
@@ -249,7 +250,12 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
         description="Customers can browse and send order requests without logging in."
         footer={
           <a
-            href={waShareLink(`Order from ${membership?.display_name ?? "my shop"}: ${shopUrl}`)}
+            href={waShareLink(
+              buildCustomerMessage("storefront_share", "en", {
+                shop_name: membership?.display_name ?? "my shop",
+                store_url: shopUrl,
+              }),
+            )}
             target="_blank"
             rel="noreferrer"
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-whatsapp-600 font-medium text-white"

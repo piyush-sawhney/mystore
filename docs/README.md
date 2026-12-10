@@ -14,6 +14,7 @@ diagrams where a picture is clearer than a paragraph.
 | [Design system](design-system.md) | What do the colours and type sizes mean? |
 | [PWA roadmap](pwa-roadmap.md) | Which native-feeling features exist, and what comes next? |
 | [Highlighted shares](highlighted-shares.md) | How do "Share picks" links and their WhatsApp previews work? |
+| [Message templates](message-templates.md) | Which WhatsApp / SMS texts are sent, with which placeholders and defaults? |
 
 ## The one-paragraph version
 

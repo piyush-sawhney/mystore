@@ -1,20 +1,37 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronRight, Copy, MessageSquare, ReceiptText, UserRound } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  ExternalLink,
+  MessageSquare,
+  Pencil,
+  ReceiptText,
+  Share2,
+  UserRound,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
+import { AddressFields } from "../../components/ui/AddressFields";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { MoneyInput, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import {
+  addressBody,
+  emptyAddress,
+  formatAddress,
+  type AddressValue,
+} from "../../lib/address";
 import { rupeesToPaise } from "../../lib/money";
-import { useCopy } from "../../lib/useCopy";
+import { useShare } from "../../lib/useShare";
 import { formatDateTime, titleCase } from "../../lib/utils";
-import { useWorkspace, type OrderRow } from "./hooks";
+import { OrderEditSheet } from "./OrderEditSheet";
+import { useWorkspace, type OrderDetailRow } from "./hooks";
 
 /**
  * The full order view: status, timeline, customer note, items, payments and
@@ -32,32 +49,54 @@ export function OrderDetailSheet({
   const { membership } = useAuth();
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
-  const [buyer, setBuyer] = useState({ name: "", phone: "", address: "", note: "" });
-  const { copied: linkCopied, copy: copyTracking } = useCopy();
+  const [editOpen, setEditOpen] = useState(true);
+  const [orderEditOpen, setOrderEditOpen] = useState(false);
+  const [buyer, setBuyer] = useState({
+    name: "",
+    phone: "",
+    orderNote: "",
+    internalNote: "",
+  });
+  const [address, setAddress] = useState<AddressValue>(emptyAddress());
+  const [customerNote, setCustomerNote] = useState("");
+  const { shared: linkShared, share: shareTracking } = useShare();
   const [amount, setAmount] = useState("");
   const [mode, setMode] = useState("cash");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const { data: order } = useOrderQuery(orderId);
+  const orderDataId = (order as { id?: string } | undefined)?.id;
 
   useEffect(() => {
-    const row = order as unknown as {
-      buyer_name?: string | null;
-      buyer_phone?: string | null;
-      buyer_address?: string | null;
-      customer_note?: string | null;
-    } | null;
+    const row = order as unknown as OrderDetailRow | null;
     if (!row) return;
+    const customer = row.customer;
     setBuyer({
       name: row.buyer_name ?? "",
       phone: row.buyer_phone ?? "",
-      address: row.buyer_address ?? "",
-      note: row.customer_note ?? "",
+      orderNote: row.customer_note ?? "",
+      internalNote: row.internal_note ?? "",
     });
+    const structured = Boolean(
+      customer && (customer.address_line1 || customer.city || customer.pincode),
+    );
+    setAddress(
+      emptyAddress({
+        address_line1: structured ? customer?.address_line1 ?? "" : row.buyer_address ?? "",
+        address_line2: structured ? customer?.address_line2 ?? "" : "",
+        locality: structured ? customer?.locality ?? "" : "",
+        city: structured ? customer?.city ?? "" : "",
+        state: structured ? customer?.state ?? "" : "",
+        country: customer?.country ?? "India",
+        pincode: structured ? customer?.pincode ?? "" : "",
+      }),
+    );
+    setCustomerNote(customer?.notes ?? "");
+    setEditOpen(true);
+    setOrderEditOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderId]);
+  }, [orderId, orderDataId]);
 
   const runAction = async (action: "confirm" | "decline" | "start" | "complete" | "cancel") => {
     if (!orderId) return;
@@ -108,20 +147,14 @@ export function OrderDetailSheet({
     }
   };
 
-  const row = order as unknown as (OrderRow & {
-    items?: Array<Record<string, unknown>>;
-    payments?: Array<Record<string, unknown>>;
-    bookings?: Array<Record<string, unknown>>;
-    buyer_address?: string | null;
-    customer_note?: string | null;
-    customer?: { id: string; name: string; phone?: string | null } | null;
-  }) | null;
+  const row = order as unknown as OrderDetailRow | null;
 
   const saveBuyer = async () => {
     if (!orderId) return;
     setBusy(true);
     setError("");
     try {
+      const composedAddress = formatAddress(address) || null;
       const { error: apiError } = await api.PATCH(
         "/api/v1/m/{merchant_id}/orders/{order_id}",
         {
@@ -129,12 +162,29 @@ export function OrderDetailSheet({
           body: {
             buyer_name: buyer.name.trim() || null,
             buyer_phone: buyer.phone.trim() || null,
-            buyer_address: buyer.address.trim() || null,
-            customer_note: buyer.note.trim() || null,
+            buyer_address: composedAddress,
+            customer_note: buyer.orderNote.trim() || null,
+            internal_note: buyer.internalNote.trim() || null,
           },
         },
       );
       if (apiError) throw apiError;
+      if (row?.customer) {
+        const { error: customerError } = await api.PATCH(
+          "/api/v1/m/{merchant_id}/customers/{customer_id}",
+          {
+            params: { path: { merchant_id: merchantId, customer_id: row.customer.id } },
+            body: {
+              name: buyer.name.trim() || row.customer.name,
+              phone: buyer.phone.trim() || null,
+              address: composedAddress,
+              ...addressBody(address),
+              notes: customerNote.trim() || null,
+            },
+          },
+        );
+        if (customerError) throw customerError;
+      }
       setEditOpen(false);
       await queryClient.invalidateQueries();
     } catch (err) {
@@ -146,6 +196,11 @@ export function OrderDetailSheet({
 
   const canProgress =
     membership?.role === "owner" || membership?.role === "manager" || membership?.role === "staff";
+  const canEditOrder =
+    row != null &&
+    !row.invoice_number &&
+    !["completed", "canceled", "declined"].includes(row.order_status) &&
+    membership != null;
 
   return (
     <AdaptiveSheet
@@ -281,15 +336,44 @@ export function OrderDetailSheet({
             </Link>
           ) : null}
           {row.public_token ? (
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                className="flex-1"
+                leading={linkShared ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+                onClick={() =>
+                  void shareTracking({
+                    title: `Order ${row.order_number}`,
+                    url: `${window.location.origin}/o/${row.public_token}`,
+                  })
+                }
+              >
+                {linkShared ? "Link copied!" : "Share tracking link"}
+              </Button>
+              <Button
+                variant="secondary"
+                className="flex-1"
+                leading={<ExternalLink className="h-4 w-4" />}
+                onClick={() =>
+                  window.open(
+                    `${window.location.origin}/o/${row.public_token}`,
+                    "_blank",
+                    "noopener,noreferrer",
+                  )
+                }
+              >
+                Open tracking
+              </Button>
+            </div>
+          ) : null}
+          {canEditOrder ? (
             <Button
               variant="secondary"
               className="w-full"
-              leading={linkCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              onClick={() =>
-                void copyTracking(`${window.location.origin}/o/${row.public_token}`)
-              }
+              leading={<Pencil className="h-4 w-4" />}
+              onClick={() => setOrderEditOpen(true)}
             >
-              {linkCopied ? "Tracking link copied!" : "Copy customer tracking link"}
+              Edit order
             </Button>
           ) : null}
           <div className="rounded-xl border border-border-subtle">
@@ -363,7 +447,7 @@ export function OrderDetailSheet({
               onClick={() => setEditOpen((value) => !value)}
               className="flex w-full items-center justify-between px-3 py-2 text-[13px] font-medium text-ink-secondary"
             >
-              <span>Buyer details</span>
+              <span>Customer details</span>
               <span className="text-brand-600">{editOpen ? "Close" : "Edit"}</span>
             </button>
             {editOpen ? (
@@ -384,18 +468,31 @@ export function OrderDetailSheet({
                     setBuyer((current) => ({ ...current, phone: event.target.value }))
                   }
                 />
-                <TextInput
-                  label="Address"
-                  value={buyer.address}
+                <AddressFields value={address} onChange={setAddress} compact />
+                <TextArea
+                  label="Order note (from customer)"
+                  placeholder="What the customer asked for this order"
+                  value={buyer.orderNote}
                   onChange={(event) =>
-                    setBuyer((current) => ({ ...current, address: event.target.value }))
+                    setBuyer((current) => ({ ...current, orderNote: event.target.value }))
                   }
                 />
-                <TextInput
-                  label="Note"
-                  value={buyer.note}
+                {row.customer ? (
+                  <TextArea
+                    label="Customer note"
+                    hint="saved on the customer"
+                    placeholder="Regular customer, prefers evening delivery"
+                    value={customerNote}
+                    onChange={(event) => setCustomerNote(event.target.value)}
+                  />
+                ) : null}
+                <TextArea
+                  label="Internal note"
+                  hint="only your team"
+                  placeholder="Pack carefully"
+                  value={buyer.internalNote}
                   onChange={(event) =>
-                    setBuyer((current) => ({ ...current, note: event.target.value }))
+                    setBuyer((current) => ({ ...current, internalNote: event.target.value }))
                   }
                 />
                 <Button
@@ -404,7 +501,7 @@ export function OrderDetailSheet({
                   loading={busy}
                   onClick={() => void saveBuyer()}
                 >
-                  Save buyer details
+                  Save customer details
                 </Button>
               </div>
             ) : null}
@@ -435,6 +532,8 @@ export function OrderDetailSheet({
           ) : null}
         </div>
       )}
+
+      <OrderEditSheet order={row} open={orderEditOpen} onOpenChange={setOrderEditOpen} />
 
       <AdaptiveSheet
         open={paymentOpen}

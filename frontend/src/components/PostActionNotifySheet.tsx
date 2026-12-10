@@ -23,8 +23,8 @@ export interface PostActionNotifySheetProps {
 
 /**
  * Non-blocking sheet shown after Confirm Order, Verify Payment, Finalize
- * Invoice, etc. Stateless WhatsApp/SMS/copy actions, editable preview, and a
- * locked branding footer line.
+ * Invoice, etc. Stateless WhatsApp/SMS/copy actions, editable preview.
+ * The message text already carries the locked branding footer.
  */
 export function PostActionNotifySheet({
   open,
@@ -132,9 +132,6 @@ export function PostActionNotifySheet({
               <PencilLine className="h-4 w-4" />
             </button>
           </div>
-          <p className="mt-2 border-t border-border-subtle pt-2 text-xs text-ink-muted">
-            — Sent via app.in
-          </p>
         </div>
       </div>
     </AdaptiveSheet>

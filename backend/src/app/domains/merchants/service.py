@@ -12,8 +12,16 @@ from app.config import Settings
 from app.config import get_settings as get_app_settings
 from app.db.context import auth_transaction, tenant_transaction, worker_transaction
 from app.deps import WorkspaceContext
-from app.domains.billing.entitlements import resolve_effective_entitlements
+from app.domains.billing.entitlements import (
+    require_feature,
+    resolve_effective_entitlements,
+)
 from app.errors import AppError
+from app.message_templates import (
+    merge_template_overrides,
+    render_template,
+    template_overrides,
+)
 from app.security import (
     build_whatsapp_share_url,
     is_reserved_slug,
@@ -229,6 +237,7 @@ async def get_settings(ctx: WorkspaceContext) -> dict[str, Any]:
         "merchant": ctx.merchant,
         "storefront": dict(storefront) if storefront else None,
         "finance": dict(finance) if finance else None,
+        "message_template_overrides": template_overrides(ctx.merchant.get("settings")),
         "entitlements": resolve_effective_entitlements(
             await _subscription(ctx.conn, ctx.merchant_id),
             active_seats_count=int(seats["c"] if seats else 0),
@@ -250,6 +259,7 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
     merchant_payload = payload.get("merchant") or {}
     storefront_payload = payload.get("storefront") or {}
     finance_payload = payload.get("finance") or {}
+    templates_payload = payload.get("message_templates") or {}
 
     if merchant_payload:
         ctx.require("merchant.core.write")
@@ -309,6 +319,30 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
             key_column="merchant_id",
             key_value=ctx.merchant_id,
             values=values,
+        )
+
+    if templates_payload:
+        ctx.require("storefront.write")
+        require_feature(ctx.entitlements, "message_templates_edit")
+        current = await (
+            await ctx.conn.execute(
+                "SELECT settings FROM merchants WHERE id = %s", (ctx.merchant_id,)
+            )
+        ).fetchone()
+        try:
+            merged_settings = merge_template_overrides(
+                current["settings"] if current else None, templates_payload
+            )
+        except ValueError as exc:
+            raise AppError(
+                422,
+                "MESSAGE_TEMPLATE_INVALID",
+                "Invalid message template",
+                str(exc),
+            ) from exc
+        await ctx.conn.execute(
+            "UPDATE merchants SET settings = %s WHERE id = %s",
+            (Jsonb(merged_settings), ctx.merchant_id),
         )
 
     return await get_settings(ctx)
@@ -529,7 +563,13 @@ async def create_invite(
         "expires_at": row["expires_at"],
         "invite_url": invite_url,
         "whatsapp_share_url": build_whatsapp_share_url(
-            f"Join {ctx.merchant['display_name']} on MyStore: {invite_url}"
+            render_template(
+                ctx.merchant.get("settings"),
+                "staff_invite",
+                shop_name=ctx.merchant["display_name"],
+                role_label=role,
+                invite_url=invite_url,
+            )
         ),
         "raw_token": raw_token,
     }
@@ -791,7 +831,13 @@ async def regenerate_invite(
         "expires_at": row["expires_at"],
         "invite_url": invite_url,
         "whatsapp_share_url": build_whatsapp_share_url(
-            f"Join {ctx.merchant['display_name']} on MyStore: {invite_url}"
+            render_template(
+                ctx.merchant.get("settings"),
+                "staff_invite",
+                shop_name=ctx.merchant["display_name"],
+                role_label=old["role"],
+                invite_url=invite_url,
+            )
         ),
         "raw_token": raw_token,
     }

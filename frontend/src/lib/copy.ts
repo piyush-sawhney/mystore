@@ -15,18 +15,10 @@ export const languageLabels: Record<NotifyLanguage, string> = {
   hi: "हिंदी",
 };
 
-type Template = (value: string) => string;
-
 export interface EmptyStateCopy {
   title: string;
   body: string;
   cta: string;
-}
-
-export interface NotifyTemplate {
-  en: Template;
-  hinglish: Template;
-  hi: Template;
 }
 
 export const copy = {
@@ -139,28 +131,6 @@ export const copy = {
       cta: "Clear search",
     },
   } satisfies Record<string, EmptyStateCopy>,
-
-  // === Post-action WhatsApp notifications ------------------------------
-  notify: {
-    orderConfirmed: {
-      en: (number: string) =>
-        `Hi! Your order ${number} is confirmed. We'll keep you updated here.`,
-      hinglish: (number: string) =>
-        `Namaste! Aapka order ${number} confirm ho gaya. Hum yahin update karte rahenge.`,
-      hi: (number: string) =>
-        `नमस्ते! आपका ऑर्डर ${number} कन्फर्म हो गया। हम यहीं अपडेट करते रहेंगे।`,
-    } satisfies NotifyTemplate,
-    paymentReceived: {
-      en: (amount: string) => `Payment of ${amount} received. Thank you!`,
-      hinglish: (amount: string) => `${amount} ka payment mil gaya. Dhanyavaad!`,
-      hi: (amount: string) => `${amount} का भुगतान मिल गया। धन्यवाद!`,
-    } satisfies NotifyTemplate,
-    orderReady: {
-      en: (number: string) => `Your order ${number} is ready!`,
-      hinglish: (number: string) => `Aapka order ${number} taiyar hai!`,
-      hi: (number: string) => `आपका ऑर्डर ${number} तैयार है!`,
-    } satisfies NotifyTemplate,
-  },
 } as const;
 
 export type Copy = typeof copy;

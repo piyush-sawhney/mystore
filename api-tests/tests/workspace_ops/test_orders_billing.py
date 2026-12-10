@@ -102,6 +102,40 @@ def test_cancel_restores_stock_and_khata(owner: Account, create_item, create_cus
     )
 
 
+def test_edit_order_lines_and_notes(owner: Account, create_item) -> None:
+    item = create_item(name="Editable Item", base_price_paise=5000)
+    order = parse(
+        OrderOut,
+        _create_order(owner, {"lines": [{"catalog_item_id": item["id"], "qty": 2}]}),
+    )
+    raw = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}", expected=200
+    ).json()
+    line = raw["items"][0]
+
+    edited = owner.client.patch(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}",
+        json={
+            "customer_note": "Pack tightly",
+            "lines": [
+                {
+                    "catalog_item_id": line["catalog_item_id"],
+                    "qty": 3,
+                    "item_type": line["item_type"],
+                    "line_discount_paise": 0,
+                    "scheduling_mode": "none",
+                }
+            ],
+        },
+        expected=200,
+    ).json()
+
+    assert edited["customer_note"] == "Pack tightly"
+    assert edited["grand_total_paise"] == 15000
+    assert len(edited["items"]) == 1
+    assert edited["items"][0]["qty"] == 3
+
+
 def test_gst_totals_split_intra_state_and_igst_inter_state(
     owner: Account, create_item
 ) -> None:

@@ -77,6 +77,73 @@ export interface OrderCounts {
   unpaid: number;
 }
 
+/** One line of an order, as returned by the order detail endpoint. */
+export interface OrderItemDetail {
+  id?: string;
+  catalog_item_id?: string | null;
+  variant_id?: string | null;
+  item_type?: string;
+  name?: string;
+  variant_label?: string | null;
+  unit_label?: string | null;
+  selected_modifiers?: unknown[];
+  qty?: number;
+  unit_price_paise?: number;
+  line_discount_paise?: number;
+  line_total_paise?: number;
+  tax_rate_bps?: number;
+  hsn_sac_code?: string | null;
+  customer_note?: string | null;
+}
+
+export interface OrderBookingDetail {
+  order_item_id?: string | null;
+  scheduling_mode?: string;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  preferred_label?: string | null;
+  schedule_label?: string | null;
+  booking_status?: string;
+}
+
+/** Full order payload behind the detail sheet (`GET /orders/{id}`). */
+export interface OrderDetailRow extends OrderRow {
+  buyer_address?: string | null;
+  buyer_company_name?: string | null;
+  buyer_gstin?: string | null;
+  buyer_state_code?: string | null;
+  customer_note?: string | null;
+  internal_note?: string | null;
+  fulfillment_mode?: string | null;
+  discount_type?: string;
+  discount_value?: number;
+  discount_label?: string | null;
+  extra_charges?: Array<Record<string, unknown>>;
+  items?: OrderItemDetail[];
+  bookings?: OrderBookingDetail[];
+  payments?: Array<Record<string, unknown>>;
+  customer?: {
+    id: string;
+    name: string;
+    phone?: string | null;
+    email?: string | null;
+    address?: string | null;
+    address_line1?: string | null;
+    address_line2?: string | null;
+    locality?: string | null;
+    city?: string | null;
+    state?: string | null;
+    country?: string | null;
+    pincode?: string | null;
+    notes?: string | null;
+    tags?: string[];
+    company_name?: string | null;
+    gstin?: string | null;
+    state_code?: string | null;
+    balance_paise?: number;
+  } | null;
+}
+
 export interface CustomerOrderRow {
   id: string;
   order_number: string;
@@ -252,8 +319,10 @@ export function useCustomers(merchantId: string, search = "", filter = "all", so
   });
 }
 
-export function useItems(merchantId: string) {  return useQuery({
+export function useItems(merchantId: string, enabled = true) {
+  return useQuery({
     queryKey: ["items", merchantId],
+    enabled: Boolean(merchantId) && enabled,
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/catalog/items", {
         params: { path: { merchant_id: merchantId }, query: { limit: 100 } },

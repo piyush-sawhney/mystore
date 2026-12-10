@@ -57,6 +57,69 @@
   --spacing-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* ---------------------------------------------------------------------------
+ * Public storefront - a separate Material 3 (Material You) theme.
+ * The workspace keeps the warm-paper system above; the customer-facing shop
+ * uses these tonal roles, 28px shapes and elevation. Nothing here leaks into
+ * the app because only storefront components consume the `sf-*` utilities.
+ * ------------------------------------------------------------------------- */
+@theme {
+  --font-display: "Outfit", "Inter Variable", Inter, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, sans-serif;
+
+  /* Primary - deep heritage green */
+  --color-sf-primary: #1f4b39;
+  --color-sf-on-primary: #ffffff;
+  --color-sf-primary-container: #d5e8db;
+  --color-sf-on-primary-container: #062015;
+  --color-sf-inverse-primary: #a9ceb9;
+
+  /* Secondary - warm stone */
+  --color-sf-secondary: #6b6255;
+  --color-sf-on-secondary: #ffffff;
+  --color-sf-secondary-container: #efeae1;
+  --color-sf-on-secondary-container: #211b12;
+
+  /* Tertiary - brass */
+  --color-sf-tertiary: #8c6a2f;
+  --color-sf-on-tertiary: #ffffff;
+  --color-sf-tertiary-container: #f5e6c9;
+  --color-sf-on-tertiary-container: #291c02;
+
+  /* Surfaces - white canvas with barely-there warm containers */
+  --color-sf-surface: #ffffff;
+  --color-sf-surface-dim: #e6e3dd;
+  --color-sf-surface-container-lowest: #ffffff;
+  --color-sf-surface-container-low: #fbfaf7;
+  --color-sf-surface-container: #f6f4ef;
+  --color-sf-surface-container-high: #f0eee8;
+  --color-sf-surface-container-highest: #eae7e0;
+  --color-sf-on-surface: #1a1917;
+  --color-sf-on-surface-variant: #58554d;
+  --color-sf-outline: #8b877d;
+  --color-sf-outline-variant: #e0ddd5;
+  --color-sf-inverse-surface: #302f2c;
+  --color-sf-inverse-on-surface: #f7f5f1;
+
+  /* Error */
+  --color-sf-error: #ba1a1a;
+  --color-sf-on-error: #ffffff;
+  --color-sf-error-container: #ffdad6;
+  --color-sf-on-error-container: #410002;
+
+  /* Shape scale */
+  --radius-sf-xs: 0.5rem;
+  --radius-sf-sm: 0.75rem;
+  --radius-sf-md: 1rem;
+  --radius-sf-lg: 1.5rem;
+  --radius-sf-xl: 1.75rem;
+
+  /* Tonal elevation */
+  --shadow-sf-1: 0 1px 2px rgb(26 25 23 / 0.06), 0 1px 3px 1px rgb(26 25 23 / 0.04);
+  --shadow-sf-2: 0 1px 2px rgb(26 25 23 / 0.08), 0 2px 6px 2px rgb(26 25 23 / 0.06);
+  --shadow-sf-3: 0 4px 8px 3px rgb(26 25 23 / 0.08), 0 1px 3px rgb(26 25 23 / 0.1);
+}
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;

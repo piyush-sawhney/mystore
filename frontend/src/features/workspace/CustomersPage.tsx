@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
+import { useAuth } from "../../auth/AuthProvider";
+import { PostActionNotifySheet, type NotifyMessage } from "../../components/PostActionNotifySheet";
 import { AddressFields } from "../../components/ui/AddressFields";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
@@ -14,7 +16,8 @@ import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { emptyAddress, addressBody, type AddressValue } from "../../lib/address";
 import { copy } from "../../lib/copy";
-import { rupeesToPaise } from "../../lib/money";
+import { formatPaise, rupeesToPaise } from "../../lib/money";
+import { notifyMessage } from "../../lib/templates";
 import { formatDate, formatDateTime } from "../../lib/utils";
 import {
   useCustomerOrders,
@@ -33,10 +36,16 @@ const tabs = [
 
 export function CustomersPage() {
   const { merchantId } = useWorkspace();
+  const { membership } = useAuth();
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<string>("all");
   const [sort, setSort] = useState<string>("recent");
   const [selected, setSelected] = useState<CustomerRow | null>(null);
+  const [notify, setNotify] = useState<{
+    title: string;
+    message: NotifyMessage;
+    phone?: string | null;
+  } | null>(null);
   const [params, setParams] = useSearchParams();
   const addOpen = params.get("new") === "1";
   const setAddOpen = (open: boolean) => {
@@ -67,8 +76,17 @@ export function CustomersPage() {
       "/api/v1/m/{merchant_id}/customers/{customer_id}/reminder",
       { params: { path: { merchant_id: merchantId, customer_id: customer.id } } },
     );
-    const url = (reminder as { whatsapp_url?: string } | undefined)?.whatsapp_url;
-    if (url) window.open(url, "_blank", "noopener");
+    const upiLink = (reminder as { upi_link?: string | null } | undefined)?.upi_link;
+    setNotify({
+      title: `Remind ${customer.name}`,
+      message: notifyMessage("khata_reminder", {
+        customer_name: customer.name,
+        shop_name: membership?.display_name ?? "",
+        due_amount: formatPaise(customer.balance_paise),
+        upi_or_store_note: upiLink ? `Pay via UPI: ${upiLink}` : "",
+      }),
+      phone: customer.phone,
+    });
   };
 
   return (
@@ -231,6 +249,15 @@ export function CustomersPage() {
 
       <CustomerSheet customer={selected} onClose={closeSelected} />
       <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} />
+      <PostActionNotifySheet
+        open={notify !== null}
+        onOpenChange={(open) => {
+          if (!open) setNotify(null);
+        }}
+        title={notify?.title ?? ""}
+        message={notify?.message ?? null}
+        phone={notify?.phone}
+      />
     </div>
   );
 }

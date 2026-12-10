@@ -10,6 +10,7 @@ from psycopg import errors as pg_errors
 from app.deps import WorkspaceContext
 from app.domains.billing.entitlements import check_monthly_cap
 from app.errors import AppError
+from app.message_templates import render_template
 from app.security import build_upi_link, build_whatsapp_url, format_inr
 
 _ENTRY_TYPE_BY_KIND: dict[str, str] = {
@@ -800,12 +801,14 @@ async def build_reminder(ctx: WorkspaceContext, customer_id: uuid.UUID) -> dict[
             note=f"{ctx.merchant['display_name']} dues",
         )
     amount = format_inr(int(customer["balance_paise"]))
-    text = (
-        f"Namaste {customer['name']}, a gentle reminder: {amount} is pending at "
-        f"{ctx.merchant['display_name']}."
+    text = render_template(
+        ctx.merchant.get("settings"),
+        "khata_reminder",
+        customer_name=customer["name"],
+        shop_name=ctx.merchant["display_name"],
+        due_amount=amount,
+        upi_or_store_note=f"Pay via UPI: {upi_link}" if upi_link else "",
     )
-    if upi_link:
-        text += f" Pay via UPI: {upi_link}"
     return {
         "customer_id": customer_id,
         "whatsapp_url": build_whatsapp_url(customer["phone"], text),

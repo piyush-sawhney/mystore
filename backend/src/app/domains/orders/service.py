@@ -32,10 +32,12 @@ from app.domains.orders.totals import (
     LineInput as TotalsLine,
 )
 from app.errors import AppError
+from app.message_templates import render_template
 from app.middleware.rbac import redact_order_item_for_role
 from app.security import (
     build_upi_link,
     build_whatsapp_url,
+    format_inr,
     new_public_token,
     new_uuid7,
 )
@@ -897,7 +899,10 @@ async def _order_detail(
     if order["customer_id"] is not None:
         row = await (
             await conn.execute(
-                "SELECT id, name, phone, balance_paise FROM customers WHERE id = %s",
+                "SELECT id, name, phone, email, address, address_line1, address_line2,"
+                " locality, city, state, country, pincode, notes, tags, company_name,"
+                " gstin, state_code, balance_paise"
+                " FROM customers WHERE id = %s",
                 (order["customer_id"],),
             )
         ).fetchone()
@@ -1040,19 +1045,39 @@ async def _customer_snapshot(
     return dict(customer)
 
 
+def _compose_customer_address(customer: dict[str, Any]) -> str | None:
+    """Full postal address for the order snapshot, not just the legacy line."""
+    parts = [
+        customer.get("address_line1"),
+        customer.get("address_line2"),
+        customer.get("locality"),
+        customer.get("city"),
+        customer.get("state"),
+        customer.get("pincode"),
+    ]
+    line = ", ".join(str(part).strip() for part in parts if part and str(part).strip())
+    country = str(customer.get("country") or "").strip()
+    if line and country and country.lower() != "india":
+        line = f"{line}, {country}"
+    return line or customer.get("address")
+
+
 def _apply_customer_snapshot(header: dict[str, Any], customer: dict[str, Any]) -> None:
     if not customer:
         return
     for key, source in (
         ("buyer_name", "name"),
         ("buyer_phone", "phone"),
-        ("buyer_address", "address"),
+        ("buyer_address", None),
         ("buyer_company_name", "company_name"),
         ("buyer_gstin", "gstin"),
         ("buyer_state_code", "state_code"),
     ):
-        if header.get(key) is None and customer.get(source) is not None:
-            header[key] = customer[source]
+        if header.get(key) is not None:
+            continue
+        value = _compose_customer_address(customer) if source is None else customer.get(source)
+        if value is not None:
+            header[key] = value
 
 
 async def create_order(
@@ -2050,7 +2075,7 @@ async def bill_recurring_now(
         "customer_id": customer["id"],
         "buyer_name": customer["name"],
         "buyer_phone": customer["phone"],
-        "buyer_address": customer["address"],
+        "buyer_address": _compose_customer_address(customer),
         "buyer_company_name": customer["company_name"],
         "buyer_gstin": customer["gstin"],
         "buyer_state_code": customer["state_code"],
@@ -2134,12 +2159,15 @@ async def bill_recurring_now(
             note=f"Order {detail['order_number']}",
         )
     amount = f"{int(detail['grand_total_paise']) / 100:.2f}"
-    message = (
-        f"Bill for {plan['title']}: Rs {amount} (order {detail['order_number']}). "
-        f"Track it at /o/{detail['public_token']}."
+    message = render_template(
+        ctx.merchant.get("settings"),
+        "recurring_bill",
+        customer_name=customer.get("name", ""),
+        shop_name=ctx.merchant["display_name"],
+        period_label=plan["title"],
+        total=f"Rs {amount}",
+        parchi_url=f"/o/{detail['public_token']}",
     )
-    if upi_link:
-        message += f" Pay by UPI: {upi_link}"
     return {
         "order": detail,
         "upi_link": upi_link,
@@ -2340,7 +2368,13 @@ async def submit_public_order(
         "grand_total_paise": totals.grand_total_paise,
         "whatsapp_share_url": build_whatsapp_url(
             storefront["whatsapp_number"],
-            f"New order {number_row['n']} from {payload.buyer_name}",
+            render_template(
+                merchant.get("settings"),
+                "new_order_alert",
+                order_number=number_row["n"],
+                customer_name=payload.buyer_name,
+                amount=format_inr(totals.grand_total_paise),
+            ),
         ),
         "merchant": {"slug": merchant["slug"], "display_name": merchant["display_name"]},
     }

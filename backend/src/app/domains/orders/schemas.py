@@ -35,6 +35,9 @@ class LineInput(BaseModel):
     starts_at: datetime | None = None
     ends_at: datetime | None = None
     schedule_label: str | None = Field(default=None, max_length=160)
+    # Only used for custom lines (catalog lines re-resolve tax from the item).
+    tax_rate_bps: int | None = Field(default=None, ge=0, le=10000)
+    hsn_sac_code: str | None = Field(default=None, max_length=16)
 
     @field_validator("ends_at")
     @classmethod

@@ -385,7 +385,7 @@ sequenceDiagram
 4. Regenerate the OpenAPI document and the frontend types:
    ```bash
    cd backend
-   python -c "import json; from app.main import app; open('openapi.json','w').write(json.dumps(app.openapi(), indent=1))"
+   python -c "import json; from app.main import app; open('openapi.json','w').write(json.dumps(app.openapi(), indent=2) + '\n')"
    cd ../frontend && npm run gen:api
    ```
 5. Add a backend test and (if it is a user-visible flow) an `api-tests` case.

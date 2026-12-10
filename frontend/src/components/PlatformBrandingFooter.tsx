@@ -28,7 +28,7 @@ export function PlatformBrandingFooter({
       <div className={cn("flex justify-center py-6", className)}>
         <a
           href={href}
-          className="rounded-full border border-border-subtle bg-surface-subtle px-3.5 py-2 text-xs text-ink-secondary"
+          className="rounded-full border border-sf-outline-variant bg-sf-surface-container-low px-4 py-2 text-xs font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container"
         >
           Create your free business page on app.in →
         </a>

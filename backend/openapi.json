@@ -9918,6 +9918,31 @@
               }
             ],
             "title": "Schedule Label"
+          },
+          "tax_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Bps"
+          },
+          "hsn_sac_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code"
           }
         },
         "type": "object",
@@ -12221,6 +12246,13 @@
             ],
             "title": "Finance"
           },
+          "message_template_overrides": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Message Template Overrides"
+          },
           "entitlements": {
             "additionalProperties": true,
             "type": "object",
@@ -12239,6 +12271,7 @@
           "merchant",
           "storefront",
           "finance",
+          "message_template_overrides",
           "entitlements",
           "permissions"
         ],
@@ -12275,6 +12308,20 @@
                 "type": "null"
               }
             ]
+          },
+          "message_templates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Templates"
           }
         },
         "type": "object",

@@ -9,7 +9,8 @@ import { PublicSheet } from "../../components/ui/PublicSheet";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { waLink } from "../../lib/customerLinks";
-import { rupeesToPaise } from "../../lib/money";
+import { rupeesToPaise, formatPaise } from "../../lib/money";
+import { buildCustomerMessage } from "../../lib/templates";
 import { useCopy } from "../../lib/useCopy";
 import { cn, formatDateTime } from "../../lib/utils";
 import { usePublicOrder } from "./usePublicOrder";
@@ -222,7 +223,14 @@ export function TrackingPage() {
                     <a
                       href={waLink(
                         data.merchant.whatsapp_number,
-                        `Payment screenshot for order ${data.order_number}`,
+                        buildCustomerMessage("cust_payment_proof", "en", {
+                          shop_name: data.merchant.display_name,
+                          amount: formatPaise(data.balance_due_paise),
+                          order_no: data.order_number,
+                          utr_note: data.payments.find((payment) => payment.utr_reference)
+                            ? ` (UTR ${data.payments.find((payment) => payment.utr_reference)!.utr_reference})`
+                            : "",
+                        }),
                       )}
                       target="_blank"
                       rel="noreferrer"

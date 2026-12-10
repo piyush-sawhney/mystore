@@ -33,6 +33,7 @@ import {
 } from "../../components/ui/VariantEditor";
 import { copy } from "../../lib/copy";
 import { waShareLink } from "../../lib/customerLinks";
+import { buildCustomerMessage } from "../../lib/templates";
 import { compressImage } from "../../lib/imageCompress";
 import { rupeesToPaise } from "../../lib/money";
 import { cn } from "../../lib/utils";
@@ -73,7 +74,15 @@ export function ItemsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked, pickTag, membership?.slug, data]);
   const shareMessage = highlightUrl
-    ? `${highlightUrl}\n\nCheck out ${pickedItems.map((item) => item.name).join(", ")} at ${membership?.display_name ?? "my shop"}.\n- Sent via MyStore`
+    ? buildCustomerMessage("storefront_picks_share", "en", {
+        shop_name: membership?.display_name ?? "my shop",
+        tag_label:
+          { special: "Today's Special", new: "Just Added", picked: "Picked for You", offer: "Featured" }[
+            pickTag
+          ] ?? "Picked for you",
+        items_summary: pickedItems.map((item) => item.name).join(", "),
+        picks_url: highlightUrl,
+      })
     : "";
 
   const categories = useQuery({

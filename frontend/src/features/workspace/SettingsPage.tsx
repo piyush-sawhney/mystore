@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/Button";
 import { TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { MESSAGE_TEMPLATES, TEMPLATE_KEYS } from "../../lib/templates";
 import { cn } from "../../lib/utils";
 import { useWorkspace } from "./hooks";
 
@@ -16,6 +17,7 @@ interface SettingsPayload {
   merchant: Record<string, unknown>;
   storefront: Record<string, unknown> | null;
   finance: Record<string, unknown> | null;
+  message_template_overrides?: Record<string, string>;
   entitlements: Record<string, unknown>;
   permissions: string[];
 }
@@ -42,6 +44,7 @@ export function SettingsPage() {
     gstin: "",
     state_code: "",
     invoice_prefix: "",
+    templates: {} as Record<string, string>,
   });
   const [initialForm, setInitialForm] = useState<string>("");
   const [busy, setBusy] = useState(false);
@@ -85,12 +88,19 @@ export function SettingsPage() {
       gstin: String(finance.gstin ?? ""),
       state_code: String(finance.state_code ?? ""),
       invoice_prefix: String(finance.invoice_prefix ?? "INV"),
+      templates: { ...(data.message_template_overrides ?? {}) },
     };
     setForm(loaded);
     setInitialForm(JSON.stringify(loaded));
   }, [settings.data]);
 
   const dirty = initialForm !== "" && JSON.stringify(form) !== initialForm;
+  const entitlements = settings.data?.entitlements as
+    | { limits?: Record<string, unknown> }
+    | undefined;
+  const canEditTemplates =
+    (settings.data?.permissions ?? []).includes("storefront.write") &&
+    Boolean(entitlements?.limits?.message_templates_edit);
 
   const save = async () => {
     setBusy(true);
@@ -122,6 +132,7 @@ export function SettingsPage() {
             state_code: form.gst_enabled ? form.state_code || null : null,
             invoice_prefix: form.invoice_prefix || "INV",
           },
+          ...(canEditTemplates ? { message_templates: form.templates } : {}),
         },
       });
       if (apiError) throw apiError;
@@ -343,6 +354,71 @@ export function SettingsPage() {
           checked={form.show_full_address}
           onChange={(value) => setForm((current) => ({ ...current, show_full_address: value }))}
         />
+      </Section>
+
+      <Section title="Message templates">
+        <p className="text-[13px] text-ink-secondary">
+          Body text for WhatsApp / SMS messages. Leave a box empty to use the built-in
+          English, Hinglish or Hindi preset. The app.in footer is always added.
+        </p>
+        {TEMPLATE_KEYS.map((key) => {
+          const template = MESSAGE_TEMPLATES[key];
+          const override = form.templates[key] ?? "";
+          return (
+            <div key={key} className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[13px] font-medium text-ink-secondary">{template.label}</p>
+                <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                  {template.channel}
+                </span>
+              </div>
+              <TextArea
+                aria-label={template.label}
+                rows={3}
+                maxLength={500}
+                disabled={!canEditTemplates}
+                placeholder={template.presets.en}
+                value={override}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    templates: { ...current.templates, [key]: event.target.value },
+                  }))
+                }
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {template.variables.map((variable) => (
+                  <code
+                    key={variable}
+                    className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[11px] text-ink-secondary"
+                  >
+                    {`{${variable}}`}
+                  </code>
+                ))}
+                {override ? (
+                  <button
+                    type="button"
+                    className="ml-auto text-xs text-brand-600 underline"
+                    onClick={() =>
+                      setForm((current) => {
+                        const templates = { ...current.templates };
+                        delete templates[key];
+                        return { ...current, templates };
+                      })
+                    }
+                  >
+                    Reset to preset
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+        {!canEditTemplates ? (
+          <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+            Editing templates is available on Solo and above.
+          </p>
+        ) : null}
       </Section>
 
       {financeVisible ? (

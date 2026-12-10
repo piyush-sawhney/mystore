@@ -10,6 +10,8 @@ import { Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { copy } from "../../lib/copy";
+import { waShareLink } from "../../lib/customerLinks";
+import { buildCustomerMessage } from "../../lib/templates";
 import { useCopy } from "../../lib/useCopy";
 import { formatDate } from "../../lib/utils";
 import { useWorkspace } from "./hooks";
@@ -52,6 +54,7 @@ interface CreatedInvite {
 
 export function TeamPage() {
   const { merchantId } = useWorkspace();
+  const { membership } = useAuth();
   const queryClient = useQueryClient();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [created, setCreated] = useState<CreatedInvite | null>(null);
@@ -141,7 +144,13 @@ export function TeamPage() {
         <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
 
-      {created ? <InviteCard invite={created} onDone={() => setCreated(null)} /> : null}
+      {created ? (
+        <InviteCard
+          invite={created}
+          shopName={membership?.display_name ?? "our shop"}
+          onDone={() => setCreated(null)}
+        />
+      ) : null}
 
       <section className="rounded-2xl border border-border-subtle bg-surface shadow-card">
         <h2 className="border-b border-border-subtle px-4 py-3 text-base font-semibold">People</h2>
@@ -242,7 +251,15 @@ export function TeamPage() {
   );
 }
 
-function InviteCard({ invite, onDone }: { invite: CreatedInvite; onDone: () => void }) {
+function InviteCard({
+  invite,
+  shopName,
+  onDone,
+}: {
+  invite: CreatedInvite;
+  shopName: string;
+  onDone: () => void;
+}) {
   const { copied, copy } = useCopy();
   return (
     <section className="rounded-2xl border border-brand-200 bg-brand-50 p-4">
@@ -250,7 +267,13 @@ function InviteCard({ invite, onDone }: { invite: CreatedInvite; onDone: () => v
       <p className="mt-1 break-all rounded-lg bg-surface p-2 text-[13px]">{invite.invite_url}</p>
       <div className="mt-2 flex gap-2">
         <a
-          href={invite.whatsapp_share_url}
+          href={waShareLink(
+            buildCustomerMessage("staff_invite", "en", {
+              shop_name: shopName,
+              role_label: invite.role,
+              invite_url: invite.invite_url,
+            }),
+          )}
           target="_blank"
           rel="noreferrer"
           className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-whatsapp-600 text-[13px] font-medium text-white"

@@ -24,6 +24,8 @@ import { StatusBadge } from "../../components/ui/StatusBadge";
 import { UndoToast } from "../../components/ui/UndoToast";
 import { OrderDetailSheet } from "./OrderDetailSheet";
 import { copy } from "../../lib/copy";
+import { formatPaise } from "../../lib/money";
+import { notifyMessage } from "../../lib/templates";
 import { formatDate, timeAgo, titleCase } from "../../lib/utils";
 import { useCashflow, useCustomers, useOrders, useToday, useWorkspace, type OrderRow } from "./hooks";
 
@@ -68,11 +70,12 @@ export function HomePage() {
         const number = String(order?.order_number ?? "");
         setNotify({
           title: `Order ${number} confirmed`,
-          message: {
-            en: copy.notify.orderConfirmed.en(number),
-            hinglish: copy.notify.orderConfirmed.hinglish(number),
-            hi: copy.notify.orderConfirmed.hi(number),
-          },
+          message: notifyMessage("order_confirmed", {
+            customer_name: String(order?.buyer_name ?? ""),
+            shop_name: membership?.display_name ?? "",
+            order_no: number,
+            total: formatPaise(Number(order?.grand_total_paise ?? 0)),
+          }),
           phone: order?.buyer_phone as string | null | undefined,
         });
       }

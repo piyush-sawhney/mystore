@@ -116,6 +116,7 @@ class SettingsUpdate(BaseModel):
     merchant: MerchantUpdate | None = None
     storefront: StorefrontUpdate | None = None
     finance: FinanceUpdate | None = None
+    message_templates: dict[str, str] | None = None
 
 
 class InviteCreate(BaseModel):
@@ -188,5 +189,6 @@ class SettingsResponse(BaseModel):
     merchant: dict[str, Any]
     storefront: dict[str, Any] | None
     finance: dict[str, Any] | None
+    message_template_overrides: dict[str, str]
     entitlements: dict[str, Any]
     permissions: list[str]

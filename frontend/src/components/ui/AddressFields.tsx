@@ -6,6 +6,7 @@ export function AddressFields({
   onChange,
   compact = false,
   required = false,
+  inputClassName,
 }: {
   value: AddressValue;
   onChange: (value: AddressValue) => void;
@@ -13,12 +14,15 @@ export function AddressFields({
   compact?: boolean;
   /** Mark line 1, city and pincode as required (checkout). */
   required?: boolean;
+  /** Extra classes for every input (used by the storefront's M3 theme). */
+  inputClassName?: string;
 }) {
   const set =
     (key: keyof AddressValue) =>
     (event: React.ChangeEvent<HTMLInputElement>) =>
       onChange({ ...value, [key]: event.target.value });
   const star = required ? " *" : "";
+  const fieldClass = inputClassName;
 
   return (
     <div className="space-y-2">
@@ -27,6 +31,7 @@ export function AddressFields({
         placeholder="House / shop no., street"
         autoComplete="address-line1"
         required={required}
+        className={fieldClass}
         value={value.address_line1}
         onChange={set("address_line1")}
       />
@@ -35,12 +40,14 @@ export function AddressFields({
         hint="optional"
         placeholder="Landmark, building"
         autoComplete="address-line2"
+        className={fieldClass}
         value={value.address_line2}
         onChange={set("address_line2")}
       />
       <TextInput
         label="Locality / Area"
         placeholder="Kothrud"
+        className={fieldClass}
         value={value.locality}
         onChange={set("locality")}
       />
@@ -49,12 +56,14 @@ export function AddressFields({
           label={`City${star}`}
           autoComplete="address-level2"
           required={required}
+          className={fieldClass}
           value={value.city}
           onChange={set("city")}
         />
         <TextInput
           label="State"
           autoComplete="address-level1"
+          className={fieldClass}
           value={value.state}
           onChange={set("state")}
         />
@@ -63,6 +72,7 @@ export function AddressFields({
         <TextInput
           label="Country"
           autoComplete="country-name"
+          className={fieldClass}
           value={value.country}
           onChange={set("country")}
         />
@@ -72,6 +82,7 @@ export function AddressFields({
           autoComplete="postal-code"
           required={required}
           maxLength={12}
+          className={fieldClass}
           value={value.pincode}
           onChange={set("pincode")}
         />

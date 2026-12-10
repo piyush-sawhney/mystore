@@ -2404,6 +2404,10 @@ export interface components {
             ends_at?: string | null;
             /** Schedule Label */
             schedule_label?: string | null;
+            /** Tax Rate Bps */
+            tax_rate_bps?: number | null;
+            /** Hsn Sac Code */
+            hsn_sac_code?: string | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -3113,6 +3117,10 @@ export interface components {
             finance: {
                 [key: string]: unknown;
             } | null;
+            /** Message Template Overrides */
+            message_template_overrides: {
+                [key: string]: string;
+            };
             /** Entitlements */
             entitlements: {
                 [key: string]: unknown;
@@ -3125,6 +3133,10 @@ export interface components {
             merchant?: components["schemas"]["MerchantUpdate"] | null;
             storefront?: components["schemas"]["StorefrontUpdate"] | null;
             finance?: components["schemas"]["FinanceUpdate"] | null;
+            /** Message Templates */
+            message_templates?: {
+                [key: string]: string;
+            } | null;
         };
         /** SlugUpdateRequest */
         SlugUpdateRequest: {

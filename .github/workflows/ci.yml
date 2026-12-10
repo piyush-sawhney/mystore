@@ -99,7 +99,8 @@ jobs:
           from app.main import app
 
           with open("openapi.json", "w", encoding="utf-8") as handle:
-              json.dump(app.openapi(), handle, indent=1)
+              json.dump(app.openapi(), handle, indent=2)
+              handle.write("\n")
           PY
 
       - name: Install frontend
