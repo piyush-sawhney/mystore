@@ -595,6 +595,9 @@ async def seed_business(
                     ],
                     "discount_type": "none",
                     "discount_value": 0,
+                    "customer_note": rng.choice(
+                        [None, "Please deliver after 6 pm", "Call before coming", "Extra spicy please"]
+                    ),
                     "confirmed": plan not in {"requested", "declined"},
                 },
             ),

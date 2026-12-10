@@ -69,3 +69,27 @@ def test_og_preview_has_shop_meta_and_no_pii(api: ApiClient, owner: Account) -> 
     assert owner.display_name in body
     assert 'property="og:title"' in body
     assert owner.email not in body
+
+
+def test_og_preview_highlights_shared_items(
+    api: ApiClient, owner: Account, create_item
+) -> None:
+    first = create_item(name="Belgian Truffle", base_price_paise=85000)
+    second = create_item(name="Red Velvet Jar", base_price_paise=25000)
+
+    body = api.get(
+        f"/{owner.slug}?hi={first['slug']},{second['slug']}&tag=special", expected=200
+    ).text
+    assert "Today&#x27;s Special" in body
+    assert "Belgian Truffle" in body
+    assert "Red Velvet Jar" in body
+
+    # Unknown tag text is ignored, never echoed into meta tags.
+    injected = api.get(
+        f"/{owner.slug}?hi={first['slug']}&tag=<script>alert(1)</script>", expected=200
+    ).text
+    assert "<script>alert(1)</script>" not in injected
+
+    # Unknown item slugs fall back to the plain storefront preview.
+    fallback = api.get(f"/{owner.slug}?hi=does-not-exist", expected=200).text
+    assert owner.display_name in fallback

@@ -139,6 +139,47 @@ def _is_reserved(slug: str) -> bool:
     return slug.lower() in _RESERVED_PREFIXES
 
 
+# Fixed label vocabulary - free text from the URL must never reach meta tags.
+_HIGHLIGHT_TAGS: dict[str, str] = {
+    "special": "Today's Special",
+    "new": "Just Added",
+    "picked": "Picked for You",
+    "offer": "Featured",
+}
+
+
+def highlight_slugs(raw: str | None, limit: int = 3) -> list[str]:
+    """At most `limit` clean, de-duplicated item slugs from the `hi` param."""
+    if not raw:
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+    for part in raw.split(","):
+        slug = part.strip()[:80]
+        if not slug or slug in seen:
+            continue
+        seen.add(slug)
+        out.append(slug)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def highlight_label(raw: str | None) -> str | None:
+    """Only the known tag words are accepted; anything else is ignored."""
+    if not raw:
+        return None
+    return _HIGHLIGHT_TAGS.get(raw.strip().lower())
+
+
+def _price_label(item: dict[str, Any]) -> str:
+    base = item.get("base_price_paise")
+    if base is None:
+        return "Price on request"
+    label = _format_inr(int(base))
+    return f"From {label}" if item.get("variants") else label
+
+
 @router.get("/{slug}", include_in_schema=False)
 async def storefront_og(request: Request, slug: str) -> Response:
     settings: Settings = request.app.state.settings
@@ -154,15 +195,44 @@ async def storefront_og(request: Request, slug: str) -> Response:
     )
     merchant = catalog["merchant"]
     storefront = catalog["storefront"]
-    description = (
-        (storefront.get("tagline") or "").strip()
-        or f"Shop {merchant['display_name']} online — pay by UPI, get instant order updates."
-    )
+
+    # Highlighted share: /shop?hi=item-a,item-b&tag=special&v=abcd
+    wanted = highlight_slugs(request.query_params.get("hi"))
+    picked: list[dict[str, Any]] = []
+    if wanted:
+        by_slug = {item["slug"]: item for item in catalog.get("items", [])}
+        picked = [by_slug[item_slug] for item_slug in wanted if item_slug in by_slug]
+    label = highlight_label(request.query_params.get("tag"))
+
+    if picked:
+        prefix = label or "Highlighted"
+        title = (
+            f"{prefix}: {picked[0]['name']} ({_price_label(picked[0])})"
+            f" · {merchant['display_name']}"
+            if len(picked) == 1
+            else f"{prefix} at {merchant['display_name']}"
+        )
+        description = (
+            ", ".join(f"{row['name']} ({_price_label(row)})" for row in picked)
+            + f" · Browse the full catalog of {merchant['display_name']} on MyStore."
+        )
+        first_media = next(iter(picked[0].get("media") or []), None)
+        image_url = _absolute_media(
+            settings, first_media.get("url") if first_media else storefront.get("logo_url")
+        ) or _absolute_media(settings, storefront.get("logo_url"))
+    else:
+        title = merchant["display_name"]
+        description = (
+            (storefront.get("tagline") or "").strip()
+            or f"Shop {merchant['display_name']} online — pay by UPI, get instant order updates."
+        )
+        image_url = _absolute_media(settings, storefront.get("logo_url"))
+
     return _render(
         settings,
-        title=merchant["display_name"],
+        title=title,
         description=description[:200],
-        image_url=_absolute_media(settings, storefront.get("logo_url")),
+        image_url=image_url,
         canonical=f"{settings.public_base_url.rstrip('/')}/{merchant['slug']}",
     )
 

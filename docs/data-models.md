@@ -244,6 +244,12 @@ erDiagram
         uuid merchant_id FK
         text name
         text phone
+        text address_line1
+        text locality
+        text city
+        text state
+        text country "default India"
+        text pincode
         bigint balance_paise "positive = due, negative = advance"
         bool is_blocked
         uuid merged_into_customer_id FK
@@ -264,7 +270,7 @@ erDiagram
 
 | Table | Holds |
 |---|---|
-| `customers` | One person/business per shop. Phone is normalized to E.164 and unique per shop. `balance_paise > 0` = they owe you; `< 0` = advance held. |
+| `customers` | One person/business per shop. Phone is normalized to E.164 and unique per shop. `balance_paise > 0` = they owe you; `< 0` = advance held. Structured address parts (line 1/2, locality, city, state, country, pincode) live next to the legacy composed `address`. |
 | `customer_ledger_entries` | The Khata book. Each row is a signed amount plus the balance right after it. |
 
 **Why the ledger is special:** entries are immutable. Fixing a mistake

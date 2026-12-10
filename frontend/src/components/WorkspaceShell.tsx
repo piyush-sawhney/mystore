@@ -101,8 +101,6 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
   const online = useOnline();
   const queued = useOutboxCount();
   const { copied, copy } = useCopy();
-  const { accepting, toggle, busy: statusBusy } = useStoreStatus(merchantId ?? "");
-  const canToggle = membership?.role === "owner" || membership?.role === "manager";
   const [shareOpen, setShareOpen] = useState(false);
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
 
@@ -158,33 +156,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             <ChevronDown className="h-4 w-4 text-ink-muted" />
           </button>
           <div className="flex items-center gap-1">
-            {canToggle ? (
-              <button
-                role="switch"
-                aria-checked={accepting}
-                aria-label={
-                  accepting
-                    ? "Shop is open for orders. Tap to close."
-                    : "Shop is closed. Tap to open."
-                }
-                disabled={statusBusy}
-                onClick={() => void toggle()}
-                className={cn(
-                  "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium disabled:opacity-60",
-                  accepting
-                    ? "border-positive-200 bg-positive-50 text-positive-700"
-                    : "border-danger-200 bg-danger-50 text-danger-700",
-                )}
-              >
-                <span
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    accepting ? "bg-positive-700" : "bg-danger-700",
-                  )}
-                />
-                {accepting ? "Open" : "Closed"}
-              </button>
-            ) : null}
+            <StoreStatusToggle merchantId={merchantId} variant="pill" />
             <button
               aria-label="Share my shop page"
               className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
@@ -235,41 +207,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
           </div>
         </div>
         <div className="px-3 pb-2">
-          {canToggle ? (
-            <button
-              role="switch"
-              aria-checked={accepting}
-              aria-label={
-                accepting ? "Shop is open for orders. Tap to close." : "Shop is closed. Tap to open."
-              }
-              disabled={statusBusy}
-              onClick={() => void toggle()}
-              className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] text-ink-secondary hover:bg-surface-subtle disabled:opacity-60"
-            >
-              <span className="flex items-center gap-2">
-                <span
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    accepting ? "bg-positive-700" : "bg-danger-700",
-                  )}
-                />
-                {accepting ? "Open for orders" : "Closed for orders"}
-              </span>
-              <span
-                className={cn(
-                  "relative h-5 w-9 rounded-full transition-colors",
-                  accepting ? "bg-positive-700" : "bg-border-strong",
-                )}
-              >
-                <span
-                  className={cn(
-                    "absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform",
-                    accepting && "translate-x-4",
-                  )}
-                />
-              </span>
-            </button>
-          ) : null}
+          <StoreStatusToggle merchantId={merchantId} variant="switch" />
         </div>
         <div className="px-3 pb-3">
           <Button
@@ -344,5 +282,86 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       </AdaptiveSheet>
     </div>
     </QueryClientProvider>
+  );
+}
+
+/**
+ * Open/closed switch for the day. Rendered inside the QueryClientProvider
+ * because it reads and patches the settings query.
+ */
+function StoreStatusToggle({
+  merchantId,
+  variant,
+}: {
+  merchantId: string;
+  variant: "pill" | "switch";
+}) {
+  const { membership } = useAuth();
+  const { accepting, toggle, busy } = useStoreStatus(merchantId);
+  const canToggle = membership?.role === "owner" || membership?.role === "manager";
+  if (!canToggle) return null;
+
+  const label = accepting
+    ? "Shop is open for orders. Tap to close."
+    : "Shop is closed. Tap to open.";
+
+  if (variant === "pill") {
+    return (
+      <button
+        role="switch"
+        aria-checked={accepting}
+        aria-label={label}
+        disabled={busy}
+        onClick={() => void toggle()}
+        className={cn(
+          "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium disabled:opacity-60",
+          accepting
+            ? "border-positive-200 bg-positive-50 text-positive-700"
+            : "border-danger-200 bg-danger-50 text-danger-700",
+        )}
+      >
+        <span
+          className={cn(
+            "h-1.5 w-1.5 rounded-full",
+            accepting ? "bg-positive-700" : "bg-danger-700",
+          )}
+        />
+        {accepting ? "Open" : "Closed"}
+      </button>
+    );
+  }
+
+  return (
+    <button
+      role="switch"
+      aria-checked={accepting}
+      aria-label={label}
+      disabled={busy}
+      onClick={() => void toggle()}
+      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] text-ink-secondary hover:bg-surface-subtle disabled:opacity-60"
+    >
+      <span className="flex items-center gap-2">
+        <span
+          className={cn(
+            "h-1.5 w-1.5 rounded-full",
+            accepting ? "bg-positive-700" : "bg-danger-700",
+          )}
+        />
+        {accepting ? "Open for orders" : "Closed for orders"}
+      </span>
+      <span
+        className={cn(
+          "relative h-5 w-9 rounded-full transition-colors",
+          accepting ? "bg-positive-700" : "bg-border-strong",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform",
+            accepting && "translate-x-4",
+          )}
+        />
+      </span>
+    </button>
   );
 }

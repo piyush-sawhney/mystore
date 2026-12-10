@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 
 import { Button } from "../../components/ui/Button";
 import { AddressFields } from "../../components/ui/AddressFields";
@@ -125,8 +125,17 @@ interface CartLine {
   slotLabel?: string;
 }
 
+/** Fixed vocabulary shared with the backend OG injector. */
+const HIGHLIGHT_TAGS: Record<string, string> = {
+  special: "Today's Special",
+  new: "Just Added",
+  picked: "Picked for You",
+  offer: "Featured",
+};
+
 export function StorefrontPage() {
   const { slug = "" } = useParams();
+  const [shareParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("all");
   const [activeItem, setActiveItem] = useState<StoreItem | null>(null);
@@ -178,8 +187,6 @@ export function StorefrontPage() {
     });
   }, [data, category, search]);
 
-  // When browsing everything, keep the shop's own category order with
-  // headers instead of one endless flat list.
   const groups = useMemo(() => {
     if (search.trim() || category !== "all") return null;
     const byCategory = new Map<string, StoreItem[]>();
@@ -195,6 +202,18 @@ export function StorefrontPage() {
     if (leftovers.length) named.push({ id: "__more", name: "More items", items: leftovers });
     return named;
   }, [items, allCategories, search, category]);
+
+  // Highlighted share: /shop?hi=item-a,item-b&tag=special
+  const highlightSlugs = (shareParams.get("hi") ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+  const highlightLabel =
+    HIGHLIGHT_TAGS[(shareParams.get("tag") ?? "").toLowerCase()] ?? "Highlighted";
+  const highlighted = highlightSlugs
+    .map((itemSlug) => (data?.items ?? []).find((item) => item.slug === itemSlug))
+    .filter((item): item is StoreItem => Boolean(item));
 
   const cartCount = cart.reduce((total, line) => total + line.qty, 0);
   const cartTotal = cart.reduce(
@@ -383,6 +402,47 @@ export function StorefrontPage() {
       </div>
 
       <main className="mx-auto max-w-2xl px-4 pt-3">
+        {highlighted.length ? (
+          <section className="mb-4 rounded-2xl border border-brand-200 bg-brand-50 p-3">
+            <p className="mb-2 text-[13px] font-semibold uppercase tracking-wide text-brand-700">
+              {highlightLabel}
+            </p>
+            <ul className="space-y-2">
+              {highlighted.map((item) => (
+                <li key={item.id}>
+                  <button
+                    onClick={() => setActiveItem(item)}
+                    className="flex w-full items-center gap-3 rounded-xl bg-surface p-2 text-left shadow-card"
+                  >
+                    {item.media[0] ? (
+                      <img
+                        src={item.media[0].url}
+                        alt=""
+                        className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                      />
+                    ) : (
+                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-surface-subtle text-sm font-semibold text-ink-muted">
+                        {item.name.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-medium">{item.name}</span>
+                      {item.base_price_paise != null ? (
+                        <MoneyAmount paise={item.base_price_paise} size="sm" tone="muted" />
+                      ) : null}
+                    </span>
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700">
+                      <Plus className="h-4 w-4" />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 border-t border-brand-200 pt-2 text-xs font-medium text-ink-muted">
+              Browse all items
+            </p>
+          </section>
+        ) : null}
         {data.featured.length > 0 && category === "all" && !search.trim() ? (
           <section className="mb-4">
             <h2 className="mb-2 text-[15px] font-semibold">Popular right now</h2>
@@ -993,7 +1053,14 @@ function RequestSheet({
             className="w-full"
             size="lg"
             loading={busy}
-            disabled={!orderingOpen || !name.trim() || phone.trim().length < 6}
+            disabled={
+              !orderingOpen ||
+              !name.trim() ||
+              phone.trim().length < 6 ||
+              !address.address_line1.trim() ||
+              !address.city.trim() ||
+              !address.pincode.trim()
+            }
             onClick={() => void submit()}
           >
             Send Request · {formatPaise(total)}
@@ -1064,7 +1131,7 @@ function RequestSheet({
           value={phone}
           onChange={(event) => setPhone(event.target.value)}
         />
-        <AddressFields value={address} onChange={setAddress} compact />
+        <AddressFields value={address} onChange={setAddress} compact required />
         <TextArea
           label="Anything else?"
           hint="optional"

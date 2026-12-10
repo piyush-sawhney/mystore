@@ -437,6 +437,16 @@ Every demo account uses the password **`DemoPass123!`**:
 | `salon@demo.mystore.dev` | Style Zone Salon (Bengaluru) | Solo, yearly |
 | `stationery@demo.mystore.dev` | Jain Stationery Mart (Indore) | Free Basic |
 | `clinic@demo.mystore.dev` | Arogya Family Clinic (Nagpur) | Trial |
+| `astrologer@demo.mystore.dev` | Jyotish Kendra (Udaipur) - sessions + remedies | Shop Pro, yearly |
+| `promoter@demo.mystore.dev` | Boost Social Studio (Bengaluru) - paid promotions | Solo, quarterly |
+| `nails@demo.mystore.dev` | Glow by Aarohi (Ahmedabad) - nail art + mehendi | Trial |
+| `healer@demo.mystore.dev` | Peace Within Healing (Delhi) - sessions + remedies | Free Basic |
+| `superstore@demo.mystore.dev` | Chawla Supermart (Noida) - **full feature tour** | Shop Pro, yearly |
+
+`demo-superstore` exercises the whole product: add-on modifier groups, a
+digital-delivery item, stock adjustments, a finalized invoice, a recurring bill
+plan, a storefront order whose UPI claim was verified, and a staff helper who
+accepted an invite.
 
 How to sign in:
 

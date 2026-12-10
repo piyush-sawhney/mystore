@@ -5,23 +5,28 @@ export function AddressFields({
   value,
   onChange,
   compact = false,
+  required = false,
 }: {
   value: AddressValue;
   onChange: (value: AddressValue) => void;
   /** Smaller labels when nested inside an already-dense form. */
   compact?: boolean;
+  /** Mark line 1, city and pincode as required (checkout). */
+  required?: boolean;
 }) {
   const set =
     (key: keyof AddressValue) =>
     (event: React.ChangeEvent<HTMLInputElement>) =>
       onChange({ ...value, [key]: event.target.value });
+  const star = required ? " *" : "";
 
   return (
     <div className="space-y-2">
       <TextInput
-        label={compact ? "Address 1" : "Address line 1"}
+        label={`${compact ? "Address 1" : "Address line 1"}${star}`}
         placeholder="House / shop no., street"
         autoComplete="address-line1"
+        required={required}
         value={value.address_line1}
         onChange={set("address_line1")}
       />
@@ -41,8 +46,9 @@ export function AddressFields({
       />
       <div className="grid grid-cols-2 gap-2">
         <TextInput
-          label="City"
+          label={`City${star}`}
           autoComplete="address-level2"
+          required={required}
           value={value.city}
           onChange={set("city")}
         />
@@ -61,9 +67,10 @@ export function AddressFields({
           onChange={set("country")}
         />
         <TextInput
-          label="Pincode"
+          label={`Pincode${star}`}
           inputMode="numeric"
           autoComplete="postal-code"
+          required={required}
           maxLength={12}
           value={value.pincode}
           onChange={set("pincode")}

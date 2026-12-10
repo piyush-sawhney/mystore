@@ -13,6 +13,7 @@ diagrams where a picture is clearer than a paragraph.
 | [Login security](auth-security.md) | Is signup/login secure? What is still missing? |
 | [Design system](design-system.md) | What do the colours and type sizes mean? |
 | [PWA roadmap](pwa-roadmap.md) | Which native-feeling features exist, and what comes next? |
+| [Highlighted shares](highlighted-shares.md) | How do "Share picks" links and their WhatsApp previews work? |
 
 ## The one-paragraph version
 

@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   CalendarClock,
   CheckSquare,
+  ChevronRight,
   ListOrdered,
   Plus,
   ReceiptText,
@@ -20,9 +21,11 @@ import { PostActionNotifySheet, type NotifyMessage } from "../../components/Post
 import { Button } from "../../components/ui/Button";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { UndoToast } from "../../components/ui/UndoToast";
+import { OrderDetailSheet } from "./OrderDetailSheet";
 import { copy } from "../../lib/copy";
-import { formatDate, formatDateTime } from "../../lib/utils";
-import { useCashflow, useCustomers, useOrders, useToday, useWorkspace } from "./hooks";
+import { formatDate, timeAgo, titleCase } from "../../lib/utils";
+import { useCashflow, useCustomers, useOrders, useToday, useWorkspace, type OrderRow } from "./hooks";
 
 interface NotifyState {
   title: string;
@@ -40,12 +43,15 @@ export function HomePage() {
   const { data: orders } = useOrders(merchantId);
   const [notify, setNotify] = useState<NotifyState | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [claimBusy, setClaimBusy] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string } | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const refresh = () => queryClient.invalidateQueries();
 
   const act = async (orderId: string, action: "confirm" | "decline", reason?: string) => {
-    setBusy(action);
+    setBusy(`${action}:${orderId}`);
     setError("");
     try {
       const { error: apiError } = await api.POST(
@@ -77,12 +83,125 @@ export function HomePage() {
     }
   };
 
+  const progress = async (orderId: string, action: "start" | "complete") => {
+    setBusy(`${action}:${orderId}`);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/orders/{order_id}/actions/{action}",
+        {
+          params: { path: { merchant_id: merchantId, order_id: orderId, action } },
+          body: { reason: null },
+        },
+      );
+      if (apiError) throw apiError;
+      setToast({ message: action === "start" ? "Order started" : "Order marked done" });
+      await refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const decideClaim = async (
+    orderId: string,
+    paymentId: string,
+    action: "verify" | "reject",
+  ) => {
+    setClaimBusy(`${paymentId}:${action}`);
+    setError("");
+    try {
+      const path = { merchant_id: merchantId, order_id: orderId, payment_id: paymentId };
+      const { error: apiError } =
+        action === "verify"
+          ? await api.POST(
+              "/api/v1/m/{merchant_id}/orders/{order_id}/payments/{payment_id}/verify",
+              { params: { path }, body: {} },
+            )
+          : await api.POST(
+              "/api/v1/m/{merchant_id}/orders/{order_id}/payments/{payment_id}/reject",
+              { params: { path }, body: { reason: "Could not find this payment" } },
+            );
+      if (apiError) throw apiError;
+      setToast({ message: action === "verify" ? "Payment verified" : "Payment rejected" });
+      await refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setClaimBusy(null);
+    }
+  };
+
+  const billNow = async (planId: string) => {
+    setBusy(`bill:${planId}`);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/recurring-plans/{plan_id}/bill-now",
+        { params: { path: { merchant_id: merchantId, plan_id: planId } } },
+      );
+      if (apiError) throw apiError;
+      setToast({ message: "Bill created" });
+      await refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const firstName = user?.full_name.split(" ")[0] ?? "there";
   const counts = today?.counts;
-  const recentOrders = (orders?.items ?? []).slice(0, 5);
+  const isActiveOrder = (status: string) =>
+    ["requested", "confirmed", "in_progress"].includes(status);
+  const recentOrders = [...(orders?.items ?? [])]
+    .sort(
+      (a, b) =>
+        Number(isActiveOrder(b.order_status)) - Number(isActiveOrder(a.order_status)) ||
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    )
+    .slice(0, 5);
   const dueCustomers = (customers?.items ?? [])
     .filter((customer) => customer.balance_paise > 0)
     .slice(0, 4);
+
+  const orderQuickAction = (order: OrderRow) => {
+    if (order.order_status === "confirmed") {
+      return (
+        <Button
+          className="h-8 min-h-8 px-2.5 text-xs"
+          loading={busy === `start:${order.id}`}
+          onClick={() => void progress(order.id, "start")}
+        >
+          Start
+        </Button>
+      );
+    }
+    if (order.order_status === "in_progress") {
+      return (
+        <Button
+          className="h-8 min-h-8 px-2.5 text-xs"
+          loading={busy === `complete:${order.id}`}
+          onClick={() => void progress(order.id, "complete")}
+        >
+          Done
+        </Button>
+      );
+    }
+    if (order.order_status === "completed" && order.payment_status !== "paid") {
+      return (
+        <Button
+          variant="secondary"
+          className="h-8 min-h-8 px-2.5 text-xs"
+          onClick={() => setSelectedOrder(order.id)}
+        >
+          Collect
+        </Button>
+      );
+    }
+    return null;
+  };
 
   return (
     <div className="space-y-4">
@@ -98,7 +217,7 @@ export function HomePage() {
           to="/app/money"
           className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
         >
-          <p className="text-[13px] text-ink-secondary">{copy.cashIn} today</p>
+          <p className="text-[13px] text-ink-secondary">{copy.cashIn} · this month</p>
           <MoneyAmount paise={cashflow?.total_cash_in_paise} size="hero" className="mt-1 block" />
           <span className="mt-1 inline-flex items-center gap-1 text-xs text-brand-600">
             Money <ArrowRight className="h-3 w-3" />
@@ -166,24 +285,40 @@ export function HomePage() {
             {today?.pending_orders.map((order) => (
               <li key={String(order.id)} className="rounded-xl bg-surface p-3 shadow-card">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-[15px] font-medium">
-                      {String(order.order_number)} · {String(order.buyer_name ?? "Customer")}
-                    </p>
-                    <MoneyAmount paise={Number(order.grand_total_paise)} tone="muted" size="sm" />
-                  </div>
+                  <button
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    onClick={() => setSelectedOrder(String(order.id))}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-medium">
+                        {String(order.order_number)} · {String(order.buyer_name ?? "Customer")}
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <MoneyAmount paise={Number(order.grand_total_paise)} tone="muted" size="sm" />
+                        <span className="text-xs text-ink-muted">
+                          {timeAgo(String(order.created_at))}
+                        </span>
+                      </span>
+                      {order.customer_note ? (
+                        <span className="mt-1 line-clamp-2 block rounded-lg bg-attention-50 px-2 py-1 text-[13px] text-attention-700">
+                          {String(order.customer_note)}
+                        </span>
+                      ) : null}
+                    </span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" />
+                  </button>
                   <div className="flex shrink-0 gap-2">
                     <Button
                       variant="secondary"
                       className="h-9 min-h-9 px-3 text-[13px]"
-                      loading={busy === "decline"}
+                      loading={busy === `decline:${String(order.id)}`}
                       onClick={() => void act(String(order.id), "decline", "Declined by shop")}
                     >
                       Decline
                     </Button>
                     <Button
                       className="h-9 min-h-9 px-3 text-[13px]"
-                      loading={busy === "confirm"}
+                      loading={busy === `confirm:${String(order.id)}`}
                       onClick={() => void act(String(order.id), "confirm")}
                     >
                       Confirm
@@ -194,17 +329,109 @@ export function HomePage() {
             ))}
           </ul>
           {today?.unverified_claims.length ? (
-            <Link
-              to="/app/orders?filter=claims"
-              className="mt-2 flex items-center justify-between rounded-xl bg-surface px-3 py-2 text-[13px] text-attention-700"
-            >
-              <span className="flex items-center gap-1.5">
-                <BadgeCheck className="h-4 w-4" />
-                {counts.unverified_claims} {copy.customerMarkedPaid}
-              </span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            <div className="mt-2 space-y-2">
+              <p className="flex items-center gap-1.5 text-[13px] font-medium text-attention-700">
+                <BadgeCheck className="h-4 w-4" /> {copy.customerMarkedPaid}
+              </p>
+              {today.unverified_claims.map((claim) => (
+                <div key={String(claim.id)} className="rounded-xl bg-surface p-3 shadow-card">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      className="min-w-0 flex-1 text-left"
+                      onClick={() => setSelectedOrder(String(claim.order_id))}
+                    >
+                      <p className="truncate text-[15px] font-medium">
+                        {String(claim.order_number)}
+                      </p>
+                      <p className="text-[13px] text-ink-secondary">
+                        {titleCase(String(claim.payment_mode))}
+                        {claim.utr_reference ? ` · UTR ${String(claim.utr_reference)}` : ""}
+                      </p>
+                    </button>
+                    <MoneyAmount paise={Number(claim.amount_paise)} />
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <Button
+                      variant="secondary"
+                      className="h-9 min-h-9 flex-1 text-[13px]"
+                      loading={claimBusy === `${String(claim.id)}:reject`}
+                      onClick={() => void decideClaim(String(claim.order_id), String(claim.id), "reject")}
+                    >
+                      Not received
+                    </Button>
+                    <Button
+                      className="h-9 min-h-9 flex-1 text-[13px]"
+                      loading={claimBusy === `${String(claim.id)}:verify`}
+                      onClick={() => void decideClaim(String(claim.order_id), String(claim.id), "verify")}
+                    >
+                      Verify received
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : null}
+        </section>
+      ) : null}
+
+      {today?.today_bookings.length ? (
+        <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+          <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
+            <CalendarClock className="h-4 w-4 text-ink-secondary" /> Today's bookings
+          </h2>
+          <ul className="divide-y divide-border-subtle">
+            {today.today_bookings.map((booking) => (
+              <li key={String(booking.id)}>
+                <button
+                  onClick={() => setSelectedOrder(String(booking.order_id))}
+                  className="flex w-full items-center justify-between gap-2 py-2 text-left"
+                >
+                  <span className="min-w-0 truncate text-[15px]">
+                    {String(booking.order_number)} ·{" "}
+                    {String(booking.schedule_label ?? "Booking")}
+                  </span>
+                  <span className="shrink-0 text-xs text-ink-muted">
+                    {booking.starts_at
+                      ? new Date(String(booking.starts_at)).toLocaleTimeString("en-IN", {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })
+                      : ""}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {today?.due_recurring.length ? (
+        <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+          <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
+            <Repeat className="h-4 w-4 text-ink-secondary" /> Bills due
+          </h2>
+          <ul className="divide-y divide-border-subtle">
+            {today.due_recurring.map((plan) => (
+              <li key={String(plan.id)} className="flex items-center gap-2 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px]">
+                    {String(plan.customer_name)} · {String(plan.title)}
+                  </span>
+                  <span className="block text-xs text-ink-muted">
+                    {String(plan.billing_cycle)} · {formatDate(String(plan.next_due_date))}
+                  </span>
+                </span>
+                <MoneyAmount paise={Number(plan.unit_price_paise)} size="sm" />
+                <Button
+                  className="h-8 min-h-8 px-2.5 text-xs"
+                  loading={busy === `bill:${String(plan.id)}`}
+                  onClick={() => void billNow(String(plan.id))}
+                >
+                  Bill now
+                </Button>
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 
@@ -220,24 +447,18 @@ export function HomePage() {
         {recentOrders.length ? (
           <ul className="divide-y divide-border-subtle px-4 pb-1">
             {recentOrders.map((order) => (
-              <li key={order.id}>
-                <Link
-                  to={`/app/orders?order=${order.id}`}
-                  className="flex items-center justify-between gap-2 py-2"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-[15px]">
-                      {order.order_number} · {order.buyer_name || "Walk-in"}
-                    </span>
-                    <span className="block text-xs text-ink-muted">
-                      {formatDateTime(order.created_at)}
-                    </span>
+              <li key={order.id} className="flex items-center gap-2 py-2">
+                <button className="min-w-0 flex-1 text-left" onClick={() => setSelectedOrder(order.id)}>
+                  <span className="block truncate text-[15px]">
+                    {order.order_number} · {order.buyer_name || "Walk-in"}
                   </span>
-                  <span className="flex shrink-0 items-center gap-2">
-                    <MoneyAmount paise={order.grand_total_paise} size="sm" />
+                  <span className="flex items-center gap-1.5 text-xs text-ink-muted">
+                    {timeAgo(order.created_at)}
                     <StatusBadge status={order.order_status} />
                   </span>
-                </Link>
+                </button>
+                <MoneyAmount paise={order.grand_total_paise} size="sm" />
+                {orderQuickAction(order)}
               </li>
             ))}
           </ul>
@@ -260,40 +481,24 @@ export function HomePage() {
           </div>
           <ul className="divide-y divide-border-subtle px-4 pb-1">
             {dueCustomers.map((customer) => (
-              <li key={customer.id} className="flex items-center justify-between gap-2 py-2">
-                <span className="min-w-0">
-                  <span className="block truncate text-[15px]">{customer.name}</span>
-                  <span className="block text-xs text-ink-muted">
-                    {customer.phone || "No phone"}
+              <li key={customer.id}>
+                <Link
+                  to={`/app/customers?customer=${customer.id}`}
+                  className="flex items-center justify-between gap-2 py-2"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px]">{customer.name}</span>
+                    <span className="block text-xs text-ink-muted">
+                      {customer.phone || "No phone"}
+                    </span>
                   </span>
-                </span>
-                <MoneyAmount paise={customer.balance_paise} tone="due" size="sm" />
+                  <MoneyAmount paise={customer.balance_paise} tone="due" size="sm" />
+                </Link>
               </li>
             ))}
           </ul>
         </section>
       ) : null}
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <SummaryCard
-          icon={<CalendarClock className="h-4 w-4" />}
-          label="Bookings today"
-          value={String(counts?.today_bookings ?? 0)}
-          to="/app/orders"
-        />
-        <SummaryCard
-          icon={<Repeat className="h-4 w-4" />}
-          label={copy.regularBills}
-          value={String(counts?.due_recurring ?? 0)}
-          to="/app/orders"
-        />
-        <SummaryCard
-          icon={<CheckSquare className="h-4 w-4" />}
-          label="Tasks due"
-          value={String(counts?.open_tasks ?? 0)}
-          to="/app/tasks"
-        />
-      </div>
 
       <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
         <div className="mb-2 flex items-center justify-between">
@@ -347,33 +552,12 @@ export function HomePage() {
         message={notify?.message ?? null}
         phone={notify?.phone}
       />
+      <UndoToast state={toast} onDismiss={() => setToast(null)} duration={2600} />
+      <OrderDetailSheet
+        orderId={selectedOrder}
+        onOpenChange={() => setSelectedOrder(null)}
+      />
     </div>
   );
 }
 
-function SummaryCard({
-  icon,
-  label,
-  value,
-  to,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  to: string;
-}) {
-  return (
-    <Link
-      to={to}
-      className="flex items-center gap-3 rounded-2xl border border-border-subtle bg-surface p-3 shadow-card"
-    >
-      <span className="grid h-9 w-9 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block truncate text-[13px] text-ink-secondary">{label}</span>
-        <span className="block text-base font-semibold tabular-nums">{value}</span>
-      </span>
-    </Link>
-  );
-}

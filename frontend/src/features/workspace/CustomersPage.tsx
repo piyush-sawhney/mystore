@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, Plus, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { AddressFields } from "../../components/ui/AddressFields";
@@ -15,8 +15,15 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { emptyAddress, addressBody, type AddressValue } from "../../lib/address";
 import { copy } from "../../lib/copy";
 import { rupeesToPaise } from "../../lib/money";
-import { formatDateTime } from "../../lib/utils";
-import { useCustomers, useStoreCity, useWorkspace, type CustomerRow } from "./hooks";
+import { formatDate, formatDateTime } from "../../lib/utils";
+import {
+  useCustomerOrders,
+  useCustomerQuery,
+  useCustomers,
+  useStoreCity,
+  useWorkspace,
+  type CustomerRow,
+} from "./hooks";
 
 const tabs = [
   { key: "all", label: "All" },
@@ -39,6 +46,21 @@ export function CustomersPage() {
     setParams(next, { replace: true });
   };
   const { data, isLoading } = useCustomers(merchantId, search, tab, sort);
+  const customerParam = params.get("customer");
+  const { data: linkedCustomer } = useCustomerQuery(merchantId, customerParam);
+
+  useEffect(() => {
+    if (linkedCustomer) setSelected(linkedCustomer);
+  }, [linkedCustomer]);
+
+  const closeSelected = () => {
+    setSelected(null);
+    if (customerParam) {
+      const next = new URLSearchParams(params);
+      next.delete("customer");
+      setParams(next, { replace: true });
+    }
+  };
 
   const remind = async (customer: CustomerRow) => {
     const { data: reminder } = await api.GET(
@@ -174,6 +196,9 @@ export function CustomersPage() {
                   <span className="block truncate text-[15px] font-medium">{customer.name}</span>
                   <span className="block truncate text-[13px] text-ink-secondary">
                     {customer.phone || "No phone"}
+                    {customer.last_activity_at
+                      ? ` · ${formatDate(customer.last_activity_at)}`
+                      : ""}
                   </span>
                 </span>
                 <span className="shrink-0 text-right">
@@ -204,7 +229,7 @@ export function CustomersPage() {
         ))}
       </ul>
 
-      <CustomerSheet customer={selected} onClose={() => setSelected(null)} />
+      <CustomerSheet customer={selected} onClose={closeSelected} />
       <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} />
     </div>
   );
@@ -316,8 +341,7 @@ function CustomerSheet({
 
   const ledger = useQuery({
     queryKey: ["ledger", merchantId, customer?.id],
-    enabled: Boolean(customer),
-    queryFn: async () => {
+    enabled: Boolean(customer),    queryFn: async () => {
       const { data, error } = await api.GET(
         "/api/v1/m/{merchant_id}/customers/{customer_id}/ledger",
         {
@@ -334,6 +358,8 @@ function CustomerSheet({
       };
     },
   });
+
+  const customerOrders = useCustomerOrders(merchantId, customer?.id ?? null);
 
   const post = async () => {
     if (!customer) return;
@@ -597,6 +623,51 @@ function CustomerSheet({
               </li>
             ))}
           </ul>
+        </div>
+
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <p className="text-[13px] font-medium text-ink-secondary">Orders</p>
+            {customerOrders.data &&
+            customerOrders.data.total > customerOrders.data.items.length ? (
+              <Link
+                to={`/app/orders?customer=${customer?.id}`}
+                onClick={onClose}
+                className="text-xs text-brand-600 underline"
+              >
+                View all {customerOrders.data.total}
+              </Link>
+            ) : null}
+          </div>
+          {customerOrders.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
+          {(customerOrders.data?.items ?? []).length === 0 && !customerOrders.isLoading ? (
+            <p className="text-[13px] text-ink-muted">No orders yet.</p>
+          ) : (
+            <ul className="space-y-1">
+              {(customerOrders.data?.items ?? []).map((order) => (
+                <li key={order.id}>
+                  <Link
+                    to={`/app/orders?order=${order.id}`}
+                    onClick={onClose}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3 py-2 hover:bg-surface-subtle"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-medium">
+                        {order.order_number}
+                      </span>
+                      <span className="block text-xs text-ink-muted">
+                        {formatDateTime(order.created_at)}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <MoneyAmount paise={order.grand_total_paise} size="sm" />
+                      <StatusBadge status={order.order_status} />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </AdaptiveSheet>

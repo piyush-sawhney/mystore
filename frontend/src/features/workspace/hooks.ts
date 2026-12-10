@@ -61,6 +61,30 @@ export interface OrderRow {
   buyer_phone?: string | null;
   grand_total_paise: number;
   paid_paise: number;
+  balance_due_paise?: number;
+  source?: string;
+  customer_id?: string | null;
+  invoice_number?: string | null;
+  public_token?: string;
+  created_at: string;
+}
+
+export interface OrderCounts {
+  requested: number;
+  active: number;
+  completed: number;
+  closed: number;
+  unpaid: number;
+}
+
+export interface CustomerOrderRow {
+  id: string;
+  order_number: string;
+  order_status: string;
+  payment_status: string;
+  grand_total_paise: number;
+  paid_paise: number;
+  balance_due_paise: number;
   created_at: string;
 }
 
@@ -147,18 +171,61 @@ export function useCashflow(merchantId: string) {
   });
 }
 
-export function useOrders(merchantId: string, statusFilter = "all", search = "") {
+export function useOrders(
+  merchantId: string,
+  statusFilter = "all",
+  search = "",
+  customerId?: string,
+) {
   return useQuery({
-    queryKey: ["orders", merchantId, statusFilter, search],
+    queryKey: ["orders", merchantId, statusFilter, search, customerId ?? ""],
     queryFn: async () => {
       const query: Record<string, string | number> = { limit: 50 };
       if (statusFilter !== "all") query.order_status = statusFilter;
       if (search.trim()) query.q = search.trim();
+      if (customerId) query.customer_id = customerId;
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/orders", {
         params: { path: { merchant_id: merchantId }, query },
       });
       if (error) throw error;
-      return data as unknown as { items: OrderRow[]; total: number };
+      return data as unknown as {
+        items: OrderRow[];
+        total: number;
+        counts?: OrderCounts;
+      };
+    },
+  });
+}
+
+/** One customer's order history, shown inside the customer sheet. */
+export function useCustomerOrders(merchantId: string, customerId: string | null) {
+  return useQuery({
+    queryKey: ["customer-orders", merchantId, customerId],
+    enabled: Boolean(customerId),
+    queryFn: async () => {
+      const { data, error } = await api.GET(
+        "/api/v1/m/{merchant_id}/customers/{customer_id}/orders",
+        {
+          params: { path: { merchant_id: merchantId, customer_id: customerId! }, query: { limit: 20 } },
+        },
+      );
+      if (error) throw error;
+      return data as unknown as { items: CustomerOrderRow[]; total: number };
+    },
+  });
+}
+
+/** Fetch a single customer by id (used by the ?customer= deep link). */
+export function useCustomerQuery(merchantId: string, customerId: string | null) {
+  return useQuery({
+    queryKey: ["customer", merchantId, customerId],
+    enabled: Boolean(customerId),
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/m/{merchant_id}/customers/{customer_id}", {
+        params: { path: { merchant_id: merchantId, customer_id: customerId! } },
+      });
+      if (error) throw error;
+      return data as unknown as CustomerRow;
     },
   });
 }

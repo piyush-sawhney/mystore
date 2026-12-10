@@ -1038,7 +1038,8 @@ async def today_queue(
     order_items = await (
         await ctx.conn.execute(
             """
-            SELECT id, order_number, buyer_name, buyer_phone, grand_total_paise, created_at
+            SELECT id, order_number, buyer_name, buyer_phone, grand_total_paise,
+                   customer_note, created_at
             FROM orders WHERE merchant_id = %s AND order_status = 'requested'
             ORDER BY created_at ASC LIMIT 5
             """,
