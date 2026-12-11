@@ -21,6 +21,11 @@ from app.domains.billing.entitlements import (
     check_monthly_cap,
     require_feature,
 )
+from app.domains.bookings.service import (
+    blocked_span,
+    book_slot_atomic,
+    effective_duration_mins,
+)
 from app.domains.customers.service import post_ledger_entry_tx, revert_ledger_entry_tx
 from app.domains.orders.schemas import PublicOrderCreate
 from app.domains.orders.totals import (
@@ -98,18 +103,12 @@ async def _resolve_catalog_line(
         if variant is None or (public and not variant["is_active"]):
             raise AppError(404, "VARIANT_NOT_FOUND", "Variant unavailable", "Choose another option.")
 
+    pricing_mode = item["pricing_mode"]
     price = None
     if variant is not None and variant["price_paise"] is not None:
         price = int(variant["price_paise"])
     elif item["base_price_paise"] is not None:
         price = int(item["base_price_paise"])
-    if price is None:
-        raise AppError(
-            422,
-            "ITEM_PRICE_ON_REQUEST",
-            "Price on request",
-            "This item cannot be ordered online; please contact the shop.",
-        )
 
     explicit_price = line.get("unit_price_paise")
     if explicit_price is not None:
@@ -126,6 +125,17 @@ async def _resolve_catalog_line(
             )
         price = int(explicit_price)
 
+    # on_request is strictly unpriced unless the merchant sets a price now.
+    if pricing_mode == "on_request" and explicit_price is None:
+        price = None
+    if price is None and pricing_mode != "on_request":
+        raise AppError(
+            422,
+            "ITEM_PRICE_ON_REQUEST",
+            "Price on request",
+            "This item cannot be ordered online; please contact the shop.",
+        )
+
     selected = await _resolve_modifiers(
         conn,
         item["id"],
@@ -133,7 +143,14 @@ async def _resolve_catalog_line(
         public=public,
     )
     modifier_delta = sum(int(modifier["price_delta_paise"]) for modifier in selected)
-    unit_price = price + modifier_delta
+    if price is None:
+        unit_price = None
+        is_price_finalized = False
+    else:
+        unit_price = price + modifier_delta
+        # starting_from is only an estimate until the merchant confirms it;
+        # an explicit merchant price finalizes any mode immediately.
+        is_price_finalized = pricing_mode == "fixed" or explicit_price is not None
 
     qty = Decimal(str(line["qty"]))
     min_qty = Decimal(str(item["min_order_qty"] or 1))
@@ -178,9 +195,24 @@ async def _resolve_catalog_line(
         "name": item["name"],
         "variant_label": variant["label"] if variant is not None else None,
         "selected_modifiers": selected,
+        "duration_mins_snapshot": effective_duration_mins(
+            item["duration_mins"],
+            variant["duration_mins"] if variant is not None else None,
+            sum(int(modifier.get("extra_duration_mins") or 0) for modifier in selected),
+        ),
+        "buffer_mins": int(item["buffer_mins"] or 0),
+        "quantity_mode": item["quantity_mode"],
+        "max_qty_per_order": item["max_qty_per_order"],
+        "resource_id": item["resource_id"],
+        "daily_capacity_limit": item["daily_capacity_limit"],
+        "timing_mode_snapshot": item["scheduling_mode"],
+        "preferred_date": line.get("preferred_date"),
+        "preferred_window": line.get("preferred_window"),
         "unit_label": item["unit_label"],
         "qty": qty,
         "unit_price_paise": unit_price,
+        "pricing_mode_snapshot": pricing_mode,
+        "is_price_finalized": is_price_finalized,
         "cost_price_paise": cost,
         "line_discount_paise": int(line.get("line_discount_paise") or 0),
         "is_tax_inclusive": bool(item["is_tax_inclusive"]),
@@ -246,6 +278,9 @@ async def _resolve_modifiers(
                         "group_name": selection.get("group_name"),
                         "option_label": selection.get("option_label"),
                         "price_delta_paise": int(selection.get("price_delta_paise") or 0),
+                        "extra_duration_mins": int(
+                            selection.get("extra_duration_mins") or 0
+                        ),
                     }
                 )
             continue
@@ -267,6 +302,7 @@ async def _resolve_modifiers(
                 "group_name": owning_group["name"],
                 "option_label": option["label"],
                 "price_delta_paise": int(option["price_delta_paise"] or 0),
+                "extra_duration_mins": int(option.get("extra_duration_mins") or 0),
             }
         )
 
@@ -333,9 +369,20 @@ async def _resolve_lines(
                 "name": line["name"],
                 "variant_label": None,
                 "selected_modifiers": [],
+                "duration_mins_snapshot": None,
+                "buffer_mins": 0,
+                "quantity_mode": "seats",
+                "max_qty_per_order": None,
+                "resource_id": None,
+                "daily_capacity_limit": None,
+                "timing_mode_snapshot": line.get("scheduling_mode", "none"),
+                "preferred_date": line.get("preferred_date"),
+                "preferred_window": line.get("preferred_window"),
                 "unit_label": None,
                 "qty": Decimal(str(line["qty"])),
                 "unit_price_paise": int(line["unit_price_paise"]),
+                "pricing_mode_snapshot": "fixed",
+                "is_price_finalized": True,
                 "cost_price_paise": None,
                 "line_discount_paise": int(line.get("line_discount_paise") or 0),
                 "is_tax_inclusive": True,
@@ -357,6 +404,14 @@ async def _resolve_lines(
     return resolved
 
 
+def _has_unfinalized(resolved: list[dict[str, Any]]) -> bool:
+    """True when any line still lacks an exact, merchant-confirmed price."""
+    return any(
+        not line.get("is_price_finalized", True) or line.get("unit_price_paise") is None
+        for line in resolved
+    )
+
+
 def _compute_totals(
     resolved: list[dict[str, Any]],
     *,
@@ -368,7 +423,11 @@ def _compute_totals(
     totals_lines = [
         TotalsLine(
             qty=line["qty"],
-            unit_price_paise=line["unit_price_paise"],
+            unit_price_paise=(
+                int(line["unit_price_paise"])
+                if line.get("unit_price_paise") is not None
+                else 0
+            ),
             line_discount_paise=line["line_discount_paise"],
             tax_rate_bps=line["tax_rate_bps"],
             is_tax_inclusive=line["is_tax_inclusive"],
@@ -418,6 +477,7 @@ async def _insert_order(
     confirmed_at: datetime | None,
     recurring_plan_id: uuid.UUID | None = None,
     is_gst_invoice: bool = False,
+    has_unfinalized_pricing: bool = False,
 ) -> None:
     await conn.execute(
         """
@@ -430,10 +490,10 @@ async def _insert_order(
              extra_charges_paise, taxable_paise, cgst_paise, sgst_paise,
              igst_paise, total_tax_paise, round_off_paise, grand_total_paise,
              is_gst_invoice, recurring_plan_id, customer_note, internal_note,
-             created_by)
+             created_by, has_unfinalized_pricing)
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s)
+                %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             order_id,
@@ -471,6 +531,7 @@ async def _insert_order(
             header.get("customer_note"),
             header.get("internal_note"),
             created_by,
+            has_unfinalized_pricing,
         ),
     )
 
@@ -486,6 +547,11 @@ async def _insert_items(
     rows: list[dict[str, Any]] = []
     for index, line in enumerate(resolved):
         totals_line = totals.lines[index]
+        line_total = (
+            totals_line.line_total_paise
+            if line.get("unit_price_paise") is not None
+            else None
+        )
         row = await (
             await conn.execute(
                 """
@@ -496,9 +562,11 @@ async def _insert_items(
                      is_tax_inclusive, tax_rate_bps, hsn_sac_code,
                      taxable_value_paise, tax_amount_paise, line_total_paise,
                      billing_cycle, customer_note, digital_delivery_snapshot,
-                     sort_order)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     sort_order, pricing_mode_snapshot, is_price_finalized,
+                     timing_mode_snapshot, preferred_date, preferred_window,
+                     duration_mins_snapshot)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
@@ -520,13 +588,19 @@ async def _insert_items(
                     line["hsn_sac_code"],
                     totals_line.taxable_value_paise,
                     totals_line.tax_amount_paise,
-                    totals_line.line_total_paise,
+                    line_total,
                     line["billing_cycle"],
                     line["customer_note"],
                     Jsonb(line["digital_delivery_snapshot"])
                     if line["digital_delivery_snapshot"] is not None
                     else None,
                     index,
+                    line.get("pricing_mode_snapshot", "fixed"),
+                    bool(line.get("is_price_finalized", True)),
+                    line.get("timing_mode_snapshot", "none"),
+                    line.get("preferred_date"),
+                    line.get("preferred_window"),
+                    line.get("duration_mins_snapshot"),
                 ),
             )
         ).fetchone()
@@ -543,7 +617,7 @@ async def _insert_bookings(
     timezone: str,
     confirmed: bool,
 ) -> None:
-    tz = ZoneInfo(timezone)
+    exact_lines: list[tuple[dict[str, Any], datetime, datetime, int]] = []
     for item in items:
         mode = item.get("scheduling_mode") or "none"
         if mode == "none":
@@ -551,32 +625,39 @@ async def _insert_bookings(
         starts_at = item.get("starts_at")
         ends_at = item.get("ends_at")
         if mode == "exact_slot":
-            if starts_at is None or ends_at is None:
+            if starts_at is None:
                 raise AppError(
                     422, "SLOT_REQUIRED", "Choose a time slot", "This item needs a booking time."
                 )
-            local_day = starts_at.astimezone(tz).date().isoformat()
-            key = f"{merchant_id}:{item['catalog_item_id']}:{local_day}"
-            await conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (key,))
-            existing = await (
-                await conn.execute(
-                    """
-                    SELECT count(*) AS c FROM order_bookings
-                    WHERE merchant_id = %s AND catalog_item_id = %s
-                      AND scheduling_mode = 'exact_slot'
-                      AND booking_status IN ('soft_held', 'confirmed')
-                      AND slot_range && tstzrange(%s, %s, '[)')
-                    """,
-                    (merchant_id, item["catalog_item_id"], starts_at, ends_at),
-                )
-            ).fetchone()
-            if int(existing["c"] if existing else 0) >= int(item["max_bookings_per_slot"]):
+            span_mins, seats = blocked_span(
+                unit_duration_mins=int(
+                    item.get("duration_mins_snapshot")
+                    or item.get("duration_mins")
+                    or 0
+                ),
+                buffer_mins=int(item.get("buffer_mins") or 0),
+                quantity=item["qty"],
+                quantity_mode=item.get("quantity_mode") or "seats",
+            )
+            if span_mins <= 0:
                 raise AppError(
-                    409,
-                    "SLOT_TAKEN",
-                    "Slot just filled",
-                    "Someone else grabbed this slot. Pick another time.",
+                    422,
+                    "DURATION_REQUIRED",
+                    "Duration required",
+                    "Set how long this service takes before taking bookings.",
                 )
+            max_qty = item.get("max_qty_per_order")
+            if max_qty is not None and seats > int(max_qty):
+                raise AppError(
+                    422,
+                    "QTY_ABOVE_MAXIMUM",
+                    "Too many for one slot",
+                    f"At most {max_qty} can be booked at once.",
+                )
+            exact_lines.append(
+                (item, starts_at, starts_at + timedelta(minutes=span_mins), seats)
+            )
+            continue
         await conn.execute(
             """
             INSERT INTO order_bookings
@@ -598,6 +679,24 @@ async def _insert_bookings(
                 item.get("schedule_label"),
                 "confirmed" if confirmed else "soft_held",
             ),
+        )
+
+    # Deterministic resource order avoids two carts deadlocking on A->B/B->A.
+    for item, starts_at, ends_at, seats in sorted(
+        exact_lines, key=lambda entry: str(entry[0].get("resource_id") or "")
+    ):
+        await book_slot_atomic(
+            conn,
+            merchant_id=merchant_id,
+            order_id=order_id,
+            order_item_id=item["id"],
+            catalog_item_id=item["catalog_item_id"],
+            variant_id=item["variant_id"],
+            starts_at=starts_at,
+            ends_at=ends_at,
+            seats_needed=seats,
+            confirmed=confirmed,
+            resource_id=item.get("resource_id"),
         )
 
 
@@ -920,7 +1019,10 @@ async def _order_detail(
         **order,
         "items": item_payloads,
         "payments": [dict(row) for row in payments],
-        "bookings": [dict(row) for row in bookings],
+        "bookings": [
+            {key: value for key, value in dict(row).items() if key != "slot_range"}
+            for row in bookings
+        ],
         "customer": customer,
     }
 
@@ -1105,6 +1207,14 @@ async def create_order(
         allow_price_override=allow_price_override,
     )
     confirmed = bool(payload.get("confirmed", True))
+    has_unfinalized = _has_unfinalized(resolved)
+    if confirmed and has_unfinalized:
+        raise AppError(
+            422,
+            "ORDER_PRICE_FINALIZATION_REQUIRED",
+            "Set final prices first",
+            "Ask-for-price or starting-from items need a final price before confirming. Save it as a request instead.",
+        )
     totals = _compute_totals(
         resolved,
         header=header,
@@ -1133,6 +1243,7 @@ async def create_order(
         created_by=ctx.user.user_id,
         confirmed_at=datetime.now(UTC) if confirmed else None,
         is_gst_invoice=gst_enabled,
+        has_unfinalized_pricing=has_unfinalized,
     )
     items = await _insert_items(
         ctx.conn, merchant_id=ctx.merchant_id, order_id=order_id, resolved=resolved, totals=totals
@@ -1248,6 +1359,22 @@ async def update_order(
             public=False,
             allow_price_override=allow_price_override,
         )
+        has_unfinalized = _has_unfinalized(resolved)
+        if has_unfinalized and order["order_status"] in ("confirmed", "in_progress"):
+            raise AppError(
+                422,
+                "ORDER_PRICE_FINALIZATION_REQUIRED",
+                "Set final prices",
+                "A confirmed order cannot carry ask-for-price or starting-from lines.",
+                extra={
+                    "unfinalized_item_ids": [
+                        str(line.get("id"))
+                        for line in resolved
+                        if not line.get("is_price_finalized", True)
+                        or line.get("unit_price_paise") is None
+                    ]
+                },
+            )
         totals = _compute_totals(
             resolved,
             header=header,
@@ -1287,7 +1414,7 @@ async def update_order(
                 reason="order_confirmed",
                 actor_user_id=ctx.user.user_id,
             )
-        await _update_order_totals(ctx.conn, order_id, header, totals)
+        await _update_order_totals(ctx.conn, order_id, header, totals, has_unfinalized)
         if order["order_status"] in ("confirmed", "in_progress"):
             await _sync_khata_charge(
                 ctx.conn,
@@ -1348,7 +1475,13 @@ async def update_order(
                 order_id,
             ),
         )
-        await _update_order_totals(ctx.conn, order_id, header, totals)
+        existing_has_unfinalized = any(
+            not row["is_price_finalized"] or row["unit_price_paise"] is None
+            for row in existing_items
+        )
+        await _update_order_totals(
+            ctx.conn, order_id, header, totals, existing_has_unfinalized
+        )
         if order["order_status"] in ("confirmed", "in_progress"):
             await _sync_khata_charge(
                 ctx.conn,
@@ -1370,13 +1503,15 @@ async def _update_order_totals(
     order_id: uuid.UUID,
     header: dict[str, Any],
     totals: OrderTotals,
+    has_unfinalized_pricing: bool | None = None,
 ) -> None:
     await conn.execute(
         """
         UPDATE orders
            SET subtotal_paise = %s, discount_paise = %s, extra_charges_paise = %s,
                taxable_paise = %s, cgst_paise = %s, sgst_paise = %s, igst_paise = %s,
-               total_tax_paise = %s, round_off_paise = %s, grand_total_paise = %s
+               total_tax_paise = %s, round_off_paise = %s, grand_total_paise = %s,
+               has_unfinalized_pricing = COALESCE(%s, has_unfinalized_pricing)
          WHERE id = %s
         """,
         (
@@ -1390,6 +1525,7 @@ async def _update_order_totals(
             totals.total_tax_paise,
             totals.round_off_paise,
             totals.grand_total_paise,
+            has_unfinalized_pricing,
             order_id,
         ),
     )
@@ -1399,7 +1535,11 @@ async def _update_order_totals(
 # Transitions.
 # ---------------------------------------------------------------------------
 async def transition_order(
-    ctx: WorkspaceContext, order_id: uuid.UUID, action: str, reason: str | None
+    ctx: WorkspaceContext,
+    order_id: uuid.UUID,
+    action: str,
+    reason: str | None,
+    finalized_item_prices: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     order = await _order_row(ctx.conn, order_id, for_update=True)
     status = order["order_status"]
@@ -1413,15 +1553,75 @@ async def transition_order(
         ctx.require("orders.create_and_progress")
         if status != "requested":
             raise AppError(409, "ORDER_STATE_INVALID", "Cannot confirm", "Order is not requested.")
+
+        # Apply the merchant's final prices in memory first, so the whole
+        # finalize-and-confirm step is one atomic transaction: if any line is
+        # still unpriced we raise 422 before writing anything.
+        item_rows = [dict(row) for row in items]
+        by_id = {row["id"]: row for row in item_rows}
+        for entry in finalized_item_prices or []:
+            item_id = entry["order_item_id"]
+            if item_id not in by_id:
+                raise AppError(
+                    422,
+                    "ORDER_ITEM_NOT_FOUND",
+                    "Item not on this order",
+                    "Refresh the order and try again.",
+                )
+            by_id[item_id]["unit_price_paise"] = int(entry["unit_price_paise"])
+            by_id[item_id]["is_price_finalized"] = True
+
+        unfinalized_ids = [
+            row["id"]
+            for row in item_rows
+            if not row["is_price_finalized"] or row["unit_price_paise"] is None
+        ]
+        if unfinalized_ids:
+            raise AppError(
+                422,
+                "ORDER_PRICE_FINALIZATION_REQUIRED",
+                "Set final prices",
+                "Every ask-for-price or starting-from item needs a final price before confirming.",
+                extra={"unfinalized_item_ids": [str(value) for value in unfinalized_ids]},
+            )
+
+        finance = await _finance(ctx.conn, ctx.merchant_id)
+        totals = _compute_totals(
+            item_rows,
+            header={**order},
+            gst_enabled=bool(finance.get("gst_enabled")),
+            merchant_state_code=finance.get("state_code"),
+            buyer_state_code=order.get("buyer_state_code"),
+        )
+        for index, row in enumerate(item_rows):
+            line_totals = totals.lines[index]
+            await ctx.conn.execute(
+                """
+                UPDATE order_items
+                   SET unit_price_paise = %s, taxable_value_paise = %s,
+                       tax_amount_paise = %s, line_total_paise = %s,
+                       is_price_finalized = true
+                 WHERE id = %s
+                """,
+                (
+                    row["unit_price_paise"],
+                    line_totals.taxable_value_paise,
+                    line_totals.tax_amount_paise,
+                    line_totals.line_total_paise,
+                    row["id"],
+                ),
+            )
+        await _update_order_totals(ctx.conn, order_id, order, totals, False)
         await ctx.conn.execute(
-            "UPDATE orders SET order_status = 'confirmed', confirmed_at = now() WHERE id = %s",
+            "UPDATE orders SET order_status = 'confirmed', confirmed_at = now(), "
+            "has_unfinalized_pricing = false WHERE id = %s",
             (order_id,),
         )
         await _stock_move(
             ctx.conn,
             merchant_id=ctx.merchant_id,
             order_id=order_id,
-            items=[dict(row) for row in items],
+            items=item_rows,
             direction=-1,
             reason="order_confirmed",
             actor_user_id=ctx.user.user_id,
@@ -1444,7 +1644,7 @@ async def transition_order(
             merchant_id=ctx.merchant_id,
             order_id=order_id,
             customer_id=order["customer_id"],
-            target_paise=int(order["grand_total_paise"]),
+            target_paise=totals.grand_total_paise,
             billed_paise=int(order["billed_to_khata_paise"]),
             actor_user_id=ctx.user.user_id,
             note=f"Order {order['order_number']} confirmed",
@@ -1452,8 +1652,8 @@ async def transition_order(
         await _spawn_recurring_from_order(
             ctx.conn,
             merchant_id=ctx.merchant_id,
-            order=order,
-            items=[dict(row) for row in items],
+            order={**order, "grand_total_paise": totals.grand_total_paise},
+            items=item_rows,
             timezone=ctx.merchant["timezone"],
             actor_user_id=ctx.user.user_id,
         )
@@ -2330,6 +2530,7 @@ async def submit_public_order(
             created_by=None,
             confirmed_at=None,
             is_gst_invoice=bool(tax_profile.get("gst_enabled")),
+            has_unfinalized_pricing=_has_unfinalized(resolved),
         )
         items = await _insert_items(
             conn, merchant_id=merchant_id, order_id=order_id, resolved=resolved, totals=totals
@@ -2365,6 +2566,7 @@ async def submit_public_order(
         "public_token": token,
         "tracking_url": tracking_url,
         "order_status": "requested",
+        "has_unfinalized_pricing": _has_unfinalized(resolved),
         "grand_total_paise": totals.grand_total_paise,
         "whatsapp_share_url": build_whatsapp_url(
             storefront["whatsapp_number"],
@@ -2392,8 +2594,14 @@ def _public_order_payload(
     balance_due = max(
         int(order["grand_total_paise"]) - int(order["paid_paise"]), 0
     )
+    has_unfinalized = bool(order.get("has_unfinalized_pricing"))
     upi_link = None
-    if upi_payee and upi_payee.get("upi_id") and balance_due > 0:
+    if (
+        upi_payee
+        and upi_payee.get("upi_id")
+        and balance_due > 0
+        and not has_unfinalized
+    ):
         upi_link = build_upi_link(
             upi_payee["upi_id"],
             upi_payee.get("upi_payee_name") or merchant["display_name"],
@@ -2404,7 +2612,7 @@ def _public_order_payload(
     order_open = order["order_status"] not in ("declined", "canceled")
     for row in items:
         digital = row.get("digital_delivery_snapshot")
-        is_paid = order_open and (
+        is_paid = order_open and not has_unfinalized and (
             order["payment_status"] in ("paid", "overpaid")
             or int(order["grand_total_paise"]) == 0
         )
@@ -2416,6 +2624,8 @@ def _public_order_payload(
                 "qty": float(row["qty"]),
                 "unit_price_paise": row["unit_price_paise"],
                 "line_total_paise": row["line_total_paise"],
+                "pricing_mode_snapshot": row.get("pricing_mode_snapshot", "fixed"),
+                "is_price_finalized": row.get("is_price_finalized", True),
                 "tax_rate_bps": row["tax_rate_bps"],
                 "customer_note": row["customer_note"],
                 "digital_delivery": digital if is_paid else None,
@@ -2425,6 +2635,7 @@ def _public_order_payload(
         "order_number": order["order_number"],
         "public_token": order["public_token"],
         "order_status": order["order_status"],
+        "has_unfinalized_pricing": has_unfinalized,
         "payment_status": order["payment_status"],
         "status_reason": order["status_reason"],
         "buyer_name": order["buyer_name"],

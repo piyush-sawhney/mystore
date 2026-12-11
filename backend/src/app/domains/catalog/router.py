@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import RedirectResponse
 
 from app.deps import WorkspaceDep
+from app.domains.bookings import service as booking_service
 from app.domains.catalog import service
 from app.domains.catalog.schemas import (
     BlockedTimeCreate,
@@ -233,6 +234,20 @@ async def presign(
     )
 
 
+@workspace_router.put("/media/{key:path}")
+async def upload_local_media(
+    request: Request, ctx: WorkspaceDep, key: str
+) -> dict:
+    body = await request.body()
+    return await service.store_local_media(
+        ctx,
+        request.app.state.settings,
+        key=key,
+        body=body,
+        content_type=request.headers.get("content-type"),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Public storefront.
 # ---------------------------------------------------------------------------
@@ -276,20 +291,36 @@ async def public_item_slots(
     item_slug: str,
     start_date: date | None = None,
     days: Annotated[int, Query(ge=1, le=60)] = 7,
+    variant_id: uuid.UUID | None = None,
+    modifier_ids: str | None = None,
+    qty: Annotated[int, Query(ge=1, le=100)] = 1,
 ) -> dict:
     merchant_id = await _resolve(request, slug)
-    catalog = await service.public_catalog(
-        request.app.state.pools.runtime, merchant_id, request.app.state.settings
+    parsed_modifiers = (
+        [uuid.UUID(part) for part in modifier_ids.split(",") if part.strip()]
+        if modifier_ids
+        else []
     )
-    for item in catalog["items"]:
-        if item["slug"] == item_slug:
-            return await service.public_slots(
-                request.app.state.pools.runtime,
-                merchant_id,
-                item["id"],
-                start_date=start_date or date.today(),
-                days=days,
-            )
-    from app.errors import AppError
+    return await booking_service.public_slots_for_item(
+        request.app.state.pools.runtime,
+        merchant_id,
+        item_slug,
+        variant_id=variant_id,
+        modifier_ids=parsed_modifiers,
+        qty=qty,
+        start_date=start_date,
+        days=days,
+    )
 
-    raise AppError(404, "ITEM_NOT_FOUND", "Item not found", "This item is not public.")
+
+@public_router.get("/items/{item_slug}/window-availability")
+async def public_item_window_availability(
+    request: Request,
+    slug: str,
+    item_slug: str,
+    day: Annotated[date, Query(alias="date")],
+) -> dict:
+    merchant_id = await _resolve(request, slug)
+    return await booking_service.window_availability_for_item(
+        request.app.state.pools.runtime, merchant_id, item_slug, day
+    )

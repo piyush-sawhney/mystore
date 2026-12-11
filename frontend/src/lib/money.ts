@@ -50,3 +50,72 @@ export function paiseToRupees(paise: number | null | undefined): string {
   if (!Number.isFinite(safe)) return "";
   return safe % 100 === 0 ? String(safe / 100) : (safe / 100).toFixed(2);
 }
+
+export type PricingMode = "fixed" | "starting_from" | "on_request";
+
+/**
+ * Customer-facing label for one item. An unpriced item is never rendered as
+ * ₹0: on_request always reads "Ask for Price", and a fixed item at 0 is
+ * genuinely "Free".
+ */
+export function formatItemPriceLabel(
+  pricingMode: string | null | undefined,
+  paise: number | null | undefined,
+): string {
+  if (pricingMode === "on_request" || paise === null || paise === undefined) {
+    return "Ask for Price";
+  }
+  if (pricingMode === "starting_from") {
+    return `Starts from ${formatPaise(paise)}`;
+  }
+  if (paise === 0) return "Free";
+  return formatPaise(paise);
+}
+
+export interface CartSummaryLine {
+  pricingMode?: string | null;
+  lineTotalPaise?: number | null;
+}
+
+export interface CartSummary {
+  primary: string;
+  secondary: string | null;
+  needsConfirmation: boolean;
+}
+
+/**
+ * One formatter shared by the storefront sticky pill, the checkout request
+ * sheet and the Digital Parchi while an order is still `requested`.
+ */
+export function formatCartSummary(lines: CartSummaryLine[]): CartSummary {
+  if (lines.length === 0) {
+    return { primary: formatPaise(0), secondary: null, needsConfirmation: false };
+  }
+  const hasAsk = lines.some((line) => line.pricingMode === "on_request");
+  const hasStarting = lines.some((line) => line.pricingMode === "starting_from");
+  const knownTotal = lines.reduce((sum, line) => sum + (line.lineTotalPaise ?? 0), 0);
+
+  if (hasAsk && !hasStarting && knownTotal === 0) {
+    return {
+      primary: "Price on confirmation",
+      secondary: "Shop will share final price shortly",
+      needsConfirmation: true,
+    };
+  }
+  if (hasAsk) {
+    const base = hasStarting ? `Est. ${formatPaise(knownTotal)}+` : formatPaise(knownTotal);
+    return {
+      primary: hasStarting ? `${base} & custom items` : `${base} + custom items`,
+      secondary: "Shop will confirm final total",
+      needsConfirmation: true,
+    };
+  }
+  if (hasStarting) {
+    return {
+      primary: `Est. ${formatPaise(knownTotal)}+`,
+      secondary: "Final total confirmed by shop",
+      needsConfirmation: true,
+    };
+  }
+  return { primary: formatPaise(knownTotal), secondary: null, needsConfirmation: false };
+}

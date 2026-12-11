@@ -6,15 +6,17 @@ import {
   Loader2,
   MessageCircle,
   Package,
+  Palette,
   Plus,
   Search,
   Share2,
+  Star,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { api, errorMessage } from "../../api/client";
+import { api, errorMessage, uploadHeaders } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { AccordionSection } from "../../components/ui/AccordionSection";
@@ -34,8 +36,8 @@ import {
 import { copy } from "../../lib/copy";
 import { waShareLink } from "../../lib/customerLinks";
 import { buildCustomerMessage } from "../../lib/templates";
-import { compressImage } from "../../lib/imageCompress";
-import { rupeesToPaise, paiseToRupees } from "../../lib/money";
+import { compressImage, compressOgThumb } from "../../lib/imageCompress";
+import { rupeesToPaise, paiseToRupees, formatItemPriceLabel } from "../../lib/money";
 import { cn } from "../../lib/utils";
 import { useItems, useGstEnabled, useWorkspace, type ItemRow } from "./hooks";
 
@@ -56,6 +58,8 @@ export function ItemsPage() {
   const [lowOnly, setLowOnly] = useState(false);
   const [editItem, setEditItem] = useState<ItemRow | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
+  const look = useWorkspaceSettings(merchantId);
   const [picked, setPicked] = useState<string[]>([]);
   const [pickTag, setPickTag] = useState("");
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
@@ -109,13 +113,25 @@ export function ItemsPage() {
   });
 
   return (
-    <div className="space-y-3">
+    <div
+      data-accent={look.data?.storefront?.storefront_accent ?? "teal"}
+      className="space-y-3"
+    >
       <PageHeader
         title="Items"
         actions={
-          <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
-            Add Item
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              leading={<Palette className="h-4 w-4" />}
+              onClick={() => setStyleOpen(true)}
+            >
+              Look
+            </Button>
+            <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+              Add Item
+            </Button>
+          </div>
         }
       />
 
@@ -351,16 +367,45 @@ export function ItemsPage() {
           ) : null}
         </div>
       </AdaptiveSheet>
+
+      <PageStyleSheet
+        open={styleOpen}
+        onOpenChange={setStyleOpen}
+        slug={membership?.slug ?? ""}
+      />
     </div>
   );
 }
 
 function ItemCard({ item, onOpen }: { item: ItemRow; onOpen: (item: ItemRow) => void }) {
+  const { merchantId } = useWorkspace();
+  const queryClient = useQueryClient();
+  const [pinning, setPinning] = useState(false);
+
+  const toggleFeatured = async () => {
+    setPinning(true);
+    try {
+      const { error } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
+        {
+          params: { path: { merchant_id: merchantId, item_id: item.id } },
+          body: { is_featured: !item.is_featured },
+        },
+      );
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["items", merchantId] });
+    } catch {
+      /* the star simply stays where it was */
+    } finally {
+      setPinning(false);
+    }
+  };
+
   return (
-    <li>
+    <li className="flex items-center gap-1 rounded-2xl border border-border-subtle bg-surface p-3 shadow-card transition-colors hover:border-border-strong">
       <button
         onClick={() => onOpen(item)}
-        className="flex w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface p-3 text-left shadow-card transition-colors hover:border-border-strong"
+        className="flex min-w-0 flex-1 items-center gap-3 text-left"
       >
         {item.primary_media_url ? (
           <img
@@ -376,11 +421,9 @@ function ItemCard({ item, onOpen }: { item: ItemRow; onOpen: (item: ItemRow) => 
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-medium">{item.name}</span>
           <span className="mt-0.5 flex items-center gap-1.5">
-            {item.base_price_paise != null ? (
-              <MoneyAmount paise={item.base_price_paise} size="sm" tone="muted" />
-            ) : (
-              <span className="text-[13px] text-ink-secondary">On request</span>
-            )}
+            <span className="text-[13px] text-ink-secondary">
+              {formatItemPriceLabel(item.pricing_mode, item.base_price_paise)}
+            </span>
             {item.visibility !== "public" ? (
               <StatusBadge status={item.visibility} tone="neutral" />
             ) : null}
@@ -394,6 +437,21 @@ function ItemCard({ item, onOpen }: { item: ItemRow; onOpen: (item: ItemRow) => 
           />
         ) : null}
       </button>
+      <button
+        type="button"
+        aria-label={item.is_featured ? "Remove from Today's Special" : "Pin to Today's Special"}
+        aria-pressed={item.is_featured}
+        disabled={pinning}
+        onClick={() => void toggleFeatured()}
+        className="grid h-11 w-11 shrink-0 place-items-center rounded-full disabled:opacity-40"
+      >
+        <Star
+          className={cn(
+            "h-5 w-5",
+            item.is_featured ? "fill-attention-200 text-attention-700" : "text-ink-muted",
+          )}
+        />
+      </button>
     </li>
   );
 }
@@ -405,6 +463,8 @@ interface ItemDetail {
   category_id?: string | null;
   visibility: string;
   base_price_paise?: number | null;
+  pricing_mode?: string;
+  is_featured?: boolean;
   compare_at_price_paise?: number | null;
   cost_price_paise?: number | null;
   track_stock?: boolean;
@@ -416,7 +476,13 @@ interface ItemDetail {
   is_tax_inclusive?: boolean;
   duration_mins?: number | null;
   variant_options?: Array<{ name: string; values: string[] }>;
-  media?: Array<{ id: string; media_key: string; url: string; sort_order?: number }>;
+  media?: Array<{
+    id: string;
+    media_key: string;
+    og_thumb_key?: string | null;
+    url: string;
+    sort_order?: number;
+  }>;
   variants?: Array<{
     option1: string;
     option2?: string | null;
@@ -429,6 +495,8 @@ interface ItemDetail {
 const emptyItemForm = {
   name: "",
   price: "",
+  pricing_mode: "fixed",
+  is_featured: false,
   compare: "",
   category_id: "",
   visibility: "public",
@@ -481,7 +549,7 @@ function ItemSheet({
   const detail = detailQuery.data;
 
   const [form, setForm] = useState(emptyItemForm);
-  const [media, setMedia] = useState<Array<{ key: string; url: string }>>([]);
+  const [media, setMedia] = useState<Array<{ key: string; thumbKey?: string; url: string }>>([]);
   const [mediaDirty, setMediaDirty] = useState(false);
   const [variants, setVariants] = useState<VariantDraft>(emptyVariantDraft);
   const [variantsDirty, setVariantsDirty] = useState(false);
@@ -509,6 +577,8 @@ function ItemSheet({
     setForm({
       name: detail.name,
       price: detail.base_price_paise != null ? paiseToRupees(detail.base_price_paise) : "",
+      pricing_mode: detail.pricing_mode ?? "fixed",
+      is_featured: Boolean(detail.is_featured),
       compare:
         detail.compare_at_price_paise != null
           ? paiseToRupees(detail.compare_at_price_paise)
@@ -528,7 +598,13 @@ function ItemSheet({
       tax_inclusive: detail.is_tax_inclusive !== false,
       duration_mins: detail.duration_mins != null ? String(detail.duration_mins) : "",
     });
-    setMedia((detail.media ?? []).map((photo) => ({ key: photo.media_key, url: photo.url })));
+    setMedia(
+      (detail.media ?? []).map((photo) => ({
+        key: photo.media_key,
+        thumbKey: photo.og_thumb_key ?? undefined,
+        url: photo.url,
+      })),
+    );
     setMediaDirty(false);
     const rows: Record<string, { price: string; stock: string }> = {};
     for (const variant of detail.variants ?? []) {
@@ -561,13 +637,18 @@ function ItemSheet({
     try {
       for (const file of files.slice(0, MAX_PHOTOS - media.length)) {
         const { blob } = await compressImage(file);
-        const { data: presign, error: presignError } = await api.POST(
-          "/api/v1/m/{merchant_id}/catalog/presign",
-          {
-            params: { path: { merchant_id: merchantId } },
-            body: { content_type: "image/webp", content_length: blob.size },
-          },
-        );
+        const ogThumb = await compressOgThumb(file);
+        const [{ data: presign, error: presignError }, { data: thumbPresign }] =
+          await Promise.all([
+            api.POST("/api/v1/m/{merchant_id}/catalog/presign", {
+              params: { path: { merchant_id: merchantId } },
+              body: { content_type: "image/webp", content_length: blob.size },
+            }),
+            api.POST("/api/v1/m/{merchant_id}/catalog/presign", {
+              params: { path: { merchant_id: merchantId } },
+              body: { content_type: "image/jpeg", content_length: ogThumb.size },
+            }),
+          ]);
         if (presignError || !presign) throw presignError ?? new Error("Upload unavailable");
         const target = presign as unknown as {
           upload_url: string;
@@ -577,12 +658,32 @@ function ItemSheet({
         };
         const put = await fetch(target.upload_url, {
           method: "PUT",
-          headers: target.headers,
+          headers: uploadHeaders(target.upload_url, target.headers),
           body: blob,
         });
         if (!put.ok) throw new Error("Photo upload failed. Try again.");
+
+        // The 600x600 JPEG is best-effort: a failed thumb never blocks the photo.
+        let thumbKey: string | undefined;
+        if (thumbPresign) {
+          const thumbTarget = thumbPresign as unknown as {
+            upload_url: string;
+            media_key: string;
+            headers: Record<string, string>;
+          };
+          const thumbPut = await fetch(thumbTarget.upload_url, {
+            method: "PUT",
+            headers: uploadHeaders(thumbTarget.upload_url, thumbTarget.headers),
+            body: ogThumb,
+          });
+          if (thumbPut.ok) thumbKey = thumbTarget.media_key;
+        }
+
         setMedia((current) =>
-          [...current, { key: target.media_key, url: target.public_url }].slice(0, MAX_PHOTOS),
+          [...current, { key: target.media_key, thumbKey, url: target.public_url }].slice(
+            0,
+            MAX_PHOTOS,
+          ),
         );
         setMediaDirty(true);
       }
@@ -623,10 +724,17 @@ function ItemSheet({
       const combinations = variantCombinations(axes);
       const payload: Record<string, unknown> = {
         name: form.name.trim(),
-        base_price_paise: form.price ? rupeesToPaise(form.price) : null,
+        pricing_mode: form.pricing_mode,
+        base_price_paise:
+          form.pricing_mode === "on_request"
+            ? null
+            : form.price
+              ? rupeesToPaise(form.price)
+              : null,
         compare_at_price_paise: form.compare ? rupeesToPaise(form.compare) : null,
         category_id: form.category_id || null,
         visibility: form.visibility,
+        is_featured: form.is_featured,
         description: form.description.trim() || null,
         track_stock: form.track_stock,
         stock_qty:
@@ -648,10 +756,8 @@ function ItemSheet({
       }
       if (!editing) {
         Object.assign(payload, {
-          is_featured: false,
           sort_order: 0,
           item_type: "physical",
-          pricing_mode: "fixed",
           billing_cycle: "one_time",
           min_order_qty: 1,
           qty_step: 1,
@@ -663,6 +769,7 @@ function ItemSheet({
       if (!editing || mediaDirty) {
         payload.media = media.map((photo, index) => ({
           media_key: photo.key,
+          og_thumb_key: photo.thumbKey ?? null,
           sort_order: index,
         }));
       }
@@ -814,18 +921,46 @@ function ItemSheet({
             onChange={(event) => update("description", event.target.value)}
           />
           <div className="grid grid-cols-2 gap-2">
-            <MoneyInput
-              label="Price"
-              hint="blank = ask"
-              value={form.price}
-              onChange={(event) => update("price", event.target.value)}
-            />
+            {form.pricing_mode !== "on_request" ? (
+              <MoneyInput
+                label={form.pricing_mode === "starting_from" ? "Starting price" : "Price"}
+                hint={form.pricing_mode === "starting_from" ? "estimate" : undefined}
+                value={form.price}
+                onChange={(event) => update("price", event.target.value)}
+              />
+            ) : null}
             <MoneyInput
               label="Compare at"
               hint="optional"
               value={form.compare}
               onChange={(event) => update("compare", event.target.value)}
             />
+          </div>
+          <div
+            role="group"
+            aria-label="Pricing mode"
+            className="flex gap-1 rounded-xl bg-surface-subtle p-1"
+          >
+            {[
+              { value: "fixed", label: "Fixed" },
+              { value: "starting_from", label: "Starts from" },
+              { value: "on_request", label: "Ask for price" },
+            ].map((entry) => (
+              <button
+                key={entry.value}
+                type="button"
+                aria-pressed={form.pricing_mode === entry.value}
+                onClick={() => update("pricing_mode", entry.value)}
+                className={cn(
+                  "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
+                  form.pricing_mode === entry.value
+                    ? "bg-surface text-brand-700 shadow-card ring-1 ring-border-subtle"
+                    : "text-ink-secondary",
+                )}
+              >
+                {entry.label}
+              </button>
+            ))}
           </div>
           <Select
             label="Category"
@@ -877,6 +1012,21 @@ function ItemSheet({
             <option value="internal">Internal - only in your workspace</option>
           </Select>
 
+          <label className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border-subtle px-3 text-[15px]">
+            <span>
+              Today's Special
+              <span className="block text-[13px] text-ink-secondary">
+                Pin to the top strip (max 3 items).
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              className="h-5 w-5 accent-[var(--color-brand-600)]"
+              checked={form.is_featured}
+              onChange={(event) => update("is_featured", event.target.checked)}
+            />
+          </label>
+
           <AccordionSection
             title="Options & variants"
             hint={variantCount ? `${variantCount} prices` : undefined}
@@ -890,6 +1040,27 @@ function ItemSheet({
               trackStock={form.track_stock}
             />
           </AccordionSection>
+
+          <AccordionSection
+            title="Bookings"
+            hint={form.duration_mins ? `${form.duration_mins} min` : undefined}
+          >
+            <TextInput
+              label="Duration (minutes)"
+              hint="customers pick a time slot"
+              inputMode="numeric"
+              value={form.duration_mins}
+              onChange={(event) => update("duration_mins", event.target.value)}
+            />
+          </AccordionSection>
+
+          <div className="rounded-2xl border border-border-strong bg-surface-subtle p-3">
+            <p className="text-[13px] font-semibold text-ink-primary">
+              🔒 Private - Only You See This
+            </p>
+            <p className="mb-2 text-xs text-ink-secondary">
+              Customers never see these details on your page or bills.
+            </p>
 
           <AccordionSection title="Stock" hint={form.track_stock ? "Tracked" : undefined}>
             <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
@@ -931,19 +1102,6 @@ function ItemSheet({
                 Turn on to get an out-of-stock badge on your shop page.
               </p>
             )}
-          </AccordionSection>
-
-          <AccordionSection
-            title="Bookings"
-            hint={form.duration_mins ? `${form.duration_mins} min` : undefined}
-          >
-            <TextInput
-              label="Duration (minutes)"
-              hint="customers pick a time slot"
-              inputMode="numeric"
-              value={form.duration_mins}
-              onChange={(event) => update("duration_mins", event.target.value)}
-            />
           </AccordionSection>
 
           <AccordionSection
@@ -995,6 +1153,7 @@ function ItemSheet({
               </p>
             </AccordionSection>
           ) : null}
+          </div>
 
           {error ? (
             <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
@@ -1011,6 +1170,261 @@ function ItemSheet({
           ) : null}
         </div>
       )}
+    </AdaptiveSheet>
+  );
+}
+
+const ACCENT_PRESETS = [
+  { value: "teal", label: "Teal", color: "#0F5C5C" },
+  { value: "terracotta", label: "Terracotta", color: "#9A3412" },
+  { value: "forest", label: "Forest", color: "#166534" },
+  { value: "indigo", label: "Indigo", color: "#3730A3" },
+  { value: "maroon", label: "Maroon", color: "#881337" },
+] as const;
+
+type AccentPreset = (typeof ACCENT_PRESETS)[number]["value"];
+
+interface WorkspaceSettings {
+  storefront?: {
+    storefront_layout?: string | null;
+    storefront_accent?: string | null;
+    shop_notice?: string | null;
+    banner_key?: string | null;
+  } | null;
+}
+
+function useWorkspaceSettings(merchantId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["settings", merchantId],
+    enabled: Boolean(merchantId) && enabled,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error: apiError } = await api.GET("/api/v1/m/{merchant_id}/settings", {
+        params: { path: { merchant_id: merchantId } },
+      });
+      if (apiError) throw apiError;
+      return data as unknown as WorkspaceSettings;
+    },
+  });
+}
+
+/**
+ * Curated storefront knobs only: list/grid, one of five accents, a one-line
+ * notice and the cover banner. No page builder, no font picker, no hex wheel.
+ */
+function PageStyleSheet({
+  open,
+  onOpenChange,
+  slug,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  slug: string;
+}) {
+  const { merchantId } = useWorkspace();
+  const queryClient = useQueryClient();
+  const bannerRef = useRef<HTMLInputElement>(null);
+  const [layout, setLayout] = useState<"list" | "grid">("list");
+  const [accent, setAccent] = useState<AccentPreset>("teal");
+  const [notice, setNotice] = useState("");
+  const [bannerKey, setBannerKey] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const settingsQuery = useWorkspaceSettings(merchantId, open);
+
+  useEffect(() => {
+    if (!open || !settingsQuery.data) return;
+    const storefront = settingsQuery.data.storefront ?? {};
+    setLayout(storefront.storefront_layout === "grid" ? "grid" : "list");
+    setAccent((storefront.storefront_accent as AccentPreset | null) ?? "teal");
+    setNotice(storefront.shop_notice ?? "");
+    setBannerKey(storefront.banner_key ?? null);
+    setError("");
+  }, [open, settingsQuery.data]);
+
+  const uploadBanner = async (file: File) => {
+    setUploading(true);
+    setError("");
+    try {
+      const { blob } = await compressImage(file);
+      const { data: presign, error: presignError } = await api.POST(
+        "/api/v1/m/{merchant_id}/catalog/presign",
+        {
+          params: { path: { merchant_id: merchantId } },
+          body: { content_type: "image/webp", content_length: blob.size },
+        },
+      );
+      if (presignError || !presign) throw presignError ?? new Error("Upload unavailable");
+      const target = presign as unknown as {
+        upload_url: string;
+        media_key: string;
+        headers: Record<string, string>;
+      };
+      const put = await fetch(target.upload_url, {
+        method: "PUT",
+        headers: target.headers,
+        body: blob,
+      });
+      if (!put.ok) throw new Error("Banner upload failed. Try again.");
+      setBannerKey(target.media_key);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/storefront-appearance",
+        {
+          params: { path: { merchant_id: merchantId } },
+          body: {
+            storefront_layout: layout,
+            storefront_accent: accent,
+            shop_notice: notice.trim(),
+            banner_key: bannerKey ?? "",
+          },
+        },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries({ queryKey: ["settings", merchantId] });
+      onOpenChange(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AdaptiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Look & feel"
+      description="Three safe knobs. Your page stays fast and familiar."
+      footer={
+        <Button className="w-full" size="lg" loading={busy} onClick={() => void save()}>
+          Save look
+        </Button>
+      }
+    >
+      <div className="space-y-4 pb-2">
+        {slug ? (
+          <a
+            href={`/${slug}`}
+            target="_blank"
+            rel="noreferrer"
+            className="flex h-11 items-center justify-center gap-2 rounded-xl border border-border-strong text-[15px] font-medium text-ink-secondary"
+          >
+            <ExternalLink className="h-4 w-4" /> Preview as customer
+          </a>
+        ) : null}
+
+        <div>
+          <p className="mb-1.5 text-[13px] font-medium text-ink-secondary">Layout</p>
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { value: "list" as const, label: "List" },
+              { value: "grid" as const, label: "2-Col Grid" },
+            ].map((entry) => (
+              <button
+                key={entry.value}
+                type="button"
+                aria-pressed={layout === entry.value}
+                onClick={() => setLayout(entry.value)}
+                className={cn(
+                  "min-h-11 rounded-xl border text-[15px] font-medium",
+                  layout === entry.value
+                    ? "border-brand-600 bg-brand-50 text-brand-700"
+                    : "border-border-subtle bg-surface text-ink-secondary",
+                )}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <p className="mb-1.5 text-[13px] font-medium text-ink-secondary">Accent</p>
+          <div className="flex flex-wrap gap-2">
+            {ACCENT_PRESETS.map((entry) => (
+              <button
+                key={entry.value}
+                type="button"
+                aria-label={entry.label}
+                aria-pressed={accent === entry.value}
+                onClick={() => setAccent(entry.value)}
+                className={cn(
+                  "grid h-11 w-11 place-items-center rounded-full ring-offset-2",
+                  accent === entry.value ? "ring-2 ring-ink-primary" : "ring-1 ring-border-subtle",
+                )}
+                style={{ backgroundColor: entry.color }}
+              >
+                {accent === entry.value ? <Check className="h-5 w-5 text-white" /> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <TextInput
+          label="Shop notice"
+          hint="one line, optional"
+          maxLength={140}
+          placeholder="Order cakes 24 hrs in advance"
+          value={notice}
+          onChange={(event) => setNotice(event.target.value)}
+        />
+
+        <div>
+          <p className="mb-1.5 text-[13px] font-medium text-ink-secondary">Cover banner</p>
+          {bannerKey ? (
+            <div className="flex items-center gap-2">
+              <span className="flex-1 truncate rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+                {bannerKey}
+              </span>
+              <Button variant="secondary" onClick={() => setBannerKey(null)}>
+                Remove
+              </Button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => bannerRef.current?.click()}
+              className="flex h-16 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-[13px] text-ink-secondary"
+            >
+              {uploading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <>
+                  <ImagePlus className="h-5 w-5" /> Upload a wide banner
+                </>
+              )}
+            </button>
+          )}
+          <input
+            ref={bannerRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void uploadBanner(file);
+              event.target.value = "";
+            }}
+          />
+        </div>
+
+        {error ? (
+          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        ) : null}
+      </div>
     </AdaptiveSheet>
   );
 }

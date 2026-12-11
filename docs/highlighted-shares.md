@@ -34,10 +34,17 @@ Query-string text is **never** echoed into meta tags or the page. `hi` is only
 used as a lookup key, `tag` must match the fixed enum, and every rendered value
 comes from the database (item name, price, image) after HTML escaping.
 
-## Not built yet
+## Built since
 
-- A 600×600 JPEG `og_thumb_key` generated on upload (WhatsApp drops WebP
-  thumbnails on some clients and fails above ~300 KB).
-- Persistent *Today's Special* pin: `catalog_items.is_featured` already exists
-  and powers the storefront "Popular right now" rail; a dedicated "pinned"
-  flag with a 3-item cap is a small follow-up.
+- The 600×600 JPEG `og_thumb_key` is generated in the browser on upload
+  (`compressOgThumb` in `frontend/src/lib/imageCompress.ts`) and used as the
+  WhatsApp `og:image` for the first photo.
+- `catalog_items.is_featured` is the *Today's Special* pin with a hard cap of
+  3 active items per merchant (`MAX_FEATURED_ITEMS`, `422
+  MAX_FEATURED_ITEMS_REACHED`), editable with the star on each Items card.
+
+## Individual item links
+
+`/{slug}/i/{item_slug}` has its own Open Graph preview and now opens the
+storefront with that item selected, so the item page keeps the same cart and
+checkout as the shop page.

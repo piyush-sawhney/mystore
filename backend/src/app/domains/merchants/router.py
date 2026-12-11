@@ -19,6 +19,7 @@ from app.domains.merchants.schemas import (
     SettingsResponse,
     SettingsUpdate,
     SlugUpdateRequest,
+    StorefrontAppearanceUpdate,
     TeamResponse,
 )
 from app.middleware.auth import AuthUser, require_user
@@ -58,6 +59,15 @@ async def write_settings(
     data = await service.update_settings(ctx, payload.model_dump(exclude_none=True))
     data["push_public_key"] = request.app.state.settings.vapid_public_key
     return data
+
+
+@workspace_router.patch("/storefront-appearance")
+async def write_storefront_appearance(
+    ctx: WorkspaceDep, payload: StorefrontAppearanceUpdate
+) -> dict:
+    return await service.update_storefront_appearance(
+        ctx, payload.model_dump(exclude_none=True)
+    )
 
 
 @workspace_router.patch("/slug")

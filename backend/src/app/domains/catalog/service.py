@@ -13,6 +13,7 @@ from app.config import Settings
 from app.db.context import public_storefront_transaction
 from app.deps import WorkspaceContext
 from app.domains.billing.entitlements import check_item_cap, require_feature
+from app.domains.bookings.service import ensure_default_resource
 from app.domains.catalog.slots import generate_available_slots
 from app.errors import AppError
 from app.middleware.rbac import (
@@ -36,6 +37,7 @@ _ITEM_COLUMNS = frozenset(
         "digital_delivery_type", "digital_delivery_url", "digital_file_key",
         "digital_instructions", "tax_rate_bps", "hsn_sac_code", "is_tax_inclusive",
         "variant_options",
+        "resource_id", "quantity_mode", "max_qty_per_order", "daily_capacity_limit",
     }
 )
 _VARIANT_COLUMNS = frozenset(
@@ -60,6 +62,8 @@ _ITEM_CLEARABLE = frozenset(
         "duration_mins",
         "tax_rate_bps",
         "hsn_sac_code",
+        "max_qty_per_order",
+        "daily_capacity_limit",
     }
 )
 
@@ -129,6 +133,32 @@ def _validate_item_payload(payload: dict[str, Any]) -> None:
         allowed = {"at_my_place", "at_your_place", "online_remote"}
         if not set(payload["fulfillment_modes"]).issubset(allowed):
             raise AppError(422, "ITEM_FULFILLMENT_INVALID", "Invalid fulfillment", "Check modes.")
+
+
+MAX_FEATURED_ITEMS = 3
+
+
+async def _check_featured_cap(
+    conn: AsyncConnection, merchant_id: uuid.UUID, *, exclude_item_id: uuid.UUID | None
+) -> None:
+    row = await (
+        await conn.execute(
+            """
+            SELECT count(*) AS c FROM catalog_items
+             WHERE visibility <> 'archived'
+               AND is_featured = true
+               AND id <> COALESCE(%s, '00000000-0000-0000-0000-000000000000'::uuid)
+            """,
+            (exclude_item_id,),
+        )
+    ).fetchone()
+    if int(row["c"] if row else 0) >= MAX_FEATURED_ITEMS:
+        raise AppError(
+            422,
+            "MAX_FEATURED_ITEMS_REACHED",
+            "Today's Special is full",
+            "Unpin one of the 3 highlighted items first.",
+        )
 
 
 def _variant_label(item_name: str, variant: dict[str, Any]) -> str:
@@ -305,7 +335,7 @@ async def _attach_media(
 ) -> list[dict[str, Any]]:
     rows = await (
         await conn.execute(
-            "SELECT id, media_key, alt_text, sort_order FROM catalog_item_media "
+            "SELECT id, media_key, og_thumb_key, alt_text, sort_order FROM catalog_item_media "
             "WHERE item_id = %s ORDER BY sort_order ASC, id ASC",
             (item_id,),
         )
@@ -315,6 +345,10 @@ async def _attach_media(
         {
             "id": row["id"],
             "media_key": row["media_key"],
+            "og_thumb_key": row["og_thumb_key"],
+            "og_thumb_url": f"{base}/{row['og_thumb_key'].lstrip('/')}"
+            if row["og_thumb_key"]
+            else None,
             "url": f"{base}/{row['media_key'].lstrip('/')}",
             "alt_text": row["alt_text"],
             "sort_order": row["sort_order"],
@@ -444,6 +478,9 @@ async def create_item(
         ctx.require("catalog.cost_price.write")
     _validate_item_payload(payload)
 
+    if payload.get("is_featured"):
+        await _check_featured_cap(ctx.conn, ctx.merchant_id, exclude_item_id=None)
+
     active_count = await (
         await ctx.conn.execute(
             "SELECT count(*) AS c FROM catalog_items WHERE visibility <> 'archived'"
@@ -477,19 +514,24 @@ async def create_item(
         "slug": slug,
         **{key: value for key, value in payload.items() if key in _ITEM_COLUMNS},
     }
+    if values.get("scheduling_mode") == "exact_slot" and values.get("resource_id") is None:
+        resource = await ensure_default_resource(ctx.conn, ctx.merchant_id)
+        values["resource_id"] = resource["id"]
     row = await (await _insert(ctx.conn, "catalog_items", values)).fetchone()
     item_id = row["id"]
 
     for index, media_item in enumerate(media):
         await ctx.conn.execute(
             """
-            INSERT INTO catalog_item_media (merchant_id, item_id, media_key, alt_text, sort_order)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO catalog_item_media
+                (merchant_id, item_id, media_key, og_thumb_key, alt_text, sort_order)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 ctx.merchant_id,
                 item_id,
                 media_item["media_key"],
+                media_item.get("og_thumb_key"),
                 media_item.get("alt_text"),
                 media_item.get("sort_order", index),
             ),
@@ -541,6 +583,8 @@ async def update_item(
         },
     }
     _validate_item_payload(merged)
+    if merged.get("is_featured") and not existing.get("is_featured"):
+        await _check_featured_cap(ctx.conn, ctx.merchant_id, exclude_item_id=item_id)
     if variants is not None:
         _validate_variants(merged.get("variant_options") or [], variants)
         for variant in variants:
@@ -551,6 +595,13 @@ async def update_item(
         for key, value in payload.items()
         if key in _ITEM_COLUMNS and (value is not None or key in _ITEM_CLEARABLE)
     }
+    if (
+        merged.get("scheduling_mode") == "exact_slot"
+        and merged.get("resource_id") is None
+        and values.get("resource_id") is None
+    ):
+        resource = await ensure_default_resource(ctx.conn, ctx.merchant_id)
+        values["resource_id"] = resource["id"]
     if values:
         try:
             await _update(
@@ -592,13 +643,15 @@ async def _replace_media(
     for index, media_item in enumerate(media):
         await ctx.conn.execute(
             """
-            INSERT INTO catalog_item_media (merchant_id, item_id, media_key, alt_text, sort_order)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO catalog_item_media
+                (merchant_id, item_id, media_key, og_thumb_key, alt_text, sort_order)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 ctx.merchant_id,
                 item_id,
                 media_item["media_key"],
+                media_item.get("og_thumb_key"),
                 media_item.get("alt_text"),
                 media_item.get("sort_order", index),
             ),
@@ -727,13 +780,15 @@ async def add_media(
         )
     await ctx.conn.execute(
         """
-        INSERT INTO catalog_item_media (merchant_id, item_id, media_key, alt_text, sort_order)
-        VALUES (%s, %s, %s, %s, %s)
+        INSERT INTO catalog_item_media
+            (merchant_id, item_id, media_key, og_thumb_key, alt_text, sort_order)
+        VALUES (%s, %s, %s, %s, %s, %s)
         """,
         (
             ctx.merchant_id,
             item_id,
             payload["media_key"],
+            payload.get("og_thumb_key"),
             payload.get("alt_text"),
             payload.get("sort_order", 0),
         ),
@@ -1126,6 +1181,9 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
                 "url": f"{base}/{row['media_key'].lstrip('/')}",
                 "alt_text": row["alt_text"],
                 "sort_order": row["sort_order"],
+                "og_thumb_url": f"{base}/{row['og_thumb_key'].lstrip('/')}"
+                if row.get("og_thumb_key")
+                else None,
             }
         )
     variants_by_item: dict[uuid.UUID, list[dict[str, Any]]] = {}
@@ -1236,7 +1294,13 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
         "contact_name": storefront["contact_name"],
         "tagline": storefront["tagline"],
         "logo_url": f"{base}/{storefront['logo_key'].lstrip('/')}" if storefront["logo_key"] else None,
+        "banner_url": f"{base}/{storefront['banner_key'].lstrip('/')}"
+        if storefront.get("banner_key")
+        else None,
         "pinned_notice": storefront["pinned_notice"],
+        "shop_notice": storefront.get("shop_notice"),
+        "storefront_layout": storefront.get("storefront_layout") or "list",
+        "storefront_accent": storefront.get("storefront_accent") or "teal",
         "whatsapp_number": storefront["whatsapp_number"],
         "location_label": storefront["location_label"],
         "full_address": storefront["full_address"] if storefront["show_full_address"] else None,
@@ -1337,6 +1401,22 @@ async def public_slots(
 
 
 def presign_upload(settings: Settings, *, merchant_id: uuid.UUID, payload: dict[str, Any]) -> dict[str, Any]:
+    content_type = payload.get("content_type") or "image/webp"
+    extension = "jpg" if content_type == "image/jpeg" else "webp"
+    key = (
+        f"merchant/{merchant_id}/items/{payload.get('item_id') or 'staging'}/"
+        f"{new_uuid7().hex}.{extension}"
+    )
+
+    if settings.media_storage == "local":
+        return {
+            "upload_url": f"{settings.api_prefix}/m/{merchant_id}/catalog/media/{key}",
+            "media_key": key,
+            "public_url": f"{settings.media_base_url}/{key}",
+            "expires_in": None,
+            "headers": {"Content-Type": content_type},
+        }
+
     if not (
         settings.r2_account_id
         and settings.r2_access_key_id
@@ -1347,10 +1427,6 @@ def presign_upload(settings: Settings, *, merchant_id: uuid.UUID, payload: dict[
         )
     import boto3
 
-    key = (
-        f"merchant/{merchant_id}/items/{payload.get('item_id') or 'staging'}/"
-        f"{new_uuid7().hex}.webp"
-    )
     client = boto3.client(
         "s3",
         endpoint_url=f"https://{settings.r2_account_id}.r2.cloudflarestorage.com",
@@ -1363,7 +1439,7 @@ def presign_upload(settings: Settings, *, merchant_id: uuid.UUID, payload: dict[
         Params={
             "Bucket": settings.r2_bucket,
             "Key": key,
-            "ContentType": payload.get("content_type", "image/webp"),
+            "ContentType": content_type,
         },
         ExpiresIn=settings.r2_presign_ttl_seconds,
     )
@@ -1372,5 +1448,51 @@ def presign_upload(settings: Settings, *, merchant_id: uuid.UUID, payload: dict[
         "media_key": key,
         "public_url": f"{settings.media_base_url}/{key}",
         "expires_in": settings.r2_presign_ttl_seconds,
-        "headers": {"Content-Type": payload.get("content_type", "image/webp")},
+        "headers": {"Content-Type": content_type},
+    }
+
+
+MAX_LOCAL_MEDIA_BYTES = 200 * 1024
+_LOCAL_MEDIA_TYPES = frozenset({"image/webp", "image/jpeg"})
+
+
+async def store_local_media(
+    ctx: WorkspaceContext,
+    settings: Settings,
+    *,
+    key: str,
+    body: bytes,
+    content_type: str | None,
+) -> dict[str, Any]:
+    """Local-disk counterpart of the presigned R2 PUT (dev / self-hosted)."""
+    ctx.require("catalog.write")
+    if settings.media_storage != "local":
+        raise AppError(
+            404, "MEDIA_UPLOAD_DISABLED", "Upload unavailable", "This deployment stores media in R2."
+        )
+    parts = key.split("/")
+    if not key.startswith(f"merchant/{ctx.merchant_id}/") or any(
+        part in ("", ".", "..") for part in parts
+    ):
+        raise AppError(403, "MEDIA_KEY_INVALID", "Invalid upload", "Choose a valid media key.")
+    mime = (content_type or "").split(";")[0].strip().lower()
+    if mime not in _LOCAL_MEDIA_TYPES:
+        raise AppError(
+            422, "MEDIA_TYPE_INVALID", "Unsupported file", "Upload a WebP or JPEG image."
+        )
+    if not body or len(body) > MAX_LOCAL_MEDIA_BYTES:
+        raise AppError(
+            422, "MEDIA_SIZE_INVALID", "File too large", "Images must be under 200 KB."
+        )
+
+    root = settings.local_media_path.resolve()
+    target = (root / key).resolve()
+    if root not in target.parents:
+        raise AppError(403, "MEDIA_KEY_INVALID", "Invalid upload", "Choose a valid media key.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(body)
+    return {
+        "media_key": key,
+        "public_url": f"{settings.media_base_url}/{key}",
+        "size_bytes": len(body),
     }

@@ -4,6 +4,7 @@ export interface PublicOrder {
   order_number: string;
   public_token: string;
   order_status: string;
+  has_unfinalized_pricing: boolean;
   payment_status: string;
   status_reason: string | null;
   buyer_name: string | null;
@@ -28,8 +29,10 @@ export interface PublicOrder {
     variant_label: string | null;
     selected_modifiers: Array<{ group_name?: string; option_label?: string; price_delta_paise?: number }>;
     qty: number;
-    unit_price_paise: number;
-    line_total_paise: number;
+    unit_price_paise: number | null;
+    line_total_paise: number | null;
+    pricing_mode_snapshot?: string;
+    is_price_finalized?: boolean;
     tax_rate_bps: number;
     customer_note: string | null;
     digital_delivery: {

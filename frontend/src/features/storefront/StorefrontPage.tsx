@@ -14,16 +14,16 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { AddressFields } from "../../components/ui/AddressFields";
 import { PublicSheet } from "../../components/ui/PublicSheet";
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
 import { emptyAddress, formatAddress, cityFromLocationLabel, type AddressValue } from "../../lib/address";
 import { telLink, waLink } from "../../lib/customerLinks";
-import { formatPaise } from "../../lib/money";
+import { formatCartSummary, formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { buildCustomerMessage } from "../../lib/templates";
 import { useAsync } from "../../lib/useAsync";
 import { useShare } from "../../lib/useShare";
@@ -88,7 +88,11 @@ interface StorefrontData {
     contact_name: string | null;
     tagline: string | null;
     logo_url: string | null;
+    banner_url?: string | null;
     pinned_notice: string | null;
+    shop_notice?: string | null;
+    storefront_layout?: "list" | "grid";
+    storefront_accent?: string;
     whatsapp_number: string;
     location_label: string | null;
     full_address: string | null;
@@ -134,11 +138,13 @@ const HIGHLIGHT_TAGS: Record<string, string> = {
 };
 
 export function StorefrontPage() {
-  const { slug = "" } = useParams();
+  const { slug = "", itemSlug } = useParams();
+  const navigate = useNavigate();
   const [shareParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("all");
   const [activeItem, setActiveItem] = useState<StoreItem | null>(null);
+  const deepLinkRef = useRef<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [requestOpen, setRequestOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<{
@@ -160,6 +166,22 @@ export function StorefrontPage() {
   );
 
   const data = store.data;
+  useEffect(() => {
+    if (!data) return;
+    const root = document.documentElement;
+    root.dataset.accent = data.storefront.storefront_accent ?? "teal";
+    return () => {
+      delete root.dataset.accent;
+    };
+  }, [data]);
+  useEffect(() => {
+    if (!itemSlug || !data || deepLinkRef.current === itemSlug) return;
+    const match = data.items.find((entry) => entry.slug === itemSlug);
+    if (match) {
+      deepLinkRef.current = itemSlug;
+      setActiveItem(match);
+    }
+  }, [itemSlug, data]);
   useEffect(() => {
     if (!data) return;
     const previous = document.title;
@@ -217,13 +239,15 @@ export function StorefrontPage() {
     .filter((item): item is StoreItem => Boolean(item));
 
   const cartCount = cart.reduce((total, line) => total + line.qty, 0);
-  const cartTotal = cart.reduce(
-    (total, line) =>
-      total +
-      line.qty *
-        ((line.variant?.price_paise ?? line.item.base_price_paise ?? 0) +
-          line.modifiers.reduce((sum, option) => sum + option.price_delta_paise, 0)),
-    0,
+  const cartLineTotal = (line: CartLine) =>
+    line.qty *
+    ((line.variant?.price_paise ?? line.item.base_price_paise ?? 0) +
+      line.modifiers.reduce((sum, option) => sum + option.price_delta_paise, 0));
+  const cartSummary = formatCartSummary(
+    cart.map((line) => ({
+      pricingMode: line.item.pricing_mode,
+      lineTotalPaise: line.item.pricing_mode === "on_request" ? 0 : cartLineTotal(line),
+    })),
   );
 
   const addToCart = (line: CartLine) => {
@@ -266,15 +290,28 @@ export function StorefrontPage() {
   }
 
   const { merchant, storefront } = data;
+  const isGrid = (storefront.storefront_layout ?? "list") === "grid";
   const closed = !storefront.is_live || Boolean(storefront.away_until && new Date(storefront.away_until) > new Date());
   const orderingOpen = storefront.accepting_orders && !closed;
 
   return (
-    <div className="min-h-dvh bg-sf-surface pb-28 font-sans text-sf-on-surface">
+    <div
+      data-accent={storefront.storefront_accent ?? "teal"}
+      className="min-h-dvh bg-sf-surface pb-28 font-sans text-sf-on-surface"
+    >
       <header className="relative overflow-hidden rounded-b-sf-xl border-b border-sf-outline-variant/60 bg-gradient-to-br from-white via-white to-sf-surface-container-low px-4 pb-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
         <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-sf-primary/[0.07] blur-3xl" />
         <div className="pointer-events-none absolute -left-24 top-28 h-64 w-64 rounded-full bg-sf-tertiary/[0.08] blur-3xl" />
         <div className="relative mx-auto max-w-2xl">
+          {storefront.banner_url ? (
+            <div className="mb-4 overflow-hidden rounded-sf-lg">
+              <img
+                src={storefront.banner_url}
+                alt=""
+                className="aspect-[16/5] w-full object-cover"
+              />
+            </div>
+          ) : null}
           <div className="flex items-start gap-4">
             {storefront.logo_url ? (
               <img
@@ -379,6 +416,11 @@ export function StorefrontPage() {
               <Sparkles className="mt-0.5 h-4 w-4 shrink-0" /> {storefront.pinned_notice}
             </p>
           ) : null}
+          {storefront.shop_notice ? (
+            <p className="mt-3 rounded-sf-md border border-sf-outline-variant bg-sf-primary-container/60 px-3.5 py-2.5 text-[13px] font-medium text-sf-on-primary-container">
+              {storefront.shop_notice}
+            </p>
+          ) : null}
           {storefront.full_address ? (
             <p className="mt-2 flex items-start gap-1.5 px-1 text-xs text-sf-on-surface-variant">
               <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {storefront.full_address}
@@ -454,6 +496,7 @@ export function StorefrontPage() {
                       <span className="block truncate text-[15px] font-medium">{item.name}</span>
                       <SfPrice
                         paise={item.base_price_paise}
+                        pricingMode={item.pricing_mode}
                         className="text-[13px] text-sf-on-surface-variant"
                       />
                     </span>
@@ -470,9 +513,9 @@ export function StorefrontPage() {
         {data.featured.length > 0 && category === "all" && !search.trim() ? (
           <section className="mb-6">
             <div className="mb-3 flex items-end justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold tracking-tight">Popular right now</h2>
+              <h2 className="font-display text-xl font-semibold tracking-tight">Today's Special</h2>
               <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-sf-tertiary">
-                Loved by regulars
+                Fresh picks from the shop
               </span>
             </div>
             <div className="no-scrollbar -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1">
@@ -495,6 +538,7 @@ export function StorefrontPage() {
                     </span>
                     <SfPrice
                       paise={item.base_price_paise}
+                      pricingMode={item.pricing_mode}
                       className="mt-1 block text-[13px] text-sf-on-surface-variant"
                     />
                   </span>
@@ -557,10 +601,10 @@ export function StorefrontPage() {
                 <h2 className="mb-3 font-display text-xl font-semibold tracking-tight">
                   {group.name}
                 </h2>
-                <ul className="grid gap-3 sm:grid-cols-2">
+                <ul className={cn("grid gap-3", isGrid ? "grid-cols-2" : "sm:grid-cols-2")}>
                   {group.items.map((item) => (
                     <li key={item.id}>
-                      <ItemCard item={item} onOpen={setActiveItem} />
+                      <ItemCard item={item} onOpen={setActiveItem} compact={isGrid} />
                     </li>
                   ))}
                 </ul>
@@ -568,10 +612,10 @@ export function StorefrontPage() {
             ))}
           </div>
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className={cn("grid gap-3", isGrid ? "grid-cols-2" : "sm:grid-cols-2")}>
             {items.map((item) => (
               <li key={item.id}>
-                <ItemCard item={item} onOpen={setActiveItem} />
+                <ItemCard item={item} onOpen={setActiveItem} compact={isGrid} />
               </li>
             ))}
           </ul>
@@ -604,7 +648,7 @@ export function StorefrontPage() {
               <span className="grid h-8 min-w-8 place-items-center rounded-full bg-sf-on-primary/20 px-2 text-sm font-semibold tabular-nums">
                 {cartCount}
               </span>
-              {formatPaise(cartTotal)}
+              {cartSummary.primary}
             </span>
             <span className="flex h-12 items-center gap-1.5 rounded-full bg-sf-on-primary/15 px-5 text-[15px] font-semibold">
               Review <ArrowRight className="h-4 w-4" />
@@ -620,7 +664,10 @@ export function StorefrontPage() {
         shopName={merchant.display_name}
         shopWhatsapp={storefront.whatsapp_number}
         orderingOpen={orderingOpen}
-        onClose={() => setActiveItem(null)}
+        onClose={() => {
+          setActiveItem(null);
+          if (itemSlug) navigate(`/${slug}`, { replace: true });
+        }}
         onAdd={addToCart}
       />
 
@@ -735,21 +782,16 @@ function SfChip({
 
 function SfPrice({
   paise,
+  pricingMode,
   className,
 }: {
   paise: number | null | undefined;
+  pricingMode?: string | null;
   className?: string;
 }) {
-  if (paise == null) {
-    return (
-      <span className={cn("text-[15px] font-semibold text-sf-on-surface-variant", className)}>
-        Ask for price
-      </span>
-    );
-  }
   return (
     <span className={cn("text-[15px] font-semibold tabular-nums text-sf-on-surface", className)}>
-      {formatPaise(paise)}
+      {formatItemPriceLabel(pricingMode, paise)}
     </span>
   );
 }
@@ -871,14 +913,19 @@ function ItemSheet({
   const variant = item?.variants.find((entry) => entry.id === variantId) ?? null;
   const slotData = useAsync<Array<{ starts_at: string; ends_at: string }>>(
     async () => {
-      const response = await fetch(`/api/v1/public/s/${slug}/items/${item!.slug}/slots`);
+      const query = new URLSearchParams({ qty: String(qty) });
+      if (variantId) query.set("variant_id", variantId);
+      if (modifierIds.length) query.set("modifier_ids", [...modifierIds].sort().join(","));
+      const response = await fetch(
+        `/api/v1/public/s/${slug}/items/${item!.slug}/slots?${query.toString()}`,
+      );
       if (!response.ok) return [];
       const payload = (await response.json()) as {
         slots: Array<{ starts_at: string; ends_at: string }>;
       };
       return payload.slots;
     },
-    [slug, item?.id],
+    [slug, item?.id, variantId, modifierIds.join(","), qty],
     { enabled: Boolean(item && item.scheduling_mode === "exact_slot") },
   );
 
@@ -914,8 +961,9 @@ function ItemSheet({
 
   const firstInvalidGroup = item.modifier_groups.find((group) => !groupValid(group));
   const hasPrice =
-    item.base_price_paise != null ||
-    item.variants.some((entry) => entry.is_active && entry.price_paise != null);
+    item.pricing_mode !== "on_request" &&
+    (item.base_price_paise != null ||
+      item.variants.some((entry) => entry.is_active && entry.price_paise != null));
   const blockReason = !orderingOpen
     ? "This shop is not accepting orders right now"
     : item.variants.length > 0 && variantId === null
@@ -968,7 +1016,13 @@ function ItemSheet({
               })
             }
           >
-            {hasPrice ? `Add · ${formatPaise(total)}` : "Add to request"}
+            {hasPrice
+              ? `Add · ${
+                  item.pricing_mode === "starting_from"
+                    ? `Starts from ${formatPaise(total)}`
+                    : formatPaise(total)
+                }`
+              : "Add to request"}
           </SfButton>
         </div>
       }
@@ -1188,6 +1242,12 @@ function RequestSheet({
   };
 
   const total = cart.reduce((sum, line) => sum + lineTotal(line), 0);
+  const summary = formatCartSummary(
+    cart.map((line) => ({
+      pricingMode: line.item.pricing_mode,
+      lineTotalPaise: line.item.pricing_mode === "on_request" ? 0 : lineTotal(line),
+    })),
+  );
 
   const submit = async () => {
     setBusy(true);
@@ -1229,7 +1289,7 @@ function RequestSheet({
         tracking_url: String(payload.tracking_url),
         order_number: String(payload.order_number),
         whatsapp_share_url: String(payload.whatsapp_share_url),
-        total_paise: total,
+        total_paise: Number(payload.grand_total_paise ?? total),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send request");
@@ -1265,8 +1325,15 @@ function RequestSheet({
             }
             onClick={() => void submit()}
           >
-            Send Request · {formatPaise(total)}
+            {summary.needsConfirmation
+              ? "Send Request"
+              : `Send Request · ${summary.primary}`}
           </SfButton>
+          {summary.secondary ? (
+            <p className="text-center text-[13px] text-sf-on-surface-variant">
+              {summary.secondary}
+            </p>
+          ) : null}
         </div>
       }
     >
@@ -1287,7 +1354,13 @@ function RequestSheet({
                     <p className="text-xs text-sf-on-surface-variant">{line.slotLabel}</p>
                   ) : null}
                 </div>
-                <span className="font-semibold tabular-nums">{formatPaise(lineTotal(line))}</span>
+                <span className="font-semibold tabular-nums">
+                  {line.item.pricing_mode === "on_request"
+                    ? "Ask for Price"
+                    : line.item.pricing_mode === "starting_from"
+                      ? `Starts from ${formatPaise(lineTotal(line))}`
+                      : formatPaise(lineTotal(line))}
+                </span>
               </div>
               <div className="mt-2 flex items-center gap-2">
                 <button
@@ -1359,13 +1432,51 @@ function RequestSheet({
   );
 }
 
-function ItemCard({ item, onOpen }: { item: StoreItem; onOpen: (item: StoreItem) => void }) {
+function ItemCard({
+  item,
+  onOpen,
+  compact = false,
+}: {
+  item: StoreItem;
+  onOpen: (item: StoreItem) => void;
+  compact?: boolean;
+}) {
   const variantPrices = item.variants
     .filter((entry) => entry.is_active && entry.price_paise != null)
     .map((entry) => entry.price_paise as number);
   const price = item.base_price_paise ?? (variantPrices.length ? Math.min(...variantPrices) : null);
   const hasOptions = item.variants.length > 0;
   const soldOut = item.availability_badge === "out_of_stock";
+
+  if (compact) {
+    return (
+      <button
+        onClick={() => onOpen(item)}
+        className="group flex h-full w-full flex-col overflow-hidden rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest text-left shadow-sf-1 transition hover:shadow-sf-2 active:scale-[0.99]"
+      >
+        {item.media[0] ? (
+          <img
+            src={item.media[0].url}
+            alt=""
+            loading="lazy"
+            className="aspect-square w-full object-cover"
+          />
+        ) : (
+          <span className="grid aspect-square w-full place-items-center bg-sf-surface-container-high text-lg font-semibold text-sf-on-surface-variant">
+            {item.name.slice(0, 1).toUpperCase()}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 p-2.5">
+          <span className="block truncate text-[13px] font-semibold">{item.name}</span>
+          <SfPrice
+            paise={price}
+            pricingMode={item.pricing_mode}
+            className="mt-0.5 block text-[12px]"
+          />
+        </span>
+      </button>
+    );
+  }
 
   return (
     <button
@@ -1392,7 +1503,7 @@ function ItemCard({ item, onOpen }: { item: StoreItem; onOpen: (item: StoreItem)
           </span>
         ) : null}
         <span className="mt-1.5 flex flex-wrap items-center gap-2">
-          <SfPrice paise={price} />
+          <SfPrice paise={price} pricingMode={item.pricing_mode} />
           {hasOptions ? <span className="text-xs text-sf-outline">onwards</span> : null}
           {item.availability_badge !== "available" ? (
             <span

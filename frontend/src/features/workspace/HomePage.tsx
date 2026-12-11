@@ -220,8 +220,13 @@ export function HomePage() {
           to="/app/money"
           className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
         >
-          <p className="text-[13px] text-ink-secondary">{copy.cashIn} · this month</p>
-          <MoneyAmount paise={cashflow?.total_cash_in_paise} size="hero" className="mt-1 block" />
+          <p className="text-[13px] text-ink-secondary">Net · this month</p>
+          <MoneyAmount
+            paise={cashflow?.net_cashflow_paise}
+            tone={(cashflow?.net_cashflow_paise ?? 0) < 0 ? "due" : "positive"}
+            size="hero"
+            className="mt-1 block"
+          />
           <span className="mt-1 inline-flex items-center gap-1 text-xs text-brand-600">
             Money <ArrowRight className="h-3 w-3" />
           </span>

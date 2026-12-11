@@ -21,6 +21,9 @@ from app.domains.billing.router import (
 from app.domains.billing.router import (
     workspace_router as billing_workspace_router,
 )
+from app.domains.bookings.router import (
+    workspace_router as bookings_workspace_router,
+)
 from app.domains.catalog.router import (
     public_router as catalog_public_router,
 )
@@ -132,6 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(onboarding_router, prefix=api_prefix)
     app.include_router(invite_router, prefix=api_prefix)
     app.include_router(merchants_workspace_router, prefix=api_prefix)
+    app.include_router(bookings_workspace_router, prefix=api_prefix)
     app.include_router(catalog_workspace_router, prefix=api_prefix)
     app.include_router(catalog_public_router, prefix=api_prefix)
     app.include_router(customers_router, prefix=api_prefix)
@@ -174,6 +178,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     assets_dir = dist / "assets"
     if assets_dir.is_dir():
         app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    # Local-first media: the same public URL shape R2 would serve, backed by
+    # disk unless MEDIA_STORAGE=r2 is configured.
+    if settings.media_storage == "local":
+        media_dir = settings.local_media_path
+        media_dir.mkdir(parents=True, exist_ok=True)
+        app.mount("/media", StaticFiles(directory=media_dir), name="media")
 
     # The 3 public OG entry routes must be registered last so real API/static
     # paths always win. `/{slug}` is the final catch-all by design.

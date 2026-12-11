@@ -121,6 +121,57 @@
 }
 
 @layer base {
+  /* -------------------------------------------------------------------------
+   * Curated storefront accents. Exactly five presets - no hex picker.
+   * Each block also remaps the Material storefront primary roles so the
+   * chosen accent reaches the customer page, not just the workspace.
+   * ----------------------------------------------------------------------- */
+  [data-accent="teal"] {
+    --color-brand-600: #0f5c5c;
+    --color-brand-700: #0b4646;
+    --color-brand-50: #edf7f6;
+    --color-brand-200: #b8dfdc;
+    --color-sf-primary: #0f5c5c;
+    --color-sf-primary-container: #edf7f6;
+    --color-sf-on-primary-container: #06211f;
+  }
+  [data-accent="terracotta"] {
+    --color-brand-600: #9a3412;
+    --color-brand-700: #7c2d12;
+    --color-brand-50: #fff7ed;
+    --color-brand-200: #fed7aa;
+    --color-sf-primary: #9a3412;
+    --color-sf-primary-container: #fff7ed;
+    --color-sf-on-primary-container: #2b1105;
+  }
+  [data-accent="forest"] {
+    --color-brand-600: #166534;
+    --color-brand-700: #14532d;
+    --color-brand-50: #f0fdf4;
+    --color-brand-200: #bbf7d0;
+    --color-sf-primary: #166534;
+    --color-sf-primary-container: #f0fdf4;
+    --color-sf-on-primary-container: #052e16;
+  }
+  [data-accent="indigo"] {
+    --color-brand-600: #3730a3;
+    --color-brand-700: #312e81;
+    --color-brand-50: #eef2ff;
+    --color-brand-200: #c7d2fe;
+    --color-sf-primary: #3730a3;
+    --color-sf-primary-container: #eef2ff;
+    --color-sf-on-primary-container: #1e1b4b;
+  }
+  [data-accent="maroon"] {
+    --color-brand-600: #881337;
+    --color-brand-700: #6b0f2b;
+    --color-brand-50: #fff1f2;
+    --color-brand-200: #fecdd3;
+    --color-sf-primary: #881337;
+    --color-sf-primary-container: #fff1f2;
+    --color-sf-on-primary-container: #4c0519;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;

@@ -87,6 +87,22 @@ const authMiddleware: Middleware = {
 
 api.use(authMiddleware);
 
+/**
+ * Headers for the presigned media PUT. Local-disk storage uploads through our
+ * own API (relative URL), so it needs the bearer token; R2 uses its own
+ * presigned URL and must not receive it.
+ */
+export function uploadHeaders(
+  uploadUrl: string,
+  headers: Record<string, string>,
+): Record<string, string> {
+  const next = { ...headers };
+  if (uploadUrl.startsWith("/") && tokenStore.access) {
+    next.Authorization = `Bearer ${tokenStore.access}`;
+  }
+  return next;
+}
+
 /** RFC 9457 problem document returned by the backend. */
 export interface Problem {
   type?: string;

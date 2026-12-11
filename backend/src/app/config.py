@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,6 +44,10 @@ class Settings(BaseSettings):
     r2_bucket: str = "mystore-media"
     r2_public_base_url: str = "https://media.app.in"
     r2_presign_ttl_seconds: int = 120
+    # Local disk is the default; set MEDIA_STORAGE=r2 (plus the R2 keys above)
+    # to switch the same presigned-upload flow to Cloudflare R2.
+    media_storage: Literal["local", "r2"] = "local"
+    local_media_dir: str = "media"
 
     vapid_private_key: str | None = None
     vapid_public_key: str | None = None
@@ -73,7 +78,17 @@ class Settings(BaseSettings):
 
     @property
     def media_base_url(self) -> str:
-        return self.r2_public_base_url.rstrip("/") or self.storefront_media_base_url.rstrip("/")
+        if self.media_storage == "r2":
+            return (self.r2_public_base_url or self.storefront_media_base_url).rstrip("/")
+        return "/media"
+
+    @property
+    def local_media_path(self) -> Path:
+        """Absolute local media root (backend/media by default)."""
+        path = Path(self.local_media_dir)
+        if not path.is_absolute():
+            path = Path(__file__).resolve().parents[2] / path
+        return path
 
 
 @lru_cache

@@ -308,3 +308,6 @@ Thumbs.db
 /tmp/
 *.sqlite3
 *.db
+
+# Local-first media uploads (dev/demo)
+backend/media/

@@ -24,6 +24,9 @@ const CustomersPage = lazy(() =>
   import("./features/workspace/CustomersPage").then((m) => ({ default: m.CustomersPage })),
 );
 const ItemsPage = lazy(() => import("./features/workspace/ItemsPage").then((m) => ({ default: m.ItemsPage })));
+const SchedulePage = lazy(() =>
+  import("./features/workspace/SchedulePage").then((m) => ({ default: m.SchedulePage })),
+);
 const MoneyPage = lazy(() => import("./features/workspace/MoneyPage").then((m) => ({ default: m.MoneyPage })));
 const TasksPage = lazy(() => import("./features/workspace/TasksPage").then((m) => ({ default: m.TasksPage })));
 const SettingsPage = lazy(() =>
@@ -58,6 +61,7 @@ export function App() {
               <Route path="orders" element={<OrdersPage />} />
               <Route path="customers" element={<CustomersPage />} />
               <Route path="items" element={<ItemsPage />} />
+              <Route path="schedule" element={<SchedulePage />} />
               <Route path="money" element={<MoneyPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="settings" element={<SettingsPage />} />
@@ -69,6 +73,7 @@ export function App() {
           {/* Public, zero-login surfaces. */}
           <Route path="/o/:token" element={<TrackingPage />} />
           <Route path="/o/:token/bill" element={<BillPage />} />
+          <Route path="/:slug/i/:itemSlug" element={<StorefrontPage />} />
           <Route path="/:slug" element={<StorefrontPage />} />
           <Route path="*" element={<Navigate to="/app" replace />} />
         </Routes>

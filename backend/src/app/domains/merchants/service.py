@@ -41,7 +41,11 @@ _STOREFRONT_FIELDS = frozenset(
         "contact_name",
         "tagline",
         "logo_key",
+        "banner_key",
         "pinned_notice",
+        "shop_notice",
+        "storefront_layout",
+        "storefront_accent",
         "whatsapp_number",
         "location_label",
         "full_address",
@@ -345,6 +349,38 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
             (Jsonb(merged_settings), ctx.merchant_id),
         )
 
+    return await get_settings(ctx)
+
+
+async def update_storefront_appearance(
+    ctx: WorkspaceContext, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Curated knobs only: layout, 5 accents, 1-line notice, banner/logo."""
+    display_name = payload.get("display_name")
+    if display_name is not None:
+        ctx.require("merchant.core.write")
+        await _update_row(
+            ctx.conn,
+            "merchants",
+            key_column="id",
+            key_value=ctx.merchant_id,
+            values={"display_name": display_name},
+        )
+
+    values = {
+        key: value
+        for key, value in payload.items()
+        if key != "display_name" and value is not None and key in _STOREFRONT_FIELDS
+    }
+    if values:
+        ctx.require("storefront.write")
+        await _update_row(
+            ctx.conn,
+            "merchant_storefronts",
+            key_column="merchant_id",
+            key_value=ctx.merchant_id,
+            values=values,
+        )
     return await get_settings(ctx)
 
 

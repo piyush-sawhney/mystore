@@ -88,9 +88,11 @@ export interface OrderItemDetail {
   unit_label?: string | null;
   selected_modifiers?: unknown[];
   qty?: number;
-  unit_price_paise?: number;
+  unit_price_paise?: number | null;
   line_discount_paise?: number;
-  line_total_paise?: number;
+  line_total_paise?: number | null;
+  pricing_mode_snapshot?: string;
+  is_price_finalized?: boolean;
   tax_rate_bps?: number;
   hsn_sac_code?: string | null;
   customer_note?: string | null;
@@ -186,6 +188,7 @@ export interface ItemRow {
   category_id?: string | null;
   base_price_paise?: number | null;
   pricing_mode: string;
+  is_featured: boolean;
   track_stock: boolean;
   stock_qty?: number | null;
   is_out_of_stock: boolean;

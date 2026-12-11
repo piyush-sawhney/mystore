@@ -35,6 +35,7 @@ class VariantAxis(BaseModel):
 
 class MediaInput(BaseModel):
     media_key: str = Field(min_length=1, max_length=512)
+    og_thumb_key: str | None = Field(default=None, max_length=512)
     alt_text: str | None = Field(default=None, max_length=160)
     sort_order: int = 0
 
@@ -231,7 +232,7 @@ class BlockedTimeCreate(BaseModel):
 
 
 class PresignRequest(BaseModel):
-    content_type: Literal["image/webp"] = "image/webp"
+    content_type: Literal["image/webp", "image/jpeg"] = "image/webp"
     content_length: int = Field(gt=0, le=200 * 1024)
     item_id: uuid.UUID | None = None
 

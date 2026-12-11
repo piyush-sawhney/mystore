@@ -300,7 +300,8 @@ Defined in `backend/src/app/config.py` and read from the environment or a
 | `REFRESH_TOKEN_TTL_SECONDS` | `2592000` | Refresh-token lifetime (30 days). |
 | `GOOGLE_CLIENT_ID` | unset | Enables Google sign-in. |
 | `RAZORPAY_KEY_ID` / `_SECRET` / `_WEBHOOK_SECRET` | unset | Enables real checkout and signed webhooks. |
-| `R2_ACCOUNT_ID` / `_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` / `R2_BUCKET` | unset | Presigned image uploads. |
+| `MEDIA_STORAGE` / `LOCAL_MEDIA_DIR` | `local` / `media` | Media is on local disk by default; set `r2` to use R2. |
+| `R2_ACCOUNT_ID` / `_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` / `R2_BUCKET` | unset | Presigned image uploads when `MEDIA_STORAGE=r2`. |
 | `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` / `VAPID_SUBJECT` | unset | Web Push notifications. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed browser origins. |
 | `ADMIN_HOST` / `ADMIN_ALLOWED_CIDRS` | unset | Extra network gate in front of `/admin`. |

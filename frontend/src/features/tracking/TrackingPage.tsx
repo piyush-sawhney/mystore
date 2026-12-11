@@ -157,7 +157,17 @@ export function TrackingPage() {
                     </p>
                   ) : null}
                 </div>
-                <MoneyAmount paise={item.line_total_paise} size="sm" />
+                <div className="text-right">
+                  {item.is_price_finalized === false ? (
+                    <span className="text-[13px] font-medium text-attention-700">
+                      {item.pricing_mode_snapshot === "on_request"
+                        ? "Ask for Price"
+                        : `Starts from ${formatPaise(item.unit_price_paise ?? 0)}`}
+                    </span>
+                  ) : (
+                    <MoneyAmount paise={item.line_total_paise ?? 0} size="sm" />
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -173,11 +183,11 @@ export function TrackingPage() {
             ) : null}
             {data.round_off_paise ? <Row label="Round off" paise={data.round_off_paise} /> : null}
             <div className="flex justify-between pt-1 text-base font-semibold">
-              <span>Total</span>
+              <span>{data.has_unfinalized_pricing ? "Estimate" : "Total"}</span>
               <MoneyAmount paise={data.grand_total_paise} />
             </div>
             {data.paid_paise ? <Row label="Paid" paise={-data.paid_paise} tone="positive" /> : null}
-            {data.balance_due_paise > 0 ? (
+            {!data.has_unfinalized_pricing && data.balance_due_paise > 0 ? (
               <div className="flex justify-between text-base font-semibold text-danger-700">
                 <span>Balance Due</span>
                 <MoneyAmount paise={data.balance_due_paise} tone="due" />
@@ -187,7 +197,19 @@ export function TrackingPage() {
         </div>
 
         <div className="rounded-b-2xl border border-t-0 border-dashed border-border-strong bg-surface px-5 pb-5">
-          {data.balance_due_paise > 0 && !closed ? (
+          {data.has_unfinalized_pricing && !closed ? (
+            <section className="rounded-xl border border-attention-200 bg-attention-50 p-3">
+              <p className="text-[13px] font-semibold text-attention-700">
+                Waiting for {data.merchant.display_name} to confirm final price
+              </p>
+              <p className="mt-1 text-[13px] text-ink-secondary">
+                Some items are priced on confirmation. The shop will finalize the total
+                shortly, then you can pay.
+              </p>
+            </section>
+          ) : null}
+
+          {!data.has_unfinalized_pricing && data.balance_due_paise > 0 && !closed ? (
             <section className="rounded-xl border border-border-subtle p-3">
               <p className="text-[13px] font-medium text-ink-secondary">Pay the shop</p>
               <div className="mt-2 flex items-center gap-3">

@@ -560,6 +560,63 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/storefront-appearance": {
+      "patch": {
+        "tags": [
+          "merchants"
+        ],
+        "summary": "Write Storefront Appearance",
+        "operationId": "write_storefront_appearance_api_v1_m__merchant_id__storefront_appearance_patch",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorefrontAppearanceUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Write Storefront Appearance Api V1 M  Merchant Id  Storefront Appearance Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/slug": {
       "patch": {
         "tags": [
@@ -928,6 +985,357 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/resources": {
+      "get": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "List Resources",
+        "operationId": "list_resources_api_v1_m__merchant_id__resources_get",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response List Resources Api V1 M  Merchant Id  Resources Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Create Resource",
+        "operationId": "create_resource_api_v1_m__merchant_id__resources_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Resource Api V1 M  Merchant Id  Resources Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/schedule": {
+      "get": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Read Schedule",
+        "operationId": "read_schedule_api_v1_m__merchant_id__schedule_get",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Read Schedule Api V1 M  Merchant Id  Schedule Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/schedule/block": {
+      "post": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Create Block",
+        "operationId": "create_block_api_v1_m__merchant_id__schedule_block_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockTimeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Block Api V1 M  Merchant Id  Schedule Block Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/schedule/block/{booking_id}": {
+      "delete": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Delete Block",
+        "operationId": "delete_block_api_v1_m__merchant_id__schedule_block__booking_id__delete",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/orders/{order_id}/items/{order_item_id}/reschedule": {
+      "post": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Reschedule Order Item",
+        "operationId": "reschedule_order_item_api_v1_m__merchant_id__orders__order_id__items__order_item_id__reschedule_post",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "order_item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Order Item Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Reschedule Order Item Api V1 M  Merchant Id  Orders  Order Id  Items  Order Item Id  Reschedule Post"
                 }
               }
             }
@@ -2325,6 +2733,62 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/catalog/media/{key}": {
+      "put": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Upload Local Media",
+        "operationId": "upload_local_media_api_v1_m__merchant_id__catalog_media__key__put",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Upload Local Media Api V1 M  Merchant Id  Catalog Media  Key  Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/s/{slug}": {
       "get": {
         "tags": [
@@ -2474,6 +2938,51 @@
               "default": 7,
               "title": "Days"
             }
+          },
+          {
+            "name": "variant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variant Id"
+            }
+          },
+          {
+            "name": "modifier_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Modifier Ids"
+            }
+          },
+          {
+            "name": "qty",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 1,
+              "title": "Qty"
+            }
           }
         ],
         "responses": {
@@ -2485,6 +2994,69 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Public Item Slots Api V1 Public S  Slug  Items  Item Slug  Slots Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/s/{slug}/items/{item_slug}/window-availability": {
+      "get": {
+        "tags": [
+          "catalog-public"
+        ],
+        "summary": "Public Item Window Availability",
+        "operationId": "public_item_window_availability_api_v1_public_s__slug__items__item_slug__window_availability_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "item_slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Slug"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Public Item Window Availability Api V1 Public S  Slug  Items  Item Slug  Window Availability Get"
                 }
               }
             }
@@ -6860,6 +7432,50 @@
         "type": "object",
         "title": "BlockRequest"
       },
+      "BlockTimeRequest": {
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 140
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "resource_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "BlockTimeRequest"
+      },
       "BlockedTimeCreate": {
         "properties": {
           "starts_at": {
@@ -7968,6 +8584,26 @@
         },
         "type": "object",
         "title": "FinalizeInvoiceRequest"
+      },
+      "FinalizedItemPrice": {
+        "properties": {
+          "order_item_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Order Item Id"
+          },
+          "unit_price_paise": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unit Price Paise"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_item_id",
+          "unit_price_paise"
+        ],
+        "title": "FinalizedItemPrice"
       },
       "FinanceUpdate": {
         "properties": {
@@ -9883,6 +10519,35 @@
             ],
             "title": "Preferred Label"
           },
+          "preferred_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Date"
+          },
+          "preferred_window": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "morning",
+                  "afternoon",
+                  "evening",
+                  "anytime"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Window"
+          },
           "starts_at": {
             "anyOf": [
               {
@@ -10043,6 +10708,18 @@
             "maxLength": 512,
             "minLength": 1,
             "title": "Media Key"
+          },
+          "og_thumb_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Og Thumb Key"
           },
           "alt_text": {
             "anyOf": [
@@ -10880,6 +11557,14 @@
               }
             ],
             "title": "Reason"
+          },
+          "finalized_item_prices": {
+            "items": {
+              "$ref": "#/components/schemas/FinalizedItemPrice"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Finalized Item Prices"
           }
         },
         "type": "object",
@@ -11523,7 +12208,10 @@
         "properties": {
           "content_type": {
             "type": "string",
-            "const": "image/webp",
+            "enum": [
+              "image/webp",
+              "image/jpeg"
+            ],
             "title": "Content Type",
             "default": "image/webp"
           },
@@ -11677,6 +12365,35 @@
               }
             ],
             "title": "Preferred Label"
+          },
+          "preferred_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Date"
+          },
+          "preferred_window": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "morning",
+                  "afternoon",
+                  "evening",
+                  "anytime"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Window"
           },
           "starts_at": {
             "anyOf": [
@@ -12185,6 +12902,65 @@
         ],
         "title": "ReminderResponse"
       },
+      "RescheduleRequest": {
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "RescheduleRequest"
+      },
+      "ResourceCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "max_capacity": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Max Capacity",
+            "default": 1
+          },
+          "slot_step_minutes": {
+            "type": "integer",
+            "title": "Slot Step Minutes",
+            "default": 15
+          },
+          "weekly_hours_override": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Hours Override"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "ResourceCreate"
+      },
       "SeatScheduleRequest": {
         "properties": {
           "extra_staff_seats": {
@@ -12400,6 +13176,104 @@
         ],
         "title": "StockAdjustRequest"
       },
+      "StorefrontAppearanceUpdate": {
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "tagline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tagline"
+          },
+          "shop_notice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 140
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shop Notice"
+          },
+          "storefront_layout": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "list",
+                  "grid"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storefront Layout"
+          },
+          "storefront_accent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "teal",
+                  "terracotta",
+                  "forest",
+                  "indigo",
+                  "maroon"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storefront Accent"
+          },
+          "banner_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banner Key"
+          },
+          "logo_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Key"
+          }
+        },
+        "type": "object",
+        "title": "StorefrontAppearanceUpdate"
+      },
       "StorefrontUpdate": {
         "properties": {
           "is_live": {
@@ -12459,6 +13333,17 @@
             ],
             "title": "Logo Key"
           },
+          "banner_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banner Key"
+          },
           "pinned_notice": {
             "anyOf": [
               {
@@ -12470,6 +13355,51 @@
               }
             ],
             "title": "Pinned Notice"
+          },
+          "shop_notice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 140
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shop Notice"
+          },
+          "storefront_layout": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "list",
+                  "grid"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storefront Layout"
+          },
+          "storefront_accent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "teal",
+                  "terracotta",
+                  "forest",
+                  "indigo",
+                  "maroon"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storefront Accent"
           },
           "whatsapp_number": {
             "anyOf": [

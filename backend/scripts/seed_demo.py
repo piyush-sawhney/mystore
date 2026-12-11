@@ -16,13 +16,18 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import html
 import os
 import random
-from datetime import date, timedelta
+import re
+import shutil
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg
 
+from app.config import get_settings
 from app.main import app
 
 PASSWORD = "DemoPass123!"  # noqa: S105 - demo accounts only
@@ -376,9 +381,17 @@ BUSINESSES: list[dict] = [
     },
 ]
 
+NAME_POOL = [
+    "Aditi Rao", "Karan Malhotra", "Sneha Kulkarni", "Arjun Nair", "Priya Menon",
+    "Vivek Bhat", "Kavya Reddy", "Nikhil Jain", "Pooja Desai", "Siddharth Bose",
+    "Ananya Pillai", "Harsh Vardhan", "Meera Iyengar", "Rohan Kapoor", "Tanvi Shah",
+    "Yash Gupta", "Shreya Joshi", "Devendra Singh", "Nandini Hegde", "Farhan Qureshi",
+]
+
 TIME_COLUMNS: dict[str, list[str]] = {
     "orders": ["created_at", "updated_at", "confirmed_at", "completed_at", "canceled_at", "invoiced_at"],
     "order_items": ["created_at", "updated_at"],
+    "order_bookings": ["created_at", "updated_at", "starts_at", "ends_at"],
     "order_payments": ["created_at", "updated_at", "occurred_at", "verified_at"],
     "customer_ledger_entries": ["created_at", "occurred_at"],
     "customers": ["created_at", "updated_at"],
@@ -390,6 +403,34 @@ TIME_COLUMNS: dict[str, list[str]] = {
 
 def auth_header(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "item"
+
+
+def write_media(key: str, label: str, hue: int, *, wide: bool = False) -> str:
+    """Write a lightweight SVG placeholder into the local media store."""
+    target = get_settings().local_media_path / key
+    target.parent.mkdir(parents=True, exist_ok=True)
+    width, height = (1600, 500) if wide else (800, 800)
+    safe = html.escape(label)
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="hsl({hue} 45% 90%)"/>
+      <stop offset="1" stop-color="hsl({(hue + 45) % 360} 55% 70%)"/>
+    </linearGradient>
+  </defs>
+  <rect width="{width}" height="{height}" fill="url(#g)"/>
+  <circle cx="{width - 140}" cy="130" r="170" fill="hsl({(hue + 90) % 360} 65% 88%)" opacity="0.75"/>
+  <circle cx="90" cy="{height - 80}" r="120" fill="hsl({(hue + 180) % 360} 55% 82%)" opacity="0.6"/>
+  <text x="56" y="{height - 60}" font-family="Inter, sans-serif" \
+font-size="{44 if wide else 52}" font-weight="700" fill="#1c1917">{safe}</text>
+</svg>
+"""
+    target.write_text(svg, encoding="utf-8")
+    return key
 
 
 def check(response: httpx.Response, what: str) -> dict:
@@ -442,6 +483,26 @@ async def seed_business(
         "onboard",
     )["merchant_id"]
 
+    # Shop Pro shops switch plan up front so GST invoices and cost prices are
+    # exercised while seeding; other plans switch after the data is built so
+    # free-basic limits never block the demo history.
+    if business["plan"][0] == "shop_pro":
+        await db.execute(
+            "UPDATE merchant_subscriptions SET plan_code = 'shop_pro', billing_interval = %s, "
+            "status = 'active', current_period_start = now() - interval '10 days', "
+            "current_period_end = now() + interval '20 days' WHERE merchant_id = %s",
+            (business["plan"][1], merchant_id),
+        )
+
+    # ---- brand images (local media store) --------------------------------
+    brand_hue = rng.randint(0, 359)
+    logo_key = write_media(
+        f"merchant/{merchant_id}/brand/logo.svg", business["name"], brand_hue
+    )
+    banner_key = write_media(
+        f"merchant/{merchant_id}/brand/banner.svg", business["tagline"], brand_hue, wide=True
+    )
+
     # ---- profile / storefront -------------------------------------------
     link_host = business["slug"].removeprefix("demo-")
     check(
@@ -452,6 +513,20 @@ async def seed_business(
                 "merchant": {"display_name": business["name"]},
                 "storefront": {
                     "tagline": business["tagline"],
+                    "logo_key": logo_key,
+                    "banner_key": banner_key,
+                    "storefront_layout": rng.choice(["list", "grid"]),
+                    "storefront_accent": rng.choice(
+                        ["teal", "terracotta", "forest", "indigo", "maroon"]
+                    ),
+                    "shop_notice": rng.choice(
+                        [
+                            "Free delivery within 3 km",
+                            "Order cakes 24 hrs in advance",
+                            "Open 9 am - 9 pm, all days",
+                            "Same-day pickup before 6 pm",
+                        ]
+                    ),
                     "location_label": f"{business['area']}, {business['city']}",
                     "full_address": (
                         f"{business['name']}, {business['area']}, "
@@ -496,6 +571,11 @@ async def seed_business(
             name, price = entry[0], entry[1]
             axis = entry[2] if len(entry) > 2 else None
             minutes = entry[3] if len(entry) > 3 else None
+            media_key = write_media(
+                f"merchant/{merchant_id}/items/{_slug(name)}.svg",
+                name,
+                rng.randint(0, 359),
+            )
             variants: list[dict] = []
             variant_options: list[dict] = []
             if axis:
@@ -536,17 +616,136 @@ async def seed_business(
                         "hsn_sac_code": "9997" if business["gst"] else None,
                         "variant_options": variant_options,
                         "variants": variants,
-                        "media": [],
+                        "media": [{"media_key": media_key, "sort_order": 0}],
                     },
                 ),
                 f"item {name}",
             )
             created_items.append(item)
 
+    # ---- pricing modes & storefront variations ---------------------------
+    hero = created_items[0]
+    hero_price = int(hero.get("base_price_paise") or 50000)
+    custom_item = check(
+        await client.post(
+            f"{API}/m/{merchant_id}/catalog/items",
+            headers=headers,
+            json={
+                "name": f"Custom {hero['name']}",
+                "category_id": hero.get("category_id"),
+                "visibility": "public",
+                "item_type": "service" if hero.get("duration_mins") else "custom",
+                "pricing_mode": "on_request",
+                "base_price_paise": None,
+                "billing_cycle": "one_time",
+                "min_order_qty": 1,
+                "qty_step": 1,
+                "is_tax_inclusive": True,
+                "media": [
+                    {
+                        "media_key": write_media(
+                            f"merchant/{merchant_id}/items/custom-order.svg",
+                            f"Custom {hero['name']}",
+                            rng.randint(0, 359),
+                        ),
+                        "sort_order": 0,
+                    }
+                ],
+            },
+        ),
+        "ask-price item",
+    )
+    created_items.append(custom_item)
+
+    premium_item = check(
+        await client.post(
+            f"{API}/m/{merchant_id}/catalog/items",
+            headers=headers,
+            json={
+                "name": f"Premium {hero['name']}",
+                "category_id": hero.get("category_id"),
+                "visibility": "public",
+                "item_type": hero.get("item_type", "physical"),
+                "pricing_mode": "starting_from",
+                "base_price_paise": int(hero_price * 1.6),
+                "billing_cycle": "one_time",
+                "min_order_qty": 1,
+                "qty_step": 1,
+                "is_tax_inclusive": True,
+                "media": [
+                    {
+                        "media_key": write_media(
+                            f"merchant/{merchant_id}/items/premium.svg",
+                            f"Premium {hero['name']}",
+                            rng.randint(0, 359),
+                        ),
+                        "sort_order": 0,
+                    }
+                ],
+            },
+        ),
+        "starting-from item",
+    )
+    created_items.append(premium_item)
+
+    # Stars, stock and visibility variations on the same shop page.
+    for item in created_items[:3]:
+        await attempt(
+            "pin featured",
+            lambda row=item: send(
+                client.patch(
+                    f"{API}/m/{merchant_id}/catalog/items/{row['id']}",
+                    headers=headers,
+                    json={"is_featured": True},
+                ),
+                "featured",
+            ),
+        )
+    variations = created_items[3:]
+    if variations:
+        await attempt(
+            "out of stock",
+            lambda row=variations[0]: send(
+                client.patch(
+                    f"{API}/m/{merchant_id}/catalog/items/{row['id']}",
+                    headers=headers,
+                    json={"is_out_of_stock": True},
+                ),
+                "out of stock",
+            ),
+        )
+    if len(variations) > 1:
+        await attempt(
+            "internal item",
+            lambda row=variations[1]: send(
+                client.patch(
+                    f"{API}/m/{merchant_id}/catalog/items/{row['id']}",
+                    headers=headers,
+                    json={"visibility": "internal"},
+                ),
+                "internal",
+            ),
+        )
+    if len(variations) > 2:
+        await attempt(
+            "archived item",
+            lambda row=variations[2]: send(
+                client.delete(
+                    f"{API}/m/{merchant_id}/catalog/items/{row['id']}", headers=headers
+                ),
+                "archive",
+            ),
+        )
+
     # ---- customers -------------------------------------------------------
     customers: list[dict] = []
-    for name in business["customers"]:
-        phone = f"+9198{rng.randint(10_000_000, 99_999_999)}"
+    names = list(business["customers"]) + rng.sample(NAME_POOL, k=rng.randint(8, 14))
+    for index, name in enumerate(dict.fromkeys(names)):
+        phone = (
+            None
+            if index % 9 == 8
+            else f"+9198{rng.randint(10_000_000, 99_999_999)}"
+        )
         row = check(
             await client.post(
                 f"{API}/m/{merchant_id}/customers",
@@ -554,13 +753,21 @@ async def seed_business(
                 json={
                     "name": name,
                     "phone": phone,
+                    "email": f"{_slug(name)}.{index}@example.com" if index % 4 == 0 else None,
+                    "company_name": f"{name.split()[0]} Traders" if index % 7 == 3 else None,
                     "city": business["city"],
                     "state": business["state"],
                     "country": "India",
                     "pincode": business["pincode"],
                     "address_line1": f"{rng.randint(1, 90)}, {business['area']}",
                     "locality": business["area"],
-                    "lifecycle_status": "active",
+                    "lifecycle_status": rng.choice(
+                        ["active", "active", "active", "lead", "archived"]
+                    ),
+                    "tags": rng.sample(
+                        ["regular", "wholesale", "vip", "credit", "delivery"],
+                        k=rng.randint(0, 2),
+                    ),
                 },
             ),
             f"customer {name}",
@@ -568,37 +775,102 @@ async def seed_business(
         customers.append(row)
 
     # ---- orders + payments ----------------------------------------------
+    orderable = [
+        item
+        for item in created_items
+        if item.get("scheduling_mode") in (None, "none", "exact_slot")
+        and item.get("pricing_mode") == "fixed"
+    ]
+    orderable = orderable or [
+        item for item in created_items if item.get("pricing_mode") == "fixed"
+    ] or created_items
+    ask_items = [item for item in created_items if item.get("pricing_mode") == "on_request"]
+    start_items = [item for item in created_items if item.get("pricing_mode") == "starting_from"]
+
+    plan_cycle = [
+        "completed_paid",
+        "completed_paid",
+        "completed_partial",
+        "completed_unpaid",
+        "confirmed",
+        "in_progress",
+        "requested",
+        "requested_unfinalized",
+        "confirmed_finalized",
+        "declined",
+        "canceled",
+        "paid_active",
+        "overpaid",
+        "khata_billed",
+        "gst_invoiced",
+    ]
+    total_orders = min(60, max(18, business["age_days"] // 22))
     order_ids: list[str] = []
-    payment_plans = ["completed", "completed", "paid_active", "partial", "requested", "declined", "canceled"]
-    for _ in range(rng.randint(8, 14)):
-        plan = rng.choice(payment_plans)
-        orderable = [item for item in created_items if item.get("scheduling_mode") == "none"]
-        orderable = orderable or created_items
+    for index in range(total_orders):
+        plan = plan_cycle[index % len(plan_cycle)]
+        wants_variable = plan in {"requested_unfinalized", "confirmed_finalized"}
         picked = rng.sample(orderable, k=min(len(orderable), rng.randint(1, 3)))
-        customer = rng.choice(customers) if customers and rng.random() < 0.75 else None
+        if wants_variable:
+            if ask_items:
+                picked.append(ask_items[0])
+            if start_items and plan == "confirmed_finalized":
+                picked.append(start_items[0])
+        picked = list({item["id"]: item for item in picked}.values())
+        customer = rng.choice(customers) if customers and rng.random() < 0.8 else None
+        confirmed = plan not in {
+            "requested",
+            "requested_unfinalized",
+            "confirmed_finalized",
+            "declined",
+        }
         order = check(
             await client.post(
                 f"{API}/m/{merchant_id}/orders",
                 headers=headers,
                 json={
+                    "customer_id": customer["id"] if customer else None,
                     "buyer_name": customer["name"] if customer else None,
                     "buyer_phone": customer["phone"] if customer else None,
+                    "buyer_state_code": "27" if business["gst"] else None,
                     "lines": [
                         {
                             "catalog_item_id": item["id"],
-                            "qty": rng.randint(1, 4),
-                            "item_type": "physical",
-                            "line_discount_paise": 0,
-                            "scheduling_mode": "none",
+                            "qty": 1
+                            if item.get("scheduling_mode") == "exact_slot"
+                            else rng.randint(1, 4),
+                            "item_type": item.get("item_type", "physical"),
+                            "line_discount_paise": rng.choice([0, 0, 0, 1000]),
+                            "scheduling_mode": item.get("scheduling_mode") or "none",
+                            "starts_at": (
+                                datetime.now(ZoneInfo("Asia/Kolkata"))
+                                + timedelta(days=index * 4 + position + 1)
+                            )
+                            .replace(
+                                hour=9 + (position % 8),
+                                minute=0,
+                                second=0,
+                                microsecond=0,
+                            )
+                            .isoformat()
+                            if item.get("scheduling_mode") == "exact_slot"
+                            else None,
                         }
-                        for item in picked
+                        for position, item in enumerate(picked)
                     ],
-                    "discount_type": "none",
-                    "discount_value": 0,
+                    "discount_type": "flat" if rng.random() < 0.15 else "none",
+                    "discount_value": rng.choice([1000, 2500])
+                    if rng.random() < 0.15
+                    else 0,
                     "customer_note": rng.choice(
-                        [None, "Please deliver after 6 pm", "Call before coming", "Extra spicy please"]
+                        [
+                            None,
+                            "Please deliver after 6 pm",
+                            "Call before coming",
+                            "Extra spicy please",
+                            "Gift wrap if possible",
+                        ]
                     ),
-                    "confirmed": plan not in {"requested", "declined"},
+                    "confirmed": confirmed,
                 },
             ),
             "order",
@@ -608,67 +880,124 @@ async def seed_business(
         total_paise = int(order["grand_total_paise"])
 
         async def act(
-            action: str, reason: str | None = None, _order_id: str = order_id
-        ) -> None:
-            check(
+            action: str,
+            reason: str | None = None,
+            finalized: list[dict] | None = None,
+            _order_id: str = order_id,
+        ) -> dict:
+            body: dict = {"reason": reason}
+            if finalized is not None:
+                body["finalized_item_prices"] = finalized
+            return check(
                 await client.post(
                     f"{API}/m/{merchant_id}/orders/{_order_id}/actions/{action}",
                     headers=headers,
-                    json={"reason": reason},
+                    json=body,
                 ),
                 f"action {action}",
             )
 
-        if plan == "declined":
-            await act("decline", "Item not available")
-        elif plan == "canceled":
-            await act("cancel")
-        elif plan in {"completed", "paid_active"}:
-            await act("start")
-            if plan == "completed":
-                await act("complete")
+        async def pay(amount: int, _order_id: str = order_id) -> None:
             check(
                 await client.post(
-                    f"{API}/m/{merchant_id}/orders/{order_id}/payments",
+                    f"{API}/m/{merchant_id}/orders/{_order_id}/payments",
                     headers=headers,
                     json={
-                        "amount_paise": total_paise,
-                        "payment_mode": rng.choice(["cash", "upi", "card"]),
+                        "amount_paise": max(1, amount),
+                        "payment_mode": rng.choice(
+                            ["cash", "upi", "card", "bank_transfer"]
+                        ),
                         "direction": "inflow",
                         "verified": True,
                     },
                 ),
                 "payment",
             )
-        elif plan == "partial":
-            check(
-                await client.post(
-                    f"{API}/m/{merchant_id}/orders/{order_id}/payments",
-                    headers=headers,
-                    json={
-                        "amount_paise": max(1, total_paise // 2),
-                        "payment_mode": "cash",
-                        "direction": "inflow",
-                        "verified": True,
-                    },
+
+        if plan == "declined":
+            await act("decline", "Item not available")
+        elif plan == "canceled":
+            await act("cancel")
+        elif plan == "confirmed_finalized":
+            detail = check(
+                await client.get(
+                    f"{API}/m/{merchant_id}/orders/{order_id}", headers=headers
                 ),
-                "partial payment",
+                "detail",
             )
+            finalized = []
+            for line in detail.get("items", []):
+                if line.get("is_price_finalized") is False and line.get("id"):
+                    if line.get("pricing_mode_snapshot") == "on_request":
+                        price = rng.choice([40000, 75000, 120000])
+                    else:
+                        price = int(line.get("unit_price_paise") or 50000) + rng.randint(
+                            0, 20000
+                        )
+                    finalized.append(
+                        {"order_item_id": line["id"], "unit_price_paise": price}
+                    )
+            result = await act("confirm", None, finalized)
+            total_paise = int(result.get("grand_total_paise") or total_paise)
+        elif plan in {"in_progress", "completed_paid", "completed_partial", "completed_unpaid", "gst_invoiced"}:
+            await act("start")
+            if plan.startswith("completed") or plan == "gst_invoiced":
+                await act("complete")
+
+        if plan in {"completed_paid", "paid_active", "gst_invoiced"}:
+            await pay(total_paise)
+        elif plan == "completed_partial":
+            await pay(total_paise // 2)
+        elif plan == "overpaid":
+            await pay(total_paise + 10000)
+        elif plan == "khata_billed" and customer:
+            # Confirming an order with a linked customer already posts the
+            # Khata charge, so there is nothing left to bill manually.
+            pass
+
+        if plan in {"completed_paid", "gst_invoiced"}:
+            existing_detail = await attempt(
+                "invoice check",
+                lambda oid=order_id: send(
+                    client.get(f"{API}/m/{merchant_id}/orders/{oid}", headers=headers),
+                    "detail",
+                ),
+            )
+            if existing_detail and not existing_detail.get("invoice_number"):
+                await attempt(
+                    "finalize invoice",
+                    lambda oid=order_id, gst=(
+                        business["gst"]
+                        and plan == "gst_invoiced"
+                        and business["plan"][0] == "shop_pro"
+                    ): send(
+                        client.post(
+                            f"{API}/m/{merchant_id}/orders/{oid}/invoice",
+                            headers=headers,
+                            json={"is_gst_invoice": gst},
+                        ),
+                        "invoice",
+                    ),
+                )
 
     # ---- khata ledger entries --------------------------------------------
     ledger_ids: list[str] = []
     for customer in customers:
-        for _ in range(rng.randint(0, 3)):
-            kind = rng.choice(["you_gave", "you_got"])
+        for _ in range(rng.randint(0, 5)):
+            kind = rng.choice(["you_gave", "you_gave", "you_got"])
             entry = check(
                 await client.post(
                     f"{API}/m/{merchant_id}/customers/{customer['id']}/ledger",
                     headers=headers,
                     json={
                         "kind": kind,
-                        "amount_paise": rng.choice([10000, 25000, 50000, 120000]),
-                        "payment_mode": "cash" if kind == "you_got" else None,
-                        "note": "Demo history" if kind == "you_gave" else None,
+                        "amount_paise": rng.choice([10000, 25000, 50000, 120000, 350000]),
+                        "payment_mode": rng.choice(["cash", "upi"]) if kind == "you_got" else None,
+                        "note": rng.choice(
+                            [None, "Monthly settlement", "Credit purchase", "Advance paid"]
+                        )
+                        if kind == "you_gave"
+                        else None,
                     },
                 ),
                 "ledger entry",
@@ -677,16 +1006,24 @@ async def seed_business(
 
     # ---- money diary -----------------------------------------------------
     money_ids: list[str] = []
-    for _ in range(rng.randint(4, 7)):
+    for _ in range(rng.randint(20, 55)):
+        is_income = rng.random() < 0.18
         row = check(
             await client.post(
                 f"{API}/m/{merchant_id}/money/entries",
                 headers=headers,
                 json={
-                    "entry_type": "expense",
-                    "amount_paise": rng.choice([20000, 45000, 80000, 150000]),
-                    "payment_mode": rng.choice(["cash", "upi"]),
-                    "party_name": rng.choice(business["expenses"]),
+                    "entry_type": "other_income" if is_income else "expense",
+                    "amount_paise": rng.choice(
+                        [20000, 45000, 80000, 150000, 320000, 750000]
+                    ),
+                    "payment_mode": rng.choice(["cash", "upi", "bank_transfer"]),
+                    "party_name": (
+                        rng.choice(["Walk-in sale", "Bulk order", "Repair job"])
+                        if is_income
+                        else rng.choice(business["expenses"])
+                    ),
+                    "note": rng.choice([None, "Paid in full", "Monthly", "Part payment"]),
                 },
             ),
             "money entry",
@@ -694,12 +1031,20 @@ async def seed_business(
         money_ids.append(row["id"])
 
     # ---- tasks -----------------------------------------------------------
-    task_ids: list[str] = []
-    for title, due_offset, priority in [
+    task_titles = [
         ("Call wholesaler for new stock", 1, "high"),
         ("Collect pending payment", 3, "normal"),
         ("File GST summary", 10, "normal"),
-    ]:
+        ("Fix the billing printer", 2, "high"),
+        ("Pay staff salary", 6, "high"),
+        ("Order packaging material", 8, "normal"),
+        ("Follow up with VIP customer", 4, "normal"),
+        ("Renew shop insurance", 21, "normal"),
+        ("Clean the display shelves", -2, "normal"),
+        ("Review monthly expenses", 12, "normal"),
+    ]
+    task_ids: list[str] = []
+    for title, due_offset, priority in rng.sample(task_titles, k=rng.randint(7, len(task_titles))):
         row = check(
             await client.post(
                 f"{API}/m/{merchant_id}/tasks",
@@ -708,7 +1053,7 @@ async def seed_business(
                     "title": title,
                     "priority": priority,
                     "due_date": (date.today() + timedelta(days=due_offset)).isoformat(),
-                    "repeat_cycle": "none",
+                    "repeat_cycle": rng.choice(["none", "none", "monthly", "weekly"]),
                 },
             ),
             "task",
@@ -728,6 +1073,7 @@ async def seed_business(
         days = rng.randint(2, age)
         await shift(db, "orders", "id", order_id, days)
         await shift(db, "order_items", "order_id", order_id, days)
+        await shift(db, "order_bookings", "order_id", order_id, days)
         await shift(db, "order_payments", "order_id", order_id, days)
     for order_id in ledger_ids:
         await shift(db, "customer_ledger_entries", "id", order_id, rng.randint(2, age))
@@ -751,6 +1097,87 @@ async def seed_business(
         WHERE c.merchant_id = %s
         """,
         (merchant_id,),
+    )
+
+    # Invoice numbers were issued "now" then backdated with the orders. Rebuild
+    # them per fiscal year from the backdated invoiced_at so the YY-YY segment
+    # matches the history (e.g. KPL/23-24/00007). Park them on unique temporary
+    # values first: the (merchant_id, invoice_number) index is immediate.
+    await db.execute(
+        """
+        UPDATE orders
+           SET invoice_number = 'TMP-' || id::text
+         WHERE invoice_number IS NOT NULL
+           AND merchant_id IN (SELECT id FROM merchants WHERE slug LIKE 'demo-%')
+        """
+    )
+    await db.execute(
+        """
+        WITH shop AS (
+            SELECT m.id,
+                   left(coalesce(nullif(
+                       string_agg(left(upper(w), 1), '' ORDER BY ord)
+                       FILTER (WHERE w ~ '[A-Za-z0-9]'), ''), 'INV'), 4) AS prefix
+              FROM merchants m
+              CROSS JOIN LATERAL unnest(
+                  regexp_split_to_array(btrim(m.display_name), '\\s+')
+              ) WITH ORDINALITY AS t(w, ord)
+             WHERE m.slug LIKE 'demo-%'
+             GROUP BY m.id
+        ), dated AS (
+            SELECT o.id, o.merchant_id, s.prefix,
+                   (o.invoiced_at AT TIME ZONE 'Asia/Kolkata') AS local_at
+              FROM orders o JOIN shop s ON s.id = o.merchant_id
+             WHERE o.invoice_number IS NOT NULL
+        ), numbered AS (
+            SELECT d.id, d.prefix,
+                   CASE WHEN extract(month FROM d.local_at) >= 4
+                        THEN extract(year FROM d.local_at)::int
+                        ELSE extract(year FROM d.local_at)::int - 1 END AS fy_start,
+                   row_number() OVER (
+                       PARTITION BY d.merchant_id,
+                           CASE WHEN extract(month FROM d.local_at) >= 4
+                                THEN extract(year FROM d.local_at)::int
+                                ELSE extract(year FROM d.local_at)::int - 1 END
+                       ORDER BY d.local_at, d.id
+                   ) AS seq
+              FROM dated d
+        )
+        UPDATE orders o
+           SET invoice_number = n.prefix || '/'
+               || lpad((n.fy_start % 100)::text, 2, '0') || '-'
+               || lpad(((n.fy_start + 1) % 100)::text, 2, '0') || '/'
+               || lpad(n.seq::text, 5, '0')
+          FROM numbered n
+         WHERE n.id = o.id
+        """
+    )
+    await db.execute(
+        """
+        UPDATE merchant_finance_profiles
+           SET next_invoice_seq = 10000, invoice_seq_fiscal_year = NULL
+         WHERE merchant_id IN (SELECT id FROM merchants WHERE slug LIKE 'demo-%')
+        """
+    )
+
+    # One upcoming blocked window for the timeline's "Block Time" demo.
+    block_day = (datetime.now(ZoneInfo("Asia/Kolkata")) + timedelta(days=3)).replace(
+        hour=15, minute=0, second=0, microsecond=0
+    )
+    await attempt(
+        "blocked time",
+        lambda: send(
+            client.post(
+                f"{API}/m/{merchant_id}/schedule/block",
+                headers=headers,
+                json={
+                    "starts_at": block_day.isoformat(),
+                    "ends_at": (block_day + timedelta(hours=1)).isoformat(),
+                    "note": "Lunch break",
+                },
+            ),
+            "block",
+        ),
     )
 
     plan_code, interval, status = business["plan"]
@@ -899,17 +1326,25 @@ async def seed_full_features(
             completed = order_id
             break
     if completed:
-        await attempt(
-            "finalize invoice",
+        invoice_detail = await attempt(
+            "invoice detail",
             lambda: send(
-                client.post(
-                    f"{API}/m/{merchant_id}/orders/{completed}/invoice",
-                    headers=headers,
-                    json={"is_gst_invoice": False},
-                ),
-                "invoice",
+                client.get(f"{API}/m/{merchant_id}/orders/{completed}", headers=headers),
+                "detail",
             ),
         )
+        if invoice_detail and not invoice_detail.get("invoice_number"):
+            await attempt(
+                "finalize invoice",
+                lambda: send(
+                    client.post(
+                        f"{API}/m/{merchant_id}/orders/{completed}/invoice",
+                        headers=headers,
+                        json={"is_gst_invoice": False},
+                    ),
+                    "invoice",
+                ),
+            )
 
     if customers:
         await attempt(
@@ -1060,6 +1495,7 @@ async def seed_full_features(
 async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--reset", action="store_true", help="delete demo shops first")
+    parser.add_argument("--only", help="seed only one demo slug (fast iteration)")
     args = parser.parse_args()
 
     async with await psycopg.AsyncConnection.connect(DSN, autocommit=True) as db:
@@ -1084,6 +1520,15 @@ async def main() -> None:
                 "DELETE FROM user_sessions WHERE user_id NOT IN (SELECT id FROM users)"
             )
             await db.execute("SET session_replication_role = origin")
+
+            # Prune media folders of merchants that no longer exist.
+            live_cursor = await db.execute("SELECT id FROM merchants")
+            live = {str(row[0]) for row in await live_cursor.fetchall()}
+            media_root = get_settings().local_media_path / "merchant"
+            if media_root.is_dir():
+                for path in media_root.iterdir():
+                    if path.is_dir() and path.name not in live:
+                        shutil.rmtree(path, ignore_errors=True)
             print("demo shops removed")
 
         async with app.router.lifespan_context(app):
@@ -1092,10 +1537,14 @@ async def main() -> None:
                 transport=transport, base_url="http://seed.local"
             ) as client:
                 for business in BUSINESSES:
+                    if args.only and business["slug"] != args.only:
+                        continue
                     print(await seed_business(client, db, business))
 
     print("\nDemo logins (password: DemoPass123!):")
     for business in BUSINESSES:
+        if args.only and business["slug"] != args.only:
+            continue
         print(f"  {business['email']:<28} {business['name']}")
 
 

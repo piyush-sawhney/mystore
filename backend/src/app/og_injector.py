@@ -173,11 +173,17 @@ def highlight_label(raw: str | None) -> str | None:
 
 
 def _price_label(item: dict[str, Any]) -> str:
+    """Never interpolate None or a fake ₹0 into a WhatsApp preview."""
+    pricing_mode = item.get("pricing_mode") or "fixed"
     base = item.get("base_price_paise")
-    if base is None:
-        return "Price on request"
+    if pricing_mode == "on_request" or base is None:
+        return "Ask for Price"
     label = _format_inr(int(base))
-    return f"From {label}" if item.get("variants") else label
+    if pricing_mode == "starting_from":
+        return f"Starts from {label}"
+    if int(base) == 0:
+        return "Free"
+    return label
 
 
 @router.get("/{slug}", include_in_schema=False)
@@ -218,7 +224,10 @@ async def storefront_og(request: Request, slug: str) -> Response:
         )
         first_media = next(iter(picked[0].get("media") or []), None)
         image_url = _absolute_media(
-            settings, first_media.get("url") if first_media else storefront.get("logo_url")
+            settings,
+            (first_media.get("og_thumb_url") or first_media.get("url"))
+            if first_media
+            else storefront.get("logo_url"),
         ) or _absolute_media(settings, storefront.get("logo_url"))
     else:
         title = merchant["display_name"]
@@ -257,18 +266,17 @@ async def item_og(
     )
     item = page["item"]
     merchant = page["merchant"]
-    base_price = item.get("base_price_paise")
-    price_label = _format_inr(int(base_price)) if base_price is not None else ""
-    if item["pricing_mode"] == "starting_from" and price_label:
-        price_label = f"From {price_label}"
-    elif item["pricing_mode"] == "on_request" or not price_label:
-        price_label = "Price on request"
+    price_label = _price_label(item)
     description = (
         (item.get("description") or "").strip()
         or f"{item['name']} at {merchant['display_name']}"
     )
     primary = next(iter(item.get("media") or []), None)
-    image_url = _absolute_media(settings, primary.get("url")) if primary else None
+    image_url = (
+        _absolute_media(settings, primary.get("og_thumb_url") or primary.get("url"))
+        if primary
+        else None
+    )
     return _render(
         settings,
         title=f"{item['name']} · {price_label} · {merchant['display_name']}",

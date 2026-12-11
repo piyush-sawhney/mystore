@@ -227,6 +227,23 @@ export interface paths {
         patch: operations["write_settings_api_v1_m__merchant_id__settings_patch"];
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/storefront-appearance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Write Storefront Appearance */
+        patch: operations["write_storefront_appearance_api_v1_m__merchant_id__storefront_appearance_patch"];
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/slug": {
         parameters: {
             query?: never;
@@ -328,6 +345,92 @@ export interface paths {
         head?: never;
         /** Update Member Role */
         patch: operations["update_member_role_api_v1_m__merchant_id__team_members__target_user_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Resources */
+        get: operations["list_resources_api_v1_m__merchant_id__resources_get"];
+        put?: never;
+        /** Create Resource */
+        post: operations["create_resource_api_v1_m__merchant_id__resources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Schedule */
+        get: operations["read_schedule_api_v1_m__merchant_id__schedule_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/schedule/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Block */
+        post: operations["create_block_api_v1_m__merchant_id__schedule_block_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/schedule/block/{booking_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Block */
+        delete: operations["delete_block_api_v1_m__merchant_id__schedule_block__booking_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/orders/{order_id}/items/{order_item_id}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reschedule Order Item */
+        post: operations["reschedule_order_item_api_v1_m__merchant_id__orders__order_id__items__order_item_id__reschedule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/m/{merchant_id}/catalog/categories": {
@@ -576,6 +679,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/catalog/media/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload Local Media */
+        put: operations["upload_local_media_api_v1_m__merchant_id__catalog_media__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/s/{slug}": {
         parameters: {
             query?: never;
@@ -619,6 +739,23 @@ export interface paths {
         };
         /** Public Item Slots */
         get: operations["public_item_slots_api_v1_public_s__slug__items__item_slug__slots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/s/{slug}/items/{item_slug}/window-availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Item Window Availability */
+        get: operations["public_item_window_availability_api_v1_public_s__slug__items__item_slug__window_availability_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1565,6 +1702,23 @@ export interface components {
              */
             blocked: boolean;
         };
+        /** BlockTimeRequest */
+        BlockTimeRequest: {
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Note */
+            note?: string | null;
+            /** Resource Id */
+            resource_id?: string | null;
+        };
         /** BlockedTimeCreate */
         BlockedTimeCreate: {
             /**
@@ -1905,6 +2059,16 @@ export interface components {
              * @default false
              */
             is_gst_invoice: boolean;
+        };
+        /** FinalizedItemPrice */
+        FinalizedItemPrice: {
+            /**
+             * Order Item Id
+             * Format: uuid
+             */
+            order_item_id: string;
+            /** Unit Price Paise */
+            unit_price_paise: number;
         };
         /** FinanceUpdate */
         FinanceUpdate: {
@@ -2398,6 +2562,10 @@ export interface components {
             scheduling_mode: "none" | "preferred_time" | "exact_slot" | "fixed_schedule" | "date_range";
             /** Preferred Label */
             preferred_label?: string | null;
+            /** Preferred Date */
+            preferred_date?: string | null;
+            /** Preferred Window */
+            preferred_window?: ("morning" | "afternoon" | "evening" | "anytime") | null;
             /** Starts At */
             starts_at?: string | null;
             /** Ends At */
@@ -2443,6 +2611,8 @@ export interface components {
         MediaInput: {
             /** Media Key */
             media_key: string;
+            /** Og Thumb Key */
+            og_thumb_key?: string | null;
             /** Alt Text */
             alt_text?: string | null;
             /**
@@ -2748,6 +2918,8 @@ export interface components {
         OrderActionRequest: {
             /** Reason */
             reason?: string | null;
+            /** Finalized Item Prices */
+            finalized_item_prices?: components["schemas"]["FinalizedItemPrice"][];
         };
         /** OrderCreate */
         OrderCreate: {
@@ -2914,9 +3086,9 @@ export interface components {
             /**
              * Content Type
              * @default image/webp
-             * @constant
+             * @enum {string}
              */
-            content_type: "image/webp";
+            content_type: "image/webp" | "image/jpeg";
             /** Content Length */
             content_length: number;
             /** Item Id */
@@ -2960,6 +3132,10 @@ export interface components {
             scheduling_mode: "none" | "preferred_time" | "exact_slot" | "fixed_schedule" | "date_range";
             /** Preferred Label */
             preferred_label?: string | null;
+            /** Preferred Date */
+            preferred_date?: string | null;
+            /** Preferred Window */
+            preferred_window?: ("morning" | "afternoon" | "evening" | "anytime") | null;
             /** Starts At */
             starts_at?: string | null;
             /** Ends At */
@@ -3093,6 +3269,38 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** RescheduleRequest */
+        RescheduleRequest: {
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+        };
+        /** ResourceCreate */
+        ResourceCreate: {
+            /** Name */
+            name: string;
+            /**
+             * Max Capacity
+             * @default 1
+             */
+            max_capacity: number;
+            /**
+             * Slot Step Minutes
+             * @default 15
+             */
+            slot_step_minutes: number;
+            /** Weekly Hours Override */
+            weekly_hours_override?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** SeatScheduleRequest */
         SeatScheduleRequest: {
             /** Extra Staff Seats */
@@ -3160,6 +3368,23 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** StorefrontAppearanceUpdate */
+        StorefrontAppearanceUpdate: {
+            /** Display Name */
+            display_name?: string | null;
+            /** Tagline */
+            tagline?: string | null;
+            /** Shop Notice */
+            shop_notice?: string | null;
+            /** Storefront Layout */
+            storefront_layout?: ("list" | "grid") | null;
+            /** Storefront Accent */
+            storefront_accent?: ("teal" | "terracotta" | "forest" | "indigo" | "maroon") | null;
+            /** Banner Key */
+            banner_key?: string | null;
+            /** Logo Key */
+            logo_key?: string | null;
+        };
         /** StorefrontUpdate */
         StorefrontUpdate: {
             /** Is Live */
@@ -3172,8 +3397,16 @@ export interface components {
             tagline?: string | null;
             /** Logo Key */
             logo_key?: string | null;
+            /** Banner Key */
+            banner_key?: string | null;
             /** Pinned Notice */
             pinned_notice?: string | null;
+            /** Shop Notice */
+            shop_notice?: string | null;
+            /** Storefront Layout */
+            storefront_layout?: ("list" | "grid") | null;
+            /** Storefront Accent */
+            storefront_accent?: ("teal" | "terracotta" | "forest" | "indigo" | "maroon") | null;
             /** Whatsapp Number */
             whatsapp_number?: string | null;
             /** Location Label */
@@ -3878,6 +4111,44 @@ export interface operations {
             };
         };
     };
+    write_storefront_appearance_api_v1_m__merchant_id__storefront_appearance_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorefrontAppearanceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     change_slug_api_v1_m__merchant_id__slug_patch: {
         parameters: {
             query?: never;
@@ -4107,6 +4378,223 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_resources_api_v1_m__merchant_id__resources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_resource_api_v1_m__merchant_id__resources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResourceCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_schedule_api_v1_m__merchant_id__schedule_get: {
+        parameters: {
+            query?: {
+                date?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_block_api_v1_m__merchant_id__schedule_block_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockTimeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_block_api_v1_m__merchant_id__schedule_block__booking_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                booking_id: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reschedule_order_item_api_v1_m__merchant_id__orders__order_id__items__order_item_id__reschedule_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+                order_item_id: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -4935,6 +5423,41 @@ export interface operations {
             };
         };
     };
+    upload_local_media_api_v1_m__merchant_id__catalog_media__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bootstrap_api_v1_public_s__slug__get: {
         parameters: {
             query?: never;
@@ -5005,6 +5528,45 @@ export interface operations {
             query?: {
                 start_date?: string | null;
                 days?: number;
+                variant_id?: string | null;
+                modifier_ids?: string | null;
+                qty?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+                item_slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_item_window_availability_api_v1_public_s__slug__items__item_slug__window_availability_get: {
+        parameters: {
+            query: {
+                date: string;
             };
             header?: never;
             path: {

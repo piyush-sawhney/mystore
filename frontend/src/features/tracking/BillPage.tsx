@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { formatPaise } from "../../lib/money";
+import { formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { formatDateTime } from "../../lib/utils";
 import { usePublicOrder } from "./usePublicOrder";
 
@@ -93,10 +93,12 @@ export function BillPage() {
                 </td>
                 <td className="py-1.5 text-right tabular-nums">{item.qty}</td>
                 <td className="py-1.5 text-right tabular-nums">
-                  {formatPaise(item.unit_price_paise)}
+                  {formatItemPriceLabel(item.pricing_mode_snapshot, item.unit_price_paise)}
                 </td>
                 <td className="py-1.5 text-right tabular-nums">
-                  {formatPaise(item.line_total_paise)}
+                  {item.line_total_paise != null
+                    ? formatPaise(item.line_total_paise)
+                    : "On confirmation"}
                 </td>
               </tr>
             ))}

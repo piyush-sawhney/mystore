@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -11,6 +11,7 @@ FulfillmentMode = Literal["at_my_place", "at_your_place", "online_remote"]
 DiscountType = Literal["none", "flat", "percent"]
 PaymentMode = Literal["upi", "cash", "bank_transfer", "card", "other"]
 SchedulingMode = Literal["none", "preferred_time", "exact_slot", "fixed_schedule", "date_range"]
+PreferredWindow = Literal["morning", "afternoon", "evening", "anytime"]
 
 
 class ModifierSelection(BaseModel):
@@ -32,6 +33,8 @@ class LineInput(BaseModel):
     customer_note: str | None = Field(default=None, max_length=300)
     scheduling_mode: SchedulingMode = "none"
     preferred_label: str | None = Field(default=None, max_length=160)
+    preferred_date: date | None = None
+    preferred_window: PreferredWindow | None = None
     starts_at: datetime | None = None
     ends_at: datetime | None = None
     schedule_label: str | None = Field(default=None, max_length=160)
@@ -154,8 +157,16 @@ class PaymentReject(BaseModel):
     reason: str = Field(min_length=1, max_length=160)
 
 
+class FinalizedItemPrice(BaseModel):
+    order_item_id: uuid.UUID
+    unit_price_paise: int = Field(ge=0)
+
+
 class OrderActionRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=200)
+    finalized_item_prices: list[FinalizedItemPrice] = Field(
+        default_factory=list, max_length=100
+    )
 
 
 class FinalizeInvoiceRequest(BaseModel):
@@ -175,6 +186,8 @@ class PublicLineInput(BaseModel):
     customer_note: str | None = Field(default=None, max_length=300)
     scheduling_mode: SchedulingMode = "none"
     preferred_label: str | None = Field(default=None, max_length=160)
+    preferred_date: date | None = None
+    preferred_window: PreferredWindow | None = None
     starts_at: datetime | None = None
     ends_at: datetime | None = None
 

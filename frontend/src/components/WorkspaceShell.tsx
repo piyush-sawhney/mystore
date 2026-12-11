@@ -1,4 +1,5 @@
 import {
+  CalendarClock,
   Check,
   ChevronDown,
   CloudUpload,
@@ -42,6 +43,7 @@ const queryClient = new QueryClient({
 const primaryNav = [
   { to: "/app", label: "Home", icon: Home, end: true },
   { to: "/app/orders", label: "Orders", icon: ListOrdered },
+  { to: "/app/schedule", label: "Schedule", icon: CalendarClock },
   { to: "/app/customers", label: "Customers", icon: Users },
   { to: "/app/items", label: "Items", icon: Package },
   { to: "/app/money", label: "Money", icon: Wallet },

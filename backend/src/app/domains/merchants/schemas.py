@@ -50,7 +50,11 @@ class StorefrontUpdate(BaseModel):
     contact_name: str | None = Field(default=None, max_length=120)
     tagline: str | None = Field(default=None, max_length=160)
     logo_key: str | None = None
+    banner_key: str | None = None
     pinned_notice: str | None = Field(default=None, max_length=160)
+    shop_notice: str | None = Field(default=None, max_length=140)
+    storefront_layout: Literal["list", "grid"] | None = None
+    storefront_accent: Literal["teal", "terracotta", "forest", "indigo", "maroon"] | None = None
     whatsapp_number: str | None = None
     location_label: str | None = Field(default=None, max_length=120)
     full_address: str | None = None
@@ -117,6 +121,16 @@ class SettingsUpdate(BaseModel):
     storefront: StorefrontUpdate | None = None
     finance: FinanceUpdate | None = None
     message_templates: dict[str, str] | None = None
+
+
+class StorefrontAppearanceUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    tagline: str | None = Field(default=None, max_length=160)
+    shop_notice: str | None = Field(default=None, max_length=140)
+    storefront_layout: Literal["list", "grid"] | None = None
+    storefront_accent: Literal["teal", "terracotta", "forest", "indigo", "maroon"] | None = None
+    banner_key: str | None = None
+    logo_key: str | None = None
 
 
 class InviteCreate(BaseModel):

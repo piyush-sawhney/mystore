@@ -92,7 +92,13 @@ async def transition_order(
     action: Literal["confirm", "decline", "start", "complete", "cancel"],
     payload: OrderActionRequest,
 ) -> dict:
-    return await service.transition_order(ctx, order_id, action, payload.reason)
+    return await service.transition_order(
+        ctx,
+        order_id,
+        action,
+        payload.reason,
+        [entry.model_dump() for entry in payload.finalized_item_prices],
+    )
 
 
 @workspace_router.post("/orders/{order_id}/invoice")
