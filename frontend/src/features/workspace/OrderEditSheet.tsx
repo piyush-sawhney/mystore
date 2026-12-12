@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { api, errorMessage } from "../../api/client";
@@ -9,7 +9,14 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { MoneyInput, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { paiseToRupees, rupeesToPaise } from "../../lib/money";
-import { useItems, useWorkspace, type OrderDetailRow } from "./hooks";
+import { cn } from "../../lib/utils";
+import {
+  useItemDetail,
+  useItems,
+  useWorkspace,
+  type ModifierGroupRow,
+  type OrderDetailRow,
+} from "./hooks";
 
 type OrderUpdate = components["schemas"]["OrderUpdate"];
 type LineInput = components["schemas"]["LineInput"];
@@ -79,6 +86,8 @@ export function OrderEditSheet({
 
   const [lines, setLines] = useState<EditLine[]>([]);
   const [linesDirty, setLinesDirty] = useState(false);
+  /** Which line's option panel is open; new lines open theirs automatically. */
+  const [optionsLineKey, setOptionsLineKey] = useState<string | null>(null);
   const [newItemId, setNewItemId] = useState("");
   const [discountType, setDiscountType] = useState("none");
   const [discountValue, setDiscountValue] = useState("");
@@ -86,7 +95,7 @@ export function OrderEditSheet({
   const [charges, setCharges] = useState<ExtraChargeRow[]>([]);
   const [fulfillment, setFulfillment] = useState("");
   const [customerNote, setCustomerNote] = useState("");
-  const [internalNote, setInternalNote] = useState("");
+  const [customerInternalNote, setCustomerInternalNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -122,6 +131,7 @@ export function OrderEditSheet({
       }),
     );
     setLinesDirty(false);
+    setOptionsLineKey(null);
     setNewItemId("");
     setDiscountType(order.discount_type ?? "none");
     setDiscountValue(
@@ -143,7 +153,7 @@ export function OrderEditSheet({
     );
     setFulfillment(order.fulfillment_mode ?? "");
     setCustomerNote(order.customer_note ?? "");
-    setInternalNote(order.internal_note ?? "");
+    setCustomerInternalNote(order.customer?.notes ?? "");
     setError("");
     // Re-seed only when a different order opens; a background refetch must not
     // wipe what the merchant is typing.
@@ -169,11 +179,13 @@ export function OrderEditSheet({
   const addLine = () => {
     const item = activeItems.find((entry) => entry.id === newItemId);
     if (!item) return;
+    const key = `new-${Date.now()}`;
     setLinesDirty(true);
+    setOptionsLineKey(key);
     setLines((current) => [
       ...current,
       {
-        key: `new-${Date.now()}`,
+        key,
         itemId: item.id,
         variantId: null,
         name: item.name,
@@ -272,7 +284,9 @@ export function OrderEditSheet({
       const payload: OrderUpdate = {
         fulfillment_mode: (fulfillment || null) as OrderUpdate["fulfillment_mode"],
         customer_note: customerNote.trim() || null,
-        internal_note: internalNote.trim() || null,
+        // This sheet no longer edits the order-level internal note, but the
+        // endpoint replaces both fields - keep the existing value.
+        internal_note: order.internal_note ?? null,
       };
       if (canPrice) {
         payload.discount_type = discountType as OrderUpdate["discount_type"];
@@ -299,6 +313,19 @@ export function OrderEditSheet({
         body: payload,
       });
       if (apiError) throw apiError;
+      const customerId = order.customer?.id;
+      const nextInternal = customerInternalNote.trim() || null;
+      const previousInternal = order.customer?.notes?.trim() || null;
+      if (customerId && nextInternal !== previousInternal) {
+        const { error: customerError } = await api.PATCH(
+          "/api/v1/m/{merchant_id}/customers/{customer_id}",
+          {
+            params: { path: { merchant_id: merchantId, customer_id: customerId } },
+            body: { notes: nextInternal },
+          },
+        );
+        if (customerError) throw customerError;
+      }
       await queryClient.invalidateQueries();
       onOpenChange(false);
     } catch (err) {
@@ -313,7 +340,7 @@ export function OrderEditSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Edit order"
-      description="Change items, discount, delivery or notes. Stock and dues update automatically."
+      description="Change items, discount, delivery or notes."
       desktop="drawer"
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void save()}>
@@ -321,65 +348,75 @@ export function OrderEditSheet({
         </Button>
       }
     >
-      <div className="space-y-4 pb-2">
+      <div className="space-y-3 pb-2">
         <section className="space-y-2">
           <p className="text-[13px] font-medium text-ink-secondary">Items</p>
           {lines.map((line) => (
-            <div key={line.key} className="rounded-xl border border-border-subtle p-2.5">
-              <div className="flex items-center justify-between gap-2">
-                {line.itemId ? (
-                  <p className="min-w-0 truncate text-[15px]">{line.name}</p>
-                ) : (
-                  <div className="min-w-0 flex-1">
-                    <TextInput
-                      aria-label="Custom item name"
-                      placeholder="Custom item"
-                      value={line.name}
-                      disabled={!canPrice}
-                      onChange={(event) => updateLine(line.key, { name: event.target.value })}
-                    />
-                  </div>
-                )}
-                {canEditLines ? (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Remove ${line.name}`}
-                    disabled={lines.length <= 1}
-                    onClick={() => removeLine(line.key)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                ) : null}
-              </div>
-              <div className="mt-2 flex items-end gap-2">
-                <div className="w-24">
+            <div key={line.key} className="rounded-xl border border-border-subtle">
+              <div className="flex items-center gap-1.5 p-1.5">
+              {line.itemId ? (
+                <p className="min-w-0 flex-1 truncate pl-1 text-[14px]">{line.name}</p>
+              ) : (
+                <div className="min-w-0 flex-1">
                   <TextInput
-                    label="Qty"
-                    inputMode="decimal"
-                    value={line.qty}
-                    disabled={!canEditLines}
-                    onChange={(event) => updateLine(line.key, { qty: event.target.value })}
+                    aria-label="Custom item name"
+                    placeholder="Custom item"
+                    className="h-9"
+                    value={line.name}
+                    disabled={!canPrice}
+                    onChange={(event) => updateLine(line.key, { name: event.target.value })}
                   />
                 </div>
-                {canPrice ? (
-                  <div className="min-w-0 flex-1">
-                    <MoneyInput
-                      label="Unit price"
-                      hint={line.itemId ? "catalog if blank" : undefined}
-                      placeholder="0"
-                      value={line.unitPrice}
-                      onChange={(event) =>
-                        updateLine(line.key, { unitPrice: event.target.value })
-                      }
-                    />
-                  </div>
-                ) : (
-                  <p className="pb-3 text-[13px] text-ink-muted">
-                    {line.unitPrice ? `₹${line.unitPrice}` : "Catalog price"}
-                  </p>
-                )}
+              )}
+              <div className="w-12 shrink-0">
+                <TextInput
+                  aria-label={`Quantity for ${line.name}`}
+                  inputMode="decimal"
+                  className="h-9 px-2 text-center"
+                  value={line.qty}
+                  disabled={!canEditLines}
+                  onChange={(event) => updateLine(line.key, { qty: event.target.value })}
+                />
               </div>
+              {canPrice ? (
+                <div className="w-20 shrink-0">
+                  <MoneyInput
+                    aria-label={`Unit price for ${line.name}`}
+                    placeholder="0"
+                    className="h-9 pl-7 text-sm font-normal"
+                    value={line.unitPrice}
+                    onChange={(event) =>
+                      updateLine(line.key, { unitPrice: event.target.value })
+                    }
+                  />
+                </div>
+              ) : (
+                <p className="w-16 shrink-0 text-right text-[13px] text-ink-muted">
+                  {line.unitPrice ? `₹${line.unitPrice}` : "Catalog"}
+                </p>
+              )}
+              {canEditLines ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove ${line.name}`}
+                  className="h-9 w-9 min-h-9 min-w-9 shrink-0"
+                  disabled={lines.length <= 1}
+                  onClick={() => removeLine(line.key)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              ) : null}
+              </div>
+              <LineOptions
+                merchantId={merchantId}
+                line={line}
+                open={optionsLineKey === line.key}
+                onToggle={() =>
+                  setOptionsLineKey((current) => (current === line.key ? null : line.key))
+                }
+                onChange={(patch) => updateLine(line.key, patch)}
+              />
             </div>
           ))}
           {!canEditLines ? (
@@ -527,17 +564,21 @@ export function OrderEditSheet({
             <option value="online_remote">Online / remote</option>
           </Select>
           <TextArea
-            label="Order note (from customer)"
+            label="Order Note"
+            hint="this order only"
+            rows={2}
             placeholder="What the customer asked for this order"
             value={customerNote}
             onChange={(event) => setCustomerNote(event.target.value)}
           />
           <TextArea
-            label="Internal note"
-            hint="only your team"
-            placeholder="Pack carefully"
-            value={internalNote}
-            onChange={(event) => setInternalNote(event.target.value)}
+            label="Customer Internal"
+            hint={order?.customer ? "all orders · team only" : "needs a customer"}
+            rows={2}
+            placeholder="Preferences, follow-up, anything the team should know"
+            value={customerInternalNote}
+            disabled={!order?.customer}
+            onChange={(event) => setCustomerInternalNote(event.target.value)}
           />
         </section>
 
@@ -547,4 +588,190 @@ export function OrderEditSheet({
       </div>
     </AdaptiveSheet>
   );
+}
+
+/**
+ * Variant + add-on editor for one order line. The catalog detail is fetched
+ * lazily per item and cached, so the order list endpoint stays lean.
+ */
+function LineOptions({
+  merchantId,
+  line,
+  open,
+  onToggle,
+  onChange,
+}: {
+  merchantId: string;
+  line: EditLine;
+  open: boolean;
+  onToggle: () => void;
+  onChange: (patch: Partial<EditLine>) => void;
+}) {
+  const { data: detail } = useItemDetail(merchantId, line.itemId);
+  const variants = (detail?.variants ?? []).filter((variant) => variant.is_active !== false);
+  const groups = (detail?.modifier_groups ?? [])
+    .filter((group) => group.is_active !== false)
+    .map((group) => ({
+      ...group,
+      options: group.options.filter((option) => option.is_active !== false),
+    }))
+    .filter((group) => group.options.length > 0);
+  if (!line.itemId || (variants.length === 0 && groups.length === 0)) return null;
+
+  const selected = optionIdsFor(groups, line.modifiers);
+  const chosen = groups.flatMap((group) =>
+    group.options.filter((option) => selected.has(option.id)),
+  );
+  const variant = variants.find((entry) => entry.id === line.variantId) ?? null;
+  const summary = [variant?.label, ...chosen.map((option) => option.label)]
+    .filter(Boolean)
+    .join(" · ");
+  const summaryText = summary || (variants.length ? "Choose option" : "Choose add-ons");
+
+  const apply = (nextIds: Set<string>, variantId: string | null) => {
+    const nextModifiers = groups.flatMap((group) =>
+      group.options
+        .filter((option) => nextIds.has(option.id))
+        .map((option) => ({
+          option_id: option.id,
+          group_name: group.name,
+          option_label: option.label,
+          price_delta_paise: Number(option.price_delta_paise ?? 0),
+        })),
+    );
+    const nextVariant = variants.find((entry) => entry.id === variantId) ?? null;
+    const base = nextVariant?.price_paise ?? detail?.base_price_paise ?? null;
+    const delta = nextModifiers.reduce(
+      (sum, modifier) => sum + Number(modifier.price_delta_paise),
+      0,
+    );
+    onChange({
+      modifiers: nextModifiers,
+      variantId,
+      ...(base != null ? { unitPrice: paiseToRupees(base + delta) } : {}),
+    });
+  };
+
+  const toggleOption = (group: ModifierGroupRow, optionId: string) => {
+    const next = new Set(selected);
+    if (next.has(optionId)) {
+      next.delete(optionId);
+    } else {
+      if (group.selection_type === "single") {
+        for (const option of group.options) next.delete(option.id);
+      } else if (
+        group.max_select &&
+        group.options.filter((option) => next.has(option.id)).length >= group.max_select
+      ) {
+        return;
+      }
+      next.add(optionId);
+    }
+    apply(next, line.variantId);
+  };
+
+  return (
+    <div className="border-t border-border-subtle">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center gap-1 px-2 py-1 text-left text-[11px] text-ink-muted hover:text-ink-secondary"
+      >
+        <span className={cn("min-w-0 flex-1 truncate", !summary && "italic")}>
+          {summaryText}
+        </span>
+        <Pencil className="h-3 w-3 shrink-0" />
+      </button>
+      {open ? (
+        <div className="space-y-2 px-2 pb-2">
+          {variants.length ? (
+            <Select
+              label="Option"
+              value={line.variantId ?? ""}
+              onChange={(event) => apply(selected, event.target.value || null)}
+            >
+              <option value="">Choose option…</option>
+              {variants.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
+                  {entry.price_paise != null ? ` · ₹${entry.price_paise / 100}` : ""}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          {groups.map((group) => {
+            const chosenInGroup = group.options.filter((option) =>
+              selected.has(option.id),
+            ).length;
+            const short =
+              group.is_required && chosenInGroup < Math.max(group.min_select, 1);
+            return (
+              <div key={group.id}>
+                <p className="mb-1 flex items-baseline justify-between gap-2 text-[11px] font-medium text-ink-secondary">
+                  <span className="truncate">{group.name}</span>
+                  <span
+                    className={cn(
+                      "shrink-0 font-normal",
+                      short ? "text-attention-700" : "text-ink-muted",
+                    )}
+                  >
+                    {short
+                      ? `choose ${Math.max(group.min_select, 1)}`
+                      : group.selection_type === "single"
+                        ? "choose 1"
+                        : group.max_select
+                          ? `up to ${group.max_select}`
+                          : "optional"}
+                  </span>
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {group.options.map((option) => {
+                    const active = selected.has(option.id);
+                    const delta = Number(option.price_delta_paise ?? 0);
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleOption(group, option.id)}
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                          active
+                            ? "border-brand-600 bg-brand-50 text-brand-700"
+                            : "border-border-strong bg-surface text-ink-secondary hover:bg-surface-subtle",
+                        )}
+                      >
+                        {option.label}
+                        {delta ? ` +₹${delta / 100}` : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Rebuild the chosen option-id set from stored snapshots (ids or labels). */
+function optionIdsFor(groups: ModifierGroupRow[], modifiers: unknown[]): Set<string> {
+  const ids = new Set<string>();
+  const snapshots = modifiers.filter(
+    (entry): entry is Record<string, unknown> =>
+      Boolean(entry) && typeof entry === "object",
+  );
+  for (const group of groups) {
+    for (const option of group.options) {
+      const match = snapshots.some(
+        (snapshot) =>
+          snapshot.option_id === option.id ||
+          (snapshot.group_name === group.name && snapshot.option_label === option.label),
+      );
+      if (match) ids.add(option.id);
+    }
+  }
+  return ids;
 }

@@ -4,6 +4,7 @@ import {
   ExternalLink,
   ImagePlus,
   Loader2,
+  Lock,
   MessageCircle,
   Package,
   Palette,
@@ -11,6 +12,7 @@ import {
   Search,
   Share2,
   Star,
+  Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -487,6 +489,7 @@ interface ItemDetail {
     option1: string;
     option2?: string | null;
     option3?: string | null;
+    label?: string | null;
     price_paise?: number | null;
     stock_qty?: number | null;
   }>;
@@ -606,9 +609,15 @@ function ItemSheet({
       })),
     );
     setMediaDirty(false);
-    const rows: Record<string, { price: string; stock: string }> = {};
+    const rows: Record<string, { label: string; price: string; stock: string }> = {};
     for (const variant of detail.variants ?? []) {
+      // Labels that are just the raw option values are the old auto format;
+      // treat them as empty so the axis-aware label takes over on save.
+      const raw = [variant.option1, variant.option2 ?? null, variant.option3 ?? null]
+        .filter(Boolean)
+        .join(" / ");
       rows[variantKey([variant.option1, variant.option2 ?? null, variant.option3 ?? null])] = {
+        label: variant.label && variant.label !== raw ? variant.label : "",
         price: variant.price_paise != null ? paiseToRupees(variant.price_paise) : "",
         stock: variant.stock_qty != null ? String(variant.stock_qty) : "",
       };
@@ -779,6 +788,7 @@ function ItemSheet({
           option1: options[0],
           option2: options[1] ?? null,
           option3: options[2] ?? null,
+          label: variants.rows[variantKey(options)]?.label?.trim() || null,
           price_paise: variants.rows[variantKey(options)]?.price
             ? rupeesToPaise(variants.rows[variantKey(options)].price)
             : null,
@@ -851,50 +861,41 @@ function ItemSheet({
         </p>
       ) : (
         <div className="space-y-3">
-          {media.length === 0 ? (
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="flex h-24 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-[13px] text-ink-secondary"
-            >
-              {uploading ? (
-                "Uploading…"
-              ) : (
-                <>
-                  <ImagePlus className="h-5 w-5" /> Tap to add a photo
-                </>
-              )}
-            </button>
-          ) : (
-            <div className="grid grid-cols-4 gap-2">
-              {media.map((photo) => (
-                <div key={photo.key} className="relative aspect-square">
-                  <img src={photo.url} alt="" className="h-full w-full rounded-xl object-cover" />
-                  <button
-                    type="button"
-                    aria-label="Remove photo"
-                    onClick={() => {
-                      setMedia((current) => current.filter((entry) => entry.key !== photo.key));
-                      setMediaDirty(true);
-                    }}
-                    className="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-ink-primary text-ink-inverse"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-              {media.length < MAX_PHOTOS ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {media.map((photo) => (
+              <div key={photo.key} className="relative h-16 w-16">
+                <img src={photo.url} alt="" className="h-full w-full rounded-xl object-cover" />
                 <button
                   type="button"
-                  aria-label="Add another photo"
-                  onClick={() => fileRef.current?.click()}
-                  className="grid aspect-square place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary"
+                  aria-label="Remove photo"
+                  onClick={() => {
+                    setMedia((current) => current.filter((entry) => entry.key !== photo.key));
+                    setMediaDirty(true);
+                  }}
+                  className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-ink-primary text-ink-inverse"
                 >
-                  {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-5 w-5" />}
+                  <X className="h-3 w-3" />
                 </button>
-              ) : null}
-            </div>
-          )}
+              </div>
+            ))}
+            {media.length < MAX_PHOTOS ? (
+              <button
+                type="button"
+                aria-label={media.length ? "Add another photo" : "Add a photo"}
+                onClick={() => fileRef.current?.click()}
+                className="grid h-16 w-16 place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary"
+              >
+                {uploading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ImagePlus className="h-5 w-5" />
+                )}
+              </button>
+            ) : null}
+            {media.length === 0 ? (
+              <p className="text-[13px] text-ink-muted">Add a photo (optional)</p>
+            ) : null}
+          </div>
           <input
             ref={fileRef}
             type="file"
@@ -920,22 +921,6 @@ function ItemSheet({
             value={form.description}
             onChange={(event) => update("description", event.target.value)}
           />
-          <div className="grid grid-cols-2 gap-2">
-            {form.pricing_mode !== "on_request" ? (
-              <MoneyInput
-                label={form.pricing_mode === "starting_from" ? "Starting price" : "Price"}
-                hint={form.pricing_mode === "starting_from" ? "estimate" : undefined}
-                value={form.price}
-                onChange={(event) => update("price", event.target.value)}
-              />
-            ) : null}
-            <MoneyInput
-              label="Compare at"
-              hint="optional"
-              value={form.compare}
-              onChange={(event) => update("compare", event.target.value)}
-            />
-          </div>
           <div
             role="group"
             aria-label="Pricing mode"
@@ -961,6 +946,27 @@ function ItemSheet({
                 {entry.label}
               </button>
             ))}
+          </div>
+          <div
+            className={cn(
+              "grid gap-2",
+              form.pricing_mode !== "on_request" && "grid-cols-2",
+            )}
+          >
+            {form.pricing_mode !== "on_request" ? (
+              <MoneyInput
+                label={form.pricing_mode === "starting_from" ? "Starting price" : "Price"}
+                hint={form.pricing_mode === "starting_from" ? "estimate" : undefined}
+                value={form.price}
+                onChange={(event) => update("price", event.target.value)}
+              />
+            ) : null}
+            <MoneyInput
+              label="Compare at"
+              hint="optional"
+              value={form.compare}
+              onChange={(event) => update("compare", event.target.value)}
+            />
           </div>
           <Select
             label="Category"
@@ -1012,8 +1018,8 @@ function ItemSheet({
             <option value="internal">Internal - only in your workspace</option>
           </Select>
 
-          <label className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border-subtle px-3 text-[15px]">
-            <span>
+          <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
+            <span className="min-w-0">
               Today's Special
               <span className="block text-[13px] text-ink-secondary">
                 Pin to the top strip (max 3 items).
@@ -1054,13 +1060,9 @@ function ItemSheet({
             />
           </AccordionSection>
 
-          <div className="rounded-2xl border border-border-strong bg-surface-subtle p-3">
-            <p className="text-[13px] font-semibold text-ink-primary">
-              🔒 Private - Only You See This
-            </p>
-            <p className="mb-2 text-xs text-ink-secondary">
-              Customers never see these details on your page or bills.
-            </p>
+          <p className="flex items-center gap-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+            <Lock className="h-3.5 w-3.5" /> Only you see these
+          </p>
 
           <AccordionSection title="Stock" hint={form.track_stock ? "Tracked" : undefined}>
             <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
@@ -1153,15 +1155,15 @@ function ItemSheet({
               </p>
             </AccordionSection>
           ) : null}
-          </div>
 
           {error ? (
             <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
           ) : null}
           {editing ? (
             <Button
-              variant="danger"
-              className="w-full"
+              variant="ghost"
+              className="w-full text-danger-700"
+              leading={<Trash2 className="h-4 w-4" />}
               disabled={busy}
               onClick={() => void archive()}
             >

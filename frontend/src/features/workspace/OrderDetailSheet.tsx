@@ -1,16 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ChevronRight,
+  Check,
   ExternalLink,
   MessageCircle,
-  MessageSquare,
   Pencil,
   ReceiptText,
-  UserRound,
   Wallet,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
@@ -19,7 +17,7 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { MoneyInput, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import {
   addressBody,
@@ -28,7 +26,7 @@ import {
   type AddressValue,
 } from "../../lib/address";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
-import { formatDateTime, titleCase } from "../../lib/utils";
+import { cn, formatDateTime, titleCase } from "../../lib/utils";
 import { OrderEditSheet } from "./OrderEditSheet";
 import { useItems, useWorkspace, type OrderDetailRow } from "./hooks";
 
@@ -48,16 +46,25 @@ export function OrderDetailSheet({
   const { membership } = useAuth();
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(true);
+  const [customerEditing, setCustomerEditing] = useState(false);
+  const [customerBaseline, setCustomerBaseline] = useState<{
+    name: string;
+    phone: string;
+    address: AddressValue;
+  } | null>(null);
   const [orderEditOpen, setOrderEditOpen] = useState(false);
   const [buyer, setBuyer] = useState({
     name: "",
     phone: "",
     orderNote: "",
-    internalNote: "",
+    customerInternalNote: "",
   });
   const [address, setAddress] = useState<AddressValue>(emptyAddress());
-  const [customerNote, setCustomerNote] = useState("");
+  const [editingNote, setEditingNote] = useState<"order" | "internal" | null>(null);
+  const [noteBaseline, setNoteBaseline] = useState({
+    orderNote: "",
+    customerInternalNote: "",
+  });
   const [amount, setAmount] = useState("");
   const [mode, setMode] = useState("cash");
   const [busy, setBusy] = useState(false);
@@ -75,7 +82,7 @@ export function OrderDetailSheet({
       name: row.buyer_name ?? "",
       phone: row.buyer_phone ?? "",
       orderNote: row.customer_note ?? "",
-      internalNote: row.internal_note ?? "",
+      customerInternalNote: customer?.notes ?? "",
     });
     const structured = Boolean(
       customer && (customer.address_line1 || customer.city || customer.pincode),
@@ -91,7 +98,6 @@ export function OrderDetailSheet({
         pincode: structured ? customer?.pincode ?? "" : "",
       }),
     );
-    setCustomerNote(customer?.notes ?? "");
     const pending: Record<string, string> = {};
     for (const item of row.items ?? []) {
       if (item.id && item.is_price_finalized === false) {
@@ -100,7 +106,9 @@ export function OrderDetailSheet({
       }
     }
     setFinalPrices(pending);
-    setEditOpen(true);
+    setEditingNote(null);
+    setCustomerEditing(false);
+    setCustomerBaseline(null);
     setOrderEditOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId, orderDataId]);
@@ -192,6 +200,19 @@ export function OrderDetailSheet({
   };
 
   const row = order as unknown as OrderDetailRow | null;
+  const startNoteEdit = (which: "order" | "internal") => {
+    setNoteBaseline({
+      orderNote: buyer.orderNote,
+      customerInternalNote: buyer.customerInternalNote,
+    });
+    setEditingNote(which);
+    setError("");
+  };
+  const cancelNoteEdit = () => {
+    setBuyer((current) => ({ ...current, ...noteBaseline }));
+    setEditingNote(null);
+    setError("");
+  };
   const { data: catalog } = useItems(merchantId);
   const mediaByItemId = new Map(
     (catalog?.items ?? []).map((item) => [item.id, item.primary_media_url]),
@@ -204,7 +225,7 @@ export function OrderDetailSheet({
     return value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
   });
 
-  const saveBuyer = async () => {
+  const saveCustomerDetails = async () => {
     if (!orderId) return;
     setBusy(true);
     setError("");
@@ -218,8 +239,6 @@ export function OrderDetailSheet({
             buyer_name: buyer.name.trim() || null,
             buyer_phone: buyer.phone.trim() || null,
             buyer_address: composedAddress,
-            customer_note: buyer.orderNote.trim() || null,
-            internal_note: buyer.internalNote.trim() || null,
           },
         },
       );
@@ -234,13 +253,73 @@ export function OrderDetailSheet({
               phone: buyer.phone.trim() || null,
               address: composedAddress,
               ...addressBody(address),
-              notes: customerNote.trim() || null,
             },
           },
         );
         if (customerError) throw customerError;
       }
-      setEditOpen(false);
+      setCustomerEditing(false);
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startCustomerEdit = () => {
+    setCustomerBaseline({ name: buyer.name, phone: buyer.phone, address: { ...address } });
+    setCustomerEditing(true);
+    setError("");
+  };
+
+  const cancelCustomerEdit = () => {
+    if (customerBaseline) {
+      setBuyer((current) => ({
+        ...current,
+        name: customerBaseline.name,
+        phone: customerBaseline.phone,
+      }));
+      setAddress(customerBaseline.address);
+    }
+    setCustomerEditing(false);
+    setError("");
+  };
+
+  const saveNotes = async () => {
+    if (!orderId) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (editingNote === "order") {
+        const { error: apiError } = await api.PATCH(
+          "/api/v1/m/{merchant_id}/orders/{order_id}",
+          {
+            params: { path: { merchant_id: merchantId, order_id: orderId } },
+            body: {
+              customer_note: buyer.orderNote.trim() || null,
+              // This screen no longer edits the order-level internal note, but
+              // the endpoint replaces both fields - keep the existing value.
+              internal_note: row?.internal_note ?? null,
+            },
+          },
+        );
+        if (apiError) throw apiError;
+      } else if (editingNote === "internal") {
+        if (!row?.customer) {
+          setEditingNote(null);
+          return;
+        }
+        const { error: apiError } = await api.PATCH(
+          "/api/v1/m/{merchant_id}/customers/{customer_id}",
+          {
+            params: { path: { merchant_id: merchantId, customer_id: row.customer.id } },
+            body: { notes: buyer.customerInternalNote.trim() || null },
+          },
+        );
+        if (apiError) throw apiError;
+      }
+      setEditingNote(null);
       await queryClient.invalidateQueries();
     } catch (err) {
       setError(errorMessage(err));
@@ -264,6 +343,16 @@ export function OrderDetailSheet({
         if (!open) onOpenChange();
       }}
       title={row ? `Order ${row.order_number}` : "Order"}
+      description={
+        row
+          ? [
+              formatDateTime(row.created_at),
+              row.invoice_number ? `Invoice ${row.invoice_number}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : undefined
+      }
       desktop="drawer"
       footer={
         row ? (
@@ -330,138 +419,88 @@ export function OrderDetailSheet({
             <StatusBadge status={row.order_status} />
             <StatusBadge status={row.payment_status} />
           </div>
-          <div className="flex flex-wrap gap-1.5 text-xs text-ink-secondary">
-            <span className="rounded-full bg-surface-subtle px-2 py-0.5">
-              {formatDateTime(row.created_at)}
-            </span>
-            {row.invoice_number ? (
-              <span className="rounded-full bg-surface-subtle px-2 py-0.5">
-                Invoice {row.invoice_number}
-              </span>
-            ) : null}
-          </div>
 
-          {/* Notes live at the top, once: order note, the customer's saved
-              note (only when a customer exists) and the internal note. */}
-          <section className="rounded-xl border border-border-subtle">
-            <p className="flex items-center gap-1.5 border-b border-border-subtle px-3 py-2 text-[13px] font-semibold text-ink-secondary">
-              <MessageSquare className="h-4 w-4" /> Notes
-            </p>
-            <div className="space-y-2 p-3">
-              <TextArea
-                label="Order note (from customer)"
-                rows={2}
-                placeholder="What the customer asked for this order"
-                value={buyer.orderNote}
-                onChange={(event) =>
-                  setBuyer((current) => ({ ...current, orderNote: event.target.value }))
-                }
-              />
-              {row.customer ? (
-                <TextArea
-                  label="Customer note"
-                  hint="only your team"
-                  rows={2}
-                  placeholder="Regular customer, prefers evening delivery"
-                  value={customerNote}
-                  onChange={(event) => setCustomerNote(event.target.value)}
-                />
-              ) : null}
-              <TextArea
-                label="Internal note"
-                hint="only your team"
-                rows={2}
-                placeholder="Pack carefully"
-                value={buyer.internalNote}
-                onChange={(event) =>
-                  setBuyer((current) => ({ ...current, internalNote: event.target.value }))
-                }
-              />
-              <Button
-                variant="secondary"
-                className="w-full"
-                loading={busy}
-                onClick={() => void saveBuyer()}
-              >
-                Save notes
-              </Button>
-            </div>
-          </section>
-          {row.buyer_address ? (
-            <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
-              {row.buyer_address}
-            </p>
-          ) : null}
-          {(row.bookings ?? []).length ? (
-            <div className="rounded-xl border border-border-subtle p-3 text-[13px]">
-              <p className="mb-1 font-medium text-ink-secondary">Booking</p>
-              {(row.bookings ?? []).map((booking, index) => (
-                <p key={index} className="text-ink-secondary">
-                  {booking.starts_at
-                    ? formatDateTime(String(booking.starts_at))
-                    : String(
-                        booking.preferred_label ?? booking.schedule_label ?? "Requested slot",
-                      )}
-                  {booking.booking_status
-                    ? ` · ${titleCase(String(booking.booking_status))}`
-                    : ""}
-                </p>
-              ))}
-            </div>
-          ) : null}
-          {row.customer ? (
-            <Link
-              to={`/app/customers?customer=${row.customer.id}`}
-              onClick={onOpenChange}
-              className="flex items-center justify-between rounded-xl border border-border-subtle px-3 py-2 text-[13px] hover:bg-surface-subtle"
-            >
-              <span className="flex items-center gap-2">
-                <UserRound className="h-4 w-4 text-ink-secondary" />
-                {row.customer.name}
-                {row.customer.phone ? (
-                  <span className="text-ink-muted">· {row.customer.phone}</span>
-                ) : null}
-              </span>
-              <ChevronRight className="h-4 w-4 text-ink-muted" />
-            </Link>
-          ) : null}
-          {row.public_token ? (
+          {/* Exactly two notes: one scoped to this order, one carried by the
+              customer across every order. Both stay visible when empty, each
+              with its own edit / cancel / done controls. */}
+          <div className="space-y-2">
+            <NoteSection
+              tone="customer"
+              label="Order Note"
+              hint="this order only"
+              value={buyer.orderNote}
+              editing={editingNote === "order"}
+              busy={busy}
+              placeholder="What the customer asked for this order"
+              empty="No note from the customer on this order."
+              onChange={(value) => setBuyer((current) => ({ ...current, orderNote: value }))}
+              onEdit={() => startNoteEdit("order")}
+              onCancel={cancelNoteEdit}
+              onDone={() => void saveNotes()}
+            />
+            <NoteSection
+              tone="internal"
+              label="Customer Internal"
+              hint="all orders · team only"
+              value={buyer.customerInternalNote}
+              editing={editingNote === "internal"}
+              busy={busy}
+              canEdit={Boolean(row.customer)}
+              placeholder="Preferences, follow-up, anything the team should know"
+              empty={
+                row.customer
+                  ? "No internal note for this customer."
+                  : "Link a customer to keep a team-wide note."
+              }
+              onChange={(value) =>
+                setBuyer((current) => ({ ...current, customerInternalNote: value }))
+              }
+              onEdit={() => startNoteEdit("internal")}
+              onCancel={cancelNoteEdit}
+              onDone={() => void saveNotes()}
+            />
+          </div>
+          {row.public_token || canEditOrder ? (
             <div className="flex gap-2">
-              <a
-                href={`https://wa.me/?text=${encodeURIComponent(
-                  `Order ${row.order_number} at ${membership?.display_name ?? "our shop"}: ${window.location.origin}/o/${row.public_token}`,
-                )}`}
-                target="_blank"
-                rel="noreferrer"
-                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-whatsapp-600 text-[13px] font-medium text-white"
-              >
-                <MessageCircle className="h-4 w-4" /> Share on WhatsApp
-              </a>
-              <Button
-                variant="secondary"
-                className="flex-1"
-                leading={<ExternalLink className="h-4 w-4" />}
-                onClick={() =>
-                  window.open(
-                    `${window.location.origin}/o/${row.public_token}`,
-                    "_blank",
-                    "noopener,noreferrer",
-                  )
-                }
-              >
-                Open tracking
-              </Button>
+              {row.public_token ? (
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `Order ${row.order_number} at ${membership?.display_name ?? "our shop"}: ${window.location.origin}/o/${row.public_token}`,
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-xl bg-whatsapp-600 px-1 py-2 text-center text-[11px] font-medium leading-tight text-white"
+                >
+                  <MessageCircle className="h-4 w-4" /> Share Order Tracking
+                </a>
+              ) : null}
+              {row.public_token ? (
+                <Button
+                  variant="secondary"
+                  className="h-auto min-h-14 flex-1 flex-col gap-1 px-1 py-2 text-[11px] leading-tight"
+                  leading={<ExternalLink className="h-4 w-4" />}
+                  onClick={() =>
+                    window.open(
+                      `${window.location.origin}/o/${row.public_token}`,
+                      "_blank",
+                      "noopener,noreferrer",
+                    )
+                  }
+                >
+                  Open Tracking
+                </Button>
+              ) : null}
+              {canEditOrder ? (
+                <Button
+                  variant="secondary"
+                  className="h-auto min-h-14 flex-1 flex-col gap-1 px-1 py-2 text-[11px] leading-tight"
+                  leading={<Pencil className="h-4 w-4" />}
+                  onClick={() => setOrderEditOpen(true)}
+                >
+                  Edit order
+                </Button>
+              ) : null}
             </div>
-          ) : null}
-          {canEditOrder ? (
-            <Button
-              variant="secondary"
-              className="w-full"
-              leading={<Pencil className="h-4 w-4" />}
-              onClick={() => setOrderEditOpen(true)}
-            >
-              Edit order
-            </Button>
           ) : null}
           <div className="rounded-xl border border-border-subtle">
             {(row.items ?? []).map((item, index) => (
@@ -494,7 +533,10 @@ export function OrderDetailSheet({
                     </p>
                   ) : null}
                   <p className="text-[13px] text-ink-secondary">
-                    {Number(item.qty)} {String(item.unit_label ?? "")} ×{" "}
+                    Qty {Number(item.qty)}
+                    {/* With a variant, qty counts variants - the item unit
+                        would misread as "1 × 2 rotis". */}
+                    {item.variant_label ? "" : ` ${String(item.unit_label ?? "")}`} ×{" "}
                     {item.unit_price_paise != null ? (
                       <MoneyAmount
                         paise={Number(item.unit_price_paise)}
@@ -538,6 +580,23 @@ export function OrderDetailSheet({
               </div>
             ))}
           </div>
+          {(row.bookings ?? []).length ? (
+            <div className="rounded-xl border border-border-subtle p-3 text-[13px]">
+              <p className="mb-1 font-medium text-ink-secondary">Booking</p>
+              {(row.bookings ?? []).map((booking, index) => (
+                <p key={index} className="text-ink-secondary">
+                  {booking.starts_at
+                    ? formatDateTime(String(booking.starts_at))
+                    : String(
+                        booking.preferred_label ?? booking.schedule_label ?? "Requested slot",
+                      )}
+                  {booking.booking_status
+                    ? ` · ${titleCase(String(booking.booking_status))}`
+                    : ""}
+                </p>
+              ))}
+            </div>
+          ) : null}
           <div className="space-y-1 text-[15px]">
             <div className="flex justify-between">
               <span className="text-ink-secondary">Total</span>
@@ -568,16 +627,49 @@ export function OrderDetailSheet({
           {row.buyer_phone ? (
             <ContactActions phone={row.buyer_phone} name={row.buyer_name} />
           ) : null}
-          <div className="rounded-xl border border-border-subtle">
-            <button
-              onClick={() => setEditOpen((value) => !value)}
-              className="flex w-full items-center justify-between px-3 py-2 text-[13px] font-medium text-ink-secondary"
-            >
-              <span>Customer details</span>
-              <span className="text-brand-600">{editOpen ? "Close" : "Edit"}</span>
-            </button>
-            {editOpen ? (
-              <div className="space-y-2 border-t border-border-subtle p-3">
+          <section
+            aria-label="Customer details"
+            className="rounded-xl border border-border-subtle bg-surface-subtle px-3 py-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="min-w-0 truncate text-[11px] font-semibold tracking-wide text-ink-secondary">
+                Customer Details
+              </p>
+              {customerEditing ? (
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Cancel editing customer details"
+                    className="h-7 w-7 min-h-7 min-w-7 rounded-full"
+                    onClick={cancelCustomerEdit}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    size="icon"
+                    aria-label="Done editing customer details"
+                    loading={busy}
+                    className="h-7 w-7 min-h-7 min-w-7 rounded-full"
+                    onClick={() => void saveCustomerDetails()}
+                  >
+                    <Check className="h-4 w-4" />
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Edit customer details"
+                  className="h-7 w-7 min-h-7 min-w-7 rounded-full"
+                  onClick={startCustomerEdit}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>
+            {customerEditing ? (
+              <div className="mt-2 space-y-2">
                 <TextInput
                   label="Name"
                   value={buyer.name}
@@ -595,17 +687,17 @@ export function OrderDetailSheet({
                   }
                 />
                 <AddressFields value={address} onChange={setAddress} compact />
-                <Button
-                  variant="secondary"
-                  className="w-full"
-                  loading={busy}
-                  onClick={() => void saveBuyer()}
-                >
-                  Save customer details
-                </Button>
               </div>
-            ) : null}
-          </div>
+            ) : (
+              <div className="mt-0.5 space-y-0.5 text-[13px] leading-snug">
+                <p className="truncate font-medium">{buyer.name || "No name"}</p>
+                {buyer.phone ? <p className="text-ink-secondary">{buyer.phone}</p> : null}
+                <p className="line-clamp-2 text-ink-secondary">
+                  {formatAddress(address) || "No address"}
+                </p>
+              </div>
+            )}
+          </section>
           <div>
             <div className="mb-2 flex items-center justify-between">
               <p className="text-[13px] font-medium text-ink-secondary">Payments</p>
@@ -704,6 +796,118 @@ function useOrderQuery(orderId: string | null) {
       return data as unknown as Record<string, unknown>;
     },
   });
+}
+
+const noteTones = {
+  customer: {
+    box: "border-attention-200 bg-attention-50 text-attention-700",
+    field: "border-attention-200 focus:border-attention-700 focus:ring-attention-200",
+  },
+  internal: {
+    box: "border-brand-200 bg-brand-50 text-brand-700",
+    field: "border-brand-200 focus:border-brand-600 focus:ring-brand-200",
+  },
+} as const;
+
+/**
+ * One note, always visible even when empty. Read-only by default with a
+ * pencil; editing swaps in a field with cancel / done arrows of its own.
+ */
+function NoteSection({
+  tone,
+  label,
+  hint,
+  value,
+  editing,
+  busy,
+  canEdit = true,
+  placeholder,
+  empty,
+  onChange,
+  onEdit,
+  onCancel,
+  onDone,
+}: {
+  tone: keyof typeof noteTones;
+  label: string;
+  hint: string;
+  value: string;
+  editing: boolean;
+  busy: boolean;
+  canEdit?: boolean;
+  placeholder: string;
+  empty: string;
+  onChange: (value: string) => void;
+  onEdit: () => void;
+  onCancel: () => void;
+  onDone: () => void;
+}) {
+  const palette = noteTones[tone];
+  const trimmed = value.trim();
+  return (
+    <section aria-label={label} className={cn("rounded-xl border px-3 py-2", palette.box)}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-baseline gap-1.5">
+          <p className="shrink-0 text-[11px] font-semibold tracking-wide opacity-80">{label}</p>
+          <p className="truncate text-[11px] opacity-55">{hint}</p>
+        </div>
+        {editing ? (
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Cancel editing ${label}`}
+              className="h-7 w-7 min-h-7 min-w-7 rounded-full text-current"
+              onClick={onCancel}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+            <Button
+              size="icon"
+              aria-label={`Done editing ${label}`}
+              loading={busy}
+              className="h-7 w-7 min-h-7 min-w-7 rounded-full"
+              onClick={onDone}
+            >
+              <Check className="h-4 w-4" />
+            </Button>
+          </div>
+        ) : canEdit ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Edit ${label}`}
+            className="h-7 w-7 min-h-7 min-w-7 rounded-full text-current"
+            onClick={onEdit}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+        ) : null}
+      </div>
+      {editing ? (
+        <textarea
+          autoFocus
+          rows={2}
+          value={value}
+          placeholder={placeholder}
+          onChange={(event) => onChange(event.target.value)}
+          className={cn(
+            "mt-1 w-full resize-y rounded-lg border bg-surface px-2 py-1.5 text-[13px] text-ink-primary outline-none focus:ring-2",
+            palette.field,
+          )}
+        />
+      ) : trimmed ? (
+        <p
+          title={trimmed}
+          className="line-clamp-4 whitespace-pre-wrap break-words text-[13px] leading-snug"
+        >
+          {trimmed}
+        </p>
+      ) : (
+        <p className="text-[13px] italic leading-snug opacity-60">{empty}</p>
+      )}
+    </section>
+  );
 }
 
 /** Modifiers are stored as jsonb; accept plain strings or {option_label} rows. */

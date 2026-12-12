@@ -161,9 +161,21 @@ async def _check_featured_cap(
         )
 
 
-def _variant_label(item_name: str, variant: dict[str, Any]) -> str:
+def _variant_label(variant: dict[str, Any], axes: list[dict[str, Any]]) -> str:
+    """Human label built from the merchant's own axis names, never a fixed word.
+
+    "Pack size: 2" instead of a bare "2"; merchants can still override it with
+    a custom label. Truncated to the column width.
+    """
     options = [variant.get("option1"), variant.get("option2"), variant.get("option3")]
-    return " / ".join(option for option in options if option)
+    parts: list[str] = []
+    for index, option in enumerate(options):
+        if not option:
+            continue
+        axis = axes[index] if index < len(axes) else None
+        axis_name = (axis or {}).get("name")
+        parts.append(f"{axis_name}: {option}" if axis_name else str(option))
+    return " · ".join(parts)[:260]
 
 
 def _validate_variants(
@@ -537,7 +549,7 @@ async def create_item(
             ),
         )
     for variant in variants:
-        await _insert_variant(ctx.conn, ctx.merchant_id, item_id, variant)
+        await _insert_variant(ctx.conn, ctx.merchant_id, item_id, variant, variant_options)
     for index, group_id in enumerate(modifier_group_ids):
         await ctx.conn.execute(
             """
@@ -554,13 +566,15 @@ async def _insert_variant(
     merchant_id: uuid.UUID,
     item_id: uuid.UUID,
     variant: dict[str, Any],
+    axes: list[dict[str, Any]],
 ) -> None:
     values = {
         "merchant_id": merchant_id,
         "item_id": item_id,
         **{key: value for key, value in variant.items() if key in _VARIANT_COLUMNS},
     }
-    values.setdefault("label", _variant_label("", variant))
+    if not values.get("label"):
+        values["label"] = _variant_label(variant, axes)
     await _insert(conn, "catalog_item_variants", values)
 
 
@@ -720,7 +734,8 @@ async def replace_variants(
             for key_name, value in variant.items()
             if key_name in _VARIANT_COLUMNS and key_name != "id"
         }
-        values.setdefault("label", _variant_label(item["name"], variant))
+        if not values.get("label"):
+            values["label"] = _variant_label(variant, axes)
         if key in existing_keys:
             await _update(
                 ctx.conn,

@@ -198,6 +198,40 @@ export interface ItemRow {
   billing_cycle?: string;
 }
 
+export interface ItemVariantRow {
+  id: string;
+  label: string;
+  option1?: string | null;
+  option2?: string | null;
+  option3?: string | null;
+  price_paise?: number | null;
+  is_active?: boolean;
+}
+
+export interface ModifierOptionRow {
+  id: string;
+  label: string;
+  price_delta_paise?: number | null;
+  is_active?: boolean;
+}
+
+export interface ModifierGroupRow {
+  id: string;
+  name: string;
+  selection_type: "single" | "multiple";
+  is_required: boolean;
+  min_select: number;
+  max_select?: number | null;
+  is_active?: boolean;
+  options: ModifierOptionRow[];
+}
+
+/** Full catalog item, including the option axes the order editor needs. */
+export interface ItemDetailRow extends ItemRow {
+  variants?: ItemVariantRow[];
+  modifier_groups?: ModifierGroupRow[];
+}
+
 export interface SubscriptionOverview {
   subscription: Record<string, unknown>;
   entitlements: {
@@ -333,6 +367,23 @@ export function useItems(merchantId: string, enabled = true) {
       });
       if (error) throw error;
       return data as unknown as { items: ItemRow[]; total: number };
+    },
+  });
+}
+
+/** One catalog item with its variants and add-on groups, cached per item. */
+export function useItemDetail(merchantId: string, itemId: string | null) {
+  return useQuery({
+    queryKey: ["item", merchantId, itemId],
+    enabled: Boolean(merchantId) && Boolean(itemId),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await api.GET(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
+        { params: { path: { merchant_id: merchantId, item_id: itemId! } } },
+      );
+      if (error) throw error;
+      return data as unknown as ItemDetailRow;
     },
   });
 }

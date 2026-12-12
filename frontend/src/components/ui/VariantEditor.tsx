@@ -12,6 +12,8 @@ export interface VariantAxisDraft {
 }
 
 export interface VariantRowDraft {
+  /** Merchant-written display label; empty means "auto from axis names". */
+  label?: string;
   price: string;
   stock: string;
 }
@@ -79,7 +81,7 @@ export function VariantEditor({
   };
 
   const setRow = (key: string, patch: Partial<VariantRowDraft>) => {
-    const existing = value.rows[key] ?? { price: "", stock: "" };
+    const existing = value.rows[key] ?? { label: "", price: "", stock: "" };
     onChange({
       ...value,
       rows: {
@@ -200,10 +202,33 @@ export function VariantEditor({
             {combinations.slice(0, 100).map((options) => {
               const key = variantKey(options);
               const row = value.rows[key];
+              const autoLabel = options
+                .map((option, index) =>
+                  axes[index]?.name ? `${axes[index].name}: ${option}` : option,
+                )
+                .join(" · ");
               return (
                 <div key={key} className="rounded-xl bg-surface-subtle/60 p-2.5">
-                  <p className="mb-1.5 text-[13px] font-medium text-ink-primary">{key}</p>
-                  <div className={cn("grid gap-2", trackStock ? "grid-cols-2" : "grid-cols-1")}>
+                  <p className="mb-1.5 flex items-baseline justify-between gap-2 text-[13px] font-medium text-ink-primary">
+                    <span className="min-w-0 truncate">{autoLabel || key}</span>
+                    {row?.label?.trim() ? (
+                      <span className="shrink-0 text-[11px] font-normal text-ink-muted">
+                        custom
+                      </span>
+                    ) : null}
+                  </p>
+                  <TextInput
+                    aria-label={`Label for ${autoLabel || key}`}
+                    placeholder={`Auto · ${autoLabel || key}`}
+                    value={row?.label ?? ""}
+                    onChange={(event) => setRow(key, { label: event.target.value })}
+                  />
+                  <div
+                    className={cn(
+                      "mt-2 grid gap-2",
+                      trackStock ? "grid-cols-2" : "grid-cols-1",
+                    )}
+                  >
                     <MoneyInput
                       placeholder="Same as base price"
                       value={row?.price ?? ""}

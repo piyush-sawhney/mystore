@@ -44,6 +44,7 @@ function draftFromItem(item: LocalItem): VariantDraft {
       item.variants.map((variant) => [
         variantKey([variant.option1, variant.option2, variant.option3]),
         {
+          label: variant.label ?? "",
           price: variant.pricePaise != null ? String(variant.pricePaise / 100) : "",
           stock: variant.stockQty != null ? String(variant.stockQty) : "",
         },
@@ -114,6 +115,7 @@ export function LocalItemsPage({
         option1: options[0],
         option2: options[1] ?? null,
         option3: options[2] ?? null,
+        label: variants.rows[variantKey(options)]?.label?.trim() || undefined,
         pricePaise: variants.rows[variantKey(options)]?.price
           ? rupeesToPaise(variants.rows[variantKey(options)].price)
           : null,
