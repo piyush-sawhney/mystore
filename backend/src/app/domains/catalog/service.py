@@ -1053,6 +1053,14 @@ async def update_modifier_group(
     ctx: WorkspaceContext, group_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any]:
     ctx.require("catalog.write")
+    existing = await (
+        await ctx.conn.execute(
+            "SELECT id FROM catalog_modifier_groups WHERE id = %s", (group_id,)
+        )
+    ).fetchone()
+    if existing is None:
+        raise AppError(404, "MODIFIER_GROUP_NOT_FOUND", "Add-on group not found", "Check the id.")
+    options = payload.pop("options", None)
     values = {key: value for key, value in payload.items() if value is not None}
     if values:
         await _update(
@@ -1062,6 +1070,23 @@ async def update_modifier_group(
             key_column="id",
             key_value=group_id,
         )
+    if options is not None:
+        await ctx.conn.execute(
+            "DELETE FROM catalog_modifier_options WHERE group_id = %s", (group_id,)
+        )
+        for index, option in enumerate(options):
+            await _insert(
+                ctx.conn,
+                "catalog_modifier_options",
+                {
+                    "merchant_id": ctx.merchant_id,
+                    "group_id": group_id,
+                    "label": option["label"],
+                    "price_delta_paise": option.get("price_delta_paise", 0),
+                    "is_active": option.get("is_active", True),
+                    "sort_order": option.get("sort_order", index),
+                },
+            )
     groups = await list_modifier_groups(ctx)
     for group in groups:
         if group["id"] == group_id:

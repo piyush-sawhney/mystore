@@ -1,4 +1,5 @@
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "./Button";
@@ -7,8 +8,8 @@ import { MoneyInput, TextInput } from "./Field";
 /** Shared draft shape for the item forms (workspace and local mode). */
 export interface VariantAxisDraft {
   name: string;
-  /** Comma-separated choices, e.g. "Small, Medium, Large". */
-  values: string;
+  /** One entry per choice; empty rows are ignored until filled in. */
+  values: string[];
 }
 
 export interface VariantRowDraft {
@@ -34,10 +35,7 @@ export function parseVariantAxes(axes: VariantAxisDraft[]): ParsedAxis[] {
   return axes
     .map((axis) => ({
       name: axis.name.trim(),
-      values: axis.values
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean),
+      values: axis.values.map((value) => value.trim()).filter(Boolean),
     }))
     .filter((axis) => axis.name && axis.values.length > 0);
 }
@@ -56,8 +54,10 @@ export function variantKey(options: Array<string | null>): string {
 }
 
 /**
- * Progressive-disclosure editor for up to 3 option axes (Size, Colour...) and
- * a price/stock override per generated combination.
+ * Plain-language options builder. Merchants add a named choice ("Size") and
+ * type each choice as its own row ("Small", "Medium") instead of a
+ * comma-separated matrix; per-combination pricing only appears once the
+ * choices exist.
  */
 export function VariantEditor({
   value,
@@ -70,6 +70,7 @@ export function VariantEditor({
 }) {
   const axes = parseVariantAxes(value.axes);
   const combinations = variantCombinations(axes);
+  const [renaming, setRenaming] = useState<string | null>(null);
 
   const updateAxis = (index: number, patch: Partial<VariantAxisDraft>) => {
     onChange({
@@ -95,39 +96,31 @@ export function VariantEditor({
     <div className="space-y-3">
       {value.axes.length === 0 ? (
         <div className="rounded-xl bg-surface-subtle/70 p-3 text-[13px] text-ink-secondary">
-          <p className="font-medium text-ink-primary">Selling sizes, colours or packs?</p>
+          <p className="font-medium text-ink-primary">
+            Does this come in sizes, packs or flavours?
+          </p>
           <p className="mt-0.5">
-            Add an option group like “Size”, list its choices (Small, Medium, Large) and set a
-            price for each combination. Skip this if the item has one price.
+            Add a choice like “Size” (Small, Medium) or “Weight” (500 g, 1 kg). Skip
+            this if the item has one price.
           </p>
         </div>
       ) : null}
 
       {value.axes.map((axis, index) => {
-        const choices = axis.values
-          .split(",")
-          .map((choice) => choice.trim())
-          .filter(Boolean);
+        const choices = axis.values.map((choice) => choice.trim()).filter(Boolean);
         return (
           <div
             key={index}
             className="space-y-2 rounded-xl border border-border-subtle bg-surface p-3"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <p className="truncate text-[13px] font-medium text-ink-secondary">
-                  {axis.name.trim() || `Option group ${index + 1}`}
-                </p>
-                {choices.length > 0 ? (
-                  <span className="shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700">
-                    {choices.length} {choices.length === 1 ? "choice" : "choices"}
-                  </span>
-                ) : null}
-              </div>
+              <p className="text-[13px] font-medium text-ink-secondary">
+                Choice {index + 1}
+              </p>
               <button
                 type="button"
-                aria-label={`Remove ${axis.name.trim() || `option group ${index + 1}`}`}
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-subtle hover:text-danger-700"
+                aria-label={`Remove choice ${index + 1}`}
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-subtle hover:text-danger-700"
                 onClick={() =>
                   onChange({
                     ...value,
@@ -139,19 +132,56 @@ export function VariantEditor({
               </button>
             </div>
             <TextInput
-              label="Group name"
+              label="What varies?"
               placeholder="Size"
               value={axis.name}
               onChange={(event) => updateAxis(index, { name: event.target.value })}
             />
-            <TextInput
-              label="Choices"
-              hint="separate with commas"
-              placeholder="Small, Medium, Large"
-              value={axis.values}
-              onChange={(event) => updateAxis(index, { values: event.target.value })}
-            />
-            {choices.length > 0 ? (
+            <div className="space-y-1.5">
+              <p className="text-[13px] font-medium text-ink-secondary">Pick from</p>
+              {axis.values.map((choice, choiceIndex) => (
+                <div key={choiceIndex} className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <TextInput
+                      aria-label={`Choice ${choiceIndex + 1}`}
+                      placeholder={choiceIndex === 0 ? "Small" : "Medium"}
+                      className="h-10"
+                      value={choice}
+                      onChange={(event) =>
+                        updateAxis(index, {
+                          values: axis.values.map((entry, entryIndex) =>
+                            entryIndex === choiceIndex ? event.target.value : entry,
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Remove choice ${choiceIndex + 1}`}
+                    className="h-10 w-10 min-h-10 min-w-10 shrink-0"
+                    disabled={axis.values.length <= 1}
+                    onClick={() =>
+                      updateAxis(index, {
+                        values: axis.values.filter((_, entryIndex) => entryIndex !== choiceIndex),
+                      })
+                    }
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+              <Button
+                variant="secondary"
+                className="w-full"
+                leading={<Plus className="h-4 w-4" />}
+                onClick={() => updateAxis(index, { values: [...axis.values, ""] })}
+              >
+                Add a choice
+              </Button>
+            </div>
+            {choices.length > 1 ? (
               <div className="flex flex-wrap gap-1">
                 {choices.map((choice) => (
                   <span
@@ -174,22 +204,19 @@ export function VariantEditor({
           className="w-full"
           leading={<Plus className="h-4 w-4" />}
           onClick={() =>
-            onChange({ ...value, axes: [...value.axes, { name: "", values: "" }] })
+            onChange({ ...value, axes: [...value.axes, { name: "", values: [""] }] })
           }
         >
-          Add option group
+          Add another choice group
         </Button>
       ) : null}
 
       {combinations.length > 0 ? (
         <div className="space-y-2">
           <div>
-            <p className="text-[13px] font-medium text-ink-secondary">
-              Price for each combination
-              <span className="ml-1 font-normal text-ink-muted">({combinations.length})</span>
-            </p>
+            <p className="text-[13px] font-medium text-ink-secondary">Price for each</p>
             <p className="text-xs text-ink-muted">
-              Leave a price empty to use the item's base price.
+              Leave a price empty to use the item's price.
             </p>
           </div>
           {combinations.length > 100 ? (
@@ -207,35 +234,48 @@ export function VariantEditor({
                   axes[index]?.name ? `${axes[index].name}: ${option}` : option,
                 )
                 .join(" · ");
+              const isRenaming = renaming === key;
               return (
                 <div key={key} className="rounded-xl bg-surface-subtle/60 p-2.5">
-                  <p className="mb-1.5 flex items-baseline justify-between gap-2 text-[13px] font-medium text-ink-primary">
-                    <span className="min-w-0 truncate">{autoLabel || key}</span>
-                    {row?.label?.trim() ? (
-                      <span className="shrink-0 text-[11px] font-normal text-ink-muted">
-                        custom
-                      </span>
-                    ) : null}
-                  </p>
-                  <TextInput
-                    aria-label={`Label for ${autoLabel || key}`}
-                    placeholder={`Auto · ${autoLabel || key}`}
-                    value={row?.label ?? ""}
-                    onChange={(event) => setRow(key, { label: event.target.value })}
-                  />
-                  <div
-                    className={cn(
-                      "mt-2 grid gap-2",
-                      trackStock ? "grid-cols-2" : "grid-cols-1",
-                    )}
-                  >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="min-w-0 truncate text-[13px] font-medium text-ink-primary">
+                      {row?.label?.trim() || autoLabel}
+                    </p>
+                    <button
+                      type="button"
+                      aria-label={`Rename ${autoLabel}`}
+                      aria-pressed={isRenaming}
+                      className={cn(
+                        "grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface",
+                        isRenaming && "bg-surface text-brand-700",
+                      )}
+                      onClick={() => setRenaming(isRenaming ? null : key)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {isRenaming ? (
+                    <div className="mb-2">
+                      <TextInput
+                        autoFocus
+                        label="Name shown to customers"
+                        hint="optional"
+                        placeholder={autoLabel}
+                        value={row?.label ?? ""}
+                        onChange={(event) => setRow(key, { label: event.target.value })}
+                      />
+                    </div>
+                  ) : null}
+                  <div className={cn("grid gap-2", trackStock ? "grid-cols-2" : "grid-cols-1")}>
                     <MoneyInput
-                      placeholder="Same as base price"
+                      aria-label={`Price for ${autoLabel}`}
+                      placeholder="Same as item price"
                       value={row?.price ?? ""}
                       onChange={(event) => setRow(key, { price: event.target.value })}
                     />
                     {trackStock ? (
                       <TextInput
+                        aria-label={`Stock for ${autoLabel}`}
                         placeholder="Stock"
                         inputMode="numeric"
                         value={row?.stock ?? ""}

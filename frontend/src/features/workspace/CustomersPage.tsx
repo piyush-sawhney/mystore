@@ -341,6 +341,7 @@ function AddCustomerSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Add customer"
+      desktop="drawer"
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
           Save customer

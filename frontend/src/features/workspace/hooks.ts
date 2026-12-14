@@ -371,6 +371,33 @@ export function useItems(merchantId: string, enabled = true) {
   });
 }
 
+export interface ModifierGroupListRow {
+  id: string;
+  name: string;
+  selection_type: "single" | "multiple";
+  is_required: boolean;
+  min_select: number;
+  max_select?: number | null;
+  options: Array<{ id: string; label: string; price_delta_paise?: number | null }>;
+}
+
+/** Reusable add-on groups a merchant can attach to items. */
+export function useModifierGroups(merchantId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["modifier-groups", merchantId],
+    enabled: Boolean(merchantId) && enabled,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await api.GET(
+        "/api/v1/m/{merchant_id}/catalog/modifier-groups",
+        { params: { path: { merchant_id: merchantId } } },
+      );
+      if (error) throw error;
+      return data as unknown as ModifierGroupListRow[];
+    },
+  });
+}
+
 /** One catalog item with its variants and add-on groups, cached per item. */
 export function useItemDetail(merchantId: string, itemId: string | null) {
   return useQuery({

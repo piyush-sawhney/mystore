@@ -2761,6 +2761,8 @@ export interface components {
             max_select?: number | null;
             /** Is Active */
             is_active?: boolean | null;
+            /** Options */
+            options?: components["schemas"]["ModifierOptionInput"][] | null;
         };
         /** ModifierOptionInput */
         ModifierOptionInput: {

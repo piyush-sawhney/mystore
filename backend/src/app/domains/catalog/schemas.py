@@ -260,3 +260,5 @@ class ModifierGroupUpdate(BaseModel):
     min_select: int | None = Field(default=None, ge=0)
     max_select: int | None = Field(default=None, ge=0)
     is_active: bool | None = None
+    # When present the group's option list is replaced wholesale.
+    options: list[ModifierOptionInput] | None = Field(default=None, max_length=30)

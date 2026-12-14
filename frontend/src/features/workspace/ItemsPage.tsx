@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Package,
   Palette,
+  Pencil,
   Plus,
   Search,
   Share2,
@@ -26,6 +27,7 @@ import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyInput, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
+import { SectionTitle } from "../../components/ui/SectionTitle";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import {
   VariantEditor,
@@ -41,7 +43,14 @@ import { buildCustomerMessage } from "../../lib/templates";
 import { compressImage, compressOgThumb } from "../../lib/imageCompress";
 import { rupeesToPaise, paiseToRupees, formatItemPriceLabel } from "../../lib/money";
 import { cn } from "../../lib/utils";
-import { useItems, useGstEnabled, useWorkspace, type ItemRow } from "./hooks";
+import {
+  useGstEnabled,
+  useItems,
+  useModifierGroups,
+  useWorkspace,
+  type ItemRow,
+  type ModifierGroupListRow,
+} from "./hooks";
 
 export function ItemsPage() {
   const { merchantId } = useWorkspace();
@@ -276,6 +285,7 @@ export function ItemsPage() {
         }}
         title="Share picks"
         description="Pick up to 3 items. Customers land on your shop with them highlighted."
+        desktop="drawer"
         footer={
           <a
             href={highlightUrl ? waShareLink(shareMessage) : undefined}
@@ -493,7 +503,31 @@ interface ItemDetail {
     price_paise?: number | null;
     stock_qty?: number | null;
   }>;
+  modifier_groups?: Array<{ id: string; name: string }>;
 }
+
+interface AddonOptionDraft {
+  label: string;
+  price: string;
+}
+
+interface AddonDraft {
+  id: string | null;
+  name: string;
+  options: AddonOptionDraft[];
+  required: boolean;
+  multiple: boolean;
+  maxSelect: string;
+}
+
+const emptyAddonDraft: AddonDraft = {
+  id: null,
+  name: "",
+  options: [{ label: "", price: "" }],
+  required: false,
+  multiple: true,
+  maxSelect: "",
+};
 
 const emptyItemForm = {
   name: "",
@@ -533,6 +567,7 @@ function ItemSheet({
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
   const gstEnabled = useGstEnabled(merchantId);
+  const { data: modifierGroups } = useModifierGroups(merchantId, open);
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const editing = itemId !== null;
@@ -556,6 +591,10 @@ function ItemSheet({
   const [mediaDirty, setMediaDirty] = useState(false);
   const [variants, setVariants] = useState<VariantDraft>(emptyVariantDraft);
   const [variantsDirty, setVariantsDirty] = useState(false);
+  const [modifierGroupIds, setModifierGroupIds] = useState<string[]>([]);
+  const [modifiersDirty, setModifiersDirty] = useState(false);
+  const [addonDraft, setAddonDraft] = useState<AddonDraft | null>(null);
+  const [savingAddon, setSavingAddon] = useState(false);
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
   const [categoryName, setCategoryName] = useState("");
   const [creatingCategory, setCreatingCategory] = useState(false);
@@ -574,6 +613,9 @@ function ItemSheet({
       setMediaDirty(false);
       setVariants(emptyVariantDraft);
       setVariantsDirty(false);
+      setModifierGroupIds([]);
+      setModifiersDirty(false);
+      setAddonDraft(null);
       return;
     }
     if (!detail) return;
@@ -625,11 +667,14 @@ function ItemSheet({
     setVariants({
       axes: (detail.variant_options ?? []).map((axis) => ({
         name: axis.name,
-        values: axis.values.join(", "),
+        values: axis.values,
       })),
       rows,
     });
     setVariantsDirty(false);
+    setModifierGroupIds((detail.modifier_groups ?? []).map((group) => group.id));
+    setModifiersDirty(false);
+    setAddonDraft(null);
     // Re-seed when the sheet opens or the fetched detail arrives, never on a
     // background refetch of the same item.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -725,6 +770,119 @@ function ItemSheet({
     }
   };
 
+  const startAddon = (group?: ModifierGroupListRow) => {
+    setAddonDraft(
+      group
+        ? {
+            id: group.id,
+            name: group.name,
+            options: group.options.length
+              ? group.options.map((option) => ({
+                  label: option.label,
+                  price:
+                    option.price_delta_paise != null
+                      ? paiseToRupees(option.price_delta_paise)
+                      : "",
+                }))
+              : [{ label: "", price: "" }],
+            required: group.is_required,
+            multiple: group.selection_type === "multiple",
+            maxSelect: group.max_select ? String(group.max_select) : "",
+          }
+        : { ...emptyAddonDraft, options: [{ label: "", price: "" }] },
+    );
+  };
+
+  const patchAddon = (patch: Partial<AddonDraft>) =>
+    setAddonDraft((current) => (current ? { ...current, ...patch } : current));
+
+  const saveAddon = async () => {
+    if (!addonDraft) return;
+    const name = addonDraft.name.trim();
+    const options = addonDraft.options
+      .map((option, index) => ({
+        label: option.label.trim(),
+        price_delta_paise: option.price ? rupeesToPaise(option.price) : 0,
+        is_active: true,
+        sort_order: index,
+      }))
+      .filter((option) => option.label);
+    if (!name || options.length === 0) return;
+    setSavingAddon(true);
+    setError("");
+    try {
+      const body = {
+        name,
+        selection_type: (addonDraft.multiple ? "multiple" : "single") as
+          | "multiple"
+          | "single",
+        is_required: addonDraft.required,
+        min_select: addonDraft.required ? 1 : 0,
+        max_select: addonDraft.multiple
+          ? addonDraft.maxSelect
+            ? Number(addonDraft.maxSelect)
+            : options.length
+          : 1,
+        options,
+      };
+      if (addonDraft.id) {
+        const { error: apiError } = await api.PATCH(
+          "/api/v1/m/{merchant_id}/catalog/modifier-groups/{group_id}",
+          {
+            params: { path: { merchant_id: merchantId, group_id: addonDraft.id } },
+            body,
+          },
+        );
+        if (apiError) throw apiError;
+      } else {
+        const { data, error: apiError } = await api.POST(
+          "/api/v1/m/{merchant_id}/catalog/modifier-groups",
+          { params: { path: { merchant_id: merchantId } }, body },
+        );
+        if (apiError || !data) throw apiError ?? new Error("Could not create add-on group");
+        setModifierGroupIds((current) => [
+          ...current,
+          (data as unknown as { id: string }).id,
+        ]);
+        setModifiersDirty(true);
+      }
+      setAddonDraft(null);
+      await queryClient.invalidateQueries({ queryKey: ["modifier-groups", merchantId] });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSavingAddon(false);
+    }
+  };
+
+  const deleteAddon = async () => {
+    if (!addonDraft?.id) return;
+    if (
+      !window.confirm(
+        `Delete "${addonDraft.name}"? It will be removed from every item using it.`,
+      )
+    ) {
+      return;
+    }
+    setSavingAddon(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.DELETE(
+        "/api/v1/m/{merchant_id}/catalog/modifier-groups/{group_id}",
+        { params: { path: { merchant_id: merchantId, group_id: addonDraft.id } } },
+      );
+      if (apiError) throw apiError;
+      setModifierGroupIds((current) => current.filter((id) => id !== addonDraft.id));
+      setModifiersDirty(true);
+      setAddonDraft(null);
+      await queryClient.invalidateQueries({ queryKey: ["modifier-groups", merchantId] });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSavingAddon(false);
+    }
+  };
+
   const submit = async () => {
     setBusy(true);
     setError("");
@@ -781,6 +939,9 @@ function ItemSheet({
           og_thumb_key: photo.thumbKey ?? null,
           sort_order: index,
         }));
+      }
+      if (!editing || modifiersDirty) {
+        payload.modifier_group_ids = modifierGroupIds;
       }
       if (!editing || variantsDirty) {
         payload.variant_options = axes;
@@ -846,7 +1007,12 @@ function ItemSheet({
       open={open}
       onOpenChange={onOpenChange}
       title={editing ? (detail?.name ?? "Edit item") : "Add Item"}
-      description={editing ? "Changes appear on your shop page right away." : undefined}
+      description={
+        editing
+          ? "Changes appear on your shop page right away."
+          : "Name and price are enough - everything else is optional."
+      }
+      desktop="drawer"
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
           {editing ? "Save changes" : "Save Item"}
@@ -916,11 +1082,12 @@ function ItemSheet({
           />
           <TextArea
             label="Description"
-            hint="optional"
+            hint="optional · shown to customers"
             rows={2}
             value={form.description}
             onChange={(event) => update("description", event.target.value)}
           />
+          <SectionTitle>Price</SectionTitle>
           <div
             role="group"
             aria-label="Pricing mode"
@@ -968,6 +1135,7 @@ function ItemSheet({
               onChange={(event) => update("compare", event.target.value)}
             />
           </div>
+          <SectionTitle>Shop page</SectionTitle>
           <Select
             label="Category"
             hint="optional"
@@ -1045,6 +1213,217 @@ function ItemSheet({
               }}
               trackStock={form.track_stock}
             />
+          </AccordionSection>
+
+          <AccordionSection
+            title="Add-ons"
+            hint={
+              modifierGroupIds.length ? `${modifierGroupIds.length} attached` : undefined
+            }
+          >
+            {(modifierGroups ?? []).length === 0 && !addonDraft ? (
+              <p className="text-[13px] text-ink-secondary">
+                Reusable extras like “Extra cheese +₹30” or “Gift wrap +₹20”. Create a
+                group once and attach it to any item.
+              </p>
+            ) : null}
+            {(modifierGroups ?? []).map((group) => {
+              const attached = modifierGroupIds.includes(group.id);
+              return (
+                <div
+                  key={group.id}
+                  className={cn(
+                    "flex items-center gap-2 rounded-xl border px-2 py-1.5",
+                    attached ? "border-brand-200 bg-brand-50/60" : "border-border-subtle",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={`Attach ${group.name}`}
+                    className="h-5 w-5 shrink-0 accent-[var(--color-brand-600)]"
+                    checked={attached}
+                    onChange={() => {
+                      setModifiersDirty(true);
+                      setModifierGroupIds((current) =>
+                        attached
+                          ? current.filter((id) => id !== group.id)
+                          : [...current, group.id],
+                      );
+                    }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[14px]">{group.name}</p>
+                    <p className="truncate text-[11px] text-ink-muted">
+                      {group.options.map((option) => option.label).join(", ") ||
+                        "No options"}
+                      {group.is_required ? " · must choose" : ""}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Edit ${group.name}`}
+                    className="h-9 w-9 min-h-9 min-w-9 shrink-0"
+                    onClick={() => startAddon(group)}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                </div>
+              );
+            })}
+            {addonDraft ? (
+              <div className="space-y-2 rounded-xl border border-border-subtle bg-surface p-2.5">
+                <p className="text-[13px] font-medium text-ink-secondary">
+                  {addonDraft.id ? "Edit add-on group" : "New add-on group"}
+                  <span className="ml-1 font-normal text-ink-muted">
+                    · shared by every attached item
+                  </span>
+                </p>
+                <TextInput
+                  label="Group name"
+                  placeholder="Pizza extras"
+                  value={addonDraft.name}
+                  onChange={(event) => patchAddon({ name: event.target.value })}
+                />
+                <div className="space-y-1.5">
+                  <p className="text-[13px] font-medium text-ink-secondary">
+                    What can they add?
+                  </p>
+                  {addonDraft.options.map((option, index) => (
+                    <div key={index} className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <TextInput
+                          aria-label={`Extra ${index + 1}`}
+                          placeholder="Extra cheese"
+                          className="h-10"
+                          value={option.label}
+                          onChange={(event) =>
+                            patchAddon({
+                              options: addonDraft.options.map((entry, entryIndex) =>
+                                entryIndex === index
+                                  ? { ...entry, label: event.target.value }
+                                  : entry,
+                              ),
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="w-24">
+                        <MoneyInput
+                          aria-label={`Price for extra ${index + 1}`}
+                          placeholder="0"
+                          className="h-10 pl-7 text-sm font-normal"
+                          value={option.price}
+                          onChange={(event) =>
+                            patchAddon({
+                              options: addonDraft.options.map((entry, entryIndex) =>
+                                entryIndex === index
+                                  ? { ...entry, price: event.target.value }
+                                  : entry,
+                              ),
+                            })
+                          }
+                        />
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Remove extra"
+                        className="h-10 w-10 min-h-10 min-w-10 shrink-0"
+                        disabled={addonDraft.options.length <= 1}
+                        onClick={() =>
+                          patchAddon({
+                            options: addonDraft.options.filter(
+                              (_, entryIndex) => entryIndex !== index,
+                            ),
+                          })
+                        }
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    leading={<Plus className="h-4 w-4" />}
+                    onClick={() =>
+                      patchAddon({
+                        options: [...addonDraft.options, { label: "", price: "" }],
+                      })
+                    }
+                  >
+                    Add another extra
+                  </Button>
+                </div>
+                <label className="flex min-h-11 items-center justify-between gap-3 text-[14px]">
+                  Can choose more than one
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-[var(--color-brand-600)]"
+                    checked={addonDraft.multiple}
+                    onChange={(event) => patchAddon({ multiple: event.target.checked })}
+                  />
+                </label>
+                {addonDraft.multiple ? (
+                  <TextInput
+                    label="Most they can pick"
+                    hint="blank = all"
+                    inputMode="numeric"
+                    value={addonDraft.maxSelect}
+                    onChange={(event) => patchAddon({ maxSelect: event.target.value })}
+                  />
+                ) : null}
+                <label className="flex min-h-11 items-center justify-between gap-3 text-[14px]">
+                  Must choose one
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-[var(--color-brand-600)]"
+                    checked={addonDraft.required}
+                    onChange={(event) => patchAddon({ required: event.target.checked })}
+                  />
+                </label>
+                <div className="flex gap-2">
+                  {addonDraft.id ? (
+                    <Button
+                      variant="danger"
+                      aria-label="Delete add-on group"
+                      loading={savingAddon}
+                      onClick={() => void deleteAddon()}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="secondary"
+                    className="flex-1"
+                    onClick={() => setAddonDraft(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    className="flex-1"
+                    loading={savingAddon}
+                    disabled={
+                      !addonDraft.name.trim() ||
+                      !addonDraft.options.some((option) => option.label.trim())
+                    }
+                    onClick={() => void saveAddon()}
+                  >
+                    {addonDraft.id ? "Save" : "Create & attach"}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                className="w-full"
+                leading={<Plus className="h-4 w-4" />}
+                onClick={() => startAddon()}
+              >
+                New add-on group
+              </Button>
+            )}
           </AccordionSection>
 
           <AccordionSection
@@ -1310,6 +1689,7 @@ function PageStyleSheet({
       onOpenChange={onOpenChange}
       title="Look & feel"
       description="Three safe knobs. Your page stays fast and familiar."
+      desktop="drawer"
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void save()}>
           Save look

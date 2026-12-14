@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 import { api, errorMessage } from "../../api/client";
 import type { components } from "../../api/schema";
@@ -8,6 +8,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { AccordionSection } from "../../components/ui/AccordionSection";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { SectionTitle } from "../../components/ui/SectionTitle";
 import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { paiseToRupees, rupeesToPaise } from "../../lib/money";
 import { cn } from "../../lib/utils";
@@ -885,20 +886,6 @@ function LineOptions({
 /** A charge is only saved with a label and a positive amount. */
 function chargeIsValid(charge: ExtraChargeRow): boolean {
   return charge.label.trim() !== "" && rupeesToPaise(charge.amount) > 0;
-}
-
-/** Section heading, matching the accordion hint pill used elsewhere. */
-function SectionTitle({ children, hint }: { children: ReactNode; hint?: string }) {
-  return (
-    <div className="flex min-w-0 items-baseline justify-between gap-2">
-      <p className="text-[13px] font-medium text-ink-secondary">{children}</p>
-      {hint ? (
-        <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-          {hint}
-        </span>
-      ) : null}
-    </div>
-  );
 }
 
 /** Rebuild the chosen option-id set from stored snapshots (ids or labels). */

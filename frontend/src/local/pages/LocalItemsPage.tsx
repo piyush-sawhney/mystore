@@ -38,7 +38,7 @@ function draftFromItem(item: LocalItem): VariantDraft {
   return {
     axes: item.variantOptions.map((axis) => ({
       name: axis.name,
-      values: axis.values.join(", "),
+      values: axis.values,
     })),
     rows: Object.fromEntries(
       item.variants.map((variant) => [
