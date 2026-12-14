@@ -1,7 +1,12 @@
-# MyStore documentation
+# Documentation
 
-Welcome! These guides explain the MyStore codebase in plain language, with
-diagrams where a picture is clearer than a paragraph.
+Welcome! These guides explain the codebase in plain language, with diagrams
+where a picture is clearer than a paragraph.
+
+> The product name and public domain are **not final**. They come from
+> environment variables - `APP_NAME` / `PUBLIC_BASE_URL` on the backend and
+> `VITE_APP_NAME` / `VITE_APP_BASE_URL` on the frontend. "MyStore" and
+> `app.in` are only the current placeholders.
 
 | Document | What it answers |
 |---|---|

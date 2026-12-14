@@ -60,6 +60,7 @@ class ExtraChargeInput(BaseModel):
     is_taxable: bool = True
     tax_rate_bps: int = Field(default=0, ge=0, le=10000)
     is_tax_inclusive: bool = True
+    hsn_sac_code: str | None = Field(default=None, max_length=16)
 
     @field_validator("is_taxable")
     @classmethod

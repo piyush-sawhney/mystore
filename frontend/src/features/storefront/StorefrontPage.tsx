@@ -22,12 +22,13 @@ import { AddressFields } from "../../components/ui/AddressFields";
 import { PublicSheet } from "../../components/ui/PublicSheet";
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
 import { emptyAddress, formatAddress, cityFromLocationLabel, type AddressValue } from "../../lib/address";
+import { APP_BASE_URL, APP_NAME } from "../../lib/brand";
 import { telLink, waLink } from "../../lib/customerLinks";
 import { formatCartSummary, formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { buildCustomerMessage } from "../../lib/templates";
 import { useAsync } from "../../lib/useAsync";
 import { useShare } from "../../lib/useShare";
-import { cn, initials } from "../../lib/utils";
+import { cn, formatDate, formatDateTime, initials } from "../../lib/utils";
 
 interface ModifierOption {
   id: string;
@@ -185,7 +186,7 @@ export function StorefrontPage() {
   useEffect(() => {
     if (!data) return;
     const previous = document.title;
-    document.title = `${data.merchant.display_name} | Powered by MyStore`;
+    document.title = `${data.merchant.display_name} | Powered by ${APP_NAME}`;
     return () => {
       document.title = previous;
     };
@@ -279,7 +280,7 @@ export function StorefrontPage() {
             This shop may be offline or the link is old.
           </p>
           <a
-            href="https://app.in"
+            href={APP_BASE_URL || "/"}
             className="mt-5 inline-flex h-11 items-center rounded-full bg-sf-primary px-6 text-sm font-semibold text-sf-on-primary"
           >
             Create your own shop page
@@ -495,7 +496,7 @@ export function StorefrontPage() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-medium">{item.name}</span>
                       <SfPrice
-                        paise={item.base_price_paise}
+                        paise={displayPrice(item)}
                         pricingMode={item.pricing_mode}
                         className="text-[13px] text-sf-on-surface-variant"
                       />
@@ -537,7 +538,7 @@ export function StorefrontPage() {
                       {item.name}
                     </span>
                     <SfPrice
-                      paise={item.base_price_paise}
+                      paise={displayPrice(item)}
                       pricingMode={item.pricing_mode}
                       className="mt-1 block text-[13px] text-sf-on-surface-variant"
                     />
@@ -557,7 +558,7 @@ export function StorefrontPage() {
         {storefront.away_until ? (
           <p className="mb-3 flex items-start gap-2 rounded-sf-md bg-sf-secondary-container px-3.5 py-2.5 text-[13px] font-medium text-sf-on-secondary-container">
             <Clock className="mt-0.5 h-4 w-4 shrink-0" /> Away until{" "}
-            {new Date(storefront.away_until).toLocaleDateString("en-IN")}
+            {formatDate(storefront.away_until)}
             {storefront.away_note ? ` · ${storefront.away_note}` : ""}
           </p>
         ) : null}
@@ -778,6 +779,14 @@ function SfChip({
       {children}
     </button>
   );
+}
+
+/** Lowest active variant price wins; the base price is only a fallback. */
+function displayPrice(item: StoreItem): number | null {
+  const variantPrices = item.variants
+    .filter((entry) => entry.is_active && entry.price_paise != null)
+    .map((entry) => entry.price_paise as number);
+  return variantPrices.length ? Math.min(...variantPrices) : item.base_price_paise;
 }
 
 function SfPrice({
@@ -1121,12 +1130,7 @@ function ItemSheet({
             {slotData.data && slotData.data.length ? (
               <div className="grid grid-cols-3 gap-2">
                 {slotData.data.slice(0, 12).map((entry) => {
-                  const label = new Date(entry.starts_at).toLocaleString("en-IN", {
-                    day: "numeric",
-                    month: "short",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  });
+                  const label = formatDateTime(entry.starts_at);
                   const active = slot?.startsAt === entry.starts_at;
                   return (
                     <button
@@ -1441,11 +1445,8 @@ function ItemCard({
   onOpen: (item: StoreItem) => void;
   compact?: boolean;
 }) {
-  const variantPrices = item.variants
-    .filter((entry) => entry.is_active && entry.price_paise != null)
-    .map((entry) => entry.price_paise as number);
-  const price = item.base_price_paise ?? (variantPrices.length ? Math.min(...variantPrices) : null);
-  const hasOptions = item.variants.length > 0;
+  const price = displayPrice(item);
+  const hasOptions = item.variants.some((entry) => entry.is_active);
   const soldOut = item.availability_badge === "out_of_stock";
 
   if (compact) {

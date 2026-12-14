@@ -10,6 +10,8 @@ from fastapi.responses import JSONResponse
 from psycopg import errors as pg_errors
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.config import get_settings
+
 
 class AppError(Exception):
     """RFC 9457 problem detail with a stable machine-readable code."""
@@ -40,8 +42,9 @@ def problem_response(
     detail: str,
     extra: dict[str, Any] | None = None,
 ) -> JSONResponse:
+    settings = getattr(request.app.state, "settings", None) or get_settings()
     payload: dict[str, Any] = {
-        "type": f"https://app.in/errors/{code.lower()}",
+        "type": f"{settings.public_base_url.rstrip('/')}/errors/{code.lower()}",
         "title": title,
         "status": status_code,
         "detail": detail,

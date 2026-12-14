@@ -9,6 +9,7 @@ import { TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { APP_NAME, APP_SLUG } from "../../lib/brand";
 import { formatDate } from "../../lib/utils";
 import { useSubscription, useWorkspace } from "./hooks";
 
@@ -112,7 +113,7 @@ export function BillingPage() {
         key: checkout.razorpay_key_id,
         amount: checkout.amount_paise,
         currency: "INR",
-        name: "MyStore",
+        name: APP_NAME,
         description: plan.display_name,
         order_id: checkout.razorpay_order_id,
         prefill: checkout.prefill,
@@ -162,7 +163,7 @@ export function BillingPage() {
     }
     const payment = data as unknown as Record<string, unknown>;
     const text = [
-      "MyStore - Platform Tax Invoice",
+      `${APP_NAME} - Platform Tax Invoice`,
       `Invoice: ${payment.platform_invoice_number ?? "Pending"}`,
       `Date: ${formatDate(String(payment.captured_at ?? payment.created_at))}`,
       `Amount: ₹${Number(payment.gross_amount_paise) / 100}`,
@@ -174,7 +175,7 @@ export function BillingPage() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `mystore-invoice-${paymentId}.txt`;
+    anchor.download = `${APP_SLUG}-invoice-${paymentId}.txt`;
     anchor.click();
     URL.revokeObjectURL(url);
   };

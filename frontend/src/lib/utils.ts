@@ -19,27 +19,29 @@ function toDate(value: DateInput): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+// One date format across the whole UI: 01 Jan 2026.
 const dateFormatter = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
+  day: "2-digit",
   month: "short",
   year: "numeric",
 });
 
 const dateTimeFormatter = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
+  day: "2-digit",
   month: "short",
+  year: "numeric",
   hour: "numeric",
   minute: "2-digit",
   hour12: true,
 });
 
-/** "9 Dec 2026" (Indian English). Returns "" for missing/invalid values. */
+/** "01 Jan 2026" (Indian English). Returns "" for missing/invalid values. */
 export function formatDate(value: DateInput): string {
   const date = toDate(value);
   return date ? dateFormatter.format(date) : "";
 }
 
-/** "9 Dec, 6:30 pm" (Indian English). Returns "" for missing/invalid values. */
+/** "01 Jan 2026, 6:30 pm" (Indian English). Returns "" for missing/invalid values. */
 export function formatDateTime(value: DateInput): string {
   const date = toDate(value);
   return date ? dateTimeFormatter.format(date) : "";

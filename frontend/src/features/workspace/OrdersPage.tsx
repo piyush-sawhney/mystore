@@ -12,9 +12,17 @@ import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { copy } from "../../lib/copy";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
-import { formatDateTime, titleCase } from "../../lib/utils";
+import { cn, formatDateTime, titleCase } from "../../lib/utils";
 import { OrderDetailSheet } from "./OrderDetailSheet";
-import { useCustomerQuery, useItems, useOrders, useToday, useWorkspace } from "./hooks";
+import {
+  useCustomerQuery,
+  useItemDetail,
+  useItems,
+  useOrders,
+  useToday,
+  useWorkspace,
+  type ModifierGroupRow,
+} from "./hooks";
 
 const filters = [
   { key: "all", label: "All" },
@@ -216,10 +224,29 @@ export function OrdersPage() {
   );
 }
 
+interface BillModifier {
+  option_id: string;
+  group_name: string;
+  option_label: string;
+  price_delta_paise: number;
+}
+
 interface BillLine {
   key: number;
   catalog_item_id: string;
   qty: string;
+  variantId: string | null;
+  modifiers: BillModifier[];
+}
+
+function emptyBillLine(): BillLine {
+  return {
+    key: Date.now() + Math.random(),
+    catalog_item_id: "",
+    qty: "1",
+    variantId: null,
+    modifiers: [],
+  };
 }
 
 function ClaimsList({
@@ -336,7 +363,7 @@ function NewBillSheet({
   const { data: items, isLoading: itemsLoading } = useItems(merchantId);
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
-  const [lines, setLines] = useState<BillLine[]>([{ key: 1, catalog_item_id: "", qty: "1" }]);
+  const [lines, setLines] = useState<BillLine[]>([emptyBillLine()]);
   const [newItemOpen, setNewItemOpen] = useState(false);
   const [newItem, setNewItem] = useState({ name: "", price: "" });
   const [creating, setCreating] = useState(false);
@@ -397,10 +424,12 @@ function NewBillSheet({
         const empty = current.find((line) => !line.catalog_item_id);
         if (empty) {
           return current.map((line) =>
-            line.key === empty.key ? { ...line, catalog_item_id: created.id } : line,
+            line.key === empty.key
+              ? { ...line, catalog_item_id: created.id, variantId: null, modifiers: [] }
+              : line,
           );
         }
-        return [...current, { key: Date.now(), catalog_item_id: created.id, qty: "1" }];
+        return [...current, { ...emptyBillLine(), catalog_item_id: created.id }];
       });
       setNewItem({ name: "", price: "" });
       setNewItemOpen(false);
@@ -419,6 +448,8 @@ function NewBillSheet({
         .filter((line) => line.catalog_item_id)
         .map((line) => ({
           catalog_item_id: line.catalog_item_id,
+          variant_id: line.variantId,
+          selected_modifiers: line.modifiers,
           qty: Number(line.qty),
           item_type: "physical" as const,
           line_discount_paise: 0,
@@ -438,7 +469,7 @@ function NewBillSheet({
       });
       if (apiError || !data) throw apiError ?? new Error("Could not save bill");
       await queryClient.invalidateQueries();
-      setLines([{ key: Date.now(), catalog_item_id: "", qty: "1" }]);
+      setLines([emptyBillLine()]);
       setBuyerName("");
       setBuyerPhone("");
       onOpenChange(false);
@@ -483,7 +514,8 @@ function NewBillSheet({
 
         <div className="space-y-2">
           {lines.map((line) => (
-            <div key={line.key} className="flex items-end gap-2">
+            <div key={line.key} className="space-y-1.5">
+              <div className="flex items-end gap-2">
               <div className="min-w-0 flex-1">
                 <Select
                   label="Item"
@@ -491,7 +523,11 @@ function NewBillSheet({
                   onChange={(event) =>
                     event.target.value === "__new"
                       ? setNewItemOpen(true)
-                      : updateLine(line.key, { catalog_item_id: event.target.value })
+                      : updateLine(line.key, {
+                          catalog_item_id: event.target.value,
+                          variantId: null,
+                          modifiers: [],
+                        })
                   }
                 >
                   <option value="">Choose item…</option>
@@ -520,6 +556,12 @@ function NewBillSheet({
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
+              </div>
+              <BillLineOptions
+                merchantId={merchantId}
+                line={line}
+                onChange={(patch) => updateLine(line.key, patch)}
+              />
             </div>
           ))}
         </div>
@@ -528,12 +570,7 @@ function NewBillSheet({
             variant="secondary"
             className="flex-1"
             leading={<Plus className="h-4 w-4" />}
-            onClick={() =>
-              setLines((current) => [
-                ...current,
-                { key: Date.now(), catalog_item_id: "", qty: "1" },
-              ])
-            }
+            onClick={() => setLines((current) => [...current, emptyBillLine()])}
           >
             Add item
           </Button>
@@ -581,6 +618,131 @@ function NewBillSheet({
         ) : null}
       </div>
     </AdaptiveSheet>
+  );
+}
+
+/** Inline variant + add-on picker for one bill line. */
+function BillLineOptions({
+  merchantId,
+  line,
+  onChange,
+}: {
+  merchantId: string;
+  line: BillLine;
+  onChange: (patch: Partial<BillLine>) => void;
+}) {
+  const { data: detail } = useItemDetail(merchantId, line.catalog_item_id || null);
+  const variants = (detail?.variants ?? []).filter((entry) => entry.is_active !== false);
+  const groups = (detail?.modifier_groups ?? [])
+    .filter((group) => group.is_active !== false)
+    .map((group) => ({
+      ...group,
+      options: group.options.filter((option) => option.is_active !== false),
+    }))
+    .filter((group) => group.options.length > 0);
+
+  if (!line.catalog_item_id || (variants.length === 0 && groups.length === 0)) return null;
+
+  const chosen = new Set(line.modifiers.map((modifier) => modifier.option_id));
+
+  const toggle = (group: ModifierGroupRow, optionId: string) => {
+    const next = new Set(chosen);
+    if (next.has(optionId)) {
+      next.delete(optionId);
+    } else {
+      if (group.selection_type === "single") {
+        for (const option of group.options) next.delete(option.id);
+      } else if (
+        group.max_select &&
+        group.options.filter((option) => next.has(option.id)).length >= group.max_select
+      ) {
+        return;
+      }
+      next.add(optionId);
+    }
+    onChange({
+      modifiers: groups.flatMap((group) =>
+        group.options
+          .filter((option) => next.has(option.id))
+          .map((option) => ({
+            option_id: option.id,
+            group_name: group.name,
+            option_label: option.label,
+            price_delta_paise: Number(option.price_delta_paise ?? 0),
+          })),
+      ),
+    });
+  };
+
+  return (
+    <div className="space-y-1.5 rounded-lg bg-surface-subtle/60 px-2 py-1.5">
+      {variants.length ? (
+        <div className="flex flex-wrap items-center gap-1">
+          <span
+            className={cn(
+              "text-[11px] font-medium",
+              line.variantId ? "text-ink-muted" : "text-attention-700",
+            )}
+          >
+            Option
+          </span>
+          {variants.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              aria-pressed={line.variantId === entry.id}
+              onClick={() => onChange({ variantId: entry.id })}
+              className={cn(
+                "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                line.variantId === entry.id
+                  ? "border-brand-600 bg-brand-50 text-brand-700"
+                  : "border-border-strong bg-surface text-ink-secondary",
+              )}
+            >
+              {entry.label}
+              {entry.price_paise != null ? ` · ₹${entry.price_paise / 100}` : ""}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {groups.map((group) => {
+        const count = group.options.filter((option) => chosen.has(option.id)).length;
+        const short = group.is_required && count < Math.max(group.min_select, 1);
+        return (
+          <div key={group.id} className="flex flex-wrap items-center gap-1">
+            <span
+              className={cn(
+                "text-[11px] font-medium",
+                short ? "text-attention-700" : "text-ink-muted",
+              )}
+            >
+              {group.name}
+            </span>
+            {group.options.map((option) => {
+              const active = chosen.has(option.id);
+              const delta = Number(option.price_delta_paise ?? 0);
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggle(group, option.id)}
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                    active
+                      ? "border-brand-600 bg-brand-50 text-brand-700"
+                      : "border-border-strong bg-surface text-ink-secondary",
+                  )}
+                >
+                  {option.label}
+                  {delta ? ` +₹${delta / 100}` : ""}
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

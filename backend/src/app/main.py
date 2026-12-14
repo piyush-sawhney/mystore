@@ -73,7 +73,7 @@ async def lifespan(app: FastAPI):
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     app = FastAPI(
-        title="MyStore API",
+        title=f"{settings.app_name} API",
         version="1.0.0",
         description="Multi-tenant micro-business SaaS backend (India-first).",
         lifespan=lifespan,
@@ -104,7 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status_code=503,
             media_type="application/problem+json",
             content={
-                "type": "https://app.in/errors/database_unavailable",
+                "type": f"{settings.public_base_url.rstrip('/')}/errors/database_unavailable",
                 "title": "Service temporarily unavailable",
                 "status": 503,
                 "detail": "The database is not reachable. Retry shortly.",

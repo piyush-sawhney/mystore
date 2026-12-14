@@ -7,6 +7,8 @@
  * component.
  */
 
+import { APP_NAME } from "./brand";
+
 export type NotifyLanguage = "en" | "hinglish" | "hi";
 
 export const languageLabels: Record<NotifyLanguage, string> = {
@@ -22,7 +24,7 @@ export interface EmptyStateCopy {
 }
 
 export const copy = {
-  appName: "MyStore",
+  appName: APP_NAME,
   tagline: "Your shop, your customers, your page — all in one place.",
 
   // === Customers ---------------------------------------------------------

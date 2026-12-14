@@ -34,13 +34,13 @@ _RESERVED_PREFIXES = (
 
 
 @lru_cache(maxsize=4)
-def _read_index(path: str) -> str:
+def _read_index(path: str, app_name: str) -> str:
     try:
         return Path(path).read_text(encoding="utf-8")
     except OSError:
         return (
             "<!doctype html><html lang=\"en\"><head>"
-            "<meta charset=\"utf-8\"><title>MyStore</title></head>"
+            f"<meta charset=\"utf-8\"><title>{html.escape(app_name)}</title></head>"
             "<body><div id=\"root\"></div></body></html>"
         )
 
@@ -51,8 +51,8 @@ def _index_html(settings: Settings) -> str:
         candidates.append(Path(__file__).resolve().parents[3] / settings.frontend_dist)
     for candidate in candidates:
         if candidate.is_file():
-            return _read_index(str(candidate))
-    return _read_index("__missing__")
+            return _read_index(str(candidate), settings.app_name)
+    return _read_index("__missing__", settings.app_name)
 
 
 def spa_index(settings: Settings) -> str:
@@ -103,7 +103,7 @@ def _render(
         '<meta property="og:type" content="website">',
         f'<meta property="og:title" content="{_escape(title)}">',
         f'<meta property="og:description" content="{_escape(description)}">',
-        '<meta property="og:site_name" content="MyStore">',
+        f'<meta property="og:site_name" content="{_escape(settings.app_name)}">',
     ]
     if image_url:
         tags.append(f'<meta property="og:image" content="{_escape(image_url)}">')
@@ -175,11 +175,16 @@ def highlight_label(raw: str | None) -> str | None:
 def _price_label(item: dict[str, Any]) -> str:
     """Never interpolate None or a fake ₹0 into a WhatsApp preview."""
     pricing_mode = item.get("pricing_mode") or "fixed"
-    base = item.get("base_price_paise")
+    variant_prices = [
+        int(variant["price_paise"])
+        for variant in item.get("variants") or []
+        if variant.get("is_active", True) and variant.get("price_paise") is not None
+    ]
+    base = min(variant_prices) if variant_prices else item.get("base_price_paise")
     if pricing_mode == "on_request" or base is None:
         return "Ask for Price"
     label = _format_inr(int(base))
-    if pricing_mode == "starting_from":
+    if pricing_mode == "starting_from" or len(variant_prices) > 1:
         return f"Starts from {label}"
     if int(base) == 0:
         return "Free"
@@ -220,7 +225,7 @@ async def storefront_og(request: Request, slug: str) -> Response:
         )
         description = (
             ", ".join(f"{row['name']} ({_price_label(row)})" for row in picked)
-            + f" · Browse the full catalog of {merchant['display_name']} on MyStore."
+            + f" · Browse the full catalog of {merchant['display_name']} on {settings.app_name}."
         )
         first_media = next(iter(picked[0].get("media") or []), None)
         image_url = _absolute_media(

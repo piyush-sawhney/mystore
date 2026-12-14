@@ -4,11 +4,13 @@
  * Everything here runs on ₹0 messaging: native OS links (wa.me, sms:, tel:)
  * for human-to-human messages and VAPID Web Push for platform alerts.
  * Merchant body overrides live in `merchants.settings.message_templates`;
- * the app.in branding footer is appended here and can never be overridden.
+ * the platform branding footer is appended here and can never be overridden.
  *
  * Keep `PUSH_TEMPLATES` / `EMAIL_TEMPLATES` in sync with
  * `backend/src/app/message_templates.py` (see docs/message-templates.md).
  */
+
+import { APP_DOMAIN, APP_NAME } from "./brand";
 
 export type NotifyLanguage = "en" | "hinglish" | "hi";
 
@@ -60,9 +62,9 @@ export interface MessageTemplate {
 
 /** Branding footer, locked after interpolation. Plain text, never a URL. */
 export const BRANDING_FOOTERS: Record<NotifyLanguage, string> = {
-  en: "— Sent via app.in",
-  hinglish: "— app.in ke zariye bheja gaya",
-  hi: "— app.in द्वारा भेजा गया",
+  en: `— Sent via ${APP_DOMAIN}`,
+  hinglish: `— ${APP_DOMAIN} ke zariye bheja gaya`,
+  hi: `— ${APP_DOMAIN} द्वारा भेजा गया`,
 };
 
 export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
@@ -239,9 +241,9 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "shop",
     variables: ["shop_name"],
     presets: {
-      en: "Hi {shop_name}, I saw your page on app.in and have a quick question.",
-      hinglish: "Namaste {shop_name}, app.in par aapka page dekha aur ek sawaal hai.",
-      hi: "नमस्ते {shop_name}, app.in पर आपका पेज देखा और एक सवाल है।",
+      en: `Hi {shop_name}, I saw your page on ${APP_DOMAIN} and have a quick question.`,
+      hinglish: `Namaste {shop_name}, ${APP_DOMAIN} par aapka page dekha aur ek sawaal hai.`,
+      hi: `नमस्ते {shop_name}, ${APP_DOMAIN} पर आपका पेज देखा और एक सवाल है।`,
     },
   },
   cust_item_inquiry: {
@@ -301,17 +303,17 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "peer",
     variables: ["shop_name", "referral_url"],
     presets: {
-      en: "I manage {shop_name}'s orders & Khata on app.in - super simple and free to start. Set up your shop page here: {referral_url}",
+      en: `I manage {shop_name}'s orders & Khata on ${APP_DOMAIN} - super simple and free to start. Set up your shop page here: {referral_url}`,
       hinglish:
-        "Main {shop_name} ke orders aur Khata app.in par chalata hoon - bahut simple aur free. Apna shop page yahan banayein: {referral_url}",
-      hi: "मैं {shop_name} के ऑर्डर और खाता app.in पर चलाता हूँ - बहुत आसान और मुफ़्त शुरुआत। अपना दुकान पेज यहाँ बनाएं: {referral_url}",
+        `Main {shop_name} ke orders aur Khata ${APP_DOMAIN} par chalata hoon - bahut simple aur free. Apna shop page yahan banayein: {referral_url}`,
+      hi: `मैं {shop_name} के ऑर्डर और खाता ${APP_DOMAIN} पर चलाता हूँ - बहुत आसान और मुफ़्त शुरुआत। अपना दुकान पेज यहाँ बनाएं: {referral_url}`,
     },
   },
 };
 
 export const TEMPLATE_KEYS = Object.keys(MESSAGE_TEMPLATES) as TemplateKey[];
 
-/** Templates whose footer is the locked app.in branding line. */
+/** Templates whose footer is the locked platform branding line. */
 export function templateHasBrandingFooter(key: TemplateKey): boolean {
   const audience = MESSAGE_TEMPLATES[key].audience;
   return audience === "customer" || audience === "shop" || audience === "peer";
@@ -359,13 +361,13 @@ export type PushTemplateKey = keyof typeof PUSH_TEMPLATES;
 export const EMAIL_TEMPLATES = {
   email_password_reset: {
     label: "Password reset",
-    subject: "Reset your MyStore password",
+    subject: `Reset your ${APP_NAME} password`,
     body: "Use this link to reset your password (valid for 15 minutes): {reset_url}\n\nIf you did not ask for this, ignore this email.",
   },
   email_platform_invoice: {
     label: "Platform GST invoice",
-    subject: "Your MyStore receipt {invoice_no}",
-    body: "Thanks for your payment of {total}.\n\nInvoice {invoice_no} is attached. SAC 998314 · CGST/SGST or IGST as applicable.\n\nMyStore",
+    subject: `Your ${APP_NAME} receipt {invoice_no}`,
+    body: `Thanks for your payment of {total}.\n\nInvoice {invoice_no} is attached. SAC 998314 · CGST/SGST or IGST as applicable.\n\n${APP_NAME}`,
   },
 } as const;
 

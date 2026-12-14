@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.config import get_settings
 from app.security import decode_access_token
 
 _MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -116,7 +117,7 @@ class IdempotencyMiddleware:
                     for message in _json_response(
                         422,
                         {
-                            "type": "https://app.in/errors/idempotency_mismatch",
+                            "type": f"{get_settings().public_base_url.rstrip('/')}/errors/idempotency_mismatch",
                             "title": "Idempotency key reuse",
                             "status": 422,
                             "detail": "This Idempotency-Key was used with different request data.",
@@ -138,7 +139,7 @@ class IdempotencyMiddleware:
                     for message in _json_response(
                         409,
                         {
-                            "type": "https://app.in/errors/idempotency_in_progress",
+                            "type": f"{get_settings().public_base_url.rstrip('/')}/errors/idempotency_in_progress",
                             "title": "Request already in progress",
                             "status": 409,
                             "detail": "Retry after the original request finishes.",

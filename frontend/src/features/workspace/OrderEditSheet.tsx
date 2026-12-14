@@ -1,16 +1,18 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { api, errorMessage } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useAuth } from "../../auth/AuthProvider";
+import { AccordionSection } from "../../components/ui/AccordionSection";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
-import { MoneyInput, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { paiseToRupees, rupeesToPaise } from "../../lib/money";
 import { cn } from "../../lib/utils";
 import {
+  useGstEnabled,
   useItemDetail,
   useItems,
   useWorkspace,
@@ -48,19 +50,26 @@ interface ExtraChargeRow {
   label: string;
   chargeType: string;
   amount: string;
+  /** Suggested HSN/SAC + GST slab per charge type; the merchant can override. */
+  hsnSacCode: string;
+  /** Percent as typed ("18", "5"), converted to basis points on save. */
+  taxRate: string;
   isTaxable: boolean;
-  taxRateBps: number;
   isTaxInclusive: boolean;
 }
 
 const chargeTypes = [
-  "delivery",
-  "packaging",
-  "service_fee",
-  "security_deposit",
-  "custom",
-  "other",
+  { value: "delivery", label: "Delivery", hsn: "9968", rate: 18, taxable: true },
+  { value: "packaging", label: "Packaging", hsn: "9985", rate: 18, taxable: true },
+  { value: "service_fee", label: "Service fee", hsn: "9983", rate: 18, taxable: true },
+  { value: "security_deposit", label: "Security deposit", hsn: "", rate: 0, taxable: false },
+  { value: "custom", label: "Custom", hsn: "", rate: 18, taxable: true },
+  { value: "other", label: "Other", hsn: "", rate: 18, taxable: true },
 ] as const;
+
+function chargeDefaults(type: string) {
+  return chargeTypes.find((entry) => entry.value === type) ?? chargeTypes[5];
+}
 
 /**
  * Merchant-side order editor. The PATCH endpoint replaces lines wholesale, so
@@ -80,6 +89,7 @@ export function OrderEditSheet({
   const { membership } = useAuth();
   const queryClient = useQueryClient();
   const { data: itemsData } = useItems(merchantId, open);
+  const gstEnabled = useGstEnabled(merchantId);
 
   const canPrice = membership?.role === "owner" || membership?.role === "manager";
   const activeItems = (itemsData?.items ?? []).filter((item) => item.visibility !== "archived");
@@ -88,11 +98,12 @@ export function OrderEditSheet({
   const [linesDirty, setLinesDirty] = useState(false);
   /** Which line's option panel is open; new lines open theirs automatically. */
   const [optionsLineKey, setOptionsLineKey] = useState<string | null>(null);
-  const [newItemId, setNewItemId] = useState("");
   const [discountType, setDiscountType] = useState("none");
   const [discountValue, setDiscountValue] = useState("");
   const [discountLabel, setDiscountLabel] = useState("");
   const [charges, setCharges] = useState<ExtraChargeRow[]>([]);
+  /** Red inline hints only after a save attempt, not while typing. */
+  const [chargeErrors, setChargeErrors] = useState(false);
   const [fulfillment, setFulfillment] = useState("");
   const [customerNote, setCustomerNote] = useState("");
   const [customerInternalNote, setCustomerInternalNote] = useState("");
@@ -132,7 +143,6 @@ export function OrderEditSheet({
     );
     setLinesDirty(false);
     setOptionsLineKey(null);
-    setNewItemId("");
     setDiscountType(order.discount_type ?? "none");
     setDiscountValue(
       order.discount_type === "percent"
@@ -146,8 +156,9 @@ export function OrderEditSheet({
         label: String(charge.label ?? ""),
         chargeType: String(charge.charge_type ?? "other"),
         amount: paiseToRupees(Number(charge.amount_paise ?? 0)),
+        hsnSacCode: String(charge.hsn_sac_code ?? ""),
+        taxRate: charge.tax_rate_bps ? String(Number(charge.tax_rate_bps) / 100) : "",
         isTaxable: Boolean(charge.is_taxable ?? true),
-        taxRateBps: Number(charge.tax_rate_bps ?? 0),
         isTaxInclusive: Boolean(charge.is_tax_inclusive ?? true),
       })),
     );
@@ -176,8 +187,8 @@ export function OrderEditSheet({
     setLines((current) => current.filter((line) => line.key !== key));
   };
 
-  const addLine = () => {
-    const item = activeItems.find((entry) => entry.id === newItemId);
+  const addLine = (itemId: string) => {
+    const item = activeItems.find((entry) => entry.id === itemId);
     if (!item) return;
     const key = `new-${Date.now()}`;
     setLinesDirty(true);
@@ -204,10 +215,11 @@ export function OrderEditSheet({
         hsnSacCode: null,
       },
     ]);
-    setNewItemId("");
   };
 
-  const addCharge = () =>
+  const addCharge = () => {
+    setChargeErrors(false);
+    const defaults = chargeDefaults("other");
     setCharges((current) => [
       ...current,
       {
@@ -215,16 +227,20 @@ export function OrderEditSheet({
         label: "",
         chargeType: "other",
         amount: "",
-        isTaxable: true,
-        taxRateBps: 0,
+        hsnSacCode: gstEnabled ? defaults.hsn : "",
+        taxRate: gstEnabled ? String(defaults.rate) : "",
+        isTaxable: gstEnabled && defaults.taxable,
         isTaxInclusive: true,
       },
     ]);
+  };
 
-  const patchCharge = (key: string, patch: Partial<ExtraChargeRow>) =>
+  const patchCharge = (key: string, patch: Partial<ExtraChargeRow>) => {
+    setChargeErrors(false);
     setCharges((current) =>
       current.map((charge) => (charge.key === key ? { ...charge, ...patch } : charge)),
     );
+  };
 
   const buildLines = (): LineInput[] =>
     lines.map((line) => {
@@ -262,6 +278,15 @@ export function OrderEditSheet({
       return payload;
     });
 
+  const discountHint =
+    discountType === "none"
+      ? undefined
+      : discountType === "percent"
+        ? `${discountValue || 0}% off`
+        : discountValue
+          ? `₹${discountValue} off`
+          : "Set amount";
+
   const save = async () => {
     if (!order) return;
     const invalidQty = lines.some((line) => !(Number(line.qty) > 0));
@@ -277,6 +302,11 @@ export function OrderEditSheet({
         setError("Custom items need a name and a price.");
         return;
       }
+    }
+    if (charges.some((charge) => !chargeIsValid(charge))) {
+      setChargeErrors(true);
+      setError("Every extra charge needs a label and an amount above zero.");
+      return;
     }
     setBusy(true);
     setError("");
@@ -302,8 +332,9 @@ export function OrderEditSheet({
             charge_type: charge.chargeType as ExtraChargeInput["charge_type"],
             amount_paise: rupeesToPaise(charge.amount),
             is_taxable: charge.chargeType === "security_deposit" ? false : charge.isTaxable,
-            tax_rate_bps: charge.taxRateBps,
+            tax_rate_bps: Math.round(Number(charge.taxRate || 0) * 100),
             is_tax_inclusive: charge.isTaxInclusive,
+            hsn_sac_code: charge.hsnSacCode.trim() || null,
           }));
       }
       if (linesDirty) payload.lines = buildLines();
@@ -348,221 +379,293 @@ export function OrderEditSheet({
         </Button>
       }
     >
-      <div className="space-y-3 pb-2">
+      <div className="space-y-4 pb-2">
         <section className="space-y-2">
-          <p className="text-[13px] font-medium text-ink-secondary">Items</p>
-          {lines.map((line) => (
-            <div key={line.key} className="rounded-xl border border-border-subtle">
-              <div className="flex items-center gap-1.5 p-1.5">
-              {line.itemId ? (
-                <p className="min-w-0 flex-1 truncate pl-1 text-[14px]">{line.name}</p>
-              ) : (
-                <div className="min-w-0 flex-1">
-                  <TextInput
-                    aria-label="Custom item name"
-                    placeholder="Custom item"
-                    className="h-9"
-                    value={line.name}
-                    disabled={!canPrice}
-                    onChange={(event) => updateLine(line.key, { name: event.target.value })}
-                  />
+          <SectionTitle hint={`${lines.length} ${lines.length === 1 ? "item" : "items"}`}>
+            Items
+          </SectionTitle>
+          <div className="rounded-xl border border-border-subtle">
+            {lines.map((line) => (
+              <div
+                key={line.key}
+                className="border-b border-border-subtle p-1.5 last:border-0"
+              >
+                <div className="flex items-center gap-1.5">
+                  {line.itemId ? (
+                    <p className="min-w-0 flex-1 truncate pl-1 text-[14px]">{line.name}</p>
+                  ) : (
+                    <div className="min-w-0 flex-1">
+                      <TextInput
+                        aria-label="Custom item name"
+                        placeholder="Custom item"
+                        className="h-9"
+                        value={line.name}
+                        disabled={!canPrice}
+                        onChange={(event) =>
+                          updateLine(line.key, { name: event.target.value })
+                        }
+                      />
+                    </div>
+                  )}
+                  <div className="w-12 shrink-0">
+                    <TextInput
+                      aria-label={`Quantity for ${line.name}`}
+                      inputMode="decimal"
+                      className="h-9 px-2 text-center"
+                      value={line.qty}
+                      disabled={!canEditLines}
+                      onChange={(event) => updateLine(line.key, { qty: event.target.value })}
+                    />
+                  </div>
+                  <span className="shrink-0 text-[11px] text-ink-muted">×</span>
+                  {canPrice ? (
+                    <div className="w-20 shrink-0">
+                      <MoneyInput
+                        aria-label={`Unit price for ${line.name}`}
+                        placeholder="0"
+                        className="h-9 pl-7 text-sm font-normal"
+                        value={line.unitPrice}
+                        onChange={(event) =>
+                          updateLine(line.key, { unitPrice: event.target.value })
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <p className="w-16 shrink-0 text-right text-[13px] text-ink-muted">
+                      {line.unitPrice ? `₹${line.unitPrice}` : "Catalog"}
+                    </p>
+                  )}
+                  {canEditLines ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Remove ${line.name}`}
+                      className="h-9 w-9 min-h-9 min-w-9 shrink-0"
+                      disabled={lines.length <= 1}
+                      onClick={() => removeLine(line.key)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  ) : null}
                 </div>
-              )}
-              <div className="w-12 shrink-0">
-                <TextInput
-                  aria-label={`Quantity for ${line.name}`}
-                  inputMode="decimal"
-                  className="h-9 px-2 text-center"
-                  value={line.qty}
-                  disabled={!canEditLines}
-                  onChange={(event) => updateLine(line.key, { qty: event.target.value })}
+                <LineOptions
+                  merchantId={merchantId}
+                  line={line}
+                  open={optionsLineKey === line.key}
+                  onToggle={() =>
+                    setOptionsLineKey((current) => (current === line.key ? null : line.key))
+                  }
+                  onChange={(patch) => updateLine(line.key, patch)}
                 />
               </div>
-              {canPrice ? (
-                <div className="w-20 shrink-0">
-                  <MoneyInput
-                    aria-label={`Unit price for ${line.name}`}
-                    placeholder="0"
-                    className="h-9 pl-7 text-sm font-normal"
-                    value={line.unitPrice}
-                    onChange={(event) =>
-                      updateLine(line.key, { unitPrice: event.target.value })
-                    }
-                  />
-                </div>
-              ) : (
-                <p className="w-16 shrink-0 text-right text-[13px] text-ink-muted">
-                  {line.unitPrice ? `₹${line.unitPrice}` : "Catalog"}
-                </p>
-              )}
-              {canEditLines ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Remove ${line.name}`}
-                  className="h-9 w-9 min-h-9 min-w-9 shrink-0"
-                  disabled={lines.length <= 1}
-                  onClick={() => removeLine(line.key)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              ) : null}
-              </div>
-              <LineOptions
-                merchantId={merchantId}
-                line={line}
-                open={optionsLineKey === line.key}
-                onToggle={() =>
-                  setOptionsLineKey((current) => (current === line.key ? null : line.key))
-                }
-                onChange={(patch) => updateLine(line.key, patch)}
-              />
-            </div>
-          ))}
+            ))}
+          </div>
           {!canEditLines ? (
             <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
               This order has a custom-priced item. Ask a manager to edit the items.
             </p>
           ) : (
-            <div className="flex items-end gap-2">
-              <div className="min-w-0 flex-1">
-                <Select
-                  label="Add item"
-                  value={newItemId}
-                  onChange={(event) => setNewItemId(event.target.value)}
-                >
-                  <option value="">Choose item…</option>
-                  {activeItems.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                      {item.base_price_paise
-                        ? ` · ₹${(item.base_price_paise / 100).toFixed(0)}`
-                        : ""}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <Button
-                variant="secondary"
-                leading={<Plus className="h-4 w-4" />}
-                disabled={!newItemId}
-                onClick={addLine}
-              >
-                Add
-              </Button>
-            </div>
+            <Select
+              aria-label="Add item"
+              value=""
+              onChange={(event) => {
+                if (event.target.value) addLine(event.target.value);
+              }}
+            >
+              <option value="">＋ Add item…</option>
+              {activeItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                  {item.base_price_paise
+                    ? ` · ₹${(item.base_price_paise / 100).toFixed(0)}`
+                    : ""}
+                </option>
+              ))}
+            </Select>
           )}
         </section>
 
         {canPrice ? (
           <section className="space-y-2">
-            <p className="text-[13px] font-medium text-ink-secondary">Discount</p>
-            <Select
-              label="Type"
+            <SectionTitle hint={discountHint}>Discount</SectionTitle>
+            <Segmented
               value={discountType}
-              onChange={(event) => setDiscountType(event.target.value)}
-            >
-              <option value="none">No discount</option>
-              <option value="flat">Flat amount</option>
-              <option value="percent">Percent</option>
-            </Select>
-            {discountType === "flat" ? (
-              <MoneyInput
-                label="Discount amount"
-                placeholder="0"
-                value={discountValue}
-                onChange={(event) => setDiscountValue(event.target.value)}
-              />
-            ) : null}
-            {discountType === "percent" ? (
-              <TextInput
-                label="Discount %"
-                inputMode="decimal"
-                value={discountValue}
-                onChange={(event) => setDiscountValue(event.target.value)}
-              />
-            ) : null}
+              onChange={setDiscountType}
+              options={[
+                { value: "none", label: "None" },
+                { value: "flat", label: "Flat" },
+                { value: "percent", label: "Percent" },
+              ]}
+            />
             {discountType !== "none" ? (
-              <TextInput
-                label="Discount label"
-                hint="optional"
-                placeholder="Festive offer"
-                value={discountLabel}
-                onChange={(event) => setDiscountLabel(event.target.value)}
-              />
+              <div className="grid grid-cols-2 gap-2">
+                {discountType === "flat" ? (
+                  <MoneyInput
+                    label="Amount"
+                    placeholder="0"
+                    value={discountValue}
+                    onChange={(event) => setDiscountValue(event.target.value)}
+                  />
+                ) : (
+                  <TextInput
+                    label="Percent"
+                    inputMode="decimal"
+                    value={discountValue}
+                    onChange={(event) => setDiscountValue(event.target.value)}
+                  />
+                )}
+                <TextInput
+                  label="Label"
+                  hint="optional"
+                  placeholder="Festive offer"
+                  value={discountLabel}
+                  onChange={(event) => setDiscountLabel(event.target.value)}
+                />
+              </div>
             ) : null}
           </section>
         ) : null}
 
         {canPrice ? (
-          <section className="space-y-2">
-            <p className="text-[13px] font-medium text-ink-secondary">Extra charges</p>
-            {charges.map((charge) => (
-              <div key={charge.key} className="flex items-end gap-2">
-                <div className="min-w-0 flex-1 space-y-2">
-                  <TextInput
-                    label="Label"
-                    placeholder="Delivery"
-                    value={charge.label}
-                    onChange={(event) => patchCharge(charge.key, { label: event.target.value })}
-                  />
-                  <div className="flex gap-2">
-                    <div className="min-w-0 flex-1">
-                      <Select
-                        label="Type"
-                        value={charge.chargeType}
-                        onChange={(event) =>
-                          patchCharge(charge.key, { chargeType: event.target.value })
-                        }
-                      >
-                        {chargeTypes.map((type) => (
-                          <option key={type} value={type}>
-                            {type.replace(/_/g, " ")}
-                          </option>
-                        ))}
-                      </Select>
+          <AccordionSection
+            title="Extra charges"
+            hint={charges.length ? `${charges.length} added` : undefined}
+            defaultOpen={charges.length > 0}
+          >
+            {gstEnabled ? (
+              <p className="text-[11px] leading-snug text-ink-muted">
+                GST applies to charges too. HSN/SAC and the slab are filled from the
+                charge type - edit them if your accountant uses different codes.
+              </p>
+            ) : null}
+            {charges.map((charge) => {
+              const invalid = chargeErrors && !chargeIsValid(charge);
+              return (
+                <div key={charge.key} className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <TextInput
+                      label="Label"
+                      placeholder="Delivery"
+                      required
+                      aria-invalid={invalid || undefined}
+                      className={cn(
+                        invalid &&
+                          "border-danger-200 focus:border-danger-700 focus:ring-danger-200",
+                      )}
+                      value={charge.label}
+                      onChange={(event) =>
+                        patchCharge(charge.key, { label: event.target.value })
+                      }
+                    />
+                    <div className="flex gap-2">
+                      <div className="min-w-0 flex-1">
+                        <Select
+                          label="Type"
+                          required
+                          value={charge.chargeType}
+                          onChange={(event) => {
+                            const next = chargeDefaults(event.target.value);
+                            patchCharge(charge.key, {
+                              chargeType: event.target.value,
+                              hsnSacCode: gstEnabled ? next.hsn : "",
+                              taxRate: gstEnabled ? String(next.rate) : "",
+                              isTaxable: gstEnabled && next.taxable,
+                            });
+                          }}
+                        >
+                          {chargeTypes.map((type) => (
+                            <option key={type.value} value={type.value}>
+                              {type.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div className="w-28">
+                        <MoneyInput
+                          label="Amount"
+                          placeholder="0"
+                          required
+                          aria-invalid={invalid || undefined}
+                          className={cn(
+                            invalid &&
+                              "border-danger-200 focus:border-danger-700 focus:ring-danger-200",
+                          )}
+                          value={charge.amount}
+                          onChange={(event) =>
+                            patchCharge(charge.key, { amount: event.target.value })
+                          }
+                        />
+                      </div>
                     </div>
-                    <div className="w-28">
-                      <MoneyInput
-                        label="Amount"
-                        placeholder="0"
-                        value={charge.amount}
-                        onChange={(event) =>
-                          patchCharge(charge.key, { amount: event.target.value })
-                        }
-                      />
-                    </div>
+                    {gstEnabled ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <TextInput
+                          label="HSN / SAC"
+                          placeholder="9968"
+                          value={charge.hsnSacCode}
+                          onChange={(event) =>
+                            patchCharge(charge.key, { hsnSacCode: event.target.value })
+                          }
+                        />
+                        <TextInput
+                          label="GST %"
+                          inputMode="decimal"
+                          placeholder="18"
+                          value={charge.taxRate}
+                          onChange={(event) =>
+                            patchCharge(charge.key, {
+                              taxRate: event.target.value,
+                              isTaxable:
+                                charge.chargeType !== "security_deposit" &&
+                                Number(event.target.value) > 0,
+                            })
+                          }
+                        />
+                      </div>
+                    ) : null}
+                    {invalid ? (
+                      <p className="text-[11px] text-danger-700">
+                        Label and an amount above zero are required.
+                      </p>
+                    ) : null}
                   </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Remove charge"
+                    onClick={() =>
+                      setCharges((current) => current.filter((row) => row.key !== charge.key))
+                    }
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Remove charge"
-                  onClick={() =>
-                    setCharges((current) => current.filter((row) => row.key !== charge.key))
-                  }
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-            ))}
+              );
+            })}
             <Button variant="secondary" className="w-full" onClick={addCharge}>
               <Plus className="h-4 w-4" /> Add charge
             </Button>
-          </section>
+          </AccordionSection>
         ) : null}
 
         <section className="space-y-2">
-          <Select
-            label="Fulfillment"
+          <SectionTitle>Delivery</SectionTitle>
+          <Segmented
             value={fulfillment}
-            onChange={(event) => setFulfillment(event.target.value)}
-          >
-            <option value="">Not set</option>
-            <option value="at_my_place">Customer picks up</option>
-            <option value="at_your_place">Deliver to customer</option>
-            <option value="online_remote">Online / remote</option>
-          </Select>
+            onChange={(value) =>
+              // Tapping the active mode clears it - one click each way.
+              setFulfillment((current) => (current === value ? "" : value))
+            }
+            options={[
+              { value: "at_my_place", label: "Pickup" },
+              { value: "at_your_place", label: "Delivery" },
+              { value: "online_remote", label: "Online" },
+            ]}
+          />
+        </section>
+
+        <section className="space-y-2">
+          <SectionTitle>Notes</SectionTitle>
           <TextArea
             label="Order Note"
             hint="this order only"
@@ -627,6 +730,11 @@ function LineOptions({
     .filter(Boolean)
     .join(" · ");
   const summaryText = summary || (variants.length ? "Choose option" : "Choose add-ons");
+  const missingVariant = variants.length > 0 && !variant;
+  const missingGroup = groups.some((group) => {
+    const count = group.options.filter((option) => selected.has(option.id)).length;
+    return group.is_required && count < Math.max(group.min_select, 1);
+  });
 
   const apply = (nextIds: Set<string>, variantId: string | null) => {
     const nextModifiers = groups.flatMap((group) =>
@@ -677,7 +785,13 @@ function LineOptions({
         onClick={onToggle}
         className="flex w-full items-center gap-1 px-2 py-1 text-left text-[11px] text-ink-muted hover:text-ink-secondary"
       >
-        <span className={cn("min-w-0 flex-1 truncate", !summary && "italic")}>
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            !summary && "italic",
+            (missingVariant || missingGroup) && "font-medium text-attention-700",
+          )}
+        >
           {summaryText}
         </span>
         <Pencil className="h-3 w-3 shrink-0" />
@@ -685,19 +799,31 @@ function LineOptions({
       {open ? (
         <div className="space-y-2 px-2 pb-2">
           {variants.length ? (
-            <Select
-              label="Option"
-              value={line.variantId ?? ""}
-              onChange={(event) => apply(selected, event.target.value || null)}
-            >
-              <option value="">Choose option…</option>
-              {variants.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.label}
-                  {entry.price_paise != null ? ` · ₹${entry.price_paise / 100}` : ""}
-                </option>
-              ))}
-            </Select>
+            <div>
+              <p className="mb-1 text-[11px] font-medium text-ink-secondary">Option</p>
+              <div className="flex flex-wrap gap-1">
+                {variants.map((entry) => {
+                  const active = entry.id === line.variantId;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => apply(selected, entry.id)}
+                      className={cn(
+                        "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                        active
+                          ? "border-brand-600 bg-brand-50 text-brand-700"
+                          : "border-border-strong bg-surface text-ink-secondary hover:bg-surface-subtle",
+                      )}
+                    >
+                      {entry.label}
+                      {entry.price_paise != null ? ` · ₹${entry.price_paise / 100}` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ) : null}
           {groups.map((group) => {
             const chosenInGroup = group.options.filter((option) =>
@@ -751,6 +877,25 @@ function LineOptions({
             );
           })}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A charge is only saved with a label and a positive amount. */
+function chargeIsValid(charge: ExtraChargeRow): boolean {
+  return charge.label.trim() !== "" && rupeesToPaise(charge.amount) > 0;
+}
+
+/** Section heading, matching the accordion hint pill used elsewhere. */
+function SectionTitle({ children, hint }: { children: ReactNode; hint?: string }) {
+  return (
+    <div className="flex min-w-0 items-baseline justify-between gap-2">
+      <p className="text-[13px] font-medium text-ink-secondary">{children}</p>
+      {hint ? (
+        <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+          {hint}
+        </span>
       ) : null}
     </div>
   );

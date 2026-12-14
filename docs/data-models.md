@@ -222,7 +222,7 @@ erDiagram
 |---|---|
 | `catalog_categories` | Two-level menu ("Bakery" → "Cakes"). Empty categories auto-hide on the public page. |
 | `catalog_items` | Everything a shop sells or offers: physical goods, services, digital files, custom work. |
-| `catalog_item_variants` | Sizes/weights/flavours with their own price and stock. |
+| `catalog_item_variants` | Sizes/weights/flavours with their own price and stock. When any variant is active, an order line must choose one. |
 | `catalog_item_media` | Photos stored in R2; the database keeps only the object key. |
 | `catalog_modifier_groups` / `catalog_modifier_options` | Reusable add-ons ("Extra cheese +₹30"). |
 | `catalog_item_modifier_groups` | Which add-on groups belong to which item. |

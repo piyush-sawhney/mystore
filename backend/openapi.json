@@ -8565,6 +8565,18 @@
             "type": "boolean",
             "title": "Is Tax Inclusive",
             "default": true
+          },
+          "hsn_sac_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code"
           }
         },
         "type": "object",

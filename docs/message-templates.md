@@ -16,8 +16,10 @@ ourselves - the merchant (or customer) taps a pre-filled link.
 
 Every customer-facing template ships with **English (`en`)**, **Hinglish
 (`hinglish`)** and **Hindi (`hi`)** presets. A merchant override replaces the
-body in every language; the app.in footer is added afterwards and can never be
-overridden.
+body in every language; the platform footer is added afterwards and can never
+be overridden. The footer's domain comes from `VITE_APP_BASE_URL` (see
+`frontend/src/lib/brand.ts`); `app.in` in this document stands for that
+configured domain.
 
 ## Placeholders
 

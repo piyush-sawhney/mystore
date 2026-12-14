@@ -28,6 +28,7 @@ class ExtraCharge:
     charge_type: str = "custom"
     tax_rate_bps: int = 0
     is_tax_inclusive: bool = True
+    hsn_sac_code: str | None = None
 
 
 @dataclass(slots=True)
@@ -243,6 +244,7 @@ def calculate_order_totals(
                 "is_taxable": charge_taxable,
                 "charge_type": charge.charge_type,
                 "tax_rate_bps": charge.tax_rate_bps,
+                "hsn_sac_code": charge.hsn_sac_code,
                 "taxable_value_paise": charge_base,
                 "tax_amount_paise": charge_tax,
                 "total_paise": charge_total,

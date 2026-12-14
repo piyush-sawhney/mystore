@@ -107,11 +107,11 @@ async def run_once(settings: Settings | None = None) -> None:
 
 
 async def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="MyStore background worker")
+    settings = get_settings()
+    parser = argparse.ArgumentParser(description=f"{settings.app_name} background worker")
     parser.add_argument("--once", action="store_true", help="run every job once and exit")
     args = parser.parse_args(argv)
 
-    settings = get_settings()
     configure_logging(settings.log_level)
     if args.once:
         await run_once(settings)

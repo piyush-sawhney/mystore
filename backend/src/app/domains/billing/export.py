@@ -9,6 +9,7 @@ from typing import Any
 
 from psycopg import AsyncConnection
 
+from app.config import get_settings
 from app.deps import WorkspaceContext
 
 _RISKY_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n")
@@ -237,7 +238,7 @@ async def build_export(ctx: WorkspaceContext) -> tuple[bytes, str]:
         archive.writestr(
             "README.txt",
             (
-                "MyStore data export\n"
+                f"{get_settings().app_name} data export\n"
                 f"Merchant: {ctx.merchant['display_name']} ({ctx.merchant['slug']})\n"
                 f"Generated: {datetime.now(UTC).isoformat().replace('+00:00', 'Z')}\n\n"
                 "Files are UTF-8 CSV. All money values are integer paise.\n"
@@ -246,5 +247,5 @@ async def build_export(ctx: WorkspaceContext) -> tuple[bytes, str]:
             ).encode(),
         )
 
-    filename = f"mystore-{ctx.merchant['slug']}-{date.today().isoformat()}.zip"
+    filename = f"{ctx.merchant['slug']}-export-{date.today().isoformat()}.zip"
     return buffer.getvalue(), filename

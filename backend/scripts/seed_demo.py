@@ -1,4 +1,4 @@
-"""Seed eight demo shops with 3 months to 3 years of history.
+"""Seed a spread of demo shops with 3 months to 3 years of history.
 
 Each shop is created through the real HTTP API (so every invariant, ledger
 entry and stock movement is valid), then its rows are backdated and its plan is
@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import html
+import itertools
 import os
 import random
 import re
@@ -38,8 +39,14 @@ API = "/api/v1"
 rng = random.Random(42)  # noqa: S311 - reproducible demo data, not crypto
 
 # ---------------------------------------------------------------------------
-# Demo shop definitions.  Item: (name, price_rupees, axis?) where axis is
-# (group name, choices, extra rupees per step).
+# Demo shop definitions. An item is either a tuple
+#   (name, price_rupees, axis?, minutes?)
+# where axis is (group name, choices, extra rupees per step), or a dict for
+# richer catalog rows:
+#   {"name": ..., "price": ..., "axes": [(group, choices, step), ...],
+#    "minutes": 30, "unit_label": "kg", "track_stock": True,
+#    "modifiers": [{"name": ..., "selection_type": "single",
+#                   "is_required": True, "options": [("Mild", 0), ...]}]}
 # ---------------------------------------------------------------------------
 BUSINESSES: list[dict] = [
     {
@@ -379,6 +386,238 @@ BUSINESSES: list[dict] = [
         "customers": ["Nitin Verma", "Preeti Saxena", "Amit Chauhan", "Ritu Bansal", "Sameer Khan"],
         "expenses": ["Stock purchase", "Shop rent", "Staff salary"],
     },
+    # ---- the high-frequency informal formats the research keeps surfacing ----
+    {
+        "slug": "demo-vegetables",
+        "email": "vegetables@demo.mystore.dev",
+        "owner": "Sunil Yadav",
+        "name": "Yadav Fruit & Vegetable Cart",
+        "whatsapp": "+919812300001",
+        "area": "Vashi",
+        "city": "Navi Mumbai",
+        "state": "Maharashtra",
+        "pincode": "400703",
+        "gst": False,
+        "age_days": 260,
+        "plan": ("free_basic", "free", "active"),
+        "tagline": "Fresh sabzi and fruit, delivered to your society",
+        "catalog": {
+            "Vegetables": [
+                ("Tomato", 40, ("Weight", ["500 g", "1 kg"], 40)),
+                ("Onion", 35, ("Weight", ["1 kg", "5 kg"], 140)),
+                ("Potato", 30, ("Weight", ["1 kg", "2 kg"], 30)),
+                ("Spinach (Palak)", 20, None),
+            ],
+            "Fruits": [
+                ("Banana", 50, ("Pack", ["6", "12"], 50)),
+                ("Shimla Apple", 120, ("Weight", ["500 g", "1 kg"], 120)),
+            ],
+        },
+        "customers": ["Sneha Pawar", "Rakesh Gupta", "Fatima Ansari"],
+        "expenses": ["Mandi purchase", "Cart rent", "Ice and crates"],
+    },
+    {
+        "slug": "demo-chai",
+        "email": "chai@demo.mystore.dev",
+        "owner": "Ravi Mishra",
+        "name": "Kulhad Chai Corner",
+        "whatsapp": "+919812300002",
+        "area": "Gomti Nagar",
+        "city": "Lucknow",
+        "state": "Uttar Pradesh",
+        "pincode": "226010",
+        "gst": False,
+        "age_days": 430,
+        "plan": ("solo", "quarterly", "active"),
+        "tagline": "Kulhad chai, filter coffee and hot snacks",
+        "catalog": {
+            "Chai & Coffee": [
+                {
+                    "name": "Masala Chai",
+                    "price": 15,
+                    "modifiers": [
+                        {
+                            "name": "Sugar",
+                            "selection_type": "single",
+                            "is_required": True,
+                            "options": [("Normal", 0), ("Less", 0), ("No sugar", 0)],
+                        },
+                        {
+                            "name": "Add-ons",
+                            "selection_type": "multiple",
+                            "is_required": False,
+                            "max_select": 2,
+                            "options": [("Extra ginger", 5), ("Elaichi", 5)],
+                        },
+                    ],
+                },
+                ("Filter Coffee", 25, None),
+                ("Kulhad Chai", 20, None),
+            ],
+            "Snacks": [("Samosa", 15, None), ("Vada Pav", 20, None), ("Biscuit", 10, None)],
+        },
+        "customers": ["Amit Srivastava", "Nisha Tiwari", "Deepak Yadav"],
+        "expenses": ["Milk", "Tea leaves", "Gas cylinder"],
+    },
+    {
+        "slug": "demo-pharmacy",
+        "email": "pharmacy@demo.mystore.dev",
+        "owner": "Vinod Patel",
+        "name": "Shree Medicals",
+        "whatsapp": "+919812300003",
+        "area": "Navrangpura",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "pincode": "380009",
+        "gst": True,
+        "age_days": 900,
+        "plan": ("shop_pro", "yearly", "active"),
+        "tagline": "Prescriptions, OTC medicines and wellness",
+        "catalog": {
+            "Medicines": [
+                ("Paracetamol 500 mg", 30, ("Pack", ["Strip of 10", "Box of 10"], 250)),
+                ("ORS Sachet", 20, None),
+                ("Cough Syrup", 95, ("Size", ["60 ml", "100 ml"], 40)),
+            ],
+            "Wellness": [
+                ("Digital Thermometer", 180, None),
+                ("Vitamin C Tablets", 150, None),
+                ("First Aid Kit", 250, None),
+            ],
+        },
+        "customers": ["Mehul Shah", "Rina Desai", "Jignesh Mehta"],
+        "expenses": ["Distributor invoice", "Shop rent", "Cold storage"],
+    },
+    {
+        "slug": "demo-garments",
+        "email": "garments@demo.mystore.dev",
+        "owner": "Farida Khan",
+        "name": "Trend Threads",
+        "whatsapp": "+919812300004",
+        "area": "Banjara Hills",
+        "city": "Hyderabad",
+        "state": "Telangana",
+        "pincode": "500034",
+        "gst": True,
+        "age_days": 650,
+        "plan": ("solo", "yearly", "active"),
+        "tagline": "Kurtas, tees and dupattas in every size",
+        "catalog": {
+            "Kurtas": [
+                {
+                    "name": "Cotton Kurta",
+                    "price": 899,
+                    "axes": [
+                        ("Size", ["S", "M", "L", "XL"], 0),
+                        ("Colour", ["White", "Blue", "Maroon"], 0),
+                    ],
+                    "track_stock": True,
+                    "unit_label": "piece",
+                },
+            ],
+            "T-Shirts": [
+                {
+                    "name": "Graphic Tee",
+                    "price": 499,
+                    "axes": [("Size", ["S", "M", "L"], 0), ("Colour", ["Black", "White"], 0)],
+                    "track_stock": True,
+                },
+            ],
+            "Accessories": [("Cotton Dupatta", 299, None), ("Belt", 199, None)],
+        },
+        "customers": ["Ayesha Begum", "Kiran Reddy", "Sanjay Verma", "Priya Rao"],
+        "expenses": ["Wholesale purchase", "Shop rent", "Tailoring"],
+    },
+    {
+        "slug": "demo-hardware",
+        "email": "hardware@demo.mystore.dev",
+        "owner": "Mahesh Gupta",
+        "name": "Kumar Hardware & Electricals",
+        "whatsapp": "+919812300005",
+        "area": "Sadar Bazaar",
+        "city": "Kanpur",
+        "state": "Uttar Pradesh",
+        "pincode": "208001",
+        "gst": True,
+        "age_days": 1400,
+        "plan": ("free_basic", "free", "active"),
+        "tagline": "Pipes, fittings, wiring and repair visits",
+        "catalog": {
+            "Electrical": [
+                ("LED Bulb 9W", 90, None),
+                ("Extension Board", 250, None),
+                ("Switch Socket", 45, ("Pack", ["Single", "Pack of 5"], 180)),
+            ],
+            "Hardware": [
+                ("PVC Pipe 1 inch", 120, ("Length", ["1 m", "3 m"], 240)),
+                ("Door Hinge", 40, ("Pack", ["1", "4"], 120)),
+            ],
+            "Services": [
+                ("Wiring Visit", 200, None, 60),
+                ("Fan Installation", 150, None, 30),
+            ],
+        },
+        "customers": ["Ramesh Chandra", "Anita Singh", "Vivek Tiwari"],
+        "expenses": ["Supplier payment", "Shop rent", "Transport"],
+    },
+    {
+        "slug": "demo-laundry",
+        "email": "laundry@demo.mystore.dev",
+        "owner": "Joseph Thomas",
+        "name": "Fresh Fold Laundry",
+        "whatsapp": "+919812300006",
+        "area": "Kalyan Nagar",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "pincode": "560043",
+        "gst": False,
+        "age_days": 300,
+        "plan": ("trial_90d", "free", "trialing"),
+        "tagline": "Wash, fold and dry clean with pickup",
+        "catalog": {
+            "Wash & Fold": [
+                {
+                    "name": "Wash & Fold",
+                    "price": 60,
+                    "axes": [("Weight", ["3 kg", "5 kg"], 40)],
+                    "unit_label": "kg",
+                },
+            ],
+            "Dry Clean": [
+                ("Shirt Dry Clean", 80, None),
+                ("Saree Dry Clean", 180, None),
+                ("Curtain Dry Clean", 220, ("Size", ["Small", "Large"], 120)),
+            ],
+            "Express": [("Express Service", 100, None)],
+        },
+        "customers": ["Suman Rao", "Naveen Kumar", "Latha Menon"],
+        "expenses": ["Detergent", "Machine service", "Pickup fuel"],
+    },
+    {
+        "slug": "demo-tuition",
+        "email": "tuition@demo.mystore.dev",
+        "owner": "Alka Joshi",
+        "name": "Bright Minds Coaching",
+        "whatsapp": "+919812300007",
+        "area": "Aundh",
+        "city": "Pune",
+        "state": "Maharashtra",
+        "pincode": "411007",
+        "gst": False,
+        "age_days": 500,
+        "plan": ("solo", "yearly", "active"),
+        "tagline": "Maths, science and spoken English batches",
+        "catalog": {
+            "Classes": [
+                ("Maths - Class 10", 1500, None, 60),
+                ("Science - Class 10", 1500, None, 60),
+                ("Spoken English", 1200, None, 45),
+            ],
+            "Test Series": [("Monthly Test", 300, None)],
+        },
+        "customers": ["Rutuja Kale", "Anas Sheikh", "Pratik Jha"],
+        "expenses": ["Study material", "Class rent", "Internet bill"],
+    },
 ]
 
 NAME_POOL = [
@@ -407,6 +646,88 @@ def auth_header(token: str) -> dict[str, str]:
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "item"
+
+
+def item_spec(entry) -> dict:
+    """Normalise a tuple or dict catalog entry into one shape."""
+    if isinstance(entry, dict):
+        axes = entry.get("axes")
+        if axes is None:
+            axes = [entry["axis"]] if entry.get("axis") else []
+        return {
+            "name": entry["name"],
+            "price": entry["price"],
+            "axes": axes,
+            "minutes": entry.get("minutes"),
+            "unit_label": entry.get("unit_label"),
+            "modifiers": entry.get("modifiers") or [],
+            "track_stock": entry.get("track_stock"),
+        }
+    name, price = entry[0], entry[1]
+    axis = entry[2] if len(entry) > 2 else None
+    minutes = entry[3] if len(entry) > 3 else None
+    return {
+        "name": name,
+        "price": price,
+        "axes": [axis] if axis else [],
+        "minutes": minutes,
+        "unit_label": None,
+        "modifiers": [],
+        "track_stock": None,
+    }
+
+
+def modifier_key(mod: dict) -> tuple:
+    return (
+        mod["name"],
+        mod.get("selection_type", "multiple"),
+        tuple(tuple(option) for option in mod["options"]),
+    )
+
+
+def history_days(age: int) -> int:
+    """Weighted toward recent months: a shop grows, so old months are thinner."""
+    return min(max(int(rng.triangular(2, age, max(3, age // 4))), 2), age)
+
+
+def line_qty(item: dict) -> int:
+    """One session per slot; weighed goods come in small decimals-friendly packs."""
+    if item.get("scheduling_mode") == "exact_slot":
+        return 1
+    if item.get("unit_label") in {"kg", "g", "L", "ml"}:
+        return rng.choice([1, 1, 2])
+    return rng.randint(1, 4)
+
+
+def line_extras(item: dict) -> dict:
+    """A real variant and add-on selection for one order line."""
+    extras: dict = {}
+    variants = [row for row in item.get("variants") or [] if row.get("is_active", True)]
+    if variants:
+        extras["variant_id"] = rng.choice(variants)["id"]
+    selected: list[dict] = []
+    for group in item.get("modifier_groups") or []:
+        options = group.get("options") or []
+        if not options:
+            continue
+        if not group.get("is_required") and rng.random() < 0.5:
+            continue
+        max_select = int(group.get("max_select") or 1)
+        count = 1
+        if group.get("selection_type") != "single" and max_select > 1:
+            count = rng.randint(1, min(2, max_select, len(options)))
+        for option in rng.sample(options, k=min(count, len(options))):
+            selected.append(
+                {
+                    "option_id": option["id"],
+                    "group_name": group["name"],
+                    "option_label": option["label"],
+                    "price_delta_paise": int(option.get("price_delta_paise") or 0),
+                }
+            )
+    if selected:
+        extras["selected_modifiers"] = selected
+    return extras
 
 
 def write_media(key: str, label: str, hue: int, *, wide: bool = False) -> str:
@@ -459,9 +780,13 @@ async def shift(conn: psycopg.Connection, table: str, key: str, value: str, days
     )
 
 
-async def seed_business(
-    client: httpx.AsyncClient, db: psycopg.AsyncConnection, business: dict
-) -> str:
+async def open_business(
+    client: httpx.AsyncClient, business: dict
+) -> tuple[dict[str, str], str] | None:
+    """Phase 1: create the account and merchant, no data yet.
+
+    Returns ``(headers, merchant_id)`` for a new shop, or None when it exists.
+    """
     token = await sign_in(client, business["email"], business["owner"])
     headers = auth_header(token)
 
@@ -469,7 +794,7 @@ async def seed_business(
     memberships = check(shop, "me").get("memberships") or []
     existing = next((row for row in memberships if row.get("slug") == business["slug"]), None)
     if existing:
-        return f"skipped (already exists): {business['slug']}"
+        return None
     merchant_id = check(
         await client.post(
             f"{API}/merchants",
@@ -482,7 +807,16 @@ async def seed_business(
         ),
         "onboard",
     )["merchant_id"]
+    return headers, merchant_id
 
+
+async def seed_business(
+    client: httpx.AsyncClient,
+    db: psycopg.AsyncConnection,
+    business: dict,
+    headers: dict[str, str],
+    merchant_id: str,
+) -> str:
     # Shop Pro shops switch plan up front so GST invoices and cost prices are
     # exercised while seeding; other plans switch after the data is built so
     # free-basic limits never block the demo history.
@@ -558,6 +892,7 @@ async def seed_business(
 
     # ---- catalog ---------------------------------------------------------
     created_items: list[dict] = []
+    modifier_groups: dict[tuple, dict] = {}
     for category, entries in business["catalog"].items():
         category_row = check(
             await client.post(
@@ -568,28 +903,79 @@ async def seed_business(
             "category",
         )
         for entry in entries:
-            name, price = entry[0], entry[1]
-            axis = entry[2] if len(entry) > 2 else None
-            minutes = entry[3] if len(entry) > 3 else None
+            spec = item_spec(entry)
+            name, price = spec["name"], spec["price"]
+            minutes = spec["minutes"]
             media_key = write_media(
                 f"merchant/{merchant_id}/items/{_slug(name)}.svg",
                 name,
                 rng.randint(0, 359),
             )
-            variants: list[dict] = []
-            variant_options: list[dict] = []
-            if axis:
-                axis_name, choices, step = axis
-                variant_options = [{"name": axis_name, "values": choices}]
-                variants = [
-                    {
-                        "option1": choice,
-                        "price_paise": (price + index * step) * 100,
-                        "is_active": True,
-                        "sort_order": index,
-                    }
-                    for index, choice in enumerate(choices)
-                ]
+            track_stock = (
+                spec["track_stock"]
+                if spec["track_stock"] is not None
+                else rng.random() < 0.4 and not minutes
+            )
+            axes = spec["axes"]
+            variant_options = [
+                {"name": axis_name, "values": choices} for axis_name, choices, _ in axes
+            ]
+            combinations = (
+                list(itertools.product(*[choices for _, choices, _ in axes])) if axes else []
+            )
+            variants = [
+                {
+                    "option1": combo[0],
+                    "option2": combo[1] if len(combo) > 1 else None,
+                    "option3": combo[2] if len(combo) > 2 else None,
+                    "price_paise": (
+                        price
+                        + sum(
+                            choices.index(value) * step
+                            for (_, choices, step), value in zip(axes, combo, strict=True)
+                        )
+                    )
+                    * 100,
+                    "stock_qty": rng.randint(3, 40) if track_stock else None,
+                    "is_active": True,
+                    "sort_order": index,
+                }
+                for index, combo in enumerate(combinations)
+            ]
+            modifier_ids: list[str] = []
+            for mod in spec["modifiers"]:
+                key = modifier_key(mod)
+                group = modifier_groups.get(key)
+                if group is None:
+                    options = mod["options"]
+                    selection = mod.get("selection_type", "multiple")
+                    required = bool(mod.get("is_required"))
+                    group = check(
+                        await client.post(
+                            f"{API}/m/{merchant_id}/catalog/modifier-groups",
+                            headers=headers,
+                            json={
+                                "name": mod["name"],
+                                "selection_type": selection,
+                                "is_required": required,
+                                "min_select": mod.get("min_select", 1 if required else 0),
+                                "max_select": mod.get(
+                                    "max_select", 1 if selection == "single" else len(options)
+                                ),
+                                "options": [
+                                    {
+                                        "label": label,
+                                        "price_delta_paise": int(delta) * 100,
+                                        "sort_order": option_index,
+                                    }
+                                    for option_index, (label, delta) in enumerate(options)
+                                ],
+                            },
+                        ),
+                        f"modifier group {mod['name']}",
+                    )
+                    modifier_groups[key] = group
+                modifier_ids.append(group["id"])
             item = check(
                 await client.post(
                     f"{API}/m/{merchant_id}/catalog/items",
@@ -606,8 +992,11 @@ async def seed_business(
                         "min_order_qty": 1,
                         "qty_step": 1,
                         "base_price_paise": price * 100,
-                        "track_stock": rng.random() < 0.4 and not minutes,
-                        "stock_qty": rng.randint(10, 120) if not minutes else None,
+                        "unit_label": spec["unit_label"],
+                        "track_stock": track_stock,
+                        "stock_qty": (
+                            rng.randint(10, 120) if track_stock and not variants else None
+                        ),
                         "is_out_of_stock": False,
                         "buffer_mins": 0,
                         "max_bookings_per_slot": 1,
@@ -616,6 +1005,7 @@ async def seed_business(
                         "hsn_sac_code": "9997" if business["gst"] else None,
                         "variant_options": variant_options,
                         "variants": variants,
+                        "modifier_group_ids": modifier_ids,
                         "media": [{"media_key": media_key, "sort_order": 0}],
                     },
                 ),
@@ -761,6 +1151,16 @@ async def seed_business(
                     "pincode": business["pincode"],
                     "address_line1": f"{rng.randint(1, 90)}, {business['area']}",
                     "locality": business["area"],
+                    "notes": rng.choice(
+                        [
+                            None,
+                            None,
+                            "Prefers evening delivery",
+                            "Regular monthly buyer",
+                            "Pays by UPI",
+                            "Call before visiting",
+                        ]
+                    ),
                     "lifecycle_status": rng.choice(
                         ["active", "active", "active", "lead", "archived"]
                     ),
@@ -805,6 +1205,11 @@ async def seed_business(
         "gst_invoiced",
     ]
     total_orders = min(60, max(18, business["age_days"] // 22))
+    # Repeat buyers dominate a small shop; archived customers stop ordering.
+    active_customers = [
+        row for row in customers if row.get("lifecycle_status") != "archived"
+    ] or customers
+    regulars = active_customers[: max(3, len(active_customers) // 3)] if active_customers else []
     order_ids: list[str] = []
     for index in range(total_orders):
         plan = plan_cycle[index % len(plan_cycle)]
@@ -816,7 +1221,11 @@ async def seed_business(
             if start_items and plan == "confirmed_finalized":
                 picked.append(start_items[0])
         picked = list({item["id"]: item for item in picked}.values())
-        customer = rng.choice(customers) if customers and rng.random() < 0.8 else None
+        if active_customers and rng.random() < 0.85:
+            pool = regulars if regulars and rng.random() < 0.65 else active_customers
+            customer = rng.choice(pool)
+        else:
+            customer = None
         confirmed = plan not in {
             "requested",
             "requested_unfinalized",
@@ -834,10 +1243,9 @@ async def seed_business(
                     "buyer_state_code": "27" if business["gst"] else None,
                     "lines": [
                         {
+                            **line_extras(item),
                             "catalog_item_id": item["id"],
-                            "qty": 1
-                            if item.get("scheduling_mode") == "exact_slot"
-                            else rng.randint(1, 4),
+                            "qty": line_qty(item),
                             "item_type": item.get("item_type", "physical"),
                             "line_discount_paise": rng.choice([0, 0, 0, 1000]),
                             "scheduling_mode": item.get("scheduling_mode") or "none",
@@ -904,9 +1312,10 @@ async def seed_business(
                     headers=headers,
                     json={
                         "amount_paise": max(1, amount),
-                        "payment_mode": rng.choice(
-                            ["cash", "upi", "card", "bank_transfer"]
-                        ),
+                        "payment_mode": rng.choices(
+                            ["upi", "cash", "card", "bank_transfer"],
+                            weights=[55, 30, 10, 5],
+                        )[0],
                         "direction": "inflow",
                         "verified": True,
                     },
@@ -945,7 +1354,13 @@ async def seed_business(
                 await act("complete")
 
         if plan in {"completed_paid", "paid_active", "gst_invoiced"}:
-            await pay(total_paise)
+            # Some customers settle in two instalments, not one.
+            if total_paise > 5000 and rng.random() < 0.3:
+                first = total_paise // 2
+                await pay(first)
+                await pay(total_paise - first)
+            else:
+                await pay(total_paise)
         elif plan == "completed_partial":
             await pay(total_paise // 2)
         elif plan == "overpaid":
@@ -1070,19 +1485,19 @@ async def seed_business(
     age = business["age_days"]
     await db.execute("SET session_replication_role = replica")
     for order_id in order_ids:
-        days = rng.randint(2, age)
+        days = history_days(age)
         await shift(db, "orders", "id", order_id, days)
         await shift(db, "order_items", "order_id", order_id, days)
         await shift(db, "order_bookings", "order_id", order_id, days)
         await shift(db, "order_payments", "order_id", order_id, days)
     for order_id in ledger_ids:
-        await shift(db, "customer_ledger_entries", "id", order_id, rng.randint(2, age))
+        await shift(db, "customer_ledger_entries", "id", order_id, history_days(age))
     for customer in customers:
-        await shift(db, "customers", "id", customer["id"], rng.randint(2, age))
+        await shift(db, "customers", "id", customer["id"], history_days(age))
     for item in created_items:
-        await shift(db, "catalog_items", "id", item["id"], rng.randint(2, age))
+        await shift(db, "catalog_items", "id", item["id"], history_days(age))
     for money_id in money_ids:
-        await shift(db, "money_entries", "id", money_id, rng.randint(1, age))
+        await shift(db, "money_entries", "id", money_id, history_days(age))
     for task_id in task_ids:
         await shift(db, "tasks", "id", task_id, rng.randint(0, min(age, 30)))
 
@@ -1531,15 +1946,29 @@ async def main() -> None:
                         shutil.rmtree(path, ignore_errors=True)
             print("demo shops removed")
 
+        selected = [
+            business
+            for business in BUSINESSES
+            if not args.only or business["slug"] == args.only
+        ]
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://seed.local"
             ) as client:
-                for business in BUSINESSES:
-                    if args.only and business["slug"] != args.only:
+                # Phase 1: every account and merchant first, so logins exist
+                # even if seeding one shop fails later.
+                accounts = [
+                    (business, await open_business(client, business))
+                    for business in selected
+                ]
+                # Phase 2: fill each new shop with its history.
+                for business, account in accounts:
+                    if account is None:
+                        print(f"skipped (already exists): {business['slug']}")
                         continue
-                    print(await seed_business(client, db, business))
+                    headers, merchant_id = account
+                    print(await seed_business(client, db, business, headers, merchant_id))
 
     print("\nDemo logins (password: DemoPass123!):")
     for business in BUSINESSES:

@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/Button";
 import { TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
 import { isIosSafari, isStandalone, useInstallPrompt } from "../../lib/install";
 import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
 import { MESSAGE_TEMPLATES, TEMPLATE_KEYS } from "../../lib/templates";
@@ -245,7 +246,7 @@ export function SettingsPage() {
           <div className="min-w-0 flex-1">
             <TextInput
               label="Shop link"
-              hint="app.in/…"
+              hint={`${APP_DOMAIN}/…`}
               value={form.slug}
               onChange={(event) => setForm((current) => ({ ...current, slug: event.target.value }))}
             />
@@ -397,7 +398,7 @@ export function SettingsPage() {
             leading={<Download className="h-4 w-4" />}
             onClick={() => void install()}
           >
-            Install MyStore
+            Install {APP_NAME}
           </Button>
         ) : isIosSafari() ? (
           <div className="rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
@@ -438,7 +439,7 @@ export function SettingsPage() {
       <Section title="Message templates">
         <p className="text-[13px] text-ink-secondary">
           Body text for WhatsApp / SMS messages. Leave a box empty to use the built-in
-          English, Hinglish or Hindi preset. The app.in footer is always added.
+          English, Hinglish or Hindi preset. The {APP_DOMAIN} footer is always added.
         </p>
         {TEMPLATE_KEYS.map((key) => {
           const template = MESSAGE_TEMPLATES[key];
@@ -595,7 +596,7 @@ export function SettingsPage() {
       </div>
 
       <p className="pb-4 text-center text-xs text-ink-muted">
-        MyStore · <StatusBadge status={String(settings.data?.entitlements?.effective_plan ?? "free_basic")} tone="neutral" />
+        {APP_NAME} · <StatusBadge status={String(settings.data?.entitlements?.effective_plan ?? "free_basic")} tone="neutral" />
       </p>
     </div>
   );

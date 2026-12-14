@@ -2051,6 +2051,8 @@ export interface components {
              * @default true
              */
             is_tax_inclusive: boolean;
+            /** Hsn Sac Code */
+            hsn_sac_code?: string | null;
         };
         /** FinalizeInvoiceRequest */
         FinalizeInvoiceRequest: {

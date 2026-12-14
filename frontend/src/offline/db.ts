@@ -8,7 +8,7 @@ import { type DBSchema, type IDBPDatabase, openDB, deleteDB } from "idb";
  *
  * Everything is wiped on logout, `403`, or a role downgrade.
  */
-interface MyStoreDB extends DBSchema {
+interface OfflineDB extends DBSchema {
   cache: {
     key: string;
     value: { key: string; data: unknown; updatedAt: number };
@@ -34,10 +34,10 @@ interface MyStoreDB extends DBSchema {
 
 const DB_NAME = "mystore";
 const DB_VERSION = 1;
-let dbPromise: Promise<IDBPDatabase<MyStoreDB>> | null = null;
+let dbPromise: Promise<IDBPDatabase<OfflineDB>> | null = null;
 
-export function db(): Promise<IDBPDatabase<MyStoreDB>> {
-  dbPromise ??= openDB<MyStoreDB>(DB_NAME, DB_VERSION, {
+export function db(): Promise<IDBPDatabase<OfflineDB>> {
+  dbPromise ??= openDB<OfflineDB>(DB_NAME, DB_VERSION, {
     upgrade(database) {
       database.createObjectStore("cache", { keyPath: "key" });
       database.createObjectStore("drafts", { keyPath: "key" });

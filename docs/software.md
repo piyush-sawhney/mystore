@@ -110,6 +110,17 @@ mindmap
       1-tap data export
 ```
 
+### Options vs add-ons
+
+- A **variant** is a complete configuration of the item (size, weight, duration,
+  colour) with its own price, stock and duration. If an item has any active
+  variant, one **must** be chosen - customers, walk-in bills and the order
+  editor all follow the same rule.
+- A **modifier / add-on** sits on top of a usable base item ("extra cheese",
+  "gift wrap"). It is optional unless its group is marked required or has a
+  minimum selection.
+- Items with nothing to configure just use their base price.
+
 ## The main screens
 
 | Web path | Screen | Who sees it |

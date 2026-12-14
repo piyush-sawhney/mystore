@@ -100,8 +100,23 @@ async def _resolve_catalog_line(
                 (variant_id, item_id),
             )
         ).fetchone()
-        if variant is None or (public and not variant["is_active"]):
-            raise AppError(404, "VARIANT_NOT_FOUND", "Variant unavailable", "Choose another option.")
+        if variant is None or not variant["is_active"]:
+            raise AppError(404, "VARIANT_NOT_FOUND", "Option unavailable", "Choose another option.")
+    else:
+        has_active_variant = await (
+            await conn.execute(
+                "SELECT 1 FROM catalog_item_variants "
+                "WHERE item_id = %s AND is_active = true LIMIT 1",
+                (item_id,),
+            )
+        ).fetchone()
+        if has_active_variant:
+            raise AppError(
+                422,
+                "VARIANT_REQUIRED",
+                "Choose an option",
+                f"Choose an option for {item['name']}.",
+            )
 
     pricing_mode = item["pricing_mode"]
     price = None
@@ -140,7 +155,6 @@ async def _resolve_catalog_line(
         conn,
         item["id"],
         line.get("selected_modifiers") or line.get("selected_modifier_option_ids"),
-        public=public,
     )
     modifier_delta = sum(int(modifier["price_delta_paise"]) for modifier in selected)
     if price is None:
@@ -239,11 +253,7 @@ async def _resolve_modifiers(
     conn: AsyncConnection,
     item_id: uuid.UUID,
     selections: list[Any],
-    *,
-    public: bool,
 ) -> list[dict[str, Any]]:
-    if not selections:
-        return []
     groups = await (
         await conn.execute(
             """
@@ -267,7 +277,7 @@ async def _resolve_modifiers(
 
     resolved: list[dict[str, Any]] = []
     chosen_by_group: dict[uuid.UUID, int] = {}
-    for selection in selections:
+    for selection in selections or []:
         option_id = (
             selection.get("option_id") if isinstance(selection, dict) else selection
         )
@@ -306,23 +316,22 @@ async def _resolve_modifiers(
             }
         )
 
-    if public:
-        for group in groups:
-            chosen = chosen_by_group.get(group["id"], 0)
-            if group["is_required"] and chosen < int(group["min_select"] or 1):
-                raise AppError(
-                    422,
-                    "MODIFIER_REQUIRED",
-                    "Choose required add-ons",
-                    f"Please choose from {group['name']}.",
-                )
-            if group["max_select"] is not None and chosen > int(group["max_select"]):
-                raise AppError(
-                    422,
-                    "MODIFIER_LIMIT",
-                    "Too many add-ons",
-                    f"Choose at most {group['max_select']} from {group['name']}.",
-                )
+    for group in groups:
+        chosen = chosen_by_group.get(group["id"], 0)
+        if group["is_required"] and chosen < int(group["min_select"] or 1):
+            raise AppError(
+                422,
+                "MODIFIER_REQUIRED",
+                "Choose required add-ons",
+                f"Please choose from {group['name']}.",
+            )
+        if group["max_select"] is not None and chosen > int(group["max_select"]):
+            raise AppError(
+                422,
+                "MODIFIER_LIMIT",
+                "Too many add-ons",
+                f"Choose at most {group['max_select']} from {group['name']}.",
+            )
     return resolved
 
 
@@ -444,6 +453,7 @@ def _compute_totals(
             charge_type=charge.get("charge_type", "other"),
             tax_rate_bps=int(charge.get("tax_rate_bps") or 0),
             is_tax_inclusive=bool(charge.get("is_tax_inclusive", True)),
+            hsn_sac_code=charge.get("hsn_sac_code"),
         )
         for charge in header.get("extra_charges") or []
     ]
@@ -1806,6 +1816,7 @@ async def finalize_invoice(
                 charge_type=charge.get("charge_type", "other"),
                 tax_rate_bps=int(charge.get("tax_rate_bps") or 0),
                 is_tax_inclusive=bool(charge.get("is_tax_inclusive", True)),
+                hsn_sac_code=charge.get("hsn_sac_code"),
             )
             for charge in (order["extra_charges"] or [])
         ],
@@ -1847,6 +1858,15 @@ async def finalize_invoice(
         "is_inter_state": totals.is_inter_state,
         "sac_or_hsn": [
             {"name": row["name"], "hsn_sac_code": row["hsn_sac_code"]} for row in items
+        ],
+        "charge_sac_or_hsn": [
+            {
+                "name": charge.get("label"),
+                "hsn_sac_code": charge.get("hsn_sac_code"),
+                "tax_rate_bps": int(charge.get("tax_rate_bps") or 0),
+            }
+            for charge in (order["extra_charges"] or [])
+            if charge.get("hsn_sac_code")
         ],
     }
     await ctx.conn.execute(

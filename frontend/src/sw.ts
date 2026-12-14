@@ -2,6 +2,8 @@
 import { clientsClaim } from "workbox-core";
 import { cleanupOutdatedCaches, precacheAndRoute } from "workbox-precaching";
 
+import { APP_NAME } from "./lib/brand";
+
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null }>;
 };
@@ -27,7 +29,7 @@ self.addEventListener("push", (event) => {
     payload = { body: event.data?.text() };
   }
   event.waitUntil(
-    self.registration.showNotification(payload.title ?? "MyStore", {
+    self.registration.showNotification(payload.title ?? APP_NAME, {
       body: payload.body ?? "",
       tag: payload.tag,
       data: { url: payload.url ?? "/app", ...(payload.data ?? {}) },

@@ -6,6 +6,7 @@
  * by the app itself.
  */
 
+import { APP_DOMAIN } from "./brand";
 import { BRANDING_FOOTERS } from "./templates";
 
 /**
@@ -39,6 +40,12 @@ const BRANDING_LINE = new RegExp(
     .join("|")})\\s*$`,
 );
 
+/** Escaped domain, so dots and ports are matched literally. */
+const DOMAIN_PATTERN = new RegExp(
+  APP_DOMAIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  "i",
+);
+
 const EMOJI =
   /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu;
 
@@ -58,12 +65,12 @@ export function toSmsText(text: string): string {
     .replace(EMOJI, "")
     .replace(/ {2,}/g, " ")
     .trim();
-  // The app.in footer only joins a plain GSM-7 message that still fits one
+  // The platform footer only joins a plain GSM-7 message that still fits one
   // 160-character segment, and only when the message does not already carry
-  // an app.in URL.
+  // a platform URL.
   const isGsm7 = /^[\x00-\x7F]*$/.test(clean);
-  const withFooter = `${clean} - via app.in`;
-  if (isGsm7 && !/app\.in/i.test(clean) && withFooter.length <= 160) return withFooter;
+  const withFooter = `${clean} - via ${APP_DOMAIN}`;
+  if (isGsm7 && !DOMAIN_PATTERN.test(clean) && withFooter.length <= 160) return withFooter;
   return clean;
 }
 

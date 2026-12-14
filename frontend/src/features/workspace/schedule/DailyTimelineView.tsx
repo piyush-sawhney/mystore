@@ -6,7 +6,7 @@ import { api, errorMessage } from "../../../api/client";
 import { AdaptiveSheet } from "../../../components/ui/AdaptiveSheet";
 import { Button } from "../../../components/ui/Button";
 import { TextArea, TextInput } from "../../../components/ui/Field";
-import { formatDateTime } from "../../../lib/utils";
+import { formatDate, formatDateTime } from "../../../lib/utils";
 import { DateStripBar, toLocalIso } from "./DateStripBar";
 
 interface ScheduleBooking {
@@ -212,13 +212,7 @@ export function DailyTimelineView({ merchantId }: { merchantId: string }) {
       <DateStripBar value={day} onChange={setDay} />
 
       <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">
-          {new Date(`${day}T00:00`).toLocaleDateString("en-IN", {
-            weekday: "long",
-            day: "numeric",
-            month: "short",
-          })}
-        </h2>
+        <h2 className="text-base font-semibold">{formatDate(`${day}T00:00`)}</h2>
         <Button
           variant="secondary"
           leading={<CalendarPlus className="h-4 w-4" />}

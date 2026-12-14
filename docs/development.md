@@ -5,7 +5,23 @@
 > is to let Docker run PostgreSQL 18 while Python and Node run directly on
 > your machine - that is what this guide walks through.
 
-## What you need
+## Contents
+
+1. [Requirements](#1-requirements)
+2. [Quick start](#2-quick-start)
+3. [Alternative setups](#3-alternative-setups)
+4. [Daily workflow](#4-daily-workflow)
+5. [Configuration](#5-configuration)
+6. [How a request flows](#6-how-a-request-flows)
+7. [Command reference](#7-command-reference)
+8. [Conventions](#8-conventions)
+9. [Common tasks](#9-common-tasks)
+10. [Demo data](#10-demo-data)
+11. [Troubleshooting](#11-troubleshooting)
+
+---
+
+## 1. Requirements
 
 | Tool | Version | Why |
 |---|---|---|
@@ -18,11 +34,11 @@ No local PostgreSQL installation is required - Docker provides it.
 
 ---
 
-## Start local development in 6 steps
+## 2. Quick start
 
 Run everything from the repository root unless a step says otherwise.
 
-### Step 0 - Check the tools
+### 2.1 Check the tools
 
 ```bash
 python3.14 --version    # Python 3.14.x
@@ -34,7 +50,7 @@ docker compose version
 If `python3.14` is missing, install it with your package manager or
 `uv python install 3.14`.
 
-### Step 1 - Start PostgreSQL 18 in Docker
+### 2.2 Start PostgreSQL 18 in Docker
 
 ```bash
 docker compose -f infra/compose.yml up -d db
@@ -60,7 +76,7 @@ docker compose -f infra/compose.yml exec db psql -U postgres -d mystore -c "sele
 > `POSTGRES_PORT=55440 docker compose -f infra/compose.yml up -d db`, and use
 > `55440` in the connection URLs below.
 
-### Step 2 - Create the schema and app roles
+### 2.3 Create the schema and app roles
 
 The repository ships a one-shot `migrate` service that applies every SQL
 migration in order and sets the passwords for the four least-privilege
@@ -106,7 +122,7 @@ SQL
 
 </details>
 
-### Step 3 - Backend (terminal 1)
+### 2.4 Backend (terminal 1)
 
 ```bash
 cd backend
@@ -145,14 +161,14 @@ curl http://localhost:8000/readyz    # {"status":"ready","database":"up"}
 
 Keep this terminal running.
 
-> If you changed `POSTGRES_PORT` in Step 1, use that port in the URLs above.
+> If you changed `POSTGRES_PORT` in 2.2, use that port in the URLs above.
 > The defaults in `config.py` point at 6432 (PgBouncer); for local development
 > we use the direct PostgreSQL port 55432.
 >
-> Using a native PostgreSQL on the standard port instead (Option C)? Use
-> `5432` in `backend/.env`.
+> Using a native PostgreSQL on the standard port instead? See
+> [3.2 Existing native PostgreSQL 18](#32-existing-native-postgresql-18).
 
-### Step 4 - Frontend (terminal 2)
+### 2.5 Frontend (terminal 2)
 
 ```bash
 cd frontend
@@ -172,7 +188,7 @@ npm run build        # typecheck + production build + PWA service worker
 npm run gen:api      # regenerate src/api/schema.d.ts from backend/openapi.json
 ```
 
-### Step 5 - Background worker (optional, terminal 3)
+### 2.6 Background worker (optional, terminal 3)
 
 Only needed if you want reminders, billing lifecycle jobs or webhook retries to
 run while you develop:
@@ -184,7 +200,7 @@ python -m app.worker.runner        # loop forever
 python -m app.worker.runner --once # one pass, then exit
 ```
 
-### Step 6 - First run in the browser
+### 2.7 First run in the browser
 
 1. Open <http://localhost:5173>. The app opens in **local mode** - no account
    needed. Add items, customers, Khata entries and bills; everything is saved
@@ -208,7 +224,57 @@ money in one go.
 
 ---
 
-## Everyday startup (after the first setup)
+## 3. Alternative setups
+
+The quick start (Docker database, local Python and Node) is the recommended
+path. Use one of these instead when it fits your machine better.
+
+### 3.1 Everything in Docker
+
+If you prefer one command and do not need hot reload for the backend:
+
+```bash
+# The API serves the built SPA, so build it first
+cd frontend
+npm ci
+npm run build
+cd ..
+
+docker compose -f infra/compose.yml up --build
+```
+
+The app is then at <http://localhost:8000/app> and the API at
+<http://localhost:8000>. The stack contains PostgreSQL 18, a one-shot migration
+runner, the API and the background worker. Put any overrides in a `.env` next
+to `infra/compose.yml` (ports, secrets, Razorpay/R2 keys...).
+
+### 3.2 Existing native PostgreSQL 18
+
+If you already run PostgreSQL 18 on your machine, skip Docker, create a
+database, then apply migrations as a superuser:
+
+```bash
+createdb mystore
+for migration in backend/db/migrations/*.sql; do
+  psql -v ON_ERROR_STOP=1 -d mystore -f "$migration"
+done
+
+psql -d mystore <<'SQL'
+ALTER ROLE app_migrator PASSWORD 'app_migrator';
+ALTER ROLE app_runtime  PASSWORD 'app_runtime';
+ALTER ROLE app_worker   PASSWORD 'app_worker';
+ALTER ROLE app_admin    PASSWORD 'app_admin';
+SQL
+```
+
+Then continue from [2.4 Backend](#24-backend-terminal-1), using `5432` in
+`backend/.env`.
+
+---
+
+## 4. Daily workflow
+
+After the first setup, start three things:
 
 Terminal 1 - database:
 
@@ -241,47 +307,11 @@ docker compose -f infra/compose.yml stop db
 `stop` keeps your data. `docker compose -f infra/compose.yml down -v` removes
 the containers **and the database volume** (you will lose all local data).
 
-## Option B - run everything in Docker
+---
 
-If you prefer one command and do not need hot reload for the backend:
+## 5. Configuration
 
-```bash
-# The API serves the built SPA, so build it first
-cd frontend
-npm ci
-npm run build
-cd ..
-
-docker compose -f infra/compose.yml up --build
-```
-
-The app is then at <http://localhost:8000/app> and the API at
-<http://localhost:8000>. The stack contains PostgreSQL 18, a one-shot migration
-runner, the API and the background worker. Put any overrides in a `.env` next
-to `infra/compose.yml` (ports, secrets, Razorpay/R2 keys...).
-
-## Option C - use an existing native PostgreSQL 18
-
-If you already run PostgreSQL 18 on your machine, skip Docker and create a
-database, then apply migrations as a superuser:
-
-```bash
-createdb mystore
-for migration in backend/db/migrations/*.sql; do
-  psql -v ON_ERROR_STOP=1 -d mystore -f "$migration"
-done
-
-psql -d mystore <<'SQL'
-ALTER ROLE app_migrator PASSWORD 'app_migrator';
-ALTER ROLE app_runtime  PASSWORD 'app_runtime';
-ALTER ROLE app_worker   PASSWORD 'app_worker';
-ALTER ROLE app_admin    PASSWORD 'app_admin';
-SQL
-```
-
-Then continue from Step 3.
-
-## Environment variables (backend)
+### 5.1 Backend
 
 Defined in `backend/src/app/config.py` and read from the environment or a
 `.env` file in the directory you start the server from.
@@ -289,8 +319,11 @@ Defined in `backend/src/app/config.py` and read from the environment or a
 | Variable | Default | Meaning |
 |---|---|---|
 | `APP_ENV` | `development` | `development`, `test` or `production`. Production hides API docs and requires payment secrets. |
+| `APP_NAME` | `MyStore` | Product name used in API docs, OG tags and export text. Rename freely. |
 | `API_PREFIX` | `/api/v1` | Base path for the JSON API. |
-| `PUBLIC_BASE_URL` | `https://app.in` | Used in share links and tracking URLs. |
+| `PUBLIC_BASE_URL` | `https://app.in` | Public web origin used in share links, tracking URLs and problem-document types. |
+| `INVITE_BASE_URL` | `https://app.in/join` | Prefix for staff invite links. |
+| `STOREFRONT_MEDIA_BASE_URL` | `https://media.app.in` | Public media origin when not using R2. |
 | `FRONTEND_DIST` | `../frontend/dist` | Where the built SPA lives (served by the API). |
 | `DATABASE_URL_RUNTIME` | `...@localhost:6432/mystore` | Pool for normal API requests. |
 | `DATABASE_URL_WORKER` | `...@localhost:6432/mystore` | Pool for the background worker and webhooks. |
@@ -306,7 +339,21 @@ Defined in `backend/src/app/config.py` and read from the environment or a
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed browser origins. |
 | `ADMIN_HOST` / `ADMIN_ALLOWED_CIDRS` | unset | Extra network gate in front of `/admin`. |
 
-## How a request flows
+### 5.2 Frontend
+
+Vite variables, read in `frontend/src/lib/brand.ts`. Both are optional in
+development: the app falls back to `MyStore` and the current browser origin.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VITE_APP_NAME` | `MyStore` | Product name in the UI, PWA manifest, messages and receipts. |
+| `VITE_APP_BASE_URL` | current origin | Public web origin used in branding links and WhatsApp/SMS footers. |
+
+Copy `frontend/.env.example` to `frontend/.env` to set them.
+
+---
+
+## 6. How a request flows
 
 ```mermaid
 sequenceDiagram
@@ -333,7 +380,9 @@ sequenceDiagram
     Note over D,PG: COMMIT happens when the dependency closes
 ```
 
-## Everyday commands
+---
+
+## 7. Command reference
 
 | Task | Command |
 |---|---|
@@ -351,7 +400,9 @@ sequenceDiagram
 | Regenerate API types | `cd frontend && npm run gen:api` |
 | Seed demo shops | `cd backend && uv run python scripts/seed_demo.py` |
 
-## Conventions that keep the codebase healthy
+---
+
+## 8. Conventions
 
 1. **Money is always integer paise.** Convert at the edge with
    `rupeesToPaise` / `formatPaise`; never do rupee math in floats.
@@ -365,19 +416,25 @@ sequenceDiagram
    every boundary.
 6. **User-facing words live in `frontend/src/lib/copy.ts`.** No ERP jargon in
    components.
+7. **Branding comes from the environment.** Use `APP_NAME` / `APP_DOMAIN` from
+   `frontend/src/lib/brand.ts` (or `settings.app_name` /
+   `settings.public_base_url` on the backend) - never hardcode the product name
+   or domain.
 
-## Common tasks
+---
 
-### Add a database change
+## 9. Common tasks
 
-1. Create `backend/db/migrations/0015_short_description.sql` (next number).
+### 9.1 Add a database change
+
+1. Create `backend/db/migrations/00NN_short_description.sql` (next number).
 2. Write idempotent-ish DDL with CHECK constraints, indexes, RLS policies and
    grants for the new table.
 3. Apply it locally: `docker compose -f infra/compose.yml run --rm migrate`.
    (The migrate service tracks applied files, so it picks up the new one.)
 4. Update `backend/openapi.json` only if the API shape changes (see below).
 
-### Add an API endpoint
+### 9.2 Add an API endpoint
 
 1. Add the route in the relevant `backend/src/app/domains/<area>/router.py`.
 2. Add request/response models in `schemas.py` (or a response model for a DTO).
@@ -391,7 +448,7 @@ sequenceDiagram
    ```
 5. Add a backend test and (if it is a user-visible flow) an `api-tests` case.
 
-### Reset a local database
+### 9.3 Reset a local database
 
 Development only - this deletes data:
 
@@ -401,10 +458,14 @@ docker compose -f infra/compose.yml up -d db
 docker compose -f infra/compose.yml run --rm migrate
 ```
 
-### Seed demo shops (8 businesses, months-to-years of history)
+---
 
-`backend/scripts/seed_demo.py` creates eight realistic shops through the real
+## 10. Demo data
+
+`backend/scripts/seed_demo.py` creates twenty realistic shops through the real
 HTTP API, then backdates their rows and assigns their plans with direct SQL.
+Accounts and merchants are created first for every shop, then each new shop is
+filled with its history.
 
 Prerequisites: PostgreSQL running, migrations applied, `backend/.env` present.
 
@@ -412,6 +473,7 @@ Prerequisites: PostgreSQL running, migrations applied, `backend/.env` present.
 cd backend
 uv run python scripts/seed_demo.py            # add missing demo shops
 uv run python scripts/seed_demo.py --reset    # delete demo shops and re-seed
+uv run python scripts/seed_demo.py --only demo-chai   # one shop, fast iteration
 ```
 
 `--reset` removes every merchant whose slug starts with `demo-` and its demo
@@ -419,12 +481,14 @@ users before seeding again. The script also needs the local PostgreSQL
 superuser (default `postgresql://postgres:postgres@localhost:55432/mystore`);
 override it with `SEED_SUPERUSER_DSN` if your password or port differs.
 
-Each shop gets categories, items (some with variants), customers with
-structured addresses, orders in every state (requested, confirmed, in progress,
-completed, declined, canceled) with full/partial/no payments, customer ledger
-entries, expenses and tasks - spread over 3 months to 3 years.
+Each shop gets categories, items (with single- and multi-axis variants, unit
+labels, per-variant stock and add-on groups), customers with structured
+addresses and internal notes, orders in every state (requested, confirmed, in
+progress, completed, declined, canceled) with full/partial/no payments, repeat
+buyers, customer ledger entries, expenses and tasks - spread over 3 months to
+3 years.
 
-#### Demo logins
+### Demo logins
 
 Every demo account uses the password **`DemoPass123!`**:
 
@@ -443,13 +507,21 @@ Every demo account uses the password **`DemoPass123!`**:
 | `nails@demo.mystore.dev` | Glow by Aarohi (Ahmedabad) - nail art + mehendi | Trial |
 | `healer@demo.mystore.dev` | Peace Within Healing (Delhi) - sessions + remedies | Free Basic |
 | `superstore@demo.mystore.dev` | Chawla Supermart (Noida) - **full feature tour** | Shop Pro, yearly |
+| `vegetables@demo.mystore.dev` | Yadav Fruit & Vegetable Cart (Navi Mumbai) | Free Basic |
+| `chai@demo.mystore.dev` | Kulhad Chai Corner (Lucknow) - required add-ons | Solo, quarterly |
+| `pharmacy@demo.mystore.dev` | Shree Medicals (Ahmedabad) | Shop Pro, yearly |
+| `garments@demo.mystore.dev` | Trend Threads (Hyderabad) - multi-axis variants | Solo, yearly |
+| `hardware@demo.mystore.dev` | Kumar Hardware & Electricals (Kanpur) | Free Basic |
+| `laundry@demo.mystore.dev` | Fresh Fold Laundry (Bengaluru) - weighed service | Trial |
+| `tuition@demo.mystore.dev` | Bright Minds Coaching (Pune) - booked classes | Solo, yearly |
 
 `demo-superstore` exercises the whole product: add-on modifier groups, a
 digital-delivery item, stock adjustments, a finalized invoice, a recurring bill
 plan, a storefront order whose UPI claim was verified, and a staff helper who
-accepted an invite.
+accepted an invite. That helper signs in as
+`helper.demo-superstore@demo.mystore.dev` with the same password.
 
-How to sign in:
+### Sign in
 
 1. Open `http://localhost:5173/login` (frontend dev server) or
    `http://localhost:8000/login` (API serving the built app).
@@ -465,7 +537,9 @@ curl -s http://localhost:8000/api/v1/auth/login \
   -d '{"email":"kirana@demo.mystore.dev","password":"DemoPass123!"}'
 ```
 
-## Troubleshooting
+---
+
+## 11. Troubleshooting
 
 | Symptom | Likely cause / fix |
 |---|---|

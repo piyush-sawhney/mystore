@@ -1,7 +1,7 @@
 """Editable WhatsApp / SMS message templates.
 
 Overrides live in ``merchants.settings -> message_templates`` as a flat
-``{key: text}`` map (body only - the app.in footer is locked in the frontend
+``{key: text}`` map (body only - the branding footer is locked in the frontend
 ``templates.ts``). Missing keys fall back to the language presets, so new
 templates can ship without a data migration.
 
