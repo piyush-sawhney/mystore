@@ -74,11 +74,11 @@
   --color-sf-on-primary-container: #062015;
   --color-sf-inverse-primary: #a9ceb9;
 
-  /* Secondary - warm stone */
-  --color-sf-secondary: #6b6255;
+  /* Secondary - quiet neutral for notices and highlights */
+  --color-sf-secondary: #5c5c66;
   --color-sf-on-secondary: #ffffff;
-  --color-sf-secondary-container: #efeae1;
-  --color-sf-on-secondary-container: #211b12;
+  --color-sf-secondary-container: #efeff2;
+  --color-sf-on-secondary-container: #1c1c21;
 
   /* Tertiary - brass */
   --color-sf-tertiary: #8c6a2f;
@@ -86,20 +86,20 @@
   --color-sf-tertiary-container: #f5e6c9;
   --color-sf-on-tertiary-container: #291c02;
 
-  /* Surfaces - white canvas with barely-there warm containers */
+  /* Surfaces - crisp neutral canvas (no warm paper on the public side) */
   --color-sf-surface: #ffffff;
-  --color-sf-surface-dim: #e6e3dd;
+  --color-sf-surface-dim: #f4f4f5;
   --color-sf-surface-container-lowest: #ffffff;
-  --color-sf-surface-container-low: #fbfaf7;
-  --color-sf-surface-container: #f6f4ef;
-  --color-sf-surface-container-high: #f0eee8;
-  --color-sf-surface-container-highest: #eae7e0;
-  --color-sf-on-surface: #1a1917;
-  --color-sf-on-surface-variant: #58554d;
-  --color-sf-outline: #8b877d;
-  --color-sf-outline-variant: #e0ddd5;
-  --color-sf-inverse-surface: #302f2c;
-  --color-sf-inverse-on-surface: #f7f5f1;
+  --color-sf-surface-container-low: #f7f7f8;
+  --color-sf-surface-container: #f1f1f3;
+  --color-sf-surface-container-high: #e9e9ec;
+  --color-sf-surface-container-highest: #e0e0e4;
+  --color-sf-on-surface: #111113;
+  --color-sf-on-surface-variant: #5c5c66;
+  --color-sf-outline: #8e8e98;
+  --color-sf-outline-variant: #e6e6ea;
+  --color-sf-inverse-surface: #27272a;
+  --color-sf-inverse-on-surface: #fafafa;
 
   /* Error */
   --color-sf-error: #ba1a1a;
@@ -107,17 +107,17 @@
   --color-sf-error-container: #ffdad6;
   --color-sf-on-error-container: #410002;
 
-  /* Shape scale */
+  /* Shape scale - tighter than the workspace's paper cards */
   --radius-sf-xs: 0.5rem;
-  --radius-sf-sm: 0.75rem;
-  --radius-sf-md: 1rem;
-  --radius-sf-lg: 1.5rem;
-  --radius-sf-xl: 1.75rem;
+  --radius-sf-sm: 0.625rem;
+  --radius-sf-md: 0.875rem;
+  --radius-sf-lg: 1.125rem;
+  --radius-sf-xl: 1.5rem;
 
   /* Tonal elevation */
-  --shadow-sf-1: 0 1px 2px rgb(26 25 23 / 0.06), 0 1px 3px 1px rgb(26 25 23 / 0.04);
-  --shadow-sf-2: 0 1px 2px rgb(26 25 23 / 0.08), 0 2px 6px 2px rgb(26 25 23 / 0.06);
-  --shadow-sf-3: 0 4px 8px 3px rgb(26 25 23 / 0.08), 0 1px 3px rgb(26 25 23 / 0.1);
+  --shadow-sf-1: 0 1px 2px rgb(17 17 19 / 0.05), 0 1px 3px 1px rgb(17 17 19 / 0.03);
+  --shadow-sf-2: 0 1px 2px rgb(17 17 19 / 0.06), 0 2px 6px 2px rgb(17 17 19 / 0.05);
+  --shadow-sf-3: 0 4px 8px 3px rgb(17 17 19 / 0.07), 0 1px 3px rgb(17 17 19 / 0.08);
 }
 
 @layer base {

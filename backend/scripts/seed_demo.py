@@ -38,6 +38,52 @@ DSN = os.environ.get(
 API = "/api/v1"
 rng = random.Random(42)  # noqa: S311 - reproducible demo data, not crypto
 
+# Short, merchant-written descriptions by catalog category. Used when an item
+# does not define its own, so the storefront's description line is exercised.
+CATEGORY_NOTES: dict[str, str] = {
+    "Staples": "Weighed fresh - everyday staples for the kitchen.",
+    "Snacks": "Crisp, fresh and ready to eat.",
+    "Dairy": "Chilled and fresh from today's stock.",
+    "Cakes": "Baked to order - eggless on request.",
+    "Breads": "Baked fresh every morning.",
+    "Cookies": "Small-batch, crunchy cookies.",
+    "Stitching": "Neat stitching, measured to fit.",
+    "Alteration": "Quick, careful alterations.",
+    "Repairs": "Diagnosed first, quoted honestly.",
+    "Accessories": "Useful add-ons to go with it.",
+    "Meals": "Home-style meals, cooked fresh.",
+    "Extras": "Small extras to round off your order.",
+    "Hair": "Cut and styled by our team.",
+    "Bridal": "Bridal grooming by appointment.",
+    "School": "Everyday school essentials.",
+    "Office": "Desk and office essentials.",
+    "Consultations": "One-on-one, unhurried consultation.",
+    "Services": "Handled with care.",
+    "Remedies": "Curated, explained before use.",
+    "Promotions": "Reach the right audience.",
+    "Packages": "Bundled for better value.",
+    "Nails": "Nail care and art, hygiene first.",
+    "Mehendi": "Bridal and party mehendi.",
+    "Sessions": "Relaxing, guided sessions.",
+    "Grocery": "Everyday groceries for the home.",
+    "Home care": "Keeps the home clean and fresh.",
+    "Personal care": "Daily personal-care basics.",
+    "Vegetables": "Fresh from the mandi today.",
+    "Fruits": "Seasonal, hand-picked fruit.",
+    "Chai & Coffee": "Brewed fresh at the counter.",
+    "Medicines": "Genuine medicines from authorised distributors.",
+    "Wellness": "Wellness essentials for the family.",
+    "Kurtas": "Comfortable cotton, in every size.",
+    "T-Shirts": "Soft cotton tees.",
+    "Electrical": "Fittings and repair for the home.",
+    "Hardware": "Hardware for every job.",
+    "Wash & Fold": "Washed, dried and folded.",
+    "Dry Clean": "Gentle dry cleaning.",
+    "Express": "Same-day express care.",
+    "Classes": "Small batches, personal attention.",
+    "Test Series": "Practice tests with feedback.",
+}
+
 # ---------------------------------------------------------------------------
 # Demo shop definitions. An item is either a tuple
 #   (name, price_rupees, axis?, minutes?)
@@ -657,6 +703,7 @@ def item_spec(entry) -> dict:
         return {
             "name": entry["name"],
             "price": entry["price"],
+            "description": entry.get("description"),
             "axes": axes,
             "minutes": entry.get("minutes"),
             "unit_label": entry.get("unit_label"),
@@ -669,6 +716,7 @@ def item_spec(entry) -> dict:
     return {
         "name": name,
         "price": price,
+        "description": None,
         "axes": [axis] if axis else [],
         "minutes": minutes,
         "unit_label": None,
@@ -982,6 +1030,7 @@ async def seed_business(
                     headers=headers,
                     json={
                         "name": name,
+                        "description": spec["description"] or CATEGORY_NOTES.get(category),
                         "category_id": category_row["id"],
                         "visibility": "public",
                         "item_type": "service" if minutes else "physical",
@@ -1022,6 +1071,7 @@ async def seed_business(
             headers=headers,
             json={
                 "name": f"Custom {hero['name']}",
+                "description": "Tell us what you need and we'll quote before starting.",
                 "category_id": hero.get("category_id"),
                 "visibility": "public",
                 "item_type": "service" if hero.get("duration_mins") else "custom",
@@ -1053,6 +1103,7 @@ async def seed_business(
             headers=headers,
             json={
                 "name": f"Premium {hero['name']}",
+                "description": f"Premium option of {hero['name']}, with extra care and finish.",
                 "category_id": hero.get("category_id"),
                 "visibility": "public",
                 "item_type": hero.get("item_type", "physical"),

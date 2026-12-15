@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
@@ -17,6 +17,7 @@ export function PublicSheet({
   children,
   footer,
   theme = "default",
+  mode = "sheet",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -26,6 +27,8 @@ export function PublicSheet({
   footer?: ReactNode;
   /** `storefront` applies the Material 3 public-shop theme. */
   theme?: "default" | "storefront";
+  /** `page` renders the same content full-screen with a back button. */
+  mode?: "sheet" | "page";
 }) {
   useEffect(() => {
     if (!open) return;
@@ -43,6 +46,40 @@ export function PublicSheet({
   if (!open) return null;
 
   const storefront = theme === "storefront";
+
+  if (mode === "page") {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col bg-sf-surface text-sf-on-surface">
+        <header className="flex shrink-0 items-center gap-1 border-b border-sf-outline-variant/60 bg-sf-surface px-3 py-2">
+          <button
+            aria-label="Back"
+            onClick={() => onOpenChange(false)}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sf-on-surface-variant hover:bg-sf-surface-container-high"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-display text-lg font-semibold tracking-tight">
+              {title}
+            </h2>
+            {description ? (
+              <p className="truncate text-[12px] text-sf-on-surface-variant">
+                {description}
+              </p>
+            ) : null}
+          </div>
+        </header>
+        <div className="mx-auto min-h-0 w-full max-w-2xl flex-1 overflow-y-auto px-4 py-4">
+          {children}
+        </div>
+        {footer ? (
+          <div className="shrink-0 bg-sf-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-6px_24px_rgb(0_0_0_/0.06)]">
+            <div className="mx-auto max-w-2xl">{footer}</div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
@@ -107,10 +144,10 @@ export function PublicSheet({
         {footer ? (
           <div
             className={cn(
-              "border-t px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+              "px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
               storefront
-                ? "border-sf-outline-variant bg-sf-surface-container-lowest"
-                : "border-border-subtle",
+                ? "bg-sf-surface-container-lowest shadow-[0_-6px_24px_rgb(0_0_0_/0.06)]"
+                : "border-t border-border-subtle",
             )}
           >
             {footer}

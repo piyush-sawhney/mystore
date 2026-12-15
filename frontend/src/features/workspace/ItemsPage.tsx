@@ -250,7 +250,13 @@ export function ItemsPage() {
 
       <ul className="space-y-2">
         {visibleItems.map((item) => (
-          <ItemCard key={item.id} item={item} onOpen={setEditItem} />
+          <ItemCard
+            key={item.id}
+            item={item}
+            onOpen={setEditItem}
+            shopSlug={membership?.slug ?? ""}
+            shopName={membership?.display_name ?? "my shop"}
+          />
         ))}
       </ul>
 
@@ -389,10 +395,21 @@ export function ItemsPage() {
   );
 }
 
-function ItemCard({ item, onOpen }: { item: ItemRow; onOpen: (item: ItemRow) => void }) {
+function ItemCard({
+  item,
+  onOpen,
+  shopSlug,
+  shopName,
+}: {
+  item: ItemRow;
+  onOpen: (item: ItemRow) => void;
+  shopSlug: string;
+  shopName: string;
+}) {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
   const [pinning, setPinning] = useState(false);
+  const itemUrl = shopSlug ? `${window.location.origin}/${shopSlug}/i/${item.slug}` : "";
 
   const toggleFeatured = async () => {
     setPinning(true);
@@ -449,6 +466,19 @@ function ItemCard({ item, onOpen }: { item: ItemRow; onOpen: (item: ItemRow) => 
           />
         ) : null}
       </button>
+      {itemUrl && item.visibility === "public" ? (
+        <a
+          href={waShareLink(
+            `Check out ${item.name} at ${shopName}: ${itemUrl}`,
+          )}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Share ${item.name} on WhatsApp`}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
+        >
+          <MessageCircle className="h-5 w-5" />
+        </a>
+      ) : null}
       <button
         type="button"
         aria-label={item.is_featured ? "Remove from Today's Special" : "Pin to Today's Special"}

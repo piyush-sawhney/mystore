@@ -64,11 +64,16 @@ interface StoreItem {
   category_id: string | null;
   name: string;
   description: string | null;
+  highlights?: string[];
+  customer_note_prompt?: string | null;
   base_price_paise: number | null;
   compare_at_price_paise: number | null;
   pricing_mode: string;
   item_type: string;
+  billing_cycle?: string;
   scheduling_mode: string;
+  schedule_label?: string | null;
+  max_advance_days?: number | null;
   availability_badge: "available" | "low_stock" | "out_of_stock";
   min_order_qty: number;
   max_order_qty: number | null;
@@ -164,6 +169,7 @@ export function StorefrontPage() {
     }
   });
   const { shared, share: shareTracking } = useShare();
+  const { shared: shopShared, share: shareShopLink } = useShare();
 
   const store = useAsync<StorefrontData>(
     async () => {
@@ -294,14 +300,9 @@ export function StorefrontPage() {
   const cartQtyFor = (item: StoreItem) =>
     cart.find((line) => line.key === `${item.id}|simple`)?.qty ?? 0;
 
-  const shareShop = async (name: string) => {
-    const url = window.location.href;
-    try {
-      if (navigator.share) await navigator.share({ title: name, url });
-      else await navigator.clipboard.writeText(url);
-    } catch {
-      /* the customer cancelled the share sheet */
-    }
+  const shareShop = (name: string) => {
+    // Native sheet on phones, clipboard (with a legacy fallback) elsewhere.
+    void shareShopLink({ title: name, url: window.location.href });
   };
 
   if (store.isLoading) {
@@ -340,39 +341,44 @@ export function StorefrontPage() {
       data-accent={storefront.storefront_accent ?? "teal"}
       className="min-h-dvh bg-sf-surface pb-28 font-sans text-sf-on-surface"
     >
-      <header className="relative overflow-hidden rounded-b-sf-xl border-b border-sf-outline-variant/60 bg-gradient-to-br from-white via-white to-sf-surface-container-low px-4 pb-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-sf-primary/[0.07] blur-3xl" />
-        <div className="pointer-events-none absolute -left-24 top-28 h-64 w-64 rounded-full bg-sf-tertiary/[0.08] blur-3xl" />
-        <div className="relative mx-auto max-w-2xl">
-          <div className="flex items-start gap-3">
-            {storefront.logo_url ? (
-              <img
-                src={storefront.logo_url}
-                alt=""
-                className="h-11 w-11 shrink-0 rounded-sf-md object-cover shadow-sf-1 ring-2 ring-white/60"
-              />
+      <header className="relative bg-sf-surface pb-4 pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto max-w-2xl px-4 pt-3">
+          <div className="relative h-20 overflow-hidden rounded-sf-lg sm:h-24">
+            {storefront.banner_url ? (
+              <img src={storefront.banner_url} alt="" className="h-full w-full object-cover" />
             ) : (
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-sf-md bg-sf-primary text-sm font-semibold text-sf-on-primary shadow-sf-1">
-                {initials(merchant.display_name)}
-              </span>
+              <div className="h-full w-full bg-gradient-to-br from-sf-primary-container via-sf-surface-container-low to-sf-tertiary-container" />
             )}
-            <div className="min-w-0 flex-1">
-              <h1 className="truncate font-display text-xl font-semibold leading-tight tracking-tight text-sf-on-surface">
+          </div>
+          <div className="relative -mt-6 flex items-end gap-3 px-2">
+            <div className="shrink-0">
+              {storefront.logo_url ? (
+                <img
+                  src={storefront.logo_url}
+                  alt=""
+                  className="h-14 w-14 rounded-sf-md object-cover shadow-sf-1 ring-4 ring-sf-surface"
+                />
+              ) : (
+                <span className="grid h-14 w-14 place-items-center rounded-sf-md bg-sf-primary text-base font-semibold text-sf-on-primary shadow-sf-1 ring-4 ring-sf-surface">
+                  {initials(merchant.display_name)}
+                </span>
+              )}
+            </div>
+            <div className="min-w-0 flex-1 pb-1">
+              <h1 className="truncate font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-sf-on-surface">
                 {merchant.display_name}
               </h1>
-              <p className="mt-0.5 line-clamp-1 text-[13px] text-sf-on-surface-variant">
+              <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-sf-on-surface-variant">
                 {storefront.tagline || storefront.contact_name || "Your neighbourhood shop"}
               </p>
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
             <span
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
-                closed
-                  ? "bg-sf-error-container text-sf-on-error-container"
-                  : "bg-sf-primary-container text-sf-on-primary-container",
+                "inline-flex items-center gap-1.5 font-semibold",
+                closed ? "text-sf-error" : "text-sf-primary",
               )}
             >
               <span
@@ -381,21 +387,22 @@ export function StorefrontPage() {
                   closed ? "bg-sf-error" : "bg-sf-primary",
                 )}
               />
-              {closed ? "Closed now" : "Open now"}
+              {closed ? "Closed" : "Open now"}
             </span>
             {storefront.location_label ? (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-sf-on-surface-variant">
-                <MapPin className="h-3.5 w-3.5" /> {storefront.location_label}
+              <span className="inline-flex min-w-0 items-center gap-1 text-sf-on-surface-variant">
+                <MapPin className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{storefront.location_label}</span>
               </span>
             ) : null}
             {storefront.service_area ? (
-              <span className="text-xs text-sf-on-surface-variant">
+              <span className="truncate text-sf-on-surface-variant">
                 · {storefront.service_area}
               </span>
             ) : null}
           </div>
 
-          <div className="no-scrollbar -mx-1 mt-4 flex gap-2 overflow-x-auto px-1">
+          <div className="no-scrollbar -mx-1 mt-3 flex gap-2 overflow-x-auto px-1">
             <a
               href={waLink(
                 storefront.whatsapp_number,
@@ -412,7 +419,7 @@ export function StorefrontPage() {
             {storefront.whatsapp_number ? (
               <a
                 href={telLink(storefront.whatsapp_number)}
-                className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-sf-outline-variant bg-white px-4 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container-low"
+                className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container"
               >
                 <Phone className="h-4 w-4" /> Call
               </a>
@@ -422,18 +429,29 @@ export function StorefrontPage() {
                 href={storefront.maps_url}
                 target="_blank"
                 rel="noreferrer"
-                className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-sf-outline-variant bg-white px-4 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container-low"
+                className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container"
               >
                 <MapPin className="h-4 w-4" /> Directions
               </a>
             ) : null}
             <button
               type="button"
-              onClick={() => void shareShop(merchant.display_name)}
-              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-sf-outline-variant bg-white px-4 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container-low"
+              onClick={() => shareShop(merchant.display_name)}
+              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container"
             >
-              <Share2 className="h-4 w-4" /> Share
+              <Share2 className="h-4 w-4" /> {shopShared ? "Link copied" : "Share"}
             </button>
+            {storefront.links.map((link) => (
+              <a
+                key={`${link.label}-${link.url}`}
+                href={link.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex h-10 shrink-0 items-center rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container"
+              >
+                {link.label}
+              </a>
+            ))}
           </div>
 
           {storefront.pinned_notice || storefront.shop_notice ? (
@@ -445,9 +463,9 @@ export function StorefrontPage() {
         </div>
       </header>
 
-      <div className="sticky top-0 z-20 border-b border-sf-outline-variant/50 bg-sf-surface/85 backdrop-blur-xl">
-        <div className="mx-auto max-w-2xl px-4 py-3">
-          <div className="flex h-14 items-center gap-3 rounded-full border border-sf-outline-variant bg-white px-4 shadow-sf-1 transition focus-within:border-sf-primary/60 focus-within:ring-2 focus-within:ring-sf-primary/15">
+      <div className="sticky top-0 z-20 bg-sf-surface/90 shadow-sf-1 backdrop-blur-xl">
+        <div className="mx-auto max-w-2xl px-4 py-2.5">
+          <div className="flex h-12 items-center gap-3 rounded-full bg-sf-surface-container-low px-4 transition focus-within:ring-2 focus-within:ring-sf-primary/20">
             <Search className="h-5 w-5 shrink-0 text-sf-on-surface-variant" />
             <input
               type="search"
@@ -467,7 +485,7 @@ export function StorefrontPage() {
               </button>
             ) : null}
           </div>
-          <div className="no-scrollbar -mx-1 mt-3 flex gap-2 overflow-x-auto px-1">
+          <div className="no-scrollbar -mx-1 mt-2.5 flex gap-2 overflow-x-auto px-1">
             <SfChip selected={category === "all"} onClick={() => setCategory("all")}>
               All
             </SfChip>
@@ -510,6 +528,11 @@ export function StorefrontPage() {
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-medium">{item.name}</span>
+                      {item.description ? (
+                        <span className="line-clamp-1 block text-[12px] text-sf-on-surface-variant">
+                          {item.description}
+                        </span>
+                      ) : null}
                       <SfPrice
                         paise={displayPrice(item)}
                         pricingMode={item.pricing_mode}
@@ -529,7 +552,9 @@ export function StorefrontPage() {
         {data.featured.length > 0 && category === "all" && !search.trim() ? (
           <section className="mb-6">
             <div className="mb-3 flex items-end justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold tracking-tight">Today's Special</h2>
+              <h2 className="font-display text-xl font-semibold tracking-tight">
+                Today's Special
+              </h2>
               <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-sf-tertiary">
                 Fresh picks from the shop
               </span>
@@ -539,7 +564,7 @@ export function StorefrontPage() {
                 <button
                   key={item.id}
                   onClick={() => setActiveItem(item)}
-                  className="w-40 shrink-0 snap-start overflow-hidden rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest text-left shadow-sf-1 transition hover:shadow-sf-2 active:scale-[0.98]"
+                  className="w-40 shrink-0 snap-start overflow-hidden rounded-sf-lg bg-sf-surface-container-low text-left transition hover:bg-sf-surface-container active:scale-[0.98]"
                 >
                   {item.media[0] ? (
                     <img src={item.media[0].url} alt="" className="h-28 w-full object-cover" />
@@ -549,13 +574,18 @@ export function StorefrontPage() {
                     </span>
                   )}
                   <span className="block p-3">
-                    <span className="line-clamp-2 block text-[13px] font-medium leading-snug">
+                    <span className="line-clamp-1 block text-[14px] font-semibold leading-snug">
                       {item.name}
                     </span>
+                    {item.description ? (
+                      <span className="line-clamp-1 block text-[11px] text-sf-on-surface-variant">
+                        {item.description}
+                      </span>
+                    ) : null}
                     <SfPrice
                       paise={displayPrice(item)}
                       pricingMode={item.pricing_mode}
-                      className="mt-1 block text-[13px] text-sf-on-surface-variant"
+                      className="mt-1 block text-[14px] text-sf-on-surface-variant"
                     />
                   </span>
                 </button>
@@ -608,14 +638,32 @@ export function StorefrontPage() {
               <p className="mt-1 text-[15px] text-sf-on-surface-variant">
                 This shop hasn't listed items yet. Check back soon.
               </p>
+              {storefront.whatsapp_number ? (
+                <a
+                  href={waLink(
+                    storefront.whatsapp_number,
+                    buildCustomerMessage("cust_shop_inquiry", "en", {
+                      shop_name: merchant.display_name,
+                    }),
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-whatsapp-600 px-4 text-[13px] font-semibold text-white"
+                >
+                  <MessageCircle className="h-4 w-4" /> Ask on WhatsApp
+                </a>
+              ) : null}
             </div>
           )
         ) : groups ? (
-          <div className="space-y-7">
+          <div className="space-y-8">
             {groups.map((group) => (
               <section key={group.id}>
-                <h2 className="mb-3 font-display text-xl font-semibold tracking-tight">
+                <h2 className="mb-3 flex items-baseline gap-2 font-display text-xl font-semibold tracking-tight">
                   {group.name}
+                  <span className="text-[12px] font-normal text-sf-outline">
+                    {group.items.length}
+                  </span>
                 </h2>
                 <ul className={cn("grid gap-3", isGrid ? "grid-cols-2" : "sm:grid-cols-2")}>
                   {group.items.map((item) => (
@@ -652,22 +700,15 @@ export function StorefrontPage() {
         {lastOrder ? (
           <a
             href={lastOrder}
-            className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-sf-outline-variant bg-white px-4 py-2 text-[13px] font-medium text-sf-primary"
+            className="mt-6 inline-flex items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 py-2 text-[13px] font-medium text-sf-primary"
           >
             Track your last order <ArrowRight className="h-3.5 w-3.5" />
           </a>
         ) : null}
 
-        <section className="mt-8 rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest p-5 shadow-sf-1">
-          <h2 className="font-display text-lg font-semibold">Shop info</h2>
-          {storefront.banner_url ? (
-            <img
-              src={storefront.banner_url}
-              alt=""
-              className="mt-3 aspect-[16/5] w-full rounded-sf-md object-cover"
-            />
-          ) : null}
-          <div className="mt-3 space-y-2 text-[14px] text-sf-on-surface-variant">
+        <section className="mt-8 rounded-sf-lg bg-sf-surface-container-low p-5">
+          <h2 className="font-display text-base font-semibold">Good to know</h2>
+          <div className="mt-2 space-y-2 text-[14px] text-sf-on-surface-variant">
             {storefront.full_address ? (
               <p className="flex gap-2">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0" />
@@ -682,21 +723,6 @@ export function StorefrontPage() {
               </p>
             ))}
           </div>
-          {storefront.links.length ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {storefront.links.map((link) => (
-                <a
-                  key={`${link.label}-${link.url}`}
-                  href={link.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex h-9 items-center rounded-full border border-sf-outline-variant bg-white px-3.5 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container-low"
-                >
-                  {link.label}
-                </a>
-              ))}
-            </div>
-          ) : null}
         </section>
 
         <PlatformBrandingFooter surface="storefront" merchantSlug={merchant.slug} />
@@ -728,6 +754,18 @@ export function StorefrontPage() {
         shopName={merchant.display_name}
         shopWhatsapp={storefront.whatsapp_number}
         orderingOpen={orderingOpen}
+        asPage={Boolean(itemSlug)}
+        related={(data.items ?? [])
+          .filter(
+            (entry) =>
+              entry.id !== activeItem?.id &&
+              entry.category_id === activeItem?.category_id,
+          )
+          .slice(0, 4)}
+        onRelated={(next) => {
+          setActiveItem(next);
+          if (itemSlug) navigate(`/${slug}/i/${next.slug}`);
+        }}
         onClose={() => {
           setActiveItem(null);
           if (itemSlug) navigate(`/${slug}`, { replace: true });
@@ -838,10 +876,10 @@ function SfChip({
       onClick={onClick}
       aria-pressed={selected}
       className={cn(
-        "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition",
+        "flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium transition",
         selected
-          ? "border-transparent bg-sf-secondary-container text-sf-on-secondary-container"
-          : "border-sf-outline-variant text-sf-on-surface-variant hover:bg-sf-surface-container-high",
+          ? "bg-sf-primary text-sf-on-primary shadow-sf-1"
+          : "bg-sf-surface-container-low text-sf-on-surface-variant hover:bg-sf-surface-container-high",
       )}
     >
       {selected ? <Check className="h-3.5 w-3.5" /> : null}
@@ -931,7 +969,7 @@ function SfField({
       ) : null}
       <input
         className={cn(
-          "h-14 w-full rounded-sf-xs border border-sf-outline-variant bg-sf-surface-container-high px-4 text-[16px] text-sf-on-surface outline-none transition placeholder:text-sf-outline focus:border-sf-primary focus:ring-2 focus:ring-sf-primary/20",
+          "h-14 w-full rounded-sf-md bg-sf-surface-container-low px-4 text-[16px] text-sf-on-surface outline-none transition placeholder:text-sf-outline focus:ring-2 focus:ring-sf-primary/20",
           className,
         )}
         {...props}
@@ -956,7 +994,7 @@ function SfTextArea({
       ) : null}
       <textarea
         className={cn(
-          "min-h-24 w-full rounded-sf-xs border border-sf-outline-variant bg-sf-surface-container-high px-4 py-3 text-[16px] text-sf-on-surface outline-none transition placeholder:text-sf-outline focus:border-sf-primary focus:ring-2 focus:ring-sf-primary/20",
+          "min-h-24 w-full rounded-sf-md bg-sf-surface-container-low px-4 py-3 text-[16px] text-sf-on-surface outline-none transition placeholder:text-sf-outline focus:ring-2 focus:ring-sf-primary/20",
           className,
         )}
         {...props}
@@ -971,6 +1009,9 @@ function ItemSheet({
   shopName,
   shopWhatsapp,
   orderingOpen,
+  asPage = false,
+  related = [],
+  onRelated,
   onClose,
   onAdd,
 }: {
@@ -979,14 +1020,21 @@ function ItemSheet({
   shopName: string;
   shopWhatsapp: string | null;
   orderingOpen: boolean;
+  /** Full-screen item page (deep link) instead of a bottom sheet. */
+  asPage?: boolean;
+  related?: StoreItem[];
+  onRelated?: (item: StoreItem) => void;
   onClose: () => void;
   onAdd: (line: CartLine) => void;
 }) {
   const [variantId, setVariantId] = useState<string | null>(null);
   const [modifierIds, setModifierIds] = useState<string[]>([]);
+  const [activeMedia, setActiveMedia] = useState(0);
   const [qty, setQty] = useState(item?.min_order_qty || 1);
   const [note, setNote] = useState("");
   const [slot, setSlot] = useState<{ startsAt: string; endsAt: string; label: string } | null>(null);
+  // The button stays tappable so a missing choice can be pointed at, not just greyed out.
+  const [showErrors, setShowErrors] = useState(false);
 
   const variant = item?.variants.find((entry) => entry.id === variantId) ?? null;
   const slotData = useAsync<Array<{ starts_at: string; ends_at: string }>>(
@@ -1013,7 +1061,8 @@ function ItemSheet({
     group.options.filter((option) => modifierIds.includes(option.id)),
   );
   const base = variant?.price_paise ?? item.base_price_paise ?? 0;
-  const total = (base + selectedModifiers.reduce((sum, option) => sum + option.price_delta_paise, 0)) * qty;
+  const unitPrice = base + selectedModifiers.reduce((sum, option) => sum + option.price_delta_paise, 0);
+  const total = unitPrice * qty;
   const needsSlot = item.scheduling_mode === "exact_slot";
 
   const toggleModifier = (group: ModifierGroup, optionId: string) => {
@@ -1042,6 +1091,7 @@ function ItemSheet({
     item.pricing_mode !== "on_request" &&
     (item.base_price_paise != null ||
       item.variants.some((entry) => entry.is_active && entry.price_paise != null));
+  const fromPrice = item.variants.length > 0 && !variantId ? displayPrice(item) : null;
   const blockReason = !orderingOpen
     ? "This shop is not accepting orders right now"
     : item.variants.length > 0 && variantId === null
@@ -1062,11 +1112,11 @@ function ItemSheet({
     <PublicSheet
       open
       theme="storefront"
+      mode={asPage ? "page" : "sheet"}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
       title={item.name}
-      description={item.description ?? undefined}
       footer={
         <div className="space-y-2">
           {blockReason ? (
@@ -1074,8 +1124,12 @@ function ItemSheet({
           ) : null}
           <SfButton
             className="w-full"
-            disabled={!canAdd}
-            onClick={() =>
+            disabled={!orderingOpen}
+            onClick={() => {
+              if (!canAdd) {
+                setShowErrors(true);
+                return;
+              }
               onAdd({
                 key: [
                   item.id,
@@ -1091,8 +1145,8 @@ function ItemSheet({
                 startsAt: slot?.startsAt ?? null,
                 endsAt: slot?.endsAt ?? null,
                 slotLabel: slot?.label,
-              })
-            }
+              });
+            }}
           >
             {hasPrice
               ? `Add · ${
@@ -1102,20 +1156,109 @@ function ItemSheet({
                 }`
               : "Add to request"}
           </SfButton>
+          <p className="text-center text-[11px] text-sf-outline">
+            The shop confirms every request · you pay after confirmation
+          </p>
         </div>
       }
     >
       <div className="space-y-5 pb-2">
         {item.media.length ? (
-          <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
-            {item.media.map((media) => (
+          <div>
+            <div className="-mx-4 -mt-4 mb-3 overflow-hidden rounded-b-sf-xl bg-sf-surface-container-low">
               <img
-                key={media.id}
-                src={media.url}
-                alt=""
-                className="h-44 w-60 shrink-0 rounded-sf-md object-cover"
+                src={item.media[Math.min(activeMedia, item.media.length - 1)]?.url}
+                alt={item.name}
+                className="max-h-[38dvh] w-full object-cover"
               />
+            </div>
+            {item.media.length > 1 ? (
+              <div className="no-scrollbar mb-2 flex gap-2 overflow-x-auto">
+                {item.media.map((media, index) => (
+                  <button
+                    key={media.id}
+                    type="button"
+                    aria-label={`Photo ${index + 1}`}
+                    aria-pressed={index === activeMedia}
+                    onClick={() => setActiveMedia(index)}
+                    className={cn(
+                      "h-14 w-14 shrink-0 overflow-hidden rounded-sf-sm border-2 transition",
+                      index === activeMedia
+                        ? "border-sf-primary"
+                        : "border-transparent opacity-70 hover:opacity-100",
+                    )}
+                  >
+                    <img src={media.url} alt="" className="h-full w-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          /* No photo yet: a branded tile instead of a blank gap. */
+          <div className="-mx-4 -mt-4 mb-3 grid aspect-[4/3] max-h-[30dvh] w-[calc(100%+2rem)] place-items-center overflow-hidden rounded-b-sf-xl bg-gradient-to-br from-sf-primary-container via-sf-surface-container-low to-sf-tertiary-container">
+            <span className="font-display text-6xl font-semibold text-sf-on-primary-container/50">
+              {item.name.slice(0, 1).toUpperCase()}
+            </span>
+          </div>
+        )}
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="font-display text-[30px] font-semibold leading-none tracking-tight tabular-nums">
+            {fromPrice != null
+              ? `From ${formatPaise(fromPrice)}`
+              : hasPrice
+                ? formatPaise(unitPrice)
+                : "Ask for price"}
+          </span>
+          {item.compare_at_price_paise != null &&
+          item.compare_at_price_paise > unitPrice ? (
+            <span className="text-[14px] text-sf-outline line-through">
+              {formatPaise(item.compare_at_price_paise)}
+            </span>
+          ) : null}
+          {item.availability_badge !== "available" ? (
+            <span
+              className={cn(
+                "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                item.availability_badge === "low_stock"
+                  ? "bg-sf-tertiary-container text-sf-on-tertiary-container"
+                  : "bg-sf-error-container text-sf-on-error-container",
+              )}
+            >
+              {item.availability_badge === "low_stock" ? "Low stock" : "Out of stock"}
+            </span>
+          ) : null}
+        </div>
+        {item.description ? (
+          <p className="text-[14px] leading-relaxed text-sf-on-surface-variant">
+            {item.description}
+          </p>
+        ) : null}
+        {item.highlights?.length ? (
+          <div className="flex flex-wrap gap-1.5">
+            {item.highlights.map((highlight) => (
+              <span
+                key={highlight}
+                className="rounded-full bg-sf-surface-container-high px-2.5 py-1 text-[11px] font-medium text-sf-on-surface-variant"
+              >
+                {highlight}
+              </span>
             ))}
+          </div>
+        ) : null}
+        {item.item_type === "digital" ||
+        (item.billing_cycle && item.billing_cycle !== "one_time") ? (
+          <div className="flex flex-wrap gap-1.5 text-[11px] text-sf-on-surface-variant">
+            {item.item_type === "digital" ? (
+              <span className="rounded-full bg-sf-primary-container px-2.5 py-1 font-medium text-sf-on-primary-container">
+                Delivered after payment
+              </span>
+            ) : null}
+            {item.billing_cycle && item.billing_cycle !== "one_time" ? (
+              <span className="rounded-full bg-sf-surface-container-high px-2.5 py-1 font-medium">
+                {item.billing_cycle.replace(/_/g, " ")} billing
+              </span>
+            ) : null}
           </div>
         ) : null}
         {item.availability_badge === "out_of_stock" && shopWhatsapp ? (
@@ -1136,7 +1279,16 @@ function ItemSheet({
         ) : null}
         {item.variants.length ? (
           <div>
-            <p className="mb-2 text-[13px] font-medium text-sf-on-surface-variant">Choose option</p>
+            <p
+              className={cn(
+                "mb-2 text-[13px] font-medium",
+                showErrors && !variantId
+                  ? "text-sf-error"
+                  : "text-sf-on-surface-variant",
+              )}
+            >
+              Choose option
+            </p>
             <div className="flex flex-wrap gap-2">
               {item.variants.filter((entry) => entry.is_active).map((entry) => (
                 <button
@@ -1145,10 +1297,11 @@ function ItemSheet({
                   className={cn(
                     "min-h-10 rounded-full border px-4 text-[13px] font-medium transition",
                     variantId === entry.id
-                      ? "border-transparent bg-sf-secondary-container text-sf-on-secondary-container"
-                      : "border-sf-outline-variant text-sf-on-surface-variant hover:bg-sf-surface-container-high",
+                      ? "border-transparent bg-sf-primary text-sf-on-primary shadow-sf-1"
+                      : "border-sf-outline-variant/70 text-sf-on-surface-variant hover:bg-sf-surface-container-high",
                   )}
                 >
+                  {variantId === entry.id ? <Check className="mr-1 inline h-3 w-3" /> : null}
                   {entry.label}
                   {entry.price_paise != null ? ` · ${formatPaise(entry.price_paise)}` : ""}
                 </button>
@@ -1159,7 +1312,14 @@ function ItemSheet({
 
         {item.modifier_groups.map((group) => (
           <div key={group.id}>
-            <p className="mb-2 flex items-center justify-between text-[13px] font-medium text-sf-on-surface-variant">
+            <p
+              className={cn(
+                "mb-2 flex items-center justify-between text-[13px] font-medium",
+                showErrors && !groupValid(group)
+                  ? "text-sf-error"
+                  : "text-sf-on-surface-variant",
+              )}
+            >
               <span>
                 {group.name}
                 {group.is_required ? <span className="text-sf-error"> *</span> : null}
@@ -1169,18 +1329,37 @@ function ItemSheet({
               </span>
             </p>
             <div className="space-y-1.5">
-              {group.options.map((option) => (
+              {group.options.map((option) => {
+                const checked = modifierIds.includes(option.id);
+                return (
                 <label
                   key={option.id}
-                  className="flex min-h-12 items-center gap-3 rounded-sf-sm border border-sf-outline-variant/60 bg-sf-surface-container-low px-4 text-[15px] transition hover:bg-sf-surface-container"
+                  className={cn(
+                    "flex min-h-12 items-center gap-3 rounded-sf-md px-4 text-[15px] transition",
+                    checked
+                      ? "bg-sf-primary-container ring-1 ring-sf-primary"
+                      : "bg-sf-surface-container-low hover:bg-sf-surface-container",
+                  )}
                 >
                   <input
                     type={group.selection_type === "single" ? "radio" : "checkbox"}
                     name={group.id}
-                    checked={modifierIds.includes(option.id)}
+                    checked={checked}
                     onChange={() => toggleModifier(group, option.id)}
-                    className="h-4 w-4 accent-[var(--color-sf-primary)]"
+                    className="peer sr-only"
                   />
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "grid h-5 w-5 shrink-0 place-items-center border-2 transition",
+                      group.selection_type === "single" ? "rounded-full" : "rounded-md",
+                      checked
+                        ? "border-sf-primary bg-sf-primary text-sf-on-primary"
+                        : "border-sf-outline",
+                    )}
+                  >
+                    {checked ? <Check className="h-3 w-3" /> : null}
+                  </span>
                   <span className="flex-1">{option.label}</span>
                   {option.price_delta_paise ? (
                     <span className="text-[13px] font-medium text-sf-on-surface-variant">
@@ -1188,14 +1367,29 @@ function ItemSheet({
                     </span>
                   ) : null}
                 </label>
-              ))}
+                );
+              })}
             </div>
           </div>
         ))}
 
         {needsSlot ? (
           <div>
-            <p className="mb-2 text-[13px] font-medium text-sf-on-surface-variant">Pick a time</p>
+            <p
+              className={cn(
+                "mb-2 text-[13px] font-medium",
+                showErrors && !slot ? "text-sf-error" : "text-sf-on-surface-variant",
+              )}
+            >
+              Pick a time
+            </p>
+            {item.lead_time_mins || item.max_advance_days ? (
+              <p className="-mt-1 mb-2 text-[11px] text-sf-outline">
+                {item.lead_time_mins ? `Book at least ${item.lead_time_mins} min ahead` : ""}
+                {item.lead_time_mins && item.max_advance_days ? " · " : ""}
+                {item.max_advance_days ? `up to ${item.max_advance_days} days ahead` : ""}
+              </p>
+            ) : null}
             {slotData.data && slotData.data.length ? (
               <div className="grid grid-cols-3 gap-2">
                 {slotData.data.slice(0, 12).map((entry) => {
@@ -1208,10 +1402,10 @@ function ItemSheet({
                         setSlot({ startsAt: entry.starts_at, endsAt: entry.ends_at, label })
                       }
                       className={cn(
-                        "min-h-11 rounded-sf-sm border px-1 text-xs font-medium transition",
+                        "min-h-11 rounded-sf-sm px-1 text-xs font-medium transition",
                         active
-                          ? "border-transparent bg-sf-secondary-container text-sf-on-secondary-container"
-                          : "border-sf-outline-variant text-sf-on-surface-variant hover:bg-sf-surface-container-high",
+                          ? "bg-sf-primary text-sf-on-primary shadow-sf-1"
+                          : "bg-sf-surface-container-low text-sf-on-surface-variant hover:bg-sf-surface-container-high",
                       )}
                     >
                       {label}
@@ -1227,34 +1421,86 @@ function ItemSheet({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between">
-          <span className="text-[15px] font-medium">Quantity</span>
-          <div className="flex items-center gap-2">
-            <button
-              aria-label="Less"
-              onClick={() => setQty((value) => Math.max(item.min_order_qty || 1, value - (item.qty_step || 1)))}
-              className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container transition active:scale-95"
-            >
-              <Minus className="h-4 w-4" />
-            </button>
-            <span className="w-10 text-center text-[16px] font-semibold tabular-nums">{qty}</span>
-            <button
-              aria-label="More"
-              onClick={() => setQty((value) => value + (item.qty_step || 1))}
-              disabled={item.max_order_qty != null && qty >= item.max_order_qty}
-              className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container transition active:scale-95 disabled:opacity-40"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
+        <div className="rounded-sf-md bg-sf-surface-container-low px-3 py-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[15px] font-medium">Quantity</span>
+            <div className="flex items-center gap-2">
+              <button
+                aria-label="Less"
+                onClick={() => setQty((value) => Math.max(item.min_order_qty || 1, value - (item.qty_step || 1)))}
+                className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container transition active:scale-95"
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <span className="w-10 text-center text-[16px] font-semibold tabular-nums">{qty}</span>
+              <button
+                aria-label="More"
+                onClick={() => setQty((value) => value + (item.qty_step || 1))}
+                disabled={item.max_order_qty != null && qty >= item.max_order_qty}
+                className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container transition active:scale-95 disabled:opacity-40"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between text-[13px] text-sf-on-surface-variant">
+            <span>
+              {formatPaise(unitPrice)} each
+              {item.unit_label ? ` · ${item.unit_label}` : ""}
+            </span>
+            <span className="text-[15px] font-semibold text-sf-on-surface">
+              {formatPaise(total)}
+            </span>
           </div>
         </div>
 
         <SfField
-          label="Note for the shop"
+          label={item.customer_note_prompt || "Note for the shop"}
           hint="optional"
           value={note}
           onChange={(event) => setNote(event.target.value)}
         />
+
+        {related.length ? (
+          <div>
+            <p className="mb-2 text-[13px] font-medium text-sf-on-surface-variant">
+              More from this shop
+            </p>
+            <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
+              {related.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => onRelated?.(entry)}
+                  className="w-32 shrink-0 overflow-hidden rounded-sf-md bg-sf-surface-container-low text-left"
+                >
+                  {entry.media[0] ? (
+                    <img
+                      src={entry.media[0].url}
+                      alt=""
+                      loading="lazy"
+                      className="h-20 w-full object-cover"
+                    />
+                  ) : (
+                    <span className="grid h-20 w-full place-items-center bg-sf-surface-container-high text-sm font-semibold text-sf-on-surface-variant">
+                      {entry.name.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="block p-2">
+                    <span className="block truncate text-[12px] font-medium">
+                      {entry.name}
+                    </span>
+                    <SfPrice
+                      paise={displayPrice(entry)}
+                      pricingMode={entry.pricing_mode}
+                      className="text-[11px]"
+                    />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </PublicSheet>
   );
@@ -1411,27 +1657,40 @@ function RequestSheet({
       }
     >
       <div className="space-y-4 pb-2">
-        <div className="overflow-hidden rounded-sf-md bg-sf-surface-container-low">
+        <div className="divide-y divide-sf-outline-variant/40 overflow-hidden rounded-sf-md bg-sf-surface-container-low">
           {cart.map((line) => (
-            <div
-              key={line.key}
-              className="border-b border-sf-outline-variant/60 px-4 py-3 last:border-0"
-            >
-              <div className="flex items-start justify-between gap-2 text-[14px]">
-                <div className="min-w-0">
-                  <p className="truncate font-medium">
+            <div key={line.key} className="px-4 py-3">
+              <div className="flex items-start gap-3">
+                {line.item.media[0] ? (
+                  <img
+                    src={line.item.media[0].url}
+                    alt=""
+                    className="h-11 w-11 shrink-0 rounded-sf-sm object-cover"
+                  />
+                ) : (
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-sf-sm bg-sf-surface-container-high text-[13px] font-semibold text-sf-on-surface-variant">
+                    {line.item.name.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-medium">
                     {line.item.name}
                     {line.variant ? ` · ${line.variant.label}` : ""}
                   </p>
+                  {line.modifiers.length ? (
+                    <p className="truncate text-[11px] text-sf-on-surface-variant">
+                      {line.modifiers.map((option) => option.label).join(", ")}
+                    </p>
+                  ) : null}
                   {line.slotLabel ? (
-                    <p className="text-xs text-sf-on-surface-variant">{line.slotLabel}</p>
+                    <p className="text-[11px] text-sf-on-surface-variant">{line.slotLabel}</p>
                   ) : null}
                 </div>
-                <span className="font-semibold tabular-nums">
+                <span className="shrink-0 text-[14px] font-semibold tabular-nums">
                   {line.item.pricing_mode === "on_request"
-                    ? "Ask for Price"
+                    ? "Ask"
                     : line.item.pricing_mode === "starting_from"
-                      ? `Starts from ${formatPaise(lineTotal(line))}`
+                      ? `From ${formatPaise(lineTotal(line))}`
                       : formatPaise(lineTotal(line))}
                 </span>
               </div>
@@ -1465,6 +1724,9 @@ function RequestSheet({
             </div>
           ))}
         </div>
+        <p className="text-[13px] font-medium text-sf-on-surface-variant">
+          Your details
+        </p>
         <SfField
           label="Your name"
           autoFocus
@@ -1484,7 +1746,7 @@ function RequestSheet({
           onChange={setAddress}
           compact
           required
-          inputClassName="h-12 rounded-sf-xs border-sf-outline-variant bg-sf-surface-container-high focus:border-sf-primary focus:ring-sf-primary/20"
+          inputClassName="h-12 rounded-sf-md bg-sf-surface-container-low focus:ring-sf-primary/20"
         />
         <SfTextArea
           label="Anything else?"
@@ -1535,7 +1797,9 @@ function ItemCard({
     : hasOptions
       ? `${activeVariants.length} option${activeVariants.length === 1 ? "" : "s"}`
       : item.scheduling_mode === "exact_slot"
-        ? "Book a slot"
+        ? item.duration_mins
+          ? `${item.duration_mins} min`
+          : "Book a slot"
         : null;
   const quick = canQuickAdd ? (
     <QuickAdd qty={cartQty} onChange={(delta) => onQuickAdd?.(item, delta)} />
@@ -1543,7 +1807,7 @@ function ItemCard({
 
   if (compact) {
     return (
-      <div className="relative flex h-full flex-col overflow-hidden rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest text-left shadow-sf-1 transition hover:shadow-sf-2">
+      <div className="relative flex h-full flex-col overflow-hidden rounded-sf-lg bg-sf-surface-container-low text-left transition hover:bg-sf-surface-container">
         <button
           onClick={() => onOpen(item)}
           className="flex h-full w-full flex-col text-left active:scale-[0.99]"
@@ -1562,6 +1826,11 @@ function ItemCard({
           )}
           <span className={cn("min-w-0 flex-1 p-2.5", quick && "pr-11")}>
             <span className="block truncate text-[13px] font-semibold">{item.name}</span>
+            {item.description ? (
+              <span className="line-clamp-1 block text-[11px] text-sf-on-surface-variant">
+                {item.description}
+              </span>
+            ) : null}
             <SfPrice
               paise={price}
               pricingMode={item.pricing_mode}
@@ -1585,7 +1854,7 @@ function ItemCard({
   }
 
   return (
-    <div className="flex h-full w-full items-center gap-3 rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest p-3 text-left shadow-sf-1 transition hover:border-sf-outline-variant hover:bg-sf-surface-container-low hover:shadow-sf-2">
+    <div className="flex h-full w-full items-center gap-3 rounded-sf-lg bg-sf-surface-container-low p-3 text-left transition hover:bg-sf-surface-container">
       <button
         onClick={() => onOpen(item)}
         className="flex min-w-0 flex-1 items-center gap-3 text-left active:scale-[0.99]"
@@ -1595,22 +1864,24 @@ function ItemCard({
             src={item.media[0].url}
             alt=""
             loading="lazy"
-            className="h-20 w-20 shrink-0 rounded-sf-md object-cover"
+            className="h-24 w-24 shrink-0 rounded-sf-md object-cover"
           />
         ) : (
-          <span className="grid h-20 w-20 shrink-0 place-items-center rounded-sf-md bg-sf-surface-container-high text-lg font-semibold text-sf-on-surface-variant">
+          <span className="grid h-24 w-24 shrink-0 place-items-center rounded-sf-md bg-sf-surface-container-high text-lg font-semibold text-sf-on-surface-variant">
             {item.name.slice(0, 1).toUpperCase()}
           </span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-semibold">{item.name}</span>
+          <span className="block truncate text-[16px] font-semibold leading-snug">
+            {item.name}
+          </span>
           {item.description ? (
-            <span className="line-clamp-2 block text-[13px] text-sf-on-surface-variant">
+            <span className="line-clamp-2 block text-[13px] leading-snug text-sf-on-surface-variant">
               {item.description}
             </span>
           ) : null}
           <span className="mt-1.5 flex flex-wrap items-center gap-2">
-            <SfPrice paise={price} pricingMode={item.pricing_mode} />
+            <SfPrice paise={price} pricingMode={item.pricing_mode} className="text-[16px]" />
             {compare != null && price != null && compare > price ? (
               <span className="text-xs text-sf-outline line-through">
                 {formatPaise(compare)}
