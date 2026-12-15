@@ -130,6 +130,8 @@ interface CartLine {
   slotLabel?: string;
 }
 
+const LAST_ORDER_KEY = "mystore:last-order";
+
 /** Fixed vocabulary shared with the backend OG injector. */
 const HIGHLIGHT_TAGS: Record<string, string> = {
   special: "Today's Special",
@@ -154,6 +156,13 @@ export function StorefrontPage() {
     whatsapp_share_url: string;
     total_paise: number;
   } | null>(null);
+  const [lastOrder, setLastOrder] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(LAST_ORDER_KEY);
+    } catch {
+      return null;
+    }
+  });
   const { shared, share: shareTracking } = useShare();
 
   const store = useAsync<StorefrontData>(
@@ -264,6 +273,37 @@ export function StorefrontPage() {
     setActiveItem(null);
   };
 
+  /** One-tap add for simple items; the stepper appears on the card afterwards. */
+  const quickAdd = (item: StoreItem, delta: number) => {
+    const key = `${item.id}|simple`;
+    setCart((current) => {
+      const existing = current.find((line) => line.key === key);
+      if (existing) {
+        const qty = existing.qty + delta;
+        if (qty <= 0) return current.filter((line) => line.key !== key);
+        return current.map((line) => (line.key === key ? { ...line, qty } : line));
+      }
+      if (delta <= 0) return current;
+      return [
+        ...current,
+        { key, item, variant: null, modifiers: [], qty: 1, note: "" },
+      ];
+    });
+  };
+
+  const cartQtyFor = (item: StoreItem) =>
+    cart.find((line) => line.key === `${item.id}|simple`)?.qty ?? 0;
+
+  const shareShop = async (name: string) => {
+    const url = window.location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: name, url });
+      else await navigator.clipboard.writeText(url);
+    } catch {
+      /* the customer cancelled the share sheet */
+    }
+  };
+
   if (store.isLoading) {
     return <StorefrontSkeleton />;
   }
@@ -300,39 +340,27 @@ export function StorefrontPage() {
       data-accent={storefront.storefront_accent ?? "teal"}
       className="min-h-dvh bg-sf-surface pb-28 font-sans text-sf-on-surface"
     >
-      <header className="relative overflow-hidden rounded-b-sf-xl border-b border-sf-outline-variant/60 bg-gradient-to-br from-white via-white to-sf-surface-container-low px-4 pb-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
+      <header className="relative overflow-hidden rounded-b-sf-xl border-b border-sf-outline-variant/60 bg-gradient-to-br from-white via-white to-sf-surface-container-low px-4 pb-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-sf-primary/[0.07] blur-3xl" />
         <div className="pointer-events-none absolute -left-24 top-28 h-64 w-64 rounded-full bg-sf-tertiary/[0.08] blur-3xl" />
         <div className="relative mx-auto max-w-2xl">
-          {storefront.banner_url ? (
-            <div className="mb-4 overflow-hidden rounded-sf-lg">
-              <img
-                src={storefront.banner_url}
-                alt=""
-                className="aspect-[16/5] w-full object-cover"
-              />
-            </div>
-          ) : null}
-          <div className="flex items-start gap-4">
+          <div className="flex items-start gap-3">
             {storefront.logo_url ? (
               <img
                 src={storefront.logo_url}
                 alt=""
-                className="h-16 w-16 shrink-0 rounded-sf-lg object-cover shadow-sf-1 ring-4 ring-white/60"
+                className="h-11 w-11 shrink-0 rounded-sf-md object-cover shadow-sf-1 ring-2 ring-white/60"
               />
             ) : (
-              <span className="grid h-16 w-16 shrink-0 place-items-center rounded-sf-lg bg-sf-primary text-xl font-semibold text-sf-on-primary shadow-sf-1">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-sf-md bg-sf-primary text-sm font-semibold text-sf-on-primary shadow-sf-1">
                 {initials(merchant.display_name)}
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-sf-on-primary-container/70">
-                Welcome to
-              </p>
-              <h1 className="truncate font-display text-[28px] font-semibold leading-tight tracking-tight text-sf-on-primary-container">
+              <h1 className="truncate font-display text-xl font-semibold leading-tight tracking-tight text-sf-on-surface">
                 {merchant.display_name}
               </h1>
-              <p className="mt-0.5 line-clamp-2 text-sm text-sf-on-surface-variant">
+              <p className="mt-0.5 line-clamp-1 text-[13px] text-sf-on-surface-variant">
                 {storefront.tagline || storefront.contact_name || "Your neighbourhood shop"}
               </p>
             </div>
@@ -399,32 +427,19 @@ export function StorefrontPage() {
                 <MapPin className="h-4 w-4" /> Directions
               </a>
             ) : null}
-            {storefront.links.map((link) => (
-              <a
-                key={`${link.label}-${link.url}`}
-                href={link.url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex h-10 shrink-0 items-center rounded-full border border-sf-outline-variant bg-white px-4 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container-low"
-              >
-                {link.label}
-              </a>
-            ))}
+            <button
+              type="button"
+              onClick={() => void shareShop(merchant.display_name)}
+              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-sf-outline-variant bg-white px-4 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container-low"
+            >
+              <Share2 className="h-4 w-4" /> Share
+            </button>
           </div>
 
-          {storefront.pinned_notice ? (
+          {storefront.pinned_notice || storefront.shop_notice ? (
             <p className="mt-3 flex items-start gap-2 rounded-sf-md bg-sf-secondary-container/80 px-3.5 py-2.5 text-[13px] font-medium text-sf-on-secondary-container">
-              <Sparkles className="mt-0.5 h-4 w-4 shrink-0" /> {storefront.pinned_notice}
-            </p>
-          ) : null}
-          {storefront.shop_notice ? (
-            <p className="mt-3 rounded-sf-md border border-sf-outline-variant bg-sf-primary-container/60 px-3.5 py-2.5 text-[13px] font-medium text-sf-on-primary-container">
-              {storefront.shop_notice}
-            </p>
-          ) : null}
-          {storefront.full_address ? (
-            <p className="mt-2 flex items-start gap-1.5 px-1 text-xs text-sf-on-surface-variant">
-              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {storefront.full_address}
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
+              {storefront.pinned_notice || storefront.shop_notice}
             </p>
           ) : null}
         </div>
@@ -605,7 +620,13 @@ export function StorefrontPage() {
                 <ul className={cn("grid gap-3", isGrid ? "grid-cols-2" : "sm:grid-cols-2")}>
                   {group.items.map((item) => (
                     <li key={item.id}>
-                      <ItemCard item={item} onOpen={setActiveItem} compact={isGrid} />
+                      <ItemCard
+                        item={item}
+                        onOpen={setActiveItem}
+                        onQuickAdd={quickAdd}
+                        cartQty={cartQtyFor(item)}
+                        compact={isGrid}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -616,25 +637,67 @@ export function StorefrontPage() {
           <ul className={cn("grid gap-3", isGrid ? "grid-cols-2" : "sm:grid-cols-2")}>
             {items.map((item) => (
               <li key={item.id}>
-                <ItemCard item={item} onOpen={setActiveItem} compact={isGrid} />
+                <ItemCard
+                        item={item}
+                        onOpen={setActiveItem}
+                        onQuickAdd={quickAdd}
+                        cartQty={cartQtyFor(item)}
+                        compact={isGrid}
+                      />
               </li>
             ))}
           </ul>
         )}
 
-        {storefront.order_notes.length ? (
-          <section className="mt-8 rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest p-5 shadow-sf-1">
-            <h2 className="font-display text-lg font-semibold">Good to know</h2>
-            <ul className="mt-2 space-y-1.5 text-[15px] text-sf-on-surface-variant">
-              {storefront.order_notes.map((note) => (
-                <li key={note} className="flex gap-2">
-                  <span className="text-sf-tertiary">•</span>
-                  {note}
-                </li>
-              ))}
-            </ul>
-          </section>
+        {lastOrder ? (
+          <a
+            href={lastOrder}
+            className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-sf-outline-variant bg-white px-4 py-2 text-[13px] font-medium text-sf-primary"
+          >
+            Track your last order <ArrowRight className="h-3.5 w-3.5" />
+          </a>
         ) : null}
+
+        <section className="mt-8 rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest p-5 shadow-sf-1">
+          <h2 className="font-display text-lg font-semibold">Shop info</h2>
+          {storefront.banner_url ? (
+            <img
+              src={storefront.banner_url}
+              alt=""
+              className="mt-3 aspect-[16/5] w-full rounded-sf-md object-cover"
+            />
+          ) : null}
+          <div className="mt-3 space-y-2 text-[14px] text-sf-on-surface-variant">
+            {storefront.full_address ? (
+              <p className="flex gap-2">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{storefront.full_address}</span>
+              </p>
+            ) : null}
+            {storefront.shop_notice ? <p>{storefront.shop_notice}</p> : null}
+            {storefront.order_notes.map((note) => (
+              <p key={note} className="flex gap-2">
+                <span className="text-sf-tertiary">•</span>
+                {note}
+              </p>
+            ))}
+          </div>
+          {storefront.links.length ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {storefront.links.map((link) => (
+                <a
+                  key={`${link.label}-${link.url}`}
+                  href={link.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex h-9 items-center rounded-full border border-sf-outline-variant bg-white px-3.5 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container-low"
+                >
+                  {link.label}
+                </a>
+              ))}
+            </div>
+          ) : null}
+        </section>
 
         <PlatformBrandingFooter surface="storefront" merchantSlug={merchant.slug} />
       </main>
@@ -685,6 +748,12 @@ export function StorefrontPage() {
           setCart([]);
           setRequestOpen(false);
           setConfirmation(result);
+          setLastOrder(result.tracking_url);
+          try {
+            localStorage.setItem(LAST_ORDER_KEY, result.tracking_url);
+          } catch {
+            /* private mode: the link is still shown on the confirmation */
+          }
         }}
       />
 
@@ -1439,99 +1508,191 @@ function RequestSheet({
 function ItemCard({
   item,
   onOpen,
+  onQuickAdd,
+  cartQty = 0,
   compact = false,
 }: {
   item: StoreItem;
   onOpen: (item: StoreItem) => void;
+  onQuickAdd?: (item: StoreItem, delta: number) => void;
+  cartQty?: number;
   compact?: boolean;
 }) {
   const price = displayPrice(item);
-  const hasOptions = item.variants.some((entry) => entry.is_active);
+  const activeVariants = item.variants.filter((entry) => entry.is_active);
+  const hasOptions = activeVariants.length > 0;
   const soldOut = item.availability_badge === "out_of_stock";
+  const canQuickAdd =
+    Boolean(onQuickAdd) &&
+    !soldOut &&
+    !hasOptions &&
+    item.modifier_groups.length === 0 &&
+    item.scheduling_mode === "none" &&
+    item.pricing_mode !== "on_request";
+  const compare = item.compare_at_price_paise;
+  const optionBadge = soldOut
+    ? null
+    : hasOptions
+      ? `${activeVariants.length} option${activeVariants.length === 1 ? "" : "s"}`
+      : item.scheduling_mode === "exact_slot"
+        ? "Book a slot"
+        : null;
+  const quick = canQuickAdd ? (
+    <QuickAdd qty={cartQty} onChange={(delta) => onQuickAdd?.(item, delta)} />
+  ) : null;
 
   if (compact) {
     return (
+      <div className="relative flex h-full flex-col overflow-hidden rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest text-left shadow-sf-1 transition hover:shadow-sf-2">
+        <button
+          onClick={() => onOpen(item)}
+          className="flex h-full w-full flex-col text-left active:scale-[0.99]"
+        >
+          {item.media[0] ? (
+            <img
+              src={item.media[0].url}
+              alt=""
+              loading="lazy"
+              className="aspect-square w-full object-cover"
+            />
+          ) : (
+            <span className="grid aspect-square w-full place-items-center bg-sf-surface-container-high text-lg font-semibold text-sf-on-surface-variant">
+              {item.name.slice(0, 1).toUpperCase()}
+            </span>
+          )}
+          <span className={cn("min-w-0 flex-1 p-2.5", quick && "pr-11")}>
+            <span className="block truncate text-[13px] font-semibold">{item.name}</span>
+            <SfPrice
+              paise={price}
+              pricingMode={item.pricing_mode}
+              className="mt-0.5 block text-[12px]"
+            />
+            {compare != null && price != null && compare > price ? (
+              <span className="block text-[11px] text-sf-outline line-through">
+                {formatPaise(compare)}
+              </span>
+            ) : null}
+            {optionBadge ? (
+              <span className="mt-0.5 block text-[11px] text-sf-outline">
+                {optionBadge}
+              </span>
+            ) : null}
+          </span>
+        </button>
+        {quick ? <div className="absolute bottom-2 right-2">{quick}</div> : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full w-full items-center gap-3 rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest p-3 text-left shadow-sf-1 transition hover:border-sf-outline-variant hover:bg-sf-surface-container-low hover:shadow-sf-2">
       <button
         onClick={() => onOpen(item)}
-        className="group flex h-full w-full flex-col overflow-hidden rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest text-left shadow-sf-1 transition hover:shadow-sf-2 active:scale-[0.99]"
+        className="flex min-w-0 flex-1 items-center gap-3 text-left active:scale-[0.99]"
       >
         {item.media[0] ? (
           <img
             src={item.media[0].url}
             alt=""
             loading="lazy"
-            className="aspect-square w-full object-cover"
+            className="h-20 w-20 shrink-0 rounded-sf-md object-cover"
           />
         ) : (
-          <span className="grid aspect-square w-full place-items-center bg-sf-surface-container-high text-lg font-semibold text-sf-on-surface-variant">
+          <span className="grid h-20 w-20 shrink-0 place-items-center rounded-sf-md bg-sf-surface-container-high text-lg font-semibold text-sf-on-surface-variant">
             {item.name.slice(0, 1).toUpperCase()}
           </span>
         )}
-        <span className="min-w-0 flex-1 p-2.5">
-          <span className="block truncate text-[13px] font-semibold">{item.name}</span>
-          <SfPrice
-            paise={price}
-            pricingMode={item.pricing_mode}
-            className="mt-0.5 block text-[12px]"
-          />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-semibold">{item.name}</span>
+          {item.description ? (
+            <span className="line-clamp-2 block text-[13px] text-sf-on-surface-variant">
+              {item.description}
+            </span>
+          ) : null}
+          <span className="mt-1.5 flex flex-wrap items-center gap-2">
+            <SfPrice paise={price} pricingMode={item.pricing_mode} />
+            {compare != null && price != null && compare > price ? (
+              <span className="text-xs text-sf-outline line-through">
+                {formatPaise(compare)}
+              </span>
+            ) : null}
+            {optionBadge ? (
+              <span className="rounded-full bg-sf-surface-container-high px-2 py-0.5 text-[11px] font-semibold text-sf-on-surface-variant">
+                {optionBadge}
+              </span>
+            ) : null}
+            {item.availability_badge !== "available" ? (
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                  item.availability_badge === "low_stock"
+                    ? "bg-sf-tertiary-container text-sf-on-tertiary-container"
+                    : "bg-sf-error-container text-sf-on-error-container",
+                )}
+              >
+                {item.availability_badge === "low_stock"
+                  ? "Low stock"
+                  : "Out of stock · Ask"}
+              </span>
+            ) : null}
+          </span>
         </span>
+      </button>
+      {quick ?? (
+        <button
+          type="button"
+          aria-label={soldOut ? `Ask about ${item.name}` : `Open ${item.name}`}
+          onClick={() => onOpen(item)}
+          className={cn(
+            "grid h-11 w-11 shrink-0 place-items-center rounded-full transition hover:scale-105",
+            soldOut
+              ? "bg-sf-surface-container-highest text-sf-on-surface-variant"
+              : "bg-sf-primary text-sf-on-primary",
+          )}
+        >
+          {soldOut ? <MessageCircle className="h-4 w-4" /> : <Plus className="h-5 w-5" />}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Inline stepper: one tap adds, then − / + adjust without opening the sheet. */
+function QuickAdd({ qty, onChange }: { qty: number; onChange: (delta: number) => void }) {
+  if (qty <= 0) {
+    return (
+      <button
+        type="button"
+        aria-label="Add to cart"
+        onClick={() => onChange(1)}
+        className="grid h-9 w-9 place-items-center rounded-full bg-sf-primary text-sf-on-primary shadow-sf-1 transition active:scale-95"
+      >
+        <Plus className="h-4 w-4" />
       </button>
     );
   }
-
   return (
-    <button
-      onClick={() => onOpen(item)}
-      className="group flex h-full w-full items-center gap-3 rounded-sf-lg border border-sf-outline-variant/70 bg-sf-surface-container-lowest p-3 text-left shadow-sf-1 transition hover:border-sf-outline-variant hover:bg-sf-surface-container-low hover:shadow-sf-2 active:scale-[0.99]"
-    >
-      {item.media[0] ? (
-        <img
-          src={item.media[0].url}
-          alt=""
-          loading="lazy"
-          className="h-20 w-20 shrink-0 rounded-sf-md object-cover"
-        />
-      ) : (
-        <span className="grid h-20 w-20 shrink-0 place-items-center rounded-sf-md bg-sf-surface-container-high text-lg font-semibold text-sf-on-surface-variant">
-          {item.name.slice(0, 1).toUpperCase()}
-        </span>
-      )}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-semibold">{item.name}</span>
-        {item.description ? (
-          <span className="line-clamp-2 block text-[13px] text-sf-on-surface-variant">
-            {item.description}
-          </span>
-        ) : null}
-        <span className="mt-1.5 flex flex-wrap items-center gap-2">
-          <SfPrice paise={price} pricingMode={item.pricing_mode} />
-          {hasOptions ? <span className="text-xs text-sf-outline">onwards</span> : null}
-          {item.availability_badge !== "available" ? (
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                item.availability_badge === "low_stock"
-                  ? "bg-sf-tertiary-container text-sf-on-tertiary-container"
-                  : "bg-sf-error-container text-sf-on-error-container",
-              )}
-            >
-              {item.availability_badge === "low_stock" ? "Low stock" : "Out of stock · Ask"}
-            </span>
-          ) : null}
-        </span>
-      </span>
-      <span
-        className={cn(
-          "grid h-11 w-11 shrink-0 place-items-center rounded-full transition group-hover:scale-105",
-          soldOut
-            ? "bg-sf-surface-container-highest text-sf-on-surface-variant"
-            : "bg-sf-primary text-sf-on-primary",
-        )}
-        aria-hidden
+    <div className="flex items-center gap-0.5 rounded-full bg-sf-primary p-0.5 text-sf-on-primary shadow-sf-1">
+      <button
+        type="button"
+        aria-label="Remove one"
+        onClick={() => onChange(-1)}
+        className="grid h-8 w-8 place-items-center rounded-full transition active:scale-95"
       >
-        {soldOut ? <MessageCircle className="h-4 w-4" /> : <Plus className="h-5 w-5" />}
+        <Minus className="h-3.5 w-3.5" />
+      </button>
+      <span className="min-w-5 text-center text-[13px] font-semibold tabular-nums">
+        {qty}
       </span>
-    </button>
+      <button
+        type="button"
+        aria-label="Add one"
+        onClick={() => onChange(1)}
+        className="grid h-8 w-8 place-items-center rounded-full transition active:scale-95"
+      >
+        <Plus className="h-3.5 w-3.5" />
+      </button>
+    </div>
   );
 }
 
