@@ -1,0 +1,85 @@
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
+import type { ReactNode } from "react";
+
+import { cn } from "../../../lib/utils";
+
+export function SettingsSection({
+  icon,
+  title,
+  description,
+  hint,
+  toggle,
+  defaultOpen = false,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  description?: string;
+  hint?: string;
+  toggle?: { checked: boolean; onChange: (value: boolean) => void };
+  defaultOpen?: boolean;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const expanded = toggle ? toggle.checked : open;
+  return (
+    <section className="overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => (toggle ? toggle.onChange(!toggle.checked) : setOpen((value) => !value))}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left"
+      >
+        <span
+          className={cn(
+            "grid h-9 w-9 shrink-0 place-items-center rounded-xl transition-colors",
+            expanded ? "bg-brand-50 text-brand-700" : "bg-surface-subtle text-ink-secondary",
+          )}
+        >
+          {icon}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold leading-tight">{title}</span>
+          {description ? (
+            <span className="mt-0.5 block text-[12px] leading-snug text-ink-muted">
+              {description}
+            </span>
+          ) : null}
+        </span>
+        {hint ? (
+          <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+            {hint}
+          </span>
+        ) : null}
+        {toggle ? (
+          <span
+            aria-hidden
+            className={cn(
+              "relative h-6 w-10 shrink-0 rounded-full transition-colors",
+              toggle.checked ? "bg-brand-600" : "bg-border-strong",
+            )}
+          >
+            <span
+              className={cn(
+                "absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-card transition-transform",
+                toggle.checked && "translate-x-4",
+              )}
+            />
+          </span>
+        ) : (
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 shrink-0 text-ink-muted transition-transform",
+              expanded && "rotate-180",
+            )}
+          />
+        )}
+      </button>
+      {expanded && children ? (
+        <div className="space-y-3 border-t border-border-subtle px-4 py-4">{children}</div>
+      ) : null}
+    </section>
+  );
+}
+

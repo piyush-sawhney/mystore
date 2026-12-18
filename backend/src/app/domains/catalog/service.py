@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -13,8 +12,7 @@ from app.config import Settings
 from app.db.context import public_storefront_transaction
 from app.deps import WorkspaceContext
 from app.domains.billing.entitlements import check_item_cap, require_feature
-from app.domains.bookings.service import ensure_default_resource
-from app.domains.catalog.slots import generate_available_slots
+from app.domains.bookings.service import ensure_default_resource, public_item_slots
 from app.errors import AppError
 from app.middleware.rbac import (
     redact_item_for_role,
@@ -28,9 +26,9 @@ _ITEM_COLUMNS = frozenset(
     {
         "category_id", "slug", "name", "description", "highlights",
         "customer_note_prompt", "tags", "visibility", "is_featured", "sort_order",
-        "item_type", "pricing_mode", "billing_cycle", "scheduling_mode",
+        "fulfillment_type", "pricing_mode", "recurring_interval", "timing_mode",
         "base_price_paise", "compare_at_price_paise", "cost_price_paise", "unit_label",
-        "min_order_qty", "max_order_qty", "qty_step", "track_stock", "stock_qty",
+        "min_order_qty", "max_order_qty", "qty_step", "track_inventory", "stock_qty",
         "low_stock_threshold", "is_out_of_stock", "fulfillment_modes",
         "duration_mins", "buffer_mins", "max_bookings_per_slot", "schedule_label",
         "max_capacity", "custom_hours", "lead_time_mins", "max_advance_days",
@@ -43,7 +41,7 @@ _ITEM_COLUMNS = frozenset(
 _VARIANT_COLUMNS = frozenset(
     {
         "id", "option1", "option2", "option3", "label", "price_paise",
-        "compare_at_price_paise", "cost_price_paise", "duration_mins", "billing_cycle",
+        "compare_at_price_paise", "cost_price_paise", "duration_mins", "recurring_interval",
         "tax_rate_bps", "stock_qty", "low_stock_threshold", "is_out_of_stock",
         "media_id", "is_active", "sort_order",
     }
@@ -64,6 +62,7 @@ _ITEM_CLEARABLE = frozenset(
         "hsn_sac_code",
         "max_qty_per_order",
         "daily_capacity_limit",
+        "recurring_interval",
     }
 )
 
@@ -115,9 +114,27 @@ def _update(
     return conn.execute(query, params)
 
 
+def _apply_billing(payload: dict[str, Any]) -> None:
+    """billing_cadence is generated from recurring_interval in SQL.
+
+    The API accepts the pair so callers can speak in cadence terms, but only
+    the interval is ever written.
+    """
+    cadence = payload.pop("billing_cadence", None)
+    if cadence == "one_time":
+        payload["recurring_interval"] = None
+    elif cadence == "recurring" and payload.get("recurring_interval") is None:
+        raise AppError(
+            422,
+            "RECURRING_INTERVAL_REQUIRED",
+            "Billing cycle required",
+            "Choose weekly, monthly, quarterly or yearly.",
+        )
+
+
 def _validate_item_payload(payload: dict[str, Any]) -> None:
     mode = payload.get("pricing_mode", "fixed")
-    if mode in ("fixed", "starting_from") and payload.get("base_price_paise") is None:
+    if mode in ("fixed", "starts_from") and payload.get("base_price_paise") is None:
         raise AppError(
             422, "ITEM_PRICE_REQUIRED", "Price required", "Fixed and starting-from items need a price."
         )
@@ -125,7 +142,7 @@ def _validate_item_payload(payload: dict[str, Any]) -> None:
     min_qty = payload.get("min_order_qty") or Decimal("1")
     if max_qty is not None and Decimal(max_qty) < Decimal(min_qty):
         raise AppError(422, "ITEM_QTY_INVALID", "Invalid quantity range", "max < min.")
-    if payload.get("scheduling_mode") == "exact_slot" and not payload.get("duration_mins"):
+    if payload.get("timing_mode") == "exact_slot" and not payload.get("duration_mins"):
         raise AppError(
             422, "ITEM_DURATION_REQUIRED", "Duration required", "Exact-slot items need a duration."
         )
@@ -146,6 +163,7 @@ async def _check_featured_cap(
             """
             SELECT count(*) AS c FROM catalog_items
              WHERE visibility <> 'archived'
+               AND deleted_at IS NULL
                AND is_featured = true
                AND id <> COALESCE(%s, '00000000-0000-0000-0000-000000000000'::uuid)
             """,
@@ -232,7 +250,8 @@ async def list_categories(ctx: WorkspaceContext) -> list[dict[str, Any]]:
             """
             SELECT c.*,
                    (SELECT count(*) FROM catalog_items i
-                     WHERE i.category_id = c.id AND i.visibility <> 'archived') AS item_count
+                     WHERE i.category_id = c.id AND i.visibility <> 'archived'
+                       AND i.deleted_at IS NULL) AS item_count
             FROM catalog_categories c
             ORDER BY c.sort_order ASC, c.name ASC
             """
@@ -331,9 +350,15 @@ async def delete_category(ctx: WorkspaceContext, category_id: uuid.UUID) -> dict
 
 
 async def _item_row(
-    conn: AsyncConnection, item_id: uuid.UUID, *, for_update: bool = False
+    conn: AsyncConnection,
+    item_id: uuid.UUID,
+    *,
+    for_update: bool = False,
+    include_deleted: bool = False,
 ) -> dict[str, Any]:
     query = "SELECT * FROM catalog_items WHERE id = %s"
+    if not include_deleted:
+        query += " AND deleted_at IS NULL"
     if for_update:
         query += " FOR UPDATE"
     row = await (await conn.execute(query, (item_id,))).fetchone()
@@ -434,7 +459,7 @@ async def list_items(
     limit: int,
     offset: int,
 ) -> dict[str, Any]:
-    clauses = ["i.merchant_id = %s"]
+    clauses = ["i.merchant_id = %s", "i.deleted_at IS NULL"]
     params: list[Any] = [ctx.merchant_id]
     if q:
         clauses.append("(i.name ILIKE %s OR i.description ILIKE %s)")
@@ -488,6 +513,7 @@ async def create_item(
     ctx.require("catalog.write")
     if payload.get("cost_price_paise") is not None:
         ctx.require("catalog.cost_price.write")
+    _apply_billing(payload)
     _validate_item_payload(payload)
 
     if payload.get("is_featured"):
@@ -495,7 +521,8 @@ async def create_item(
 
     active_count = await (
         await ctx.conn.execute(
-            "SELECT count(*) AS c FROM catalog_items WHERE visibility <> 'archived'"
+            "SELECT count(*) AS c FROM catalog_items "
+            "WHERE visibility <> 'archived' AND deleted_at IS NULL"
         )
     ).fetchone()
     check_item_cap(ctx.entitlements, int(active_count["c"] if active_count else 0))
@@ -526,7 +553,7 @@ async def create_item(
         "slug": slug,
         **{key: value for key, value in payload.items() if key in _ITEM_COLUMNS},
     }
-    if values.get("scheduling_mode") == "exact_slot" and values.get("resource_id") is None:
+    if values.get("timing_mode") == "exact_slot" and values.get("resource_id") is None:
         resource = await ensure_default_resource(ctx.conn, ctx.merchant_id)
         values["resource_id"] = resource["id"]
     row = await (await _insert(ctx.conn, "catalog_items", values)).fetchone()
@@ -585,6 +612,7 @@ async def update_item(
     if payload.get("cost_price_paise") is not None:
         ctx.require("catalog.cost_price.write")
     existing = await _item_row(ctx.conn, item_id, for_update=True)
+    _apply_billing(payload)
     variants = payload.pop("variants", None)
     media = payload.pop("media", None)
     modifier_group_ids = payload.pop("modifier_group_ids", None)
@@ -610,7 +638,7 @@ async def update_item(
         if key in _ITEM_COLUMNS and (value is not None or key in _ITEM_CLEARABLE)
     }
     if (
-        merged.get("scheduling_mode") == "exact_slot"
+        merged.get("timing_mode") == "exact_slot"
         and merged.get("resource_id") is None
         and values.get("resource_id") is None
     ):
@@ -623,6 +651,22 @@ async def update_item(
             )
         except pg_errors.CheckViolation as exc:
             raise AppError(422, "ITEM_CONSTRAINT_VIOLATION", "Invalid item", str(exc.diag.message_primary)) from exc
+        # Keep archive bookkeeping consistent when visibility is changed
+        # through the generic PATCH instead of the archive/restore endpoints.
+        new_visibility = values.get("visibility")
+        if new_visibility and new_visibility != existing["visibility"]:
+            if new_visibility == "archived":
+                await ctx.conn.execute(
+                    "UPDATE catalog_items SET archived_at = now(), "
+                    "archived_from_visibility = %s WHERE id = %s",
+                    (existing["visibility"], item_id),
+                )
+            else:
+                await ctx.conn.execute(
+                    "UPDATE catalog_items SET archived_at = NULL, "
+                    "archived_from_visibility = NULL WHERE id = %s",
+                    (item_id,),
+                )
     if variants is not None:
         await replace_variants(ctx, settings, item_id, variants)
     if media is not None:
@@ -692,11 +736,82 @@ async def _replace_modifier_groups(
 
 
 async def archive_item(ctx: WorkspaceContext, item_id: uuid.UUID) -> dict[str, Any]:
+    """Hide an item from the shop without touching its stock or history."""
     ctx.require("catalog.write")
+    item = await _item_row(ctx.conn, item_id, for_update=True)
+    if item["visibility"] == "archived":
+        return {
+            "message": "Item is already archived.",
+            "id": str(item_id),
+            "visibility": "archived",
+        }
     await ctx.conn.execute(
-        "UPDATE catalog_items SET visibility = 'archived' WHERE id = %s", (item_id,)
+        """
+        UPDATE catalog_items
+           SET visibility = 'archived',
+               archived_at = now(),
+               archived_from_visibility = %s
+         WHERE id = %s
+        """,
+        (item["visibility"], item_id),
     )
-    return {"message": "Item archived."}
+    return {
+        "message": "Item archived.",
+        "id": str(item_id),
+        "visibility": "archived",
+        # Stock stays on the item; surfacing it lets the UI say so.
+        "stock_qty": item["stock_qty"],
+    }
+
+
+async def restore_item(ctx: WorkspaceContext, item_id: uuid.UUID) -> dict[str, Any]:
+    """Bring an archived item back to the visibility it had before."""
+    ctx.require("catalog.write")
+    item = await _item_row(ctx.conn, item_id, for_update=True)
+    if item["visibility"] != "archived":
+        return {
+            "message": "Item is not archived.",
+            "id": str(item_id),
+            "visibility": item["visibility"],
+        }
+    target = item["archived_from_visibility"] or "internal"
+    await ctx.conn.execute(
+        """
+        UPDATE catalog_items
+           SET visibility = %s,
+               archived_at = NULL,
+               archived_from_visibility = NULL
+         WHERE id = %s
+        """,
+        (target, item_id),
+    )
+    return {"message": "Item restored.", "id": str(item_id), "visibility": target}
+
+
+async def delete_item(ctx: WorkspaceContext, item_id: uuid.UUID) -> dict[str, Any]:
+    """Soft delete: tombstone the item but keep its ledger and order links.
+
+    Variants, stock movements and references from orders, bookings and
+    recurring plans stay intact, so history and stock audits remain readable.
+    """
+    ctx.require("catalog.write")
+    item = await _item_row(ctx.conn, item_id, for_update=True)
+    await ctx.conn.execute(
+        """
+        UPDATE catalog_items
+           SET deleted_at = now(),
+               is_featured = false,
+               visibility = 'archived',
+               archived_at = COALESCE(archived_at, now())
+         WHERE id = %s
+        """,
+        (item_id,),
+    )
+    return {
+        "message": "Item deleted.",
+        "id": str(item_id),
+        "stock_qty": item["stock_qty"],
+    }
 
 
 async def replace_variants(
@@ -831,7 +946,7 @@ async def adjust_stock(
         ctx.require("catalog.stock.writeoff")
 
     item = await _item_row(ctx.conn, item_id, for_update=True)
-    if not item["track_stock"]:
+    if not item["track_inventory"]:
         raise AppError(422, "STOCK_NOT_TRACKED", "Stock not tracked", "Enable stock on the item.")
 
     variant_id = payload.get("variant_id")
@@ -947,55 +1062,33 @@ async def available_slots(
     ctx: WorkspaceContext,
     item_id: uuid.UUID,
     *,
+    variant_id: uuid.UUID | None = None,
+    modifier_ids: list[uuid.UUID] | None = None,
+    qty: int = 1,
     start_date,
     days: int,
 ) -> dict[str, Any]:
     item = await _item_row(ctx.conn, item_id)
-    if item["scheduling_mode"] != "exact_slot":
+    if item["timing_mode"] != "exact_slot":
         return {"item_id": item_id, "slots": []}
     storefront = await (
         await ctx.conn.execute(
-            "SELECT weekly_hours, away_until FROM merchant_storefronts WHERE merchant_id = %s",
+            "SELECT * FROM merchant_storefronts WHERE merchant_id = %s",
             (ctx.merchant_id,),
         )
     ).fetchone()
-    blocked = await (
-        await ctx.conn.execute(
-            "SELECT starts_at, ends_at FROM merchant_blocked_times ORDER BY starts_at"
-        )
-    ).fetchall()
-    bookings = await (
-        await ctx.conn.execute(
-            """
-            SELECT starts_at, ends_at FROM order_bookings
-            WHERE catalog_item_id = %s
-              AND scheduling_mode = 'exact_slot'
-              AND booking_status IN ('soft_held', 'confirmed')
-              AND starts_at IS NOT NULL AND ends_at IS NOT NULL
-            """,
-            (item_id,),
-        )
-    ).fetchall()
-    slots = generate_available_slots(
-        now=datetime.now(UTC),
+    return await public_item_slots(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        item=item,
+        storefront=dict(storefront) if storefront else {},
         timezone=ctx.merchant["timezone"],
-        weekly_hours=item.get("custom_hours") or (storefront or {}).get("weekly_hours"),
-        duration_mins=int(item["duration_mins"] or 0),
-        buffer_mins=int(item.get("buffer_mins") or 0),
-        max_bookings_per_slot=int(item.get("max_bookings_per_slot") or 1),
-        lead_time_mins=int(item.get("lead_time_mins") or 0),
-        max_advance_days=int(item.get("max_advance_days") or 30),
-        away_until=(storefront or {}).get("away_until"),
-        blocked_times=[(row["starts_at"], row["ends_at"]) for row in blocked],
-        bookings=[(row["starts_at"], row["ends_at"]) for row in bookings],
+        variant_id=variant_id,
+        modifier_ids=modifier_ids,
+        qty=qty,
         start_date=start_date,
         days=days,
     )
-    return {
-        "item_id": item_id,
-        "timezone": ctx.merchant["timezone"],
-        "slots": [slot.as_dict() for slot in slots],
-    }
 
 
 async def list_modifier_groups(ctx: WorkspaceContext) -> list[dict[str, Any]]:
@@ -1106,7 +1199,7 @@ async def delete_modifier_group(ctx: WorkspaceContext, group_id: uuid.UUID) -> d
 def _availability_badge(item: dict[str, Any]) -> str:
     if item.get("is_out_of_stock"):
         return "out_of_stock"
-    if not item.get("track_stock"):
+    if not item.get("track_inventory"):
         return "available"
     stock = item.get("stock_qty")
     if stock is not None and int(stock) <= 0:
@@ -1129,10 +1222,10 @@ def _public_item_base(item: dict[str, Any], settings: Settings) -> dict[str, Any
         "tags": item.get("tags") or [],
         "is_featured": item["is_featured"],
         "sort_order": item["sort_order"],
-        "item_type": item["item_type"],
+        "fulfillment_type": item["fulfillment_type"],
         "pricing_mode": item["pricing_mode"],
-        "billing_cycle": item["billing_cycle"],
-        "scheduling_mode": item["scheduling_mode"],
+        "recurring_interval": item["recurring_interval"],
+        "timing_mode": item["timing_mode"],
         "base_price_paise": item.get("base_price_paise"),
         "compare_at_price_paise": item.get("compare_at_price_paise"),
         "unit_label": item.get("unit_label"),
@@ -1140,12 +1233,13 @@ def _public_item_base(item: dict[str, Any], settings: Settings) -> dict[str, Any
         "max_order_qty": float(item["max_order_qty"]) if item.get("max_order_qty") is not None else None,
         "qty_step": float(item["qty_step"]) if item.get("qty_step") is not None else 1.0,
         "availability_badge": _availability_badge(item),
-        "track_stock": bool(item.get("track_stock")),
+        "track_inventory": bool(item.get("track_inventory")),
         "is_out_of_stock": bool(item.get("is_out_of_stock")),
         "duration_mins": item.get("duration_mins"),
         "schedule_label": item.get("schedule_label"),
         "lead_time_mins": item.get("lead_time_mins"),
         "max_advance_days": item.get("max_advance_days"),
+        "max_qty_per_order": item.get("max_qty_per_order"),
     }
 
 
@@ -1174,6 +1268,7 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
         items = await (
             await conn.execute(
                 "SELECT * FROM catalog_items WHERE visibility = 'public' "
+                "AND deleted_at IS NULL "
                 "ORDER BY is_featured DESC, sort_order ASC, created_at DESC"
             )
         ).fetchall()
@@ -1238,11 +1333,11 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
                 "price_paise": row["price_paise"],
                 "compare_at_price_paise": row["compare_at_price_paise"],
                 "duration_mins": row["duration_mins"],
-                "billing_cycle": row["billing_cycle"],
+                "recurring_interval": row["recurring_interval"],
                 "availability_badge": _availability_badge(
                     {
                         "is_out_of_stock": row["is_out_of_stock"],
-                        "track_stock": True,
+                        "track_inventory": True,
                         "stock_qty": row["stock_qty"],
                         "low_stock_threshold": row["low_stock_threshold"],
                     }
@@ -1328,11 +1423,15 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
         if item["category_id"] is None or item["category_id"] in visible_category_ids
     ]
 
+    address_display = storefront.get("address_display") or (
+        "full" if storefront["show_full_address"] else "locality"
+    )
     storefront_payload = {
         "is_live": storefront["is_live"],
         "accepting_orders": storefront["accepting_orders"],
         "contact_name": storefront["contact_name"],
         "tagline": storefront["tagline"],
+        "description": storefront.get("description"),
         "logo_url": f"{base}/{storefront['logo_key'].lstrip('/')}" if storefront["logo_key"] else None,
         "banner_url": f"{base}/{storefront['banner_key'].lstrip('/')}"
         if storefront.get("banner_key")
@@ -1343,8 +1442,10 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
         "storefront_accent": storefront.get("storefront_accent") or "teal",
         "whatsapp_number": storefront["whatsapp_number"],
         "location_label": storefront["location_label"],
-        "full_address": storefront["full_address"] if storefront["show_full_address"] else None,
-        "maps_url": storefront["maps_url"] if storefront["show_full_address"] else None,
+        "address_display": address_display,
+        "show_hours": bool(storefront.get("show_hours", True)),
+        "full_address": storefront["full_address"] if address_display == "full" else None,
+        "maps_url": storefront["maps_url"] if address_display == "full" else None,
         "fulfillment_modes": storefront["fulfillment_modes"],
         "service_area": storefront["service_area"],
         "order_notes": storefront["order_notes"],
@@ -1376,68 +1477,6 @@ async def public_item(
         if item["slug"] == item_slug:
             return {"merchant": catalog["merchant"], "storefront": catalog["storefront"], "item": item}
     raise AppError(404, "ITEM_NOT_FOUND", "Item not found", "This item is not public.")
-
-
-async def public_slots(
-    pool: Any,
-    merchant_id: uuid.UUID,
-    item_id: uuid.UUID,
-    *,
-    start_date,
-    days: int,
-) -> dict[str, Any]:
-    async with public_storefront_transaction(pool, merchant_id=merchant_id) as conn:
-        item = await (
-            await conn.execute(
-                "SELECT * FROM catalog_items WHERE id = %s AND visibility = 'public'",
-                (item_id,),
-            )
-        ).fetchone()
-        if item is None:
-            raise AppError(404, "ITEM_NOT_FOUND", "Item not found", "This item is not public.")
-        storefront = await (
-            await conn.execute(
-                "SELECT weekly_hours, away_until FROM merchant_storefronts WHERE merchant_id = %s",
-                (merchant_id,),
-            )
-        ).fetchone()
-        merchant = await (
-            await conn.execute(
-                "SELECT timezone FROM merchants WHERE id = %s", (merchant_id,)
-            )
-        ).fetchone()
-        blocked = await (
-            await conn.execute(
-                "SELECT starts_at, ends_at FROM merchant_blocked_times"
-            )
-        ).fetchall()
-        bookings = await (
-            await conn.execute(
-                """
-                SELECT starts_at, ends_at FROM order_bookings
-                WHERE catalog_item_id = %s AND scheduling_mode = 'exact_slot'
-                  AND booking_status IN ('soft_held', 'confirmed')
-                  AND starts_at IS NOT NULL AND ends_at IS NOT NULL
-                """,
-                (item_id,),
-            )
-        ).fetchall()
-    slots = generate_available_slots(
-        now=datetime.now(UTC),
-        timezone=merchant["timezone"],
-        weekly_hours=item.get("custom_hours") or (storefront or {}).get("weekly_hours"),
-        duration_mins=int(item["duration_mins"] or 0),
-        buffer_mins=int(item.get("buffer_mins") or 0),
-        max_bookings_per_slot=int(item.get("max_bookings_per_slot") or 1),
-        lead_time_mins=int(item.get("lead_time_mins") or 0),
-        max_advance_days=int(item.get("max_advance_days") or 30),
-        away_until=(storefront or {}).get("away_until"),
-        blocked_times=[(row["starts_at"], row["ends_at"]) for row in blocked],
-        bookings=[(row["starts_at"], row["ends_at"]) for row in bookings],
-        start_date=start_date,
-        days=days,
-    )
-    return {"item_id": item_id, "timezone": merchant["timezone"], "slots": [slot.as_dict() for slot in slots]}
 
 
 def presign_upload(settings: Settings, *, merchant_id: uuid.UUID, payload: dict[str, Any]) -> dict[str, Any]:

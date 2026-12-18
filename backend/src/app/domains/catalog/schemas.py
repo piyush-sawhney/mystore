@@ -7,10 +7,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-ItemType = Literal["physical", "service", "digital", "custom"]
-PricingMode = Literal["fixed", "starting_from", "on_request"]
-BillingCycle = Literal["one_time", "daily", "weekly", "monthly", "quarterly", "yearly"]
-SchedulingMode = Literal["none", "preferred_time", "exact_slot", "fixed_schedule", "date_range"]
+FulfillmentType = Literal["physical", "service", "digital"]
+PricingMode = Literal["fixed", "starts_from", "ask_price"]
+BillingCadence = Literal["one_time", "recurring"]
+RecurringInterval = Literal["daily", "weekly", "monthly", "quarterly", "yearly"]
+TimingMode = Literal["none", "date_window", "exact_slot"]
 Visibility = Literal["public", "internal", "archived"]
 FulfillmentMode = Literal["at_my_place", "at_your_place", "online_remote"]
 
@@ -49,7 +50,7 @@ class VariantInput(BaseModel):
     compare_at_price_paise: int | None = Field(default=None, ge=0)
     cost_price_paise: int | None = Field(default=None, ge=0)
     duration_mins: int | None = Field(default=None, gt=0)
-    billing_cycle: BillingCycle | None = None
+    recurring_interval: RecurringInterval | None = None
     tax_rate_bps: int | None = Field(default=None, ge=0, le=10000)
     stock_qty: int | None = None
     low_stock_threshold: int | None = Field(default=None, ge=0)
@@ -71,10 +72,11 @@ class ItemCreate(BaseModel):
     is_featured: bool = False
     sort_order: int = 0
 
-    item_type: ItemType = "physical"
+    fulfillment_type: FulfillmentType = "physical"
     pricing_mode: PricingMode = "fixed"
-    billing_cycle: BillingCycle = "one_time"
-    scheduling_mode: SchedulingMode = "none"
+    billing_cadence: BillingCadence = "one_time"
+    recurring_interval: RecurringInterval | None = None
+    timing_mode: TimingMode = "none"
 
     base_price_paise: int | None = Field(default=None, ge=0)
     compare_at_price_paise: int | None = Field(default=None, ge=0)
@@ -84,7 +86,7 @@ class ItemCreate(BaseModel):
     max_order_qty: Decimal | None = Field(default=None, gt=0)
     qty_step: Decimal = Field(default=Decimal("1"), gt=0)
 
-    track_stock: bool = False
+    track_inventory: bool = False
     stock_qty: int | None = None
     low_stock_threshold: int | None = Field(default=None, ge=0)
     is_out_of_stock: bool = False
@@ -98,6 +100,10 @@ class ItemCreate(BaseModel):
     custom_hours: dict[str, Any] | list[dict[str, Any]] | None = None
     lead_time_mins: int | None = Field(default=None, ge=0)
     max_advance_days: int | None = Field(default=None, ge=1)
+    resource_id: uuid.UUID | None = None
+    quantity_mode: Literal["seats", "consecutive_duration"] | None = None
+    max_qty_per_order: int | None = Field(default=None, ge=1)
+    daily_capacity_limit: int | None = Field(default=None, ge=1)
 
     digital_delivery_type: Literal["external_link", "hosted_file"] | None = None
     digital_delivery_url: str | None = None
@@ -129,10 +135,11 @@ class ItemUpdate(BaseModel):
     visibility: Visibility | None = None
     is_featured: bool | None = None
     sort_order: int | None = None
-    item_type: ItemType | None = None
+    fulfillment_type: FulfillmentType | None = None
     pricing_mode: PricingMode | None = None
-    billing_cycle: BillingCycle | None = None
-    scheduling_mode: SchedulingMode | None = None
+    billing_cadence: BillingCadence | None = None
+    recurring_interval: RecurringInterval | None = None
+    timing_mode: TimingMode | None = None
     base_price_paise: int | None = Field(default=None, ge=0)
     compare_at_price_paise: int | None = Field(default=None, ge=0)
     cost_price_paise: int | None = Field(default=None, ge=0)
@@ -140,7 +147,7 @@ class ItemUpdate(BaseModel):
     min_order_qty: Decimal | None = Field(default=None, gt=0)
     max_order_qty: Decimal | None = Field(default=None, gt=0)
     qty_step: Decimal | None = Field(default=None, gt=0)
-    track_stock: bool | None = None
+    track_inventory: bool | None = None
     stock_qty: int | None = None
     low_stock_threshold: int | None = Field(default=None, ge=0)
     is_out_of_stock: bool | None = None
@@ -153,6 +160,10 @@ class ItemUpdate(BaseModel):
     custom_hours: dict[str, Any] | list[dict[str, Any]] | None = None
     lead_time_mins: int | None = Field(default=None, ge=0)
     max_advance_days: int | None = Field(default=None, ge=1)
+    resource_id: uuid.UUID | None = None
+    quantity_mode: Literal["seats", "consecutive_duration"] | None = None
+    max_qty_per_order: int | None = Field(default=None, ge=1)
+    daily_capacity_limit: int | None = Field(default=None, ge=1)
     digital_delivery_type: Literal["external_link", "hosted_file"] | None = None
     digital_delivery_url: str | None = None
     digital_file_key: str | None = None

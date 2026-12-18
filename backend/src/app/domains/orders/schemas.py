@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 FulfillmentMode = Literal["at_my_place", "at_your_place", "online_remote"]
 DiscountType = Literal["none", "flat", "percent"]
 PaymentMode = Literal["upi", "cash", "bank_transfer", "card", "other"]
-SchedulingMode = Literal["none", "preferred_time", "exact_slot", "fixed_schedule", "date_range"]
+TimingMode = Literal["none", "date_window", "exact_slot"]
 PreferredWindow = Literal["morning", "afternoon", "evening", "anytime"]
 
 
@@ -31,7 +31,7 @@ class LineInput(BaseModel):
     line_discount_paise: int = Field(default=0, ge=0)
     selected_modifiers: list[ModifierSelection] = Field(default_factory=list, max_length=20)
     customer_note: str | None = Field(default=None, max_length=300)
-    scheduling_mode: SchedulingMode = "none"
+    timing_mode: TimingMode = "none"
     preferred_label: str | None = Field(default=None, max_length=160)
     preferred_date: date | None = None
     preferred_window: PreferredWindow | None = None
@@ -185,7 +185,7 @@ class PublicLineInput(BaseModel):
     qty: Decimal = Field(gt=0)
     selected_modifier_option_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
     customer_note: str | None = Field(default=None, max_length=300)
-    scheduling_mode: SchedulingMode = "none"
+    timing_mode: TimingMode = "none"
     preferred_label: str | None = Field(default=None, max_length=160)
     preferred_date: date | None = None
     preferred_window: PreferredWindow | None = None
@@ -226,7 +226,7 @@ class RecurringPlanCreate(BaseModel):
     origin_order_id: uuid.UUID | None = None
     title: str = Field(min_length=1, max_length=160)
     schedule_label: str | None = Field(default=None, max_length=160)
-    billing_cycle: Literal["daily", "weekly", "monthly", "quarterly", "yearly"]
+    recurring_interval: Literal["daily", "weekly", "monthly", "quarterly", "yearly"]
     qty: Decimal = Field(default=Decimal("1"), gt=0)
     unit_price_paise: int | None = Field(default=None, ge=0)
     tax_rate_bps: int = Field(default=0, ge=0, le=10000)

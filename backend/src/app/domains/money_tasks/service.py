@@ -1012,7 +1012,7 @@ async def today_queue(
     bookings = await (
         await ctx.conn.execute(
             """
-            SELECT count(*) AS c FROM order_bookings
+            SELECT count(*) AS c FROM slot_bookings
             WHERE merchant_id = %s AND booking_status IN ('soft_held', 'confirmed')
               AND slot_range && tstzrange(%s, %s, '[)')
             """,
@@ -1063,7 +1063,7 @@ async def today_queue(
             """
             SELECT b.id, b.order_id, b.catalog_item_id, b.starts_at, b.ends_at,
                    b.schedule_label, o.order_number
-            FROM order_bookings b JOIN orders o ON o.id = b.order_id
+            FROM slot_bookings b JOIN orders o ON o.id = b.order_id
             WHERE b.merchant_id = %s AND b.booking_status IN ('soft_held', 'confirmed')
               AND b.slot_range && tstzrange(%s, %s, '[)')
             ORDER BY b.starts_at ASC LIMIT 5
@@ -1075,7 +1075,7 @@ async def today_queue(
         await ctx.conn.execute(
             """
             SELECT r.id, r.customer_id, c.name AS customer_name, r.title,
-                   r.next_due_date, r.unit_price_paise, r.billing_cycle
+                   r.next_due_date, r.unit_price_paise, r.recurring_interval
             FROM recurring_plans r JOIN customers c ON c.id = r.customer_id
             WHERE r.merchant_id = %s AND r.status = 'active' AND r.next_due_date <= %s
             ORDER BY r.next_due_date ASC LIMIT 5

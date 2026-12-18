@@ -16,7 +16,7 @@ def test_order_flow_stock_khata_payment_and_invoice_lock(
     owner: Account, create_item, create_customer
 ) -> None:
     customer = create_customer(name="Meena")
-    item = create_item(name="Steel Dabba", base_price_paise=10000, track_stock=True, stock_qty=10)
+    item = create_item(name="Steel Dabba", base_price_paise=10000, track_inventory=True, stock_qty=10)
 
     created = _create_order(
         owner,
@@ -72,7 +72,7 @@ def test_order_flow_stock_khata_payment_and_invoice_lock(
 
 def test_cancel_restores_stock_and_khata(owner: Account, create_item, create_customer) -> None:
     customer = create_customer(name="Ganesh")
-    item = create_item(name="Lunch Box", base_price_paise=8000, track_stock=True, stock_qty=5)
+    item = create_item(name="Lunch Box", base_price_paise=8000, track_inventory=True, stock_qty=5)
 
     order = parse(
         OrderOut,
@@ -123,7 +123,7 @@ def test_edit_order_lines_and_notes(owner: Account, create_item) -> None:
                     "qty": 3,
                     "item_type": line["item_type"],
                     "line_discount_paise": 0,
-                    "scheduling_mode": "none",
+                    "timing_mode": "none",
                 }
             ],
         },

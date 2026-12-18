@@ -43,7 +43,7 @@ export interface PublicOrder {
     } | null;
   }>;
   bookings: Array<{
-    scheduling_mode: string;
+    timing_mode: string;
     starts_at: string | null;
     ends_at: string | null;
     preferred_label: string | null;

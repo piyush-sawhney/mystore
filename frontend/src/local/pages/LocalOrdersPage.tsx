@@ -364,24 +364,26 @@ export function LocalOrdersPage({
                     <MoneyAmount paise={item.pricePaise} size="sm" tone="muted" />
                   </div>
                   {item.variants.length > 0 ? (
-                    <select
-                      aria-label={`Option for ${item.name}`}
-                      className="h-9 max-w-28 rounded-lg border border-border-strong bg-surface px-1 text-[13px]"
-                      value={variantChoice[item.id] ?? ""}
-                      onChange={(event) =>
-                        setVariantChoice((current) => ({
-                          ...current,
-                          [item.id]: event.target.value,
-                        }))
-                      }
-                    >
-                      <option value="">Base</option>
-                      {item.variants.map((variant) => (
-                        <option key={variant.id} value={variant.id}>
-                          {variant.label}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="w-28 shrink-0">
+                      <Select
+                        aria-label={`Option for ${item.name}`}
+                        className="h-9 rounded-lg px-1 text-[13px]"
+                        value={variantChoice[item.id] ?? ""}
+                        onChange={(event) =>
+                          setVariantChoice((current) => ({
+                            ...current,
+                            [item.id]: event.target.value,
+                          }))
+                        }
+                      >
+                        <option value="">Base</option>
+                        {item.variants.map((variant) => (
+                          <option key={variant.id} value={variant.id}>
+                            {variant.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
                   ) : null}
                   <Button
                     size="icon"

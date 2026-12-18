@@ -1107,6 +1107,128 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/resources/{resource_id}": {
+      "patch": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Update Resource",
+        "operationId": "update_resource_api_v1_m__merchant_id__resources__resource_id__patch",
+        "parameters": [
+          {
+            "name": "resource_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Resource Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Update Resource Api V1 M  Merchant Id  Resources  Resource Id  Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Delete Resource",
+        "operationId": "delete_resource_api_v1_m__merchant_id__resources__resource_id__delete",
+        "parameters": [
+          {
+            "name": "resource_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Resource Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Resource Api V1 M  Merchant Id  Resources  Resource Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/schedule": {
       "get": {
         "tags": [
@@ -1933,6 +2055,120 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/catalog/items/{item_id}/restore": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Restore Item",
+        "operationId": "restore_item_api_v1_m__merchant_id__catalog_items__item_id__restore_post",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Restore Item Api V1 M  Merchant Id  Catalog Items  Item Id  Restore Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/catalog/items/{item_id}/permanent": {
+      "delete": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Delete Item",
+        "operationId": "delete_item_api_v1_m__merchant_id__catalog_items__item_id__permanent_delete",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Item Api V1 M  Merchant Id  Catalog Items  Item Id  Permanent Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/catalog/items/{item_id}/variants": {
       "put": {
         "tags": [
@@ -2258,6 +2494,51 @@
               "minimum": 1,
               "default": 7,
               "title": "Days"
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variant Id"
+            }
+          },
+          {
+            "name": "modifier_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Modifier Ids"
+            }
+          },
+          {
+            "name": "qty",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 1,
+              "title": "Qty"
             }
           }
         ],
@@ -4941,6 +5222,53 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Create Recurring Plan Api V1 M  Merchant Id  Recurring Plans Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/recurring-plans/bill-due": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Bill Due Recurring",
+        "operationId": "bill_due_recurring_api_v1_m__merchant_id__recurring_plans_bill_due_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Bill Due Recurring Api V1 M  Merchant Id  Recurring Plans Bill Due Post"
                 }
               }
             }
@@ -9091,50 +9419,61 @@
             "title": "Sort Order",
             "default": 0
           },
-          "item_type": {
+          "fulfillment_type": {
             "type": "string",
             "enum": [
               "physical",
               "service",
-              "digital",
-              "custom"
+              "digital"
             ],
-            "title": "Item Type",
+            "title": "Fulfillment Type",
             "default": "physical"
           },
           "pricing_mode": {
             "type": "string",
             "enum": [
               "fixed",
-              "starting_from",
-              "on_request"
+              "starts_from",
+              "ask_price"
             ],
             "title": "Pricing Mode",
             "default": "fixed"
           },
-          "billing_cycle": {
+          "billing_cadence": {
             "type": "string",
             "enum": [
               "one_time",
-              "daily",
-              "weekly",
-              "monthly",
-              "quarterly",
-              "yearly"
+              "recurring"
             ],
-            "title": "Billing Cycle",
+            "title": "Billing Cadence",
             "default": "one_time"
           },
-          "scheduling_mode": {
+          "recurring_interval": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly",
+                  "quarterly",
+                  "yearly"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurring Interval"
+          },
+          "timing_mode": {
             "type": "string",
             "enum": [
               "none",
-              "preferred_time",
-              "exact_slot",
-              "fixed_schedule",
-              "date_range"
+              "date_window",
+              "exact_slot"
             ],
-            "title": "Scheduling Mode",
+            "title": "Timing Mode",
             "default": "none"
           },
           "base_price_paise": {
@@ -9226,9 +9565,9 @@
             "title": "Qty Step",
             "default": "1"
           },
-          "track_stock": {
+          "track_inventory": {
             "type": "boolean",
-            "title": "Track Stock",
+            "title": "Track Inventory",
             "default": false
           },
           "stock_qty": {
@@ -9368,6 +9707,57 @@
               }
             ],
             "title": "Max Advance Days"
+          },
+          "resource_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Id"
+          },
+          "quantity_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "seats",
+                  "consecutive_duration"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Mode"
+          },
+          "max_qty_per_order": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Qty Per Order"
+          },
+          "daily_capacity_limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Capacity Limit"
           },
           "digital_delivery_type": {
             "anyOf": [
@@ -9605,22 +9995,21 @@
             ],
             "title": "Sort Order"
           },
-          "item_type": {
+          "fulfillment_type": {
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
                   "physical",
                   "service",
-                  "digital",
-                  "custom"
+                  "digital"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Item Type"
+            "title": "Fulfillment Type"
           },
           "pricing_mode": {
             "anyOf": [
@@ -9628,8 +10017,8 @@
                 "type": "string",
                 "enum": [
                   "fixed",
-                  "starting_from",
-                  "on_request"
+                  "starts_from",
+                  "ask_price"
                 ]
               },
               {
@@ -9638,12 +10027,26 @@
             ],
             "title": "Pricing Mode"
           },
-          "billing_cycle": {
+          "billing_cadence": {
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
                   "one_time",
+                  "recurring"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Cadence"
+          },
+          "recurring_interval": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
                   "daily",
                   "weekly",
                   "monthly",
@@ -9655,25 +10058,23 @@
                 "type": "null"
               }
             ],
-            "title": "Billing Cycle"
+            "title": "Recurring Interval"
           },
-          "scheduling_mode": {
+          "timing_mode": {
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
                   "none",
-                  "preferred_time",
-                  "exact_slot",
-                  "fixed_schedule",
-                  "date_range"
+                  "date_window",
+                  "exact_slot"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Scheduling Mode"
+            "title": "Timing Mode"
           },
           "base_price_paise": {
             "anyOf": [
@@ -9768,7 +10169,7 @@
             ],
             "title": "Qty Step"
           },
-          "track_stock": {
+          "track_inventory": {
             "anyOf": [
               {
                 "type": "boolean"
@@ -9777,7 +10178,7 @@
                 "type": "null"
               }
             ],
-            "title": "Track Stock"
+            "title": "Track Inventory"
           },
           "stock_qty": {
             "anyOf": [
@@ -9934,6 +10335,57 @@
               }
             ],
             "title": "Max Advance Days"
+          },
+          "resource_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Id"
+          },
+          "quantity_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "seats",
+                  "consecutive_duration"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Mode"
+          },
+          "max_qty_per_order": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Qty Per Order"
+          },
+          "daily_capacity_limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Capacity Limit"
           },
           "digital_delivery_type": {
             "anyOf": [
@@ -10507,16 +10959,14 @@
             ],
             "title": "Customer Note"
           },
-          "scheduling_mode": {
+          "timing_mode": {
             "type": "string",
             "enum": [
               "none",
-              "preferred_time",
-              "exact_slot",
-              "fixed_schedule",
-              "date_range"
+              "date_window",
+              "exact_slot"
             ],
-            "title": "Scheduling Mode",
+            "title": "Timing Mode",
             "default": "none"
           },
           "preferred_label": {
@@ -11521,6 +11971,36 @@
               }
             ],
             "title": "Referred By Slug"
+          },
+          "accepts_bookings": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepts Bookings"
+          },
+          "weekly_hours": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Hours"
           }
         },
         "type": "object",
@@ -12369,16 +12849,14 @@
             ],
             "title": "Customer Note"
           },
-          "scheduling_mode": {
+          "timing_mode": {
             "type": "string",
             "enum": [
               "none",
-              "preferred_time",
-              "exact_slot",
-              "fixed_schedule",
-              "date_range"
+              "date_window",
+              "exact_slot"
             ],
-            "title": "Scheduling Mode",
+            "title": "Timing Mode",
             "default": "none"
           },
           "preferred_label": {
@@ -12637,7 +13115,7 @@
             ],
             "title": "Schedule Label"
           },
-          "billing_cycle": {
+          "recurring_interval": {
             "type": "string",
             "enum": [
               "daily",
@@ -12646,7 +13124,7 @@
               "quarterly",
               "yearly"
             ],
-            "title": "Billing Cycle"
+            "title": "Recurring Interval"
           },
           "qty": {
             "anyOf": [
@@ -12726,7 +13204,7 @@
         "required": [
           "customer_id",
           "title",
-          "billing_cycle"
+          "recurring_interval"
         ],
         "title": "RecurringPlanCreate"
       },
@@ -12987,6 +13465,72 @@
           "name"
         ],
         "title": "ResourceCreate"
+      },
+      "ResourceUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "max_capacity": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 500.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Capacity"
+          },
+          "slot_step_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot Step Minutes"
+          },
+          "weekly_hours_override": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Hours Override"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          }
+        },
+        "type": "object",
+        "title": "ResourceUpdate"
       },
       "SeatScheduleRequest": {
         "properties": {
@@ -13349,6 +13893,17 @@
             ],
             "title": "Tagline"
           },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
           "logo_key": {
             "anyOf": [
               {
@@ -13483,6 +14038,33 @@
               }
             ],
             "title": "Show Full Address"
+          },
+          "address_display": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "locality",
+                  "none"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Display"
+          },
+          "show_hours": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Hours"
           },
           "fulfillment_modes": {
             "anyOf": [
@@ -14290,12 +14872,11 @@
             ],
             "title": "Duration Mins"
           },
-          "billing_cycle": {
+          "recurring_interval": {
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
-                  "one_time",
                   "daily",
                   "weekly",
                   "monthly",
@@ -14307,7 +14888,7 @@
                 "type": "null"
               }
             ],
-            "title": "Billing Cycle"
+            "title": "Recurring Interval"
           },
           "tax_rate_bps": {
             "anyOf": [

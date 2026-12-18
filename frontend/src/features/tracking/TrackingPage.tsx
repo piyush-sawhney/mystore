@@ -160,7 +160,7 @@ export function TrackingPage() {
                 <div className="text-right">
                   {item.is_price_finalized === false ? (
                     <span className="text-[13px] font-medium text-attention-700">
-                      {item.pricing_mode_snapshot === "on_request"
+                      {item.pricing_mode_snapshot === "ask_price"
                         ? "Ask for Price"
                         : `Starts from ${formatPaise(item.unit_price_paise ?? 0)}`}
                     </span>

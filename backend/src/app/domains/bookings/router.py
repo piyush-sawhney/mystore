@@ -34,6 +34,17 @@ class ResourceCreate(BaseModel):
     weekly_hours_override: dict[str, Any] | None = None
 
 
+class ResourceUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    max_capacity: int | None = Field(default=None, ge=1, le=500)
+    slot_step_minutes: int | None = None
+    weekly_hours_override: dict[str, Any] | None = None
+    is_active: bool | None = None
+
+
+_VALID_STEPS = (5, 10, 15, 20, 30, 45, 60)
+
+
 @workspace_router.get("/resources")
 async def list_resources(ctx: WorkspaceDep) -> list[dict]:
     return await service.list_resources(ctx.conn, ctx.merchant_id)
@@ -45,7 +56,7 @@ async def create_resource(ctx: WorkspaceDep, payload: ResourceCreate) -> dict:
     existing = await service.list_resources(ctx.conn, ctx.merchant_id)
     if existing and ctx.entitlements.effective_plan != "shop_pro":
         raise plan_upgrade_required("Multiple schedules", "shop_pro")
-    if payload.slot_step_minutes not in (5, 10, 15, 20, 30, 45, 60):
+    if payload.slot_step_minutes not in _VALID_STEPS:
         raise AppError(
             422, "STEP_INVALID", "Invalid step", "Choose 5, 10, 15, 20, 30, 45 or 60 minutes."
         )
@@ -67,6 +78,111 @@ async def create_resource(ctx: WorkspaceDep, payload: ResourceCreate) -> dict:
         )
     ).fetchone()
     return dict(row)
+
+
+@workspace_router.patch("/resources/{resource_id}")
+async def update_resource(
+    ctx: WorkspaceDep, resource_id: uuid.UUID, payload: ResourceUpdate
+) -> dict:
+    ctx.require("catalog.write")
+    values = payload.model_dump(exclude_unset=True)
+    if not values:
+        raise AppError(422, "NOTHING_TO_UPDATE", "Nothing to update", "Send at least one field.")
+    if values.get("slot_step_minutes") is not None and values["slot_step_minutes"] not in _VALID_STEPS:
+        raise AppError(
+            422, "STEP_INVALID", "Invalid step", "Choose 5, 10, 15, 20, 30, 45 or 60 minutes."
+        )
+    if values.get("is_active") is False:
+        others = await (
+            await ctx.conn.execute(
+                "SELECT count(*) AS c FROM booking_resources "
+                "WHERE merchant_id = %s AND is_active = true AND id <> %s",
+                (ctx.merchant_id, resource_id),
+            )
+        ).fetchone()
+        if int(others["c"] if others else 0) == 0:
+            raise AppError(
+                409,
+                "LAST_RESOURCE",
+                "Keep one schedule",
+                "At least one schedule must stay active.",
+            )
+    row = await (
+        await ctx.conn.execute(
+            """
+            UPDATE booking_resources
+               SET name = COALESCE(%s, name),
+                   max_capacity = COALESCE(%s, max_capacity),
+                   slot_step_minutes = COALESCE(%s, slot_step_minutes),
+                   weekly_hours_override = COALESCE(%s, weekly_hours_override),
+                   is_active = COALESCE(%s, is_active)
+             WHERE merchant_id = %s AND id = %s
+             RETURNING *
+            """,
+            (
+                (values["name"].strip() or None) if "name" in values else None,
+                values.get("max_capacity"),
+                values.get("slot_step_minutes"),
+                values.get("weekly_hours_override"),
+                values.get("is_active"),
+                ctx.merchant_id,
+                resource_id,
+            ),
+        )
+    ).fetchone()
+    if row is None:
+        raise AppError(404, "RESOURCE_NOT_FOUND", "Schedule not found", "It may have been removed.")
+    return dict(row)
+
+
+@workspace_router.delete("/resources/{resource_id}")
+async def delete_resource(ctx: WorkspaceDep, resource_id: uuid.UUID) -> dict:
+    ctx.require("catalog.write")
+    target = await (
+        await ctx.conn.execute(
+            "SELECT id, is_active FROM booking_resources WHERE merchant_id = %s AND id = %s",
+            (ctx.merchant_id, resource_id),
+        )
+    ).fetchone()
+    if target is None:
+        raise AppError(404, "RESOURCE_NOT_FOUND", "Schedule not found", "It may have been removed.")
+    if target["is_active"]:
+        active = await (
+            await ctx.conn.execute(
+                "SELECT count(*) AS c FROM booking_resources "
+                "WHERE merchant_id = %s AND is_active = true",
+                (ctx.merchant_id,),
+            )
+        ).fetchone()
+        if int(active["c"] if active else 0) <= 1:
+            raise AppError(
+                409,
+                "LAST_RESOURCE",
+                "Keep one schedule",
+                "At least one schedule must stay active.",
+            )
+    used = await (
+        await ctx.conn.execute(
+            """
+            SELECT EXISTS (SELECT 1 FROM catalog_items WHERE resource_id = %s) AS items,
+                   EXISTS (SELECT 1 FROM slot_bookings WHERE resource_id = %s) AS bookings,
+                   EXISTS (SELECT 1 FROM merchant_blocked_times WHERE resource_id = %s) AS blocks
+            """,
+            (resource_id, resource_id, resource_id),
+        )
+    ).fetchone()
+    if used and (used["items"] or used["bookings"] or used["blocks"]):
+        raise AppError(
+            409,
+            "RESOURCE_IN_USE",
+            "Schedule is in use",
+            "Deactivate it instead, or move its items and bookings first.",
+        )
+    await ctx.conn.execute(
+        "DELETE FROM booking_resources WHERE merchant_id = %s AND id = %s",
+        (ctx.merchant_id, resource_id),
+    )
+    return {"message": "Schedule removed."}
 
 
 @workspace_router.get("/schedule")
@@ -118,7 +234,7 @@ async def reschedule_order_item(
     ctx.require("orders.create_and_progress")
     booking = await (
         await ctx.conn.execute(
-            "SELECT id FROM order_bookings WHERE merchant_id = %s AND order_id = %s "
+            "SELECT id FROM slot_bookings WHERE merchant_id = %s AND order_id = %s "
             "AND order_item_id = %s ORDER BY created_at DESC LIMIT 1",
             (ctx.merchant_id, order_id, order_item_id),
         )

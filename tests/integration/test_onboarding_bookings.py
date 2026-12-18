@@ -1,0 +1,204 @@
+"""Onboarding setup question: bookings on means hours + a schedule pool.
+
+Also covers slot enforcement: only times the picker would offer can be booked,
+and date-window items respect their daily capacity.
+
+Runs only with ``MYSTORE_INTEGRATION=1`` and the three ``DATABASE_URL_*`` DSNs.
+Every tenant is randomly named, so it is safe to re-run.
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import date, datetime, timedelta
+
+import httpx
+import psycopg
+import pytest
+
+from app.config import get_settings
+from app.main import create_app
+
+pytestmark = pytest.mark.integration
+
+
+def _random_phone() -> str:
+    return "+91" + str(uuid.uuid4().int)[:10].rjust(10, "7")
+
+
+def _all_week(open_time: str, close_time: str) -> dict[str, dict[str, str]]:
+    return {
+        day: {"open": open_time, "close": close_time}
+        for day in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    }
+
+
+async def _worker_can_run_hold_sweep() -> int:
+    """The function the worker job calls must exist and be executable."""
+    async with await psycopg.AsyncConnection.connect(
+        os.environ["DATABASE_URL_WORKER"]
+    ) as conn, conn.transaction():
+        row = await (await conn.execute("SELECT app.release_expired_booking_holds() AS n")).fetchone()
+    return int(row[0] if row else 0)
+
+
+@pytest.mark.asyncio
+async def test_onboarding_with_bookings_sets_hours_and_schedule() -> None:
+    settings = get_settings()
+    settings.app_env = "test"
+    app = create_app(settings)
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            suffix = uuid.uuid4().hex[:10]
+            phone = _random_phone()
+            register = await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": f"slots-{suffix}@example.com",
+                    "password": "S3cure-pass!",
+                    "full_name": "Slots Owner",
+                    "phone": phone,
+                },
+            )
+            assert register.status_code == 201, register.text
+            headers = {"Authorization": f"Bearer {register.json()['access_token']}"}
+
+            slug = f"slots-{suffix}"
+            onboard = await client.post(
+                "/api/v1/merchants",
+                headers=headers,
+                json={
+                    "display_name": "Slots Shop",
+                    "whatsapp_number": phone,
+                    "slug": slug,
+                    "accepts_bookings": True,
+                    "weekly_hours": _all_week("00:00", "23:59"),
+                },
+            )
+            assert onboard.status_code == 201, onboard.text
+            merchant_id = onboard.json()["merchant_id"]
+            base = f"/api/v1/m/{merchant_id}"
+
+            setup = (await client.get(f"{base}/settings", headers=headers)).json()
+            assert setup["merchant"]["feature_flags"]["slots"] is True
+            assert setup["storefront"]["weekly_hours"]["mon"] == {
+                "open": "00:00",
+                "close": "23:59",
+            }
+
+            resources = await client.get(f"{base}/resources", headers=headers)
+            assert resources.status_code == 200, resources.text
+            assert len(resources.json()) == 1
+
+            item = await client.post(
+                f"{base}/catalog/items",
+                headers=headers,
+                json={
+                    "name": "Consultation",
+                    "pricing_mode": "fixed",
+                    "base_price_paise": 50000,
+                    "timing_mode": "exact_slot",
+                    "duration_mins": 30,
+                },
+            )
+            assert item.status_code == 201, item.text
+            item_slug = item.json()["slug"]
+
+            slots = await client.get(
+                f"/api/v1/public/s/{slug}/items/{item_slug}/slots", params={"days": 2}
+            )
+            assert slots.status_code == 200, slots.text
+            offered = slots.json()["slots"]
+            assert offered, "onboarding hours should make slots bookable"
+
+            # A slot the picker offered can be booked.
+            booked = await client.post(
+                f"/api/v1/public/s/{slug}/orders",
+                json={
+                    "buyer_name": "Slot Buyer",
+                    "buyer_phone": _random_phone(),
+                    "lines": [
+                        {
+                            "item_id": item.json()["id"],
+                            "qty": 1,
+                            "timing_mode": "exact_slot",
+                            "starts_at": offered[0]["starts_at"],
+                            "ends_at": offered[0]["ends_at"],
+                        }
+                    ],
+                },
+            )
+            assert booked.status_code == 201, booked.text
+
+            # An off-grid time is rejected even though it is inside the day.
+            off_grid = datetime.fromisoformat(offered[0]["starts_at"]) + timedelta(minutes=7)
+            rejected = await client.post(
+                f"/api/v1/public/s/{slug}/orders",
+                json={
+                    "buyer_name": "Slot Buyer",
+                    "buyer_phone": _random_phone(),
+                    "lines": [
+                        {
+                            "item_id": item.json()["id"],
+                            "qty": 1,
+                            "timing_mode": "exact_slot",
+                            "starts_at": off_grid.isoformat(),
+                            "ends_at": (off_grid + timedelta(minutes=30)).isoformat(),
+                        }
+                    ],
+                },
+            )
+            assert rejected.status_code == 409, rejected.text
+            assert rejected.json()["code"] == "SLOT_UNAVAILABLE"
+
+            # Date-window items honour their daily capacity.
+            window_item = await client.post(
+                f"{base}/catalog/items",
+                headers=headers,
+                json={
+                    "name": "Cake Order",
+                    "pricing_mode": "fixed",
+                    "base_price_paise": 90000,
+                    "timing_mode": "date_window",
+                    "daily_capacity_limit": 1,
+                },
+            )
+            assert window_item.status_code == 201, window_item.text
+            tomorrow = (date.today() + timedelta(days=1)).isoformat()
+
+            def window_order() -> dict:
+                return {
+                    "buyer_name": "Cake Buyer",
+                    "buyer_phone": _random_phone(),
+                    "lines": [
+                        {
+                            "item_id": window_item.json()["id"],
+                            "qty": 1,
+                            "timing_mode": "date_window",
+                            "preferred_date": tomorrow,
+                            "preferred_window": "morning",
+                        }
+                    ],
+                }
+
+            first_day = await client.post(f"/api/v1/public/s/{slug}/orders", json=window_order())
+            assert first_day.status_code == 201, first_day.text
+            second_day = await client.post(f"/api/v1/public/s/{slug}/orders", json=window_order())
+            assert second_day.status_code == 409, second_day.text
+            assert second_day.json()["code"] == "DATE_FULL"
+
+            assert await _worker_can_run_hold_sweep() >= 0
+
+            # Toggling bookings off keeps the other feature flags untouched.
+            patched = await client.patch(
+                f"{base}/settings",
+                headers=headers,
+                json={"merchant": {"feature_flags": {"slots": False}}},
+            )
+            assert patched.status_code == 200, patched.text
+            after = (await client.get(f"{base}/settings", headers=headers)).json()
+            assert after["merchant"]["feature_flags"]["slots"] is False
+            assert after["merchant"]["feature_flags"]["khata"] is True

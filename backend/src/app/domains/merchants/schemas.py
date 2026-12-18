@@ -14,6 +14,9 @@ class OnboardingRequest(BaseModel):
     whatsapp_number: str
     slug: str | None = Field(default=None, min_length=3, max_length=50)
     referred_by_slug: str | None = None
+    # One-tap setup question: does this business take appointments?
+    accepts_bookings: bool | None = None
+    weekly_hours: dict[str, Any] | list[dict[str, Any]] | None = None
 
     @field_validator("whatsapp_number")
     @classmethod
@@ -49,6 +52,7 @@ class StorefrontUpdate(BaseModel):
     accepting_orders: bool | None = None
     contact_name: str | None = Field(default=None, max_length=120)
     tagline: str | None = Field(default=None, max_length=160)
+    description: str | None = None
     logo_key: str | None = None
     banner_key: str | None = None
     pinned_notice: str | None = Field(default=None, max_length=160)
@@ -60,6 +64,8 @@ class StorefrontUpdate(BaseModel):
     full_address: str | None = None
     maps_url: str | None = None
     show_full_address: bool | None = None
+    address_display: Literal["full", "locality", "none"] | None = None
+    show_hours: bool | None = None
     fulfillment_modes: list[Literal["at_my_place", "at_your_place", "online_remote"]] | None = None
     service_area: str | None = Field(default=None, max_length=100)
     order_notes: list[str] | None = None

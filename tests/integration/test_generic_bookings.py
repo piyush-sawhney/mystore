@@ -70,7 +70,7 @@ async def test_slot_capacity_overlap_block_and_reschedule() -> None:
                         "visibility": "public",
                         "pricing_mode": "fixed",
                         "base_price_paise": 50000,
-                        "scheduling_mode": "exact_slot",
+                        "timing_mode": "exact_slot",
                         "duration_mins": minutes,
                         "max_bookings_per_slot": 1,
                     },
@@ -94,7 +94,7 @@ async def test_slot_capacity_overlap_block_and_reschedule() -> None:
                         {
                             "item_id": item_id,
                             "qty": 1,
-                            "scheduling_mode": "exact_slot",
+                            "timing_mode": "exact_slot",
                             "starts_at": starts.isoformat(),
                             "ends_at": ends.isoformat(),
                         }

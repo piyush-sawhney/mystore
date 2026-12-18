@@ -16,6 +16,7 @@ from app.domains.billing.entitlements import (
     require_feature,
     resolve_effective_entitlements,
 )
+from app.domains.bookings.service import ensure_default_resource
 from app.errors import AppError
 from app.message_templates import (
     merge_template_overrides,
@@ -34,12 +35,14 @@ from app.security import (
 from app.worker.jobs.push import dispatch_push
 
 _JSON_COLUMNS = frozenset({"feature_flags", "settings", "order_notes", "links", "weekly_hours"})
+_MERCHANT_FIELDS = frozenset({"display_name", "timezone", "feature_flags", "settings"})
 _STOREFRONT_FIELDS = frozenset(
     {
         "is_live",
         "accepting_orders",
         "contact_name",
         "tagline",
+        "description",
         "logo_key",
         "banner_key",
         "pinned_notice",
@@ -51,6 +54,8 @@ _STOREFRONT_FIELDS = frozenset(
         "full_address",
         "maps_url",
         "show_full_address",
+        "address_display",
+        "show_hours",
         "fulfillment_modes",
         "service_area",
         "order_notes",
@@ -179,6 +184,8 @@ async def create_onboarding(
     whatsapp_number: str,
     slug: str | None,
     referred_by_slug: str | None,
+    accepts_bookings: bool | None = None,
+    weekly_hours: dict[str, Any] | list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     merchant_id = await _onboarding_core(
         pool,
@@ -189,6 +196,28 @@ async def create_onboarding(
         referred_by_slug=referred_by_slug,
     )
     async with tenant_transaction(pool, user_id=user_id, merchant_id=merchant_id) as conn:
+        if weekly_hours is not None:
+            await conn.execute(
+                "UPDATE merchant_storefronts SET weekly_hours = %s WHERE merchant_id = %s",
+                (Jsonb(weekly_hours), merchant_id),
+            )
+        if accepts_bookings is not None:
+            flags_row = await (
+                await conn.execute(
+                    "SELECT feature_flags FROM merchants WHERE id = %s FOR UPDATE",
+                    (merchant_id,),
+                )
+            ).fetchone()
+            flags = dict((flags_row or {}).get("feature_flags") or {})
+            flags["slots"] = bool(accepts_bookings)
+            await conn.execute(
+                "UPDATE merchants SET feature_flags = %s WHERE id = %s",
+                (Jsonb(flags), merchant_id),
+            )
+            if accepts_bookings:
+                # Materialize the solo schedule pool right away so the
+                # Schedule page and first slot item have somewhere to book.
+                await ensure_default_resource(conn, merchant_id)
         merchant = await (
             await conn.execute(
                 "SELECT id, slug, display_name FROM merchants WHERE id = %s", (merchant_id,)
@@ -267,10 +296,21 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
 
     if merchant_payload:
         ctx.require("merchant.core.write")
-        values = {key: value for key, value in merchant_payload.items() if value is not None}
+        values = {
+            key: value
+            for key, value in merchant_payload.items()
+            if value is not None and key in _MERCHANT_FIELDS
+        }
+        if "feature_flags" in values:
+            # Merge so toggling one capability never drops the others.
+            current_flags = dict(ctx.merchant.get("feature_flags") or {})
+            current_flags.update(values["feature_flags"])
+            values["feature_flags"] = current_flags
         await _update_row(
             ctx.conn, "merchants", key_column="id", key_value=ctx.merchant_id, values=values
         )
+        # get_settings() echoes ctx.merchant, so keep it in sync with the write.
+        ctx.merchant.update(values)
 
     if storefront_payload:
         ctx.require("storefront.write")

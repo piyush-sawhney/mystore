@@ -64,7 +64,7 @@ BEGIN
     VALUES (merchant_a, customer_a, 'manual_debit', 10000, 10000)
     RETURNING id INTO ledger_a;
 
-    INSERT INTO catalog_items (merchant_id, slug, name, visibility, base_price_paise, track_stock, stock_qty)
+    INSERT INTO catalog_items (merchant_id, slug, name, visibility, base_price_paise, track_inventory, stock_qty)
     VALUES (merchant_a, 'verify-public-item', 'Public Item', 'public', 10000, true, 5)
     RETURNING id INTO item_a;
     INSERT INTO catalog_items (merchant_id, slug, name, visibility, base_price_paise)
@@ -309,7 +309,7 @@ ORDER BY created_at DESC, id DESC
 LIMIT 20;
 
 EXPLAIN (ANALYZE, COSTS OFF)
-SELECT id FROM order_bookings
+SELECT id FROM slot_bookings
 WHERE merchant_id = (SELECT id FROM _v WHERE key = 'merchant_a')
   AND catalog_item_id = (SELECT id FROM _v WHERE key = 'item_a')
   AND slot_range && tstzrange(now(), now() + interval '1 hour');

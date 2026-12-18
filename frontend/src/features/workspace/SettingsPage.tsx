@@ -1,20 +1,40 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, ChevronRight, Download, LogOut, Plus, Smartphone, Trash2, Users, Wallet } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  CalendarClock,
+  ChevronRight,
+  CreditCard,
+  Download,
+  Globe,
+  LogOut,
+  MessageSquareText,
+  Plus,
+  Smartphone,
+  Store,
+  Trash2,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 
 import { api, errorMessage, tokenStore } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
+import { AccordionSection } from "../../components/ui/AccordionSection";
 import { Button } from "../../components/ui/Button";
-import { TextArea, TextInput } from "../../components/ui/Field";
+import { Select, TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
 import { isIosSafari, isStandalone, useInstallPrompt } from "../../lib/install";
 import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
 import { MESSAGE_TEMPLATES, TEMPLATE_KEYS } from "../../lib/templates";
-import { cn } from "../../lib/utils";
 import { useWorkspace } from "./hooks";
+import { SchedulesManager } from "./settings/SchedulesManager";
+import { SettingsSection } from "./settings/SettingsSection";
+import { WeekHoursEditor } from "./settings/WeekHoursEditor";
+import { SettingsRow, ToggleRow } from "./settings/controls";
+import { normalizeWeeklyHours, type DayHours } from "./settings/hours";
 
 interface SettingsPayload {
   merchant: Record<string, unknown>;
@@ -34,13 +54,17 @@ export function SettingsPage() {
     display_name: "",
     slug: "",
     tagline: "",
+    description: "",
     whatsapp_number: "",
     is_live: true,
     accepting_orders: true,
-    show_full_address: false,
+    address_display: "locality",
+    show_hours: true,
     location_label: "",
     full_address: "",
     links: [] as Array<{ label: string; url: string }>,
+    featureFlags: {} as Record<string, unknown>,
+    weeklyHours: {} as Record<string, DayHours>,
     upi_id: "",
     upi_payee_name: "",
     legal_name: "",
@@ -80,15 +104,22 @@ export function SettingsPage() {
       display_name: String(merchant.display_name ?? ""),
       slug: String(merchant.slug ?? ""),
       tagline: String(storefront.tagline ?? ""),
+      description: String(storefront.description ?? ""),
       whatsapp_number: String(storefront.whatsapp_number ?? ""),
       is_live: Boolean(storefront.is_live ?? true),
       accepting_orders: Boolean(storefront.accepting_orders ?? true),
-      show_full_address: Boolean(storefront.show_full_address ?? false),
+      address_display: String(
+        storefront.address_display ??
+          (storefront.show_full_address ? "full" : "locality"),
+      ),
+      show_hours: Boolean(storefront.show_hours ?? true),
       location_label: String(storefront.location_label ?? ""),
       full_address: String(storefront.full_address ?? ""),
       links: Array.isArray(storefront.links)
         ? (storefront.links as Array<{ label: string; url: string }>)
         : [],
+      featureFlags: { ...((merchant.feature_flags as Record<string, unknown>) ?? {}) },
+      weeklyHours: normalizeWeeklyHours(storefront.weekly_hours),
       upi_id: String(finance.upi_id ?? ""),
       upi_payee_name: String(finance.upi_payee_name ?? ""),
       legal_name: String(finance.legal_name ?? ""),
@@ -105,6 +136,14 @@ export function SettingsPage() {
   useEffect(() => {
     void currentPushSubscription().then((subscription) => setPushOn(Boolean(subscription)));
   }, []);
+
+  const update = (key: keyof typeof form, value: unknown) =>
+    setForm((current) => ({ ...current, [key]: value }));
+  const setFlag = (key: string, value: boolean) =>
+    setForm((current) => ({
+      ...current,
+      featureFlags: { ...current.featureFlags, [key]: value },
+    }));
 
   const togglePush = async () => {
     setPushBusy(true);
@@ -142,15 +181,22 @@ export function SettingsPage() {
       const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
         params: { path: { merchant_id: merchantId } },
         body: {
-          merchant: { display_name: form.display_name },
+          merchant: { display_name: form.display_name, feature_flags: form.featureFlags },
           storefront: {
             tagline: form.tagline || null,
+            description: form.description || null,
             whatsapp_number: form.whatsapp_number || null,
             is_live: form.is_live,
             accepting_orders: form.accepting_orders,
-            show_full_address: form.show_full_address,
+            show_full_address: form.address_display === "full",
+            address_display: form.address_display as
+              | "full"
+              | "locality"
+              | "none",
+            show_hours: form.show_hours,
             location_label: form.location_label || null,
             full_address: form.full_address || null,
+            weekly_hours: form.weeklyHours,
             links: form.links
               .map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
               .filter((link) => link.label && link.url),
@@ -221,6 +267,8 @@ export function SettingsPage() {
   };
 
   const financeVisible = (settings.data?.permissions ?? []).includes("finance_profile.read");
+  const slotsEnabled = Boolean(form.featureFlags.slots);
+  const customTemplates = Object.values(form.templates).filter(Boolean).length;
 
   return (
     <div className="space-y-3">
@@ -236,11 +284,30 @@ export function SettingsPage() {
         <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
 
-      <Section title="Shop">
+      <SettingsSection
+        icon={<Store className="h-4 w-4" />}
+        title="Shop profile"
+        description="Name, contact and your shop link"
+        defaultOpen
+      >
         <TextInput
           label="Business name"
           value={form.display_name}
-          onChange={(event) => setForm((current) => ({ ...current, display_name: event.target.value }))}
+          onChange={(event) => update("display_name", event.target.value)}
+        />
+        <TextInput
+          label="WhatsApp number"
+          type="tel"
+          inputMode="tel"
+          value={form.whatsapp_number}
+          onChange={(event) => update("whatsapp_number", event.target.value)}
+        />
+        <TextInput
+          label="Tagline"
+          hint="160 chars"
+          maxLength={160}
+          value={form.tagline}
+          onChange={(event) => update("tagline", event.target.value)}
         />
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
@@ -248,7 +315,7 @@ export function SettingsPage() {
               label="Shop link"
               hint={`${APP_DOMAIN}/…`}
               value={form.slug}
-              onChange={(event) => setForm((current) => ({ ...current, slug: event.target.value }))}
+              onChange={(event) => update("slug", event.target.value)}
             />
           </div>
           <Button variant="secondary" loading={busy} onClick={() => void changeSlug()}>
@@ -263,49 +330,67 @@ export function SettingsPage() {
         >
           Preview my shop page <ChevronRight className="h-3 w-3" />
         </a>
-        <TextInput
-          label="WhatsApp number"
-          type="tel"
-          inputMode="tel"
-          value={form.whatsapp_number}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, whatsapp_number: event.target.value }))
-          }
-        />
-        <TextInput
-          label="Tagline"
-          hint="160 chars"
-          maxLength={160}
-          value={form.tagline}
-          onChange={(event) => setForm((current) => ({ ...current, tagline: event.target.value }))}
-        />
-        <TextInput
-          label="Area / city label"
-          hint="shown on your page"
-          placeholder="Kothrud, Pune"
-          value={form.location_label}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, location_label: event.target.value }))
-          }
-        />
-        <TextArea
-          label="Full address"
-          hint="only shown when the toggle below is on"
-          rows={3}
-          placeholder="Shop 4, MG Road, Kothrud, Pune 411038"
-          value={form.full_address}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, full_address: event.target.value }))
-          }
+      </SettingsSection>
+
+      <SettingsSection
+        icon={<Globe className="h-4 w-4" />}
+        title="Shop page"
+        description="What customers see when they open your link"
+        defaultOpen
+      >
+        <ToggleRow
+          label="Shop page is live"
+          hint="Off hides the whole page"
+          checked={form.is_live}
+          onChange={(value) => update("is_live", value)}
         />
         <ToggleRow
-          label="Show full address publicly"
-          checked={form.show_full_address}
-          onChange={(value) => setForm((current) => ({ ...current, show_full_address: value }))}
+          label="Accepting orders"
+          hint="Off keeps the page up but stops new requests"
+          checked={form.accepting_orders}
+          onChange={(value) => update("accepting_orders", value)}
         />
-        <div className="space-y-2">
-          <p className="text-[13px] font-medium text-ink-secondary">
-            Links - website, Instagram, Google Maps…
+        <TextArea
+          label="Description"
+          hint="shown under your tagline"
+          rows={3}
+          placeholder="Fresh bakery items, custom cakes and quick local delivery."
+          value={form.description}
+          onChange={(event) => update("description", event.target.value)}
+        />
+        <Select
+          label="Address on your page"
+          value={form.address_display}
+          onChange={(event) => update("address_display", event.target.value)}
+        >
+          <option value="full">Full address</option>
+          <option value="locality">Area / locality only</option>
+          <option value="none">No address</option>
+        </Select>
+        {form.address_display !== "none" ? (
+          <TextInput
+            label="Area / city label"
+            hint="shown on your page"
+            placeholder="Kothrud, Pune"
+            value={form.location_label}
+            onChange={(event) => update("location_label", event.target.value)}
+          />
+        ) : null}
+        {form.address_display === "full" ? (
+          <TextArea
+            label="Full address"
+            rows={3}
+            placeholder="Shop 4, MG Road, Kothrud, Pune 411038"
+            value={form.full_address}
+            onChange={(event) => update("full_address", event.target.value)}
+          />
+        ) : null}
+        <AccordionSection
+          title="Links"
+          hint={form.links.length ? String(form.links.length) : undefined}
+        >
+          <p className="text-[13px] text-ink-secondary">
+            Website, Instagram, Google Maps…
           </p>
           {form.links.map((link, index) => (
             <div key={index} className="flex items-end gap-2">
@@ -370,25 +455,164 @@ export function SettingsPage() {
               Add link
             </Button>
           ) : null}
-        </div>
-        <ToggleRow
-          label="Shop page is live"
-          checked={form.is_live}
-          onChange={(value) => setForm((current) => ({ ...current, is_live: value }))}
-        />
-        <ToggleRow
-          label="Accepting orders"
-          checked={form.accepting_orders}
-          onChange={(value) => setForm((current) => ({ ...current, accepting_orders: value }))}
-        />
-        <ToggleRow
-          label="Show full address publicly"
-          checked={form.show_full_address}
-          onChange={(value) => setForm((current) => ({ ...current, show_full_address: value }))}
-        />
-      </Section>
+        </AccordionSection>
+      </SettingsSection>
 
-      <Section title="App">
+      <SettingsSection
+        icon={<CalendarClock className="h-4 w-4" />}
+        title="Bookings"
+        description="Appointments, time slots and opening hours"
+        toggle={{
+          checked: slotsEnabled,
+          onChange: (value) => setFlag("slots", value),
+        }}
+      >
+        <ToggleRow
+          label="Show opening hours on my page"
+          hint="Uses the hours below"
+          checked={form.show_hours}
+          onChange={(value) => update("show_hours", value)}
+        />
+        <WeekHoursEditor
+          hours={form.weeklyHours}
+          onChange={(weeklyHours) => update("weeklyHours", weeklyHours)}
+        />
+        <SchedulesManager merchantId={merchantId} />
+      </SettingsSection>
+
+      {financeVisible ? (
+        <SettingsSection
+          icon={<CreditCard className="h-4 w-4" />}
+          title="Payments & GST"
+          description="UPI, tax and invoice details"
+        >
+          <div className="grid grid-cols-2 gap-2">
+            <TextInput
+              label="UPI ID"
+              placeholder="shop@okaxis"
+              value={form.upi_id}
+              onChange={(event) => update("upi_id", event.target.value)}
+            />
+            <TextInput
+              label="UPI payee name"
+              value={form.upi_payee_name}
+              onChange={(event) => update("upi_payee_name", event.target.value)}
+            />
+          </div>
+          <ToggleRow
+            label="I charge GST"
+            hint="Adds tax to bills and invoices"
+            checked={form.gst_enabled}
+            onChange={(value) => update("gst_enabled", value)}
+          />
+          {form.gst_enabled ? (
+            <div className="grid grid-cols-2 gap-2">
+              <TextInput
+                label="GSTIN"
+                maxLength={15}
+                value={form.gstin}
+                onChange={(event) => update("gstin", event.target.value.toUpperCase())}
+              />
+              <TextInput
+                label="State code"
+                hint="e.g. 07"
+                maxLength={2}
+                inputMode="numeric"
+                value={form.state_code}
+                onChange={(event) => update("state_code", event.target.value)}
+              />
+            </div>
+          ) : null}
+          <div className="grid grid-cols-2 gap-2">
+            <TextInput
+              label="Legal name"
+              hint="for bills"
+              value={form.legal_name}
+              onChange={(event) => update("legal_name", event.target.value)}
+            />
+            <TextInput
+              label="Invoice prefix"
+              maxLength={16}
+              value={form.invoice_prefix}
+              onChange={(event) => update("invoice_prefix", event.target.value)}
+            />
+          </div>
+        </SettingsSection>
+      ) : null}
+
+      <SettingsSection
+        icon={<MessageSquareText className="h-4 w-4" />}
+        title="Message templates"
+        description="Wording for WhatsApp and SMS messages"
+        hint={customTemplates ? `${customTemplates} custom` : undefined}
+      >
+        <p className="text-[13px] text-ink-secondary">
+          Leave a box empty to use the built-in English, Hinglish or Hindi preset.
+          The {APP_DOMAIN} footer is always added.
+        </p>
+        {!canEditTemplates ? (
+          <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+            Editing templates is available on Solo and above.
+          </p>
+        ) : null}
+        {TEMPLATE_KEYS.map((key) => {
+          const template = MESSAGE_TEMPLATES[key];
+          const override = form.templates[key] ?? "";
+          return (
+            <AccordionSection
+              key={key}
+              title={template.label}
+              hint={override ? "custom" : template.channel}
+            >
+              <TextArea
+                aria-label={template.label}
+                rows={3}
+                maxLength={500}
+                disabled={!canEditTemplates}
+                placeholder={template.presets.en}
+                value={override}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    templates: { ...current.templates, [key]: event.target.value },
+                  }))
+                }
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {template.variables.map((variable) => (
+                  <code
+                    key={variable}
+                    className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[11px] text-ink-secondary"
+                  >
+                    {`{${variable}}`}
+                  </code>
+                ))}
+                {override ? (
+                  <button
+                    type="button"
+                    className="ml-auto text-xs text-brand-600 underline"
+                    onClick={() =>
+                      setForm((current) => {
+                        const templates = { ...current.templates };
+                        delete templates[key];
+                        return { ...current, templates };
+                      })
+                    }
+                  >
+                    Reset to preset
+                  </button>
+                ) : null}
+              </div>
+            </AccordionSection>
+          );
+        })}
+      </SettingsSection>
+
+      <SettingsSection
+        icon={<Smartphone className="h-4 w-4" />}
+        title="App & notifications"
+        description="Install the app and get order alerts"
+      >
         {isStandalone() ? (
           <p className="text-[13px] text-ink-secondary">Installed - running as an app.</p>
         ) : canInstall ? (
@@ -434,131 +658,35 @@ export function SettingsPage() {
             ) : null}
           </div>
         ) : null}
-      </Section>
+      </SettingsSection>
 
-      <Section title="Message templates">
-        <p className="text-[13px] text-ink-secondary">
-          Body text for WhatsApp / SMS messages. Leave a box empty to use the built-in
-          English, Hinglish or Hindi preset. The {APP_DOMAIN} footer is always added.
-        </p>
-        {TEMPLATE_KEYS.map((key) => {
-          const template = MESSAGE_TEMPLATES[key];
-          const override = form.templates[key] ?? "";
-          return (
-            <div key={key} className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[13px] font-medium text-ink-secondary">{template.label}</p>
-                <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                  {template.channel}
-                </span>
-              </div>
-              <TextArea
-                aria-label={template.label}
-                rows={3}
-                maxLength={500}
-                disabled={!canEditTemplates}
-                placeholder={template.presets.en}
-                value={override}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    templates: { ...current.templates, [key]: event.target.value },
-                  }))
-                }
-              />
-              <div className="flex flex-wrap items-center gap-1.5">
-                {template.variables.map((variable) => (
-                  <code
-                    key={variable}
-                    className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[11px] text-ink-secondary"
-                  >
-                    {`{${variable}}`}
-                  </code>
-                ))}
-                {override ? (
-                  <button
-                    type="button"
-                    className="ml-auto text-xs text-brand-600 underline"
-                    onClick={() =>
-                      setForm((current) => {
-                        const templates = { ...current.templates };
-                        delete templates[key];
-                        return { ...current, templates };
-                      })
-                    }
-                  >
-                    Reset to preset
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-        {!canEditTemplates ? (
-          <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
-            Editing templates is available on Solo and above.
-          </p>
-        ) : null}
-      </Section>
-
-      {financeVisible ? (
-        <Section title="Payments & GST">
-          <TextInput
-            label="UPI ID"
-            placeholder="shop@okaxis"
-            value={form.upi_id}
-            onChange={(event) => setForm((current) => ({ ...current, upi_id: event.target.value }))}
-          />
-          <TextInput
-            label="UPI payee name"
-            value={form.upi_payee_name}
-            onChange={(event) =>
-              setForm((current) => ({ ...current, upi_payee_name: event.target.value }))
-            }
-          />
-          <ToggleRow
-            label="I charge GST"
-            checked={form.gst_enabled}
-            onChange={(value) => setForm((current) => ({ ...current, gst_enabled: value }))}
-          />
-          {form.gst_enabled ? (
-            <>
-              <TextInput
-                label="GSTIN"
-                maxLength={15}
-                value={form.gstin}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, gstin: event.target.value.toUpperCase() }))
-                }
-              />
-              <TextInput
-                label="State code"
-                hint="e.g. 07"
-                maxLength={2}
-                inputMode="numeric"
-                value={form.state_code}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, state_code: event.target.value }))
-                }
-              />
-            </>
-          ) : null}
-          <TextInput
-            label="Legal name"
-            hint="for bills"
-            value={form.legal_name}
-            onChange={(event) => setForm((current) => ({ ...current, legal_name: event.target.value }))}
-          />
-          <TextInput
-            label="Invoice prefix"
-            maxLength={16}
-            value={form.invoice_prefix}
-            onChange={(event) =>
-              setForm((current) => ({ ...current, invoice_prefix: event.target.value }))
-            }
-          />
-        </Section>
-      ) : null}
+      <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+        <SettingsRow
+          to="/app/team"
+          icon={<Users className="h-4 w-4" />}
+          label="Helpers & Staff"
+          description="Invite and manage your team"
+        />
+        <SettingsRow
+          to="/app/billing"
+          icon={<Wallet className="h-4 w-4" />}
+          label="Plan & Billing"
+          description="Your plan, invoices and payments"
+        />
+        <SettingsRow
+          icon={<Download className="h-4 w-4" />}
+          label="Export all my data"
+          description="Download a CSV backup · free"
+          onClick={() => void downloadExport()}
+        />
+        <SettingsRow
+          icon={<LogOut className="h-4 w-4" />}
+          label="Sign out"
+          description="Sign out of this device"
+          tone="danger"
+          onClick={() => void signOut()}
+        />
+      </div>
 
       <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 rounded-2xl border border-border-subtle bg-surface/95 p-2 shadow-sheet backdrop-blur md:bottom-4">
         <div className="flex items-center gap-2">
@@ -577,89 +705,13 @@ export function SettingsPage() {
         </div>
       </div>
 
-      <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
-        <LinkRow to="/app/team" icon={<Users className="h-4 w-4" />} label="Helpers & Staff" />
-        <LinkRow to="/app/billing" icon={<Wallet className="h-4 w-4" />} label="Plan & Billing" />
-        <button
-          onClick={() => void downloadExport()}
-          className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] hover:bg-surface-subtle"
-        >
-          <Download className="h-4 w-4 text-ink-secondary" /> Export all my data
-          <span className="ml-auto text-xs text-ink-muted">Free</span>
-        </button>
-        <button
-          onClick={() => void signOut()}
-          className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] text-danger-700 hover:bg-danger-50"
-        >
-          <LogOut className="h-4 w-4" /> Sign out
-        </button>
-      </div>
-
       <p className="pb-4 text-center text-xs text-ink-muted">
-        {APP_NAME} · <StatusBadge status={String(settings.data?.entitlements?.effective_plan ?? "free_basic")} tone="neutral" />
+        {APP_NAME} ·{" "}
+        <StatusBadge
+          status={String(settings.data?.entitlements?.effective_plan ?? "free_basic")}
+          tone="neutral"
+        />
       </p>
     </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="space-y-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
-      <h2 className="text-base font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function ToggleRow({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-[15px]"
-    >
-      {label}
-      <span
-        className={cn(
-          "relative h-6 w-10 shrink-0 rounded-full transition-colors",
-          checked ? "bg-brand-600" : "bg-border-strong",
-        )}
-      >
-        <span
-          className={cn(
-            "absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-card transition-transform",
-            checked && "translate-x-4",
-          )}
-        />
-      </span>
-    </button>
-  );
-}
-
-function LinkRow({
-  to,
-  icon,
-  label,
-}: {
-  to: string;
-  icon: React.ReactNode;
-  label: string;
-}) {
-  return (
-    <Link to={to} className="flex min-h-12 items-center gap-3 px-4 text-[15px] hover:bg-surface-subtle">
-      <span className="text-ink-secondary">{icon}</span>
-      {label}
-      <ChevronRight className="ml-auto h-4 w-4 text-ink-muted" />
-    </Link>
   );
 }

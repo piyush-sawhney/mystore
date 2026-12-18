@@ -72,12 +72,12 @@ async def test_requested_order_with_variable_pricing_is_finalized_on_confirm() -
             starting = await create_item(
                 {
                     "name": "Theme Cake",
-                    "pricing_mode": "starting_from",
+                    "pricing_mode": "starts_from",
                     "base_price_paise": 90000,
                 }
             )
             ask = await create_item(
-                {"name": "Gift Hamper", "pricing_mode": "on_request", "base_price_paise": None}
+                {"name": "Gift Hamper", "pricing_mode": "ask_price", "base_price_paise": None}
             )
             assert ask["base_price_paise"] is None
 

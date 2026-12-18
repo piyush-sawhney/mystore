@@ -83,12 +83,13 @@ async def build_export(ctx: WorkspaceContext) -> tuple[bytes, str]:
         ctx.conn,
         """
         SELECT i.id, i.slug, c.name AS category_name, i.name, i.description,
-               i.item_type, i.pricing_mode, i.billing_cycle, i.scheduling_mode,
+               i.fulfillment_type, i.pricing_mode, i.recurring_interval, i.timing_mode,
                i.base_price_paise, i.compare_at_price_paise, i.cost_price_paise,
                i.unit_label, i.min_order_qty, i.max_order_qty, i.qty_step,
-               i.tax_rate_bps, i.hsn_sac_code, i.is_tax_inclusive, i.track_stock,
+               i.tax_rate_bps, i.hsn_sac_code, i.is_tax_inclusive, i.track_inventory,
                i.stock_qty, i.low_stock_threshold, i.is_out_of_stock, i.visibility,
-               i.is_featured, i.sort_order, i.created_at, i.updated_at
+               i.is_featured, i.archived_at, i.deleted_at, i.sort_order,
+               i.created_at, i.updated_at
         FROM catalog_items i
         LEFT JOIN catalog_categories c ON c.id = i.category_id
         ORDER BY i.sort_order ASC, i.created_at ASC
@@ -175,13 +176,14 @@ async def build_export(ctx: WorkspaceContext) -> tuple[bytes, str]:
             archive,
             "items.csv",
             [
-                "id", "slug", "category_name", "name", "description", "item_type",
-                "pricing_mode", "billing_cycle", "scheduling_mode",
+                "id", "slug", "category_name", "name", "description", "fulfillment_type",
+                "pricing_mode", "recurring_interval", "timing_mode",
                 "base_price_paise", "compare_at_price_paise", "cost_price_paise",
                 "unit_label", "min_order_qty", "max_order_qty", "qty_step",
-                "tax_rate_bps", "hsn_sac_code", "is_tax_inclusive", "track_stock",
+                "tax_rate_bps", "hsn_sac_code", "is_tax_inclusive", "track_inventory",
                 "stock_qty", "low_stock_threshold", "is_out_of_stock", "visibility",
-                "is_featured", "sort_order", "created_at", "updated_at",
+                "is_featured", "archived_at", "deleted_at", "sort_order",
+                "created_at", "updated_at",
             ],
             items,
         )

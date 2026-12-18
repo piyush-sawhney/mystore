@@ -10,8 +10,9 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { SectionTitle } from "../../components/ui/SectionTitle";
 import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { SlotPicker } from "../../components/ui/SlotPicker";
 import { paiseToRupees, rupeesToPaise } from "../../lib/money";
-import { cn } from "../../lib/utils";
+import { cn, formatDateTime } from "../../lib/utils";
 import {
   useGstEnabled,
   useItemDetail,
@@ -40,6 +41,8 @@ interface EditLine {
   schedulingMode: string;
   startsAt: string | null;
   endsAt: string | null;
+  preferredDate: string | null;
+  preferredWindow: string | null;
   preferredLabel: string | null;
   scheduleLabel: string | null;
   taxRateBps: number | null;
@@ -132,9 +135,11 @@ export function OrderEditSheet({
           lineDiscountPaise: Number(item.line_discount_paise ?? 0),
           modifiers: Array.isArray(item.selected_modifiers) ? item.selected_modifiers : [],
           customerNote: item.customer_note ?? "",
-          schedulingMode: booking?.scheduling_mode ?? "none",
+          schedulingMode: booking?.timing_mode ?? "none",
           startsAt: booking?.starts_at ?? null,
           endsAt: booking?.ends_at ?? null,
+          preferredDate: item.preferred_date ?? null,
+          preferredWindow: item.preferred_window ?? null,
           preferredLabel: booking?.preferred_label ?? null,
           scheduleLabel: booking?.schedule_label ?? null,
           taxRateBps: item.tax_rate_bps ?? null,
@@ -207,9 +212,11 @@ export function OrderEditSheet({
         lineDiscountPaise: 0,
         modifiers: [],
         customerNote: "",
-        schedulingMode: "none",
+        schedulingMode: item.timing_mode === "exact_slot" ? "exact_slot" : "none",
         startsAt: null,
         endsAt: null,
+        preferredDate: null,
+        preferredWindow: null,
         preferredLabel: null,
         scheduleLabel: null,
         taxRateBps: null,
@@ -264,8 +271,10 @@ export function OrderEditSheet({
         line_discount_paise: line.lineDiscountPaise,
         selected_modifiers: modifiers as LineInput["selected_modifiers"],
         customer_note: line.customerNote.trim() || null,
-        scheduling_mode: line.schedulingMode as LineInput["scheduling_mode"],
+        timing_mode: line.schedulingMode as LineInput["timing_mode"],
         preferred_label: line.preferredLabel,
+        preferred_date: line.preferredDate,
+        preferred_window: (line.preferredWindow as LineInput["preferred_window"]) ?? null,
         starts_at: line.startsAt,
         ends_at: line.endsAt,
         schedule_label: line.scheduleLabel,
@@ -293,6 +302,13 @@ export function OrderEditSheet({
     const invalidQty = lines.some((line) => !(Number(line.qty) > 0));
     if (linesDirty && invalidQty) {
       setError("Every item needs a quantity above zero.");
+      return;
+    }
+    const missingSlot = lines.find(
+      (line) => line.schedulingMode === "exact_slot" && !line.startsAt,
+    );
+    if (linesDirty && missingSlot) {
+      setError(`Pick a time slot for ${missingSlot.name}.`);
       return;
     }
     if (linesDirty && canPrice) {
@@ -720,17 +736,35 @@ function LineOptions({
       options: group.options.filter((option) => option.is_active !== false),
     }))
     .filter((group) => group.options.length > 0);
-  if (!line.itemId || (variants.length === 0 && groups.length === 0)) return null;
+  const itemScheduling = detail?.timing_mode ?? "none";
+  if (
+    !line.itemId ||
+    (variants.length === 0 && groups.length === 0 && itemScheduling === "none")
+  )
+    return null;
 
   const selected = optionIdsFor(groups, line.modifiers);
   const chosen = groups.flatMap((group) =>
     group.options.filter((option) => selected.has(option.id)),
   );
   const variant = variants.find((entry) => entry.id === line.variantId) ?? null;
+  const dateModes = ["date_window"];
   const summary = [variant?.label, ...chosen.map((option) => option.label)]
     .filter(Boolean)
     .join(" · ");
-  const summaryText = summary || (variants.length ? "Choose option" : "Choose add-ons");
+  const summaryText =
+    summary ||
+    (variants.length
+      ? "Choose option"
+      : groups.length
+        ? "Choose add-ons"
+        : itemScheduling === "exact_slot"
+          ? line.startsAt
+            ? formatDateTime(line.startsAt)
+            : "Pick a time"
+          : dateModes.includes(itemScheduling)
+            ? line.preferredDate ?? "Pick a date"
+            : "");
   const missingVariant = variants.length > 0 && !variant;
   const missingGroup = groups.some((group) => {
     const count = group.options.filter((option) => selected.has(option.id)).length;
@@ -781,23 +815,25 @@ function LineOptions({
 
   return (
     <div className="border-t border-border-subtle">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="flex w-full items-center gap-1 px-2 py-1 text-left text-[11px] text-ink-muted hover:text-ink-secondary"
-      >
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate",
-            !summary && "italic",
-            (missingVariant || missingGroup) && "font-medium text-attention-700",
-          )}
+      {variants.length || groups.length ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex w-full items-center gap-1 px-2 py-1 text-left text-[11px] text-ink-muted hover:text-ink-secondary"
         >
-          {summaryText}
-        </span>
-        <Pencil className="h-3 w-3 shrink-0" />
-      </button>
-      {open ? (
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate",
+              !summary && "italic",
+              (missingVariant || missingGroup) && "font-medium text-attention-700",
+            )}
+          >
+            {summaryText}
+          </span>
+          <Pencil className="h-3 w-3 shrink-0" />
+        </button>
+      ) : null}
+      {open && (variants.length || groups.length) ? (
         <div className="space-y-2 px-2 pb-2">
           {variants.length ? (
             <div>
@@ -877,6 +913,64 @@ function LineOptions({
               </div>
             );
           })}
+        </div>
+      ) : null}
+      {itemScheduling === "exact_slot" ? (
+        <div className="px-2 pb-2">
+          <p className="mb-1 text-[11px] font-medium text-ink-secondary">Time slot</p>
+          <SlotPicker
+            merchantId={merchantId}
+            itemId={line.itemId}
+            variantId={line.variantId}
+            modifierIds={line.modifiers
+              .map((modifier) =>
+                modifier && typeof modifier === "object"
+                  ? String((modifier as Record<string, unknown>).option_id ?? "")
+                  : "",
+              )
+              .filter(Boolean)}
+            qty={Math.max(1, Math.round(Number(line.qty) || 1))}
+            value={
+              line.startsAt && line.endsAt
+                ? { startsAt: line.startsAt, endsAt: line.endsAt }
+                : null
+            }
+            onChange={(slot) =>
+              onChange({
+                schedulingMode: "exact_slot",
+                startsAt: slot?.startsAt ?? null,
+                endsAt: slot?.endsAt ?? null,
+              })
+            }
+          />
+        </div>
+      ) : null}
+      {dateModes.includes(itemScheduling) && line.itemId ? (
+        <div className="space-y-1.5 px-2 pb-2">
+          <TextInput
+            label="Preferred date"
+            type="date"
+            className="h-9"
+            value={line.preferredDate ?? ""}
+            onChange={(event) =>
+              onChange({
+                schedulingMode: itemScheduling,
+                preferredDate: event.target.value || null,
+                preferredLabel: event.target.value || null,
+              })
+            }
+          />
+          <Select
+            label="Preferred time"
+            className="h-9"
+            value={line.preferredWindow ?? "anytime"}
+            onChange={(event) => onChange({ preferredWindow: event.target.value })}
+          >
+            <option value="anytime">Anytime that day</option>
+            <option value="morning">Morning</option>
+            <option value="afternoon">Afternoon</option>
+            <option value="evening">Evening</option>
+          </Select>
         </div>
       ) : null}
     </div>

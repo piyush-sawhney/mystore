@@ -71,13 +71,20 @@ type TimelineEntry =
  * Chronological day timeline with tappable free gaps, Block Time and 1-tap
  * Reschedule. Surfaces automatically for merchants with exact-slot items.
  */
-export function DailyTimelineView({ merchantId }: { merchantId: string }) {
+export function DailyTimelineView({
+  merchantId,
+  initialDay,
+}: {
+  merchantId: string;
+  initialDay?: string;
+}) {
   const queryClient = useQueryClient();
-  const [day, setDay] = useState(toLocalIso(new Date()));
+  const [day, setDay] = useState(initialDay ?? toLocalIso(new Date()));
   const [block, setBlock] = useState<{ starts: string; ends: string; note: string } | null>(null);
   const [move, setMove] = useState<ScheduleBooking | null>(null);
   const [moveStart, setMoveStart] = useState("");
   const [moveMinutes, setMoveMinutes] = useState("45");
+  const [moved, setMoved] = useState<{ phone: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -182,6 +189,14 @@ export function DailyTimelineView({ merchantId }: { merchantId: string }) {
       if (apiError) throw apiError;
       setMove(null);
       await refresh();
+      if (move.buyer_phone) {
+        setMoved({
+          phone: move.buyer_phone,
+          text:
+            `Hi ${move.buyer_name ?? "there"}, your booking ${move.order_number} ` +
+            `has a new time: ${new Date(starts).toLocaleString("en-IN")}.`,
+        });
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -224,6 +239,28 @@ export function DailyTimelineView({ merchantId }: { merchantId: string }) {
 
       {error ? (
         <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+      ) : null}
+
+      {moved ? (
+        <div className="flex items-center gap-2 rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">
+          <span className="min-w-0 flex-1">Rescheduled.</span>
+          <a
+            href={`https://wa.me/${moved.phone.replace(/\D/g, "")}?text=${encodeURIComponent(moved.text)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 font-semibold underline"
+          >
+            WhatsApp update
+          </a>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => setMoved(null)}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-positive-50/60"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       ) : null}
 
       {schedule.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}

@@ -1,6 +1,6 @@
 """Generic booking layer: dynamic slots, variable duration, shared capacity.
 
-The existing `order_bookings` ledger is the source of truth for appointments;
+The existing `slot_bookings` ledger is the source of truth for appointments;
 `booking_resources` adds schedule/capacity pools on top. Nothing here
 pre-generates empty slot rows: availability is swept on demand from working
 hours minus active bookings and blocked windows.
@@ -292,9 +292,9 @@ async def _active_intervals(
         await conn.execute(
             """
             SELECT starts_at, ends_at, seats_booked
-              FROM order_bookings
+              FROM slot_bookings
              WHERE merchant_id = %s AND resource_id = %s
-               AND scheduling_mode = 'exact_slot'
+               AND timing_mode = 'exact_slot'
                AND booking_status IN ('soft_held', 'confirmed')
                AND slot_range && tstzrange(%s, %s, '[)')
                AND id <> %s
@@ -365,9 +365,9 @@ async def book_slot_atomic(
     row = await (
         await conn.execute(
             """
-            INSERT INTO order_bookings
+            INSERT INTO slot_bookings
                 (merchant_id, order_id, order_item_id, catalog_item_id, variant_id,
-                 resource_id, seats_booked, scheduling_mode, starts_at, ends_at,
+                 resource_id, seats_booked, timing_mode, starts_at, ends_at,
                  booking_status)
             VALUES (%s, %s, %s, %s, %s, %s, %s, 'exact_slot', %s, %s, %s)
             RETURNING id
@@ -389,6 +389,105 @@ async def book_slot_atomic(
     return row["id"]
 
 
+async def assert_requested_slot(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    item: dict[str, Any],
+    starts_at: datetime,
+    timezone: str,
+    now: datetime | None = None,
+) -> None:
+    """Reject times the slot picker would never offer.
+
+    `book_slot_atomic` already guards blocked windows and capacity races; this
+    check adds opening hours, step alignment, lead time, max advance and away
+    mode so a crafted request cannot book 3 am.
+    """
+    resource: dict[str, Any] | None = None
+    if item.get("resource_id"):
+        row = await (
+            await conn.execute(
+                "SELECT * FROM booking_resources WHERE merchant_id = %s AND id = %s",
+                (merchant_id, item["resource_id"]),
+            )
+        ).fetchone()
+        resource = dict(row) if row else None
+    if resource is None:
+        resource = await ensure_default_resource(conn, merchant_id, create=False)
+    if resource.get("id") is None:
+        raise AppError(
+            409, "SLOT_UNAVAILABLE", "Schedule unavailable", "Set up your schedule first."
+        )
+
+    storefront = await (
+        await conn.execute(
+            "SELECT weekly_hours, away_until FROM merchant_storefronts WHERE merchant_id = %s",
+            (merchant_id,),
+        )
+    ).fetchone()
+
+    tz = ZoneInfo(timezone)
+    local_start = starts_at.astimezone(tz)
+    day = local_start.date()
+    day_start = datetime.combine(day, datetime.min.time(), tzinfo=tz)
+    horizon_end = day_start + timedelta(days=1)
+    booking_rows = await (
+        await conn.execute(
+            """
+            SELECT starts_at, ends_at, seats_booked
+              FROM slot_bookings
+             WHERE merchant_id = %s AND resource_id = %s
+               AND timing_mode = 'exact_slot'
+               AND booking_status IN ('soft_held', 'confirmed')
+               AND starts_at < %s AND ends_at > %s
+            """,
+            (merchant_id, resource["id"], horizon_end, day_start),
+        )
+    ).fetchall()
+    block_rows = await (
+        await conn.execute(
+            """
+            SELECT starts_at, ends_at FROM merchant_blocked_times
+             WHERE merchant_id = %s
+               AND (resource_id IS NULL OR resource_id = %s)
+               AND starts_at < %s AND ends_at > %s
+            """,
+            (merchant_id, resource["id"], horizon_end, day_start),
+        )
+    ).fetchall()
+
+    slots = compute_available_slots(
+        now=now or datetime.now(UTC),
+        timezone=timezone,
+        weekly_hours=resource.get("weekly_hours_override")
+        or (storefront["weekly_hours"] if storefront else None),
+        unit_duration_mins=int(item.get("duration_mins_snapshot") or 0),
+        buffer_mins=int(item.get("buffer_mins") or 0),
+        quantity=item.get("qty") or 1,
+        quantity_mode=item.get("quantity_mode") or "seats",
+        capacity=int(resource["max_capacity"]),
+        slot_step_minutes=int(resource["slot_step_minutes"]),
+        lead_time_mins=int(item.get("lead_time_mins") or 0),
+        max_advance_days=int(item.get("max_advance_days") or 60),
+        away_until=storefront["away_until"] if storefront else None,
+        blocked_times=[(row["starts_at"], row["ends_at"]) for row in block_rows],
+        bookings=[
+            (row["starts_at"], row["ends_at"], int(row["seats_booked"]))
+            for row in booking_rows
+        ],
+        start_date=day,
+        days=1,
+    )
+    if not any(slot.starts_at == local_start for slot in slots):
+        raise AppError(
+            409,
+            "SLOT_UNAVAILABLE",
+            "Slot unavailable",
+            "That time is outside opening hours or already taken. Pick another.",
+        )
+
+
 async def reschedule_slot_atomic(
     conn: AsyncConnection,
     *,
@@ -399,13 +498,13 @@ async def reschedule_slot_atomic(
 ) -> dict[str, Any]:
     booking = await (
         await conn.execute(
-            "SELECT * FROM order_bookings WHERE merchant_id = %s AND id = %s FOR UPDATE",
+            "SELECT * FROM slot_bookings WHERE merchant_id = %s AND id = %s FOR UPDATE",
             (merchant_id, booking_id),
         )
     ).fetchone()
     if booking is None:
         raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found", "It may have been removed.")
-    if booking["scheduling_mode"] != "exact_slot":
+    if booking["timing_mode"] != "exact_slot":
         raise AppError(422, "BOOKING_NOT_RESCHEDULABLE", "No time slot", "This line has no slot.")
     if ends_at <= starts_at:
         raise AppError(422, "SLOT_INVALID", "Invalid slot", "Choose a valid time.")
@@ -432,7 +531,7 @@ async def reschedule_slot_atomic(
     row = await (
         await conn.execute(
             """
-            UPDATE order_bookings
+            UPDATE slot_bookings
                SET starts_at = %s, ends_at = %s
              WHERE merchant_id = %s AND id = %s
             RETURNING *
@@ -480,7 +579,7 @@ async def block_time_atomic(
 
 async def release_order_slots(conn: AsyncConnection, order_id: uuid.UUID) -> int:
     cursor = await conn.execute(
-        "UPDATE order_bookings SET booking_status = 'released' "
+        "UPDATE slot_bookings SET booking_status = 'released' "
         "WHERE order_id = %s AND booking_status IN ('soft_held', 'confirmed')",
         (order_id,),
     )
@@ -557,9 +656,9 @@ async def public_item_slots(
         await conn.execute(
             """
             SELECT starts_at, ends_at, seats_booked
-              FROM order_bookings
+              FROM slot_bookings
              WHERE merchant_id = %s AND resource_id = %s
-               AND scheduling_mode = 'exact_slot'
+               AND timing_mode = 'exact_slot'
                AND booking_status IN ('soft_held', 'confirmed')
                AND starts_at >= %s AND starts_at < %s
             """,
@@ -627,7 +726,7 @@ async def day_schedule(    conn: AsyncConnection,
                    b.resource_id, r.name AS resource_name,
                    o.order_number, o.order_status, o.buyer_name, o.buyer_phone,
                    oi.name AS item_name
-              FROM order_bookings b
+              FROM slot_bookings b
               JOIN orders o ON o.id = b.order_id AND o.merchant_id = b.merchant_id
               LEFT JOIN order_items oi
                 ON oi.id = b.order_item_id AND oi.merchant_id = b.merchant_id
@@ -677,7 +776,7 @@ async def public_slots_for_item(
         item = await (
             await conn.execute(
                 "SELECT * FROM catalog_items WHERE merchant_id = %s AND slug = %s "
-                "AND visibility = 'public'",
+                "AND visibility = 'public' AND deleted_at IS NULL",
                 (merchant_id, item_slug),
             )
         ).fetchone()
@@ -729,13 +828,13 @@ async def window_availability_for_item(
         item = await (
             await conn.execute(
                 "SELECT * FROM catalog_items WHERE merchant_id = %s AND slug = %s "
-                "AND visibility = 'public'",
+                "AND visibility = 'public' AND deleted_at IS NULL",
                 (merchant_id, item_slug),
             )
         ).fetchone()
         if item is None:
             raise AppError(404, "ITEM_NOT_FOUND", "Item unavailable", "This item is not on the menu.")
-        if item["scheduling_mode"] not in ("preferred_time", "date_range", "fixed_schedule"):
+        if item["timing_mode"] != "date_window":
             raise AppError(
                 422,
                 "NOT_A_DATE_WINDOW_ITEM",
@@ -744,14 +843,7 @@ async def window_availability_for_item(
             )
         booked = await (
             await conn.execute(
-                """
-                SELECT count(*) AS c
-                  FROM order_items oi
-                  JOIN orders o ON o.id = oi.order_id AND o.merchant_id = oi.merchant_id
-                 WHERE oi.merchant_id = %s AND oi.catalog_item_id = %s
-                   AND oi.preferred_date = %s
-                   AND o.order_status NOT IN ('declined', 'canceled')
-                """,
+                "SELECT app.daily_capacity_used(%s, %s, %s) AS c",
                 (merchant_id, item["id"], day),
             )
         ).fetchone()

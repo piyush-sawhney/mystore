@@ -217,6 +217,10 @@ export function OrderDetailSheet({
   const mediaByItemId = new Map(
     (catalog?.items ?? []).map((item) => [item.id, item.primary_media_url]),
   );
+  const itemIds = new Set((row?.items ?? []).map((item) => item.id).filter(Boolean));
+  const looseBookings = (row?.bookings ?? []).filter(
+    (booking) => !booking.order_item_id || !itemIds.has(booking.order_item_id),
+  );
   const pendingItems = (row?.items ?? []).filter(
     (item) => item.id && item.is_price_finalized === false,
   );
@@ -572,6 +576,28 @@ export function OrderDetailSheet({
                       Note: {String(item.customer_note)}
                     </p>
                   ) : null}
+                  {(row.bookings ?? [])
+                    .filter(
+                      (booking) =>
+                        booking.order_item_id && booking.order_item_id === item.id,
+                    )
+                    .map((booking, bookingIndex) => (
+                      <p
+                        key={bookingIndex}
+                        className="text-[12px] font-medium text-brand-700"
+                      >
+                        {booking.starts_at
+                          ? formatDateTime(String(booking.starts_at))
+                          : String(
+                              booking.preferred_label ??
+                                booking.schedule_label ??
+                                "Requested slot",
+                            )}
+                        {booking.booking_status
+                          ? ` · ${titleCase(String(booking.booking_status))}`
+                          : ""}
+                      </p>
+                    ))}
                   </div>
                 </div>
                 {item.line_total_paise != null ? (
@@ -580,10 +606,10 @@ export function OrderDetailSheet({
               </div>
             ))}
           </div>
-          {(row.bookings ?? []).length ? (
+          {looseBookings.length ? (
             <div className="rounded-xl border border-border-subtle p-3 text-[13px]">
               <p className="mb-1 font-medium text-ink-secondary">Booking</p>
-              {(row.bookings ?? []).map((booking, index) => (
+              {looseBookings.map((booking, index) => (
                 <p key={index} className="text-ink-secondary">
                   {booking.starts_at
                     ? formatDateTime(String(booking.starts_at))

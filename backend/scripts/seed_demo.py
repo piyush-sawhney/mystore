@@ -23,10 +23,12 @@ import random
 import re
 import shutil
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg
+from psycopg.rows import dict_row
 
 from app.config import get_settings
 from app.main import app
@@ -90,7 +92,7 @@ CATEGORY_NOTES: dict[str, str] = {
 # where axis is (group name, choices, extra rupees per step), or a dict for
 # richer catalog rows:
 #   {"name": ..., "price": ..., "axes": [(group, choices, step), ...],
-#    "minutes": 30, "unit_label": "kg", "track_stock": True,
+#    "minutes": 30, "unit_label": "kg", "track_inventory": True,
 #    "modifiers": [{"name": ..., "selection_type": "single",
 #                   "is_required": True, "options": [("Mild", 0), ...]}]}
 # ---------------------------------------------------------------------------
@@ -142,6 +144,9 @@ BUSINESSES: list[dict] = [
             ],
             "Breads": [("Sourdough Loaf", 180, None), ("Multigrain Bread", 90, None)],
             "Cookies": [("Butter Cookies 250 g", 160, None)],
+            "Custom Orders": [
+                {"name": "Custom Photo Cake", "price": 1200, "window": True, "daily_capacity": 5},
+            ],
         },
         "customers": ["Riya Kapoor", "Aarav Mehta", "Neha Kulkarni", "Sanjay Rao", "Priya Nair"],
         "expenses": ["Flour and butter", "Oven repair", "Packaging"],
@@ -214,7 +219,7 @@ BUSINESSES: list[dict] = [
             "Meals": [
                 ("Veg Thali", 120, None),
                 ("Dal Rice Combo", 90, None),
-                ("Monthly Lunch Plan", 2600, None),
+                {"name": "Monthly Lunch Plan", "price": 2600, "recurring": "monthly"},
             ],
             "Extras": [("Extra Roti", 10, ("Count", ["2", "4"], 10)), ("Sweet of the Day", 40, None)],
         },
@@ -237,9 +242,10 @@ BUSINESSES: list[dict] = [
         "tagline": "Haircut, beard, bridal grooming",
         "catalog": {
             "Hair": [
-                ("Haircut", 350, ("Style", ["Classic", "Fade", "Layered"], 100)),
+                ("Haircut", 350, ("Style", ["Classic", "Fade", "Layered"], 100), 45),
                 ("Beard Trim", 150, None),
-                ("Hair Colour", 900, None),
+                ("Hair Colour", 900, None, 60),
+                {"name": "Monthly Grooming Membership", "price": 1200, "recurring": "monthly"},
             ],
             "Bridal": [("Bridal Package", 6500, None)],
         },
@@ -283,9 +289,10 @@ BUSINESSES: list[dict] = [
         "tagline": "General physician - evening consultations",
         "catalog": {
             "Consultations": [
-                ("General Consultation", 300, None),
-                ("Follow-up Visit", 150, None),
-                ("Home Visit", 800, None),
+                ("General Consultation", 300, None, 20),
+                ("Follow-up Visit", 150, None, 10),
+                ("Home Visit", 800, None, 60),
+                {"name": "Monthly Health Plan", "price": 1500, "recurring": "monthly"},
             ],
             "Services": [("Dressing", 100, None), ("Injection", 50, None)],
         },
@@ -342,7 +349,12 @@ BUSINESSES: list[dict] = [
                 ("YouTube Shoutout", 5000, None, 60),
             ],
             "Packages": [
-                ("Monthly Growth Pack", 9000, ("Months", ["1", "3", "6"], 8000)),
+                {
+                    "name": "Monthly Growth Pack",
+                    "price": 9000,
+                    "recurring": "monthly",
+                    "axes": [("Months", ["1", "3", "6"], 8000)],
+                },
                 ("Content Audit", 1200, None),
             ],
         },
@@ -396,6 +408,7 @@ BUSINESSES: list[dict] = [
                 ("Reiki Session", 1200, None, 60),
                 ("Chakra Balancing", 900, None, 45),
                 ("Distance Healing", 700, None, 30),
+                {"name": "Monthly Healing Circle", "price": 1000, "recurring": "monthly"},
             ],
             "Remedies": [
                 ("Crystal Set", 600, ("Set", ["Calm", "Focus", "Sleep"], 250)),
@@ -529,6 +542,7 @@ BUSINESSES: list[dict] = [
                 ("Digital Thermometer", 180, None),
                 ("Vitamin C Tablets", 150, None),
                 ("First Aid Kit", 250, None),
+                {"name": "Monthly Medicine Refill", "price": 600, "recurring": "monthly"},
             ],
         },
         "customers": ["Mehul Shah", "Rina Desai", "Jignesh Mehta"],
@@ -557,7 +571,7 @@ BUSINESSES: list[dict] = [
                         ("Size", ["S", "M", "L", "XL"], 0),
                         ("Colour", ["White", "Blue", "Maroon"], 0),
                     ],
-                    "track_stock": True,
+                    "track_inventory": True,
                     "unit_label": "piece",
                 },
             ],
@@ -566,7 +580,7 @@ BUSINESSES: list[dict] = [
                     "name": "Graphic Tee",
                     "price": 499,
                     "axes": [("Size", ["S", "M", "L"], 0), ("Colour", ["Black", "White"], 0)],
-                    "track_stock": True,
+                    "track_inventory": True,
                 },
             ],
             "Accessories": [("Cotton Dupatta", 299, None), ("Belt", 199, None)],
@@ -634,7 +648,10 @@ BUSINESSES: list[dict] = [
                 ("Saree Dry Clean", 180, None),
                 ("Curtain Dry Clean", 220, ("Size", ["Small", "Large"], 120)),
             ],
-            "Express": [("Express Service", 100, None)],
+            "Express": [
+                ("Express Service", 100, None),
+                {"name": "Monthly Laundry Plan", "price": 900, "recurring": "monthly"},
+            ],
         },
         "customers": ["Suman Rao", "Naveen Kumar", "Latha Menon"],
         "expenses": ["Detergent", "Machine service", "Pickup fuel"],
@@ -655,8 +672,8 @@ BUSINESSES: list[dict] = [
         "tagline": "Maths, science and spoken English batches",
         "catalog": {
             "Classes": [
-                ("Maths - Class 10", 1500, None, 60),
-                ("Science - Class 10", 1500, None, 60),
+                {"name": "Maths - Class 10", "price": 1500, "minutes": 60, "recurring": "monthly"},
+                {"name": "Science - Class 10", "price": 1500, "minutes": 60, "recurring": "monthly"},
                 ("Spoken English", 1200, None, 45),
             ],
             "Test Series": [("Monthly Test", 300, None)],
@@ -676,7 +693,7 @@ NAME_POOL = [
 TIME_COLUMNS: dict[str, list[str]] = {
     "orders": ["created_at", "updated_at", "confirmed_at", "completed_at", "canceled_at", "invoiced_at"],
     "order_items": ["created_at", "updated_at"],
-    "order_bookings": ["created_at", "updated_at", "starts_at", "ends_at"],
+    "slot_bookings": ["created_at", "updated_at", "starts_at", "ends_at"],
     "order_payments": ["created_at", "updated_at", "occurred_at", "verified_at"],
     "customer_ledger_entries": ["created_at", "occurred_at"],
     "customers": ["created_at", "updated_at"],
@@ -708,7 +725,10 @@ def item_spec(entry) -> dict:
             "minutes": entry.get("minutes"),
             "unit_label": entry.get("unit_label"),
             "modifiers": entry.get("modifiers") or [],
-            "track_stock": entry.get("track_stock"),
+            "track_inventory": entry.get("track_inventory"),
+            "recurring": entry.get("recurring"),
+            "window": bool(entry.get("window")),
+            "daily_capacity": entry.get("daily_capacity"),
         }
     name, price = entry[0], entry[1]
     axis = entry[2] if len(entry) > 2 else None
@@ -721,7 +741,10 @@ def item_spec(entry) -> dict:
         "minutes": minutes,
         "unit_label": None,
         "modifiers": [],
-        "track_stock": None,
+        "track_inventory": None,
+        "recurring": entry[4] if len(entry) > 4 else None,
+        "window": False,
+        "daily_capacity": None,
     }
 
 
@@ -740,7 +763,7 @@ def history_days(age: int) -> int:
 
 def line_qty(item: dict) -> int:
     """One session per slot; weighed goods come in small decimals-friendly packs."""
-    if item.get("scheduling_mode") == "exact_slot":
+    if item.get("timing_mode") == "exact_slot":
         return 1
     if item.get("unit_label") in {"kg", "g", "L", "ml"}:
         return rng.choice([1, 1, 2])
@@ -858,6 +881,71 @@ async def open_business(
     return headers, merchant_id
 
 
+async def seed_upcoming_bookings(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    merchant_id: str,
+    items: list[dict],
+) -> int:
+    """Leave a few future appointments so today's timeline is not empty."""
+    slot_items = [row for row in items if row.get("timing_mode") == "exact_slot"]
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    made = 0
+    for item in slot_items[:2]:
+        variants = [
+            row for row in item.get("variants") or [] if row.get("is_active", True)
+        ]
+        variant_id = variants[0]["id"] if variants else None
+        slots = await attempt(
+            "upcoming slots",
+            lambda i=item, v=variant_id: send(
+                client.get(
+                    f"{API}/m/{merchant_id}/catalog/items/{i['id']}/slots",
+                    headers=headers,
+                    params={
+                        "days": 3,
+                        "start_date": tomorrow,
+                        **({"variant_id": v} if v else {}),
+                    },
+                ),
+                "slots",
+            ),
+        )
+        entries = (slots or {}).get("slots") or []
+        if not entries:
+            continue
+        entry = entries[0]
+        order = await attempt(
+            "upcoming booking",
+            lambda i=item, s=entry, v=variant_id: send(
+                client.post(
+                    f"{API}/m/{merchant_id}/orders",
+                    headers=headers,
+                    json={
+                        "buyer_name": "Upcoming Customer",
+                        "lines": [
+                            {
+                                "catalog_item_id": i["id"],
+                                "variant_id": v,
+                                "qty": 1,
+                                "item_type": i.get("fulfillment_type", "physical"),
+                                "line_discount_paise": 0,
+                                "timing_mode": "exact_slot",
+                                "starts_at": s["starts_at"],
+                                "ends_at": s["ends_at"],
+                            }
+                        ],
+                        "confirmed": True,
+                    },
+                ),
+                "upcoming booking",
+            ),
+        )
+        if order:
+            made += 1
+    return made
+
+
 async def seed_business(
     client: httpx.AsyncClient,
     db: psycopg.AsyncConnection,
@@ -887,12 +975,20 @@ async def seed_business(
 
     # ---- profile / storefront -------------------------------------------
     link_host = business["slug"].removeprefix("demo-")
+    takes_bookings = any(
+        item_spec(entry)["minutes"]
+        for entries in business["catalog"].values()
+        for entry in entries
+    )
     check(
         await client.patch(
             f"{API}/m/{merchant_id}/settings",
             headers=headers,
             json={
-                "merchant": {"display_name": business["name"]},
+                "merchant": {
+                    "display_name": business["name"],
+                    "feature_flags": {"slots": takes_bookings},
+                },
                 "storefront": {
                     "tagline": business["tagline"],
                     "logo_key": logo_key,
@@ -914,12 +1010,22 @@ async def seed_business(
                         f"{business['name']}, {business['area']}, "
                         f"{business['city']}, {business['state']} {business['pincode']}"
                     ),
-                    "show_full_address": True,
+                    "description": (
+                        f"{business['name']} in {business['area']}, {business['city']} - "
+                        f"{business['tagline'].lower()}. Order on WhatsApp, pay by UPI or Khata."
+                    ),
+                    "address_display": rng.choice(["full", "locality", "full"]),
+                    "show_hours": True,
                     "links": [
                         {"label": "Instagram", "url": f"https://instagram.com/{link_host}"},
                         {"label": "Google Maps", "url": "https://maps.google.com/?q=shop"},
                     ],
                     "order_notes": ["Orders confirmed on WhatsApp", "Cash and UPI accepted"],
+                    # Wide hours keep every seeded slot inside the working day.
+                    "weekly_hours": {
+                        day: {"open": "09:00", "close": "20:00"}
+                        for day in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+                    },
                 },
                 "finance": (
                     {
@@ -959,9 +1065,9 @@ async def seed_business(
                 name,
                 rng.randint(0, 359),
             )
-            track_stock = (
-                spec["track_stock"]
-                if spec["track_stock"] is not None
+            track_inventory = (
+                spec["track_inventory"]
+                if spec["track_inventory"] is not None
                 else rng.random() < 0.4 and not minutes
             )
             axes = spec["axes"]
@@ -984,7 +1090,7 @@ async def seed_business(
                         )
                     )
                     * 100,
-                    "stock_qty": rng.randint(3, 40) if track_stock else None,
+                    "stock_qty": rng.randint(3, 40) if track_inventory else None,
                     "is_active": True,
                     "sort_order": index,
                 }
@@ -1033,18 +1139,26 @@ async def seed_business(
                         "description": spec["description"] or CATEGORY_NOTES.get(category),
                         "category_id": category_row["id"],
                         "visibility": "public",
-                        "item_type": "service" if minutes else "physical",
+                        "fulfillment_type": "service" if minutes else "physical",
                         "pricing_mode": "fixed",
-                        "billing_cycle": "one_time",
-                        "scheduling_mode": "exact_slot" if minutes else "none",
+                        "billing_cadence": "recurring" if spec["recurring"] else "one_time",
+                        "recurring_interval": spec["recurring"],
+                        "timing_mode": (
+                            "exact_slot" if minutes else "date_window" if spec["window"] else "none"
+                        ),
                         "duration_mins": minutes,
+                        "daily_capacity_limit": spec["daily_capacity"],
+                        # Long horizon: seeded order history spreads across months.
+                        "max_advance_days": 365,
+                        # One-on-one slots hide the quantity stepper.
+                        "max_qty_per_order": 1 if minutes else None,
                         "min_order_qty": 1,
                         "qty_step": 1,
                         "base_price_paise": price * 100,
                         "unit_label": spec["unit_label"],
-                        "track_stock": track_stock,
+                        "track_inventory": track_inventory,
                         "stock_qty": (
-                            rng.randint(10, 120) if track_stock and not variants else None
+                            rng.randint(10, 120) if track_inventory and not variants else None
                         ),
                         "is_out_of_stock": False,
                         "buffer_mins": 0,
@@ -1074,10 +1188,10 @@ async def seed_business(
                 "description": "Tell us what you need and we'll quote before starting.",
                 "category_id": hero.get("category_id"),
                 "visibility": "public",
-                "item_type": "service" if hero.get("duration_mins") else "custom",
-                "pricing_mode": "on_request",
+                "fulfillment_type": "service",
+                "pricing_mode": "ask_price",
                 "base_price_paise": None,
-                "billing_cycle": "one_time",
+                "billing_cadence": "one_time",
                 "min_order_qty": 1,
                 "qty_step": 1,
                 "is_tax_inclusive": True,
@@ -1106,10 +1220,10 @@ async def seed_business(
                 "description": f"Premium option of {hero['name']}, with extra care and finish.",
                 "category_id": hero.get("category_id"),
                 "visibility": "public",
-                "item_type": hero.get("item_type", "physical"),
-                "pricing_mode": "starting_from",
+                "fulfillment_type": hero.get("fulfillment_type", "physical"),
+                "pricing_mode": "starts_from",
                 "base_price_paise": int(hero_price * 1.6),
-                "billing_cycle": "one_time",
+                "billing_cadence": "one_time",
                 "min_order_qty": 1,
                 "qty_step": 1,
                 "is_tax_inclusive": True,
@@ -1177,6 +1291,22 @@ async def seed_business(
                 "archive",
             ),
         )
+    if len(variations) > 3:
+        removed = await attempt(
+            "deleted item",
+            lambda row=variations[3]: send(
+                client.delete(
+                    f"{API}/m/{merchant_id}/catalog/items/{row['id']}/permanent",
+                    headers=headers,
+                ),
+                "delete",
+            ),
+        )
+        if removed is not None:
+            # Soft-deleted items are invisible to the order API from now on.
+            created_items = [
+                row for row in created_items if row["id"] != variations[3]["id"]
+            ]
 
     # ---- customers -------------------------------------------------------
     customers: list[dict] = []
@@ -1229,14 +1359,14 @@ async def seed_business(
     orderable = [
         item
         for item in created_items
-        if item.get("scheduling_mode") in (None, "none", "exact_slot")
+        if item.get("timing_mode") in (None, "none", "exact_slot", "date_window")
         and item.get("pricing_mode") == "fixed"
     ]
     orderable = orderable or [
         item for item in created_items if item.get("pricing_mode") == "fixed"
     ] or created_items
-    ask_items = [item for item in created_items if item.get("pricing_mode") == "on_request"]
-    start_items = [item for item in created_items if item.get("pricing_mode") == "starting_from"]
+    ask_items = [item for item in created_items if item.get("pricing_mode") == "ask_price"]
+    start_items = [item for item in created_items if item.get("pricing_mode") == "starts_from"]
 
     plan_cycle = [
         "completed_paid",
@@ -1297,9 +1427,9 @@ async def seed_business(
                             **line_extras(item),
                             "catalog_item_id": item["id"],
                             "qty": line_qty(item),
-                            "item_type": item.get("item_type", "physical"),
+                            "item_type": item.get("fulfillment_type", "physical"),
                             "line_discount_paise": rng.choice([0, 0, 0, 1000]),
-                            "scheduling_mode": item.get("scheduling_mode") or "none",
+                            "timing_mode": item.get("timing_mode") or "none",
                             "starts_at": (
                                 datetime.now(ZoneInfo("Asia/Kolkata"))
                                 + timedelta(days=index * 4 + position + 1)
@@ -1311,8 +1441,18 @@ async def seed_business(
                                 microsecond=0,
                             )
                             .isoformat()
-                            if item.get("scheduling_mode") == "exact_slot"
+                            if item.get("timing_mode") == "exact_slot"
                             else None,
+                            "preferred_date": (
+                                (date.today() + timedelta(days=index % 20 + 1)).isoformat()
+                                if item.get("timing_mode") == "date_window"
+                                else None
+                            ),
+                            "preferred_window": (
+                                rng.choice(["morning", "afternoon", "evening", "anytime"])
+                                if item.get("timing_mode") == "date_window"
+                                else None
+                            ),
                         }
                         for position, item in enumerate(picked)
                     ],
@@ -1388,7 +1528,7 @@ async def seed_business(
             finalized = []
             for line in detail.get("items", []):
                 if line.get("is_price_finalized") is False and line.get("id"):
-                    if line.get("pricing_mode_snapshot") == "on_request":
+                    if line.get("pricing_mode_snapshot") == "ask_price":
                         price = rng.choice([40000, 75000, 120000])
                     else:
                         price = int(line.get("unit_price_paise") or 50000) + rng.randint(
@@ -1539,7 +1679,7 @@ async def seed_business(
         days = history_days(age)
         await shift(db, "orders", "id", order_id, days)
         await shift(db, "order_items", "order_id", order_id, days)
-        await shift(db, "order_bookings", "order_id", order_id, days)
+        await shift(db, "slot_bookings", "order_id", order_id, days)
         await shift(db, "order_payments", "order_id", order_id, days)
     for order_id in ledger_ids:
         await shift(db, "customer_ledger_entries", "id", order_id, history_days(age))
@@ -1646,6 +1786,9 @@ async def seed_business(
         ),
     )
 
+    if takes_bookings:
+        await seed_upcoming_bookings(client, headers, merchant_id, created_items)
+
     plan_code, interval, status = business["plan"]
     await db.execute(
         """
@@ -1665,6 +1808,224 @@ async def seed_business(
     )
 
 
+DEMO_DOC_PATH = Path(__file__).resolve().parents[2] / "docs" / "demo-data.md"
+
+
+async def write_demo_doc() -> None:
+    """Render docs/demo-data.md from what is actually seeded."""
+    async with await psycopg.AsyncConnection.connect(
+        DSN, autocommit=True, row_factory=dict_row
+    ) as db:
+        summary_cursor = await db.execute(
+            """
+            SELECT m.id, m.slug, m.display_name, u.primary_email,
+                   ms.plan_code, ms.billing_interval, ms.status,
+                   (SELECT count(*) FROM catalog_items i
+                     WHERE i.merchant_id = m.id AND i.deleted_at IS NULL) AS items,
+                   (SELECT count(*) FROM catalog_items i
+                     WHERE i.merchant_id = m.id AND i.deleted_at IS NULL
+                       AND i.timing_mode = 'exact_slot') AS slot_items,
+                   (SELECT count(*) FROM catalog_items i
+                     WHERE i.merchant_id = m.id AND i.deleted_at IS NULL
+                       AND i.timing_mode = 'date_window') AS window_items,
+                   (SELECT count(*) FROM catalog_items i
+                     WHERE i.merchant_id = m.id AND i.deleted_at IS NULL
+                       AND i.billing_cadence = 'recurring') AS plan_items,
+                   (SELECT count(*) FROM catalog_items i
+                     WHERE i.merchant_id = m.id AND i.deleted_at IS NULL
+                       AND i.fulfillment_type = 'digital') AS digital_items,
+                   (SELECT count(*) FROM catalog_items i
+                     WHERE i.merchant_id = m.id AND i.deleted_at IS NULL
+                       AND i.track_inventory) AS stock_items,
+                   (SELECT count(*) FROM customers c WHERE c.merchant_id = m.id) AS customers,
+                   (SELECT count(*) FROM orders o WHERE o.merchant_id = m.id) AS orders,
+                   (SELECT count(*) FROM recurring_plans r WHERE r.merchant_id = m.id) AS plans,
+                   (SELECT count(*) FROM slot_bookings b WHERE b.merchant_id = m.id) AS bookings,
+                   (SELECT count(*) FROM merchant_members mm
+                     WHERE mm.merchant_id = m.id AND mm.is_active) AS members,
+                   EXISTS (SELECT 1 FROM merchant_finance_profiles f
+                            WHERE f.merchant_id = m.id AND f.gst_enabled) AS gst
+              FROM merchants m
+              JOIN merchant_subscriptions ms ON ms.merchant_id = m.id
+              LEFT JOIN merchant_members owner
+                ON owner.merchant_id = m.id AND owner.role = 'owner' AND owner.is_active
+              LEFT JOIN users u ON u.id = owner.user_id
+             WHERE m.slug LIKE 'demo-%'
+             ORDER BY m.slug
+            """
+        )
+        shops = await summary_cursor.fetchall()
+
+        item_cursor = await db.execute(
+            """
+            SELECT i.merchant_id, i.name, i.timing_mode, i.duration_mins,
+                   i.recurring_interval, i.variant_options, i.fulfillment_type,
+                   i.track_inventory, i.daily_capacity_limit
+              FROM catalog_items i
+              JOIN merchants m ON m.id = i.merchant_id
+             WHERE m.slug LIKE 'demo-%' AND i.deleted_at IS NULL
+             ORDER BY i.created_at ASC
+            """
+        )
+        item_rows = await item_cursor.fetchall()
+
+        addon_cursor = await db.execute(
+            """
+            SELECT i.merchant_id, i.name, string_agg(g.name, ', ' ORDER BY g.name) AS groups
+              FROM catalog_item_modifier_groups im
+              JOIN catalog_items i ON i.id = im.item_id
+              JOIN catalog_modifier_groups g ON g.id = im.group_id
+              JOIN merchants m ON m.id = i.merchant_id
+             WHERE m.slug LIKE 'demo-%' AND i.deleted_at IS NULL
+             GROUP BY i.merchant_id, i.name
+            """
+        )
+        addon_rows = await addon_cursor.fetchall()
+
+    items_by_shop: dict = {}
+    for row in item_rows:
+        items_by_shop.setdefault(row["merchant_id"], []).append(row)
+    addons_by_shop: dict = {}
+    for row in addon_rows:
+        addons_by_shop.setdefault(row["merchant_id"], []).append(row)
+
+    def axes(raw) -> str:
+        parts = [
+            str(axis.get("name") or "Option")
+            for axis in raw or []
+            if isinstance(axis, dict) and axis.get("values")
+        ]
+        return " × ".join(parts)
+
+    def mark(flag: bool) -> str:
+        return "✓" if flag else "–"
+
+    lines = [
+        "# Demo accounts",
+        "",
+        "Every demo shop is created by `backend/scripts/seed_demo.py` through the real API,",
+        "then backdated. All demo logins use the password `DemoPass123!`.",
+        "",
+        "```bash",
+        "cd backend",
+        "uv run python scripts/seed_demo.py           # add missing demo shops",
+        "uv run python scripts/seed_demo.py --reset   # wipe and rebuild demo shops",
+        "uv run python scripts/seed_demo.py --docs    # regenerate this file",
+        "```",
+        "",
+        "## Feature matrix",
+        "",
+        "| Demo shop | Login | Plan | GST | Bookings | Date windows | Plans | Variants "
+        "| Add-ons | Stock | Digital | Team |",
+        "| --- | --- | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |",
+    ]
+    for shop in shops:
+        shop_items = items_by_shop.get(shop["id"], [])
+        has_variants = any(axes(item["variant_options"]) for item in shop_items)
+        has_addons = bool(addons_by_shop.get(shop["id"]))
+        lines.append(
+            f"| {shop['display_name']} | `{shop['slug']}` "
+            f"| {shop['plan_code']} ({shop['billing_interval']}) "
+            f"| {mark(shop['gst'])} | {mark(shop['slot_items'] > 0)} "
+            f"| {mark(shop['window_items'] > 0)} "
+            f"| {mark(shop['plan_items'] > 0 or shop['plans'] > 0)} "
+            f"| {mark(has_variants)} | {mark(has_addons)} "
+            f"| {mark(shop['stock_items'] > 0)} | {mark(shop['digital_items'] > 0)} "
+            f"| {mark(shop['members'] > 1)} |"
+        )
+
+    lines += ["", "## Shop details", ""]
+    for shop in shops:
+        shop_items = items_by_shop.get(shop["id"], [])
+        simple = [
+            item
+            for item in shop_items
+            if item["timing_mode"] == "none" and not item["recurring_interval"]
+        ]
+        slots = [item for item in shop_items if item["timing_mode"] == "exact_slot"]
+        windows = [item for item in shop_items if item["timing_mode"] == "date_window"]
+        plans = [item for item in shop_items if item["recurring_interval"]]
+        variants = [item for item in shop_items if axes(item["variant_options"])]
+        digital = [item for item in shop_items if item["fulfillment_type"] == "digital"]
+        stocked = [item for item in shop_items if item["track_inventory"]]
+        addons = addons_by_shop.get(shop["id"], [])
+
+        lines += [
+            f"### {shop['display_name']}",
+            "",
+            f"`{shop['slug']}` · {shop['primary_email']} · "
+            f"**{shop['plan_code']}** ({shop['billing_interval']}, {shop['status']}) · "
+            f"GST {'on' if shop['gst'] else 'off'}",
+            "",
+        ]
+        if simple:
+            lines.append(f"- **Products / services**: {len(simple)} simple items")
+        if variants:
+            lines.append(
+                "- **Variants**: "
+                + " · ".join(
+                    f"{item['name']} ({axes(item['variant_options'])})" for item in variants
+                )
+            )
+        if slots:
+            lines.append(
+                "- **Time slots**: "
+                + " · ".join(
+                    f"{item['name']} ({item['duration_mins'] or '?'} min)" for item in slots
+                )
+            )
+        if windows:
+            lines.append(
+                "- **Date windows**: "
+                + " · ".join(
+                    f"{item['name']}"
+                    + (
+                        f" (max {item['daily_capacity_limit']}/day)"
+                        if item["daily_capacity_limit"]
+                        else ""
+                    )
+                    for item in windows
+                )
+            )
+        if plans:
+            lines.append(
+                "- **Subscriptions**: "
+                + " · ".join(
+                    f"{item['name']} ({item['recurring_interval']})" for item in plans
+                )
+            )
+        if addons:
+            lines.append(
+                "- **Add-ons**: "
+                + " · ".join(f"{row['name']} ({row['groups']})" for row in addons)
+            )
+        if digital:
+            lines.append("- **Digital delivery**: " + " · ".join(i["name"] for i in digital))
+        if stocked:
+            lines.append(f"- **Stock tracked**: {len(stocked)} items")
+        lines.append(
+            f"- **History**: {shop['customers']} customers · {shop['orders']} orders · "
+            f"{shop['bookings']} bookings · {shop['plans']} plans"
+        )
+        lines.append("")
+
+    lines += [
+        "## Notes",
+        "",
+        "- **Bookings**: shops with `Time Slot` items also get future appointments, so the",
+        "  Schedule page and the Home timeline have something to show on day one.",
+        "- **Subscriptions**: recurring items spawn `recurring_plans` when an order is",
+        "  confirmed. The superstore has a plan due today, so `Bills due -> Generate all`",
+        "  can be tried immediately.",
+        "- **Stock**: stocked items carry stock levels and an append-only stock ledger.",
+        "- **GST**: only shops marked `✓` charge tax; the rest keep GST off so the",
+        "  simple bill flow is also represented.",
+        "- **Full-feature shop**: `demo-superstore` additionally has digital delivery,",
+        "  ask-price and starts-from items, add-ons, staff, blocked time, invoices and",
+        "  recurring bills.",
+        "",
+    ]
+    DEMO_DOC_PATH.write_text("\n".join(lines), encoding="utf-8")
 async def attempt(label: str, call):
     """Run one optional feature; a demo seed should never die halfway."""
     try:
@@ -1722,9 +2083,9 @@ async def seed_full_features(
                     json={
                         "name": "Celebration Gift Box",
                         "visibility": "public",
-                        "item_type": "physical",
+                        "fulfillment_type": "physical",
                         "pricing_mode": "fixed",
-                        "billing_cycle": "one_time",
+                        "billing_cadence": "one_time",
                         "min_order_qty": 1,
                         "qty_step": 1,
                         "base_price_paise": 49900,
@@ -1746,9 +2107,9 @@ async def seed_full_features(
                 json={
                     "name": "Digital Menu Card Template",
                     "visibility": "public",
-                    "item_type": "digital",
+                    "fulfillment_type": "digital",
                     "pricing_mode": "fixed",
-                    "billing_cycle": "one_time",
+                    "billing_cadence": "one_time",
                     "min_order_qty": 1,
                     "qty_step": 1,
                     "base_price_paise": 19900,
@@ -1763,7 +2124,7 @@ async def seed_full_features(
         ),
     )
 
-    tracked = next((row for row in items if row.get("track_stock")), items[0] if items else None)
+    tracked = next((row for row in items if row.get("track_inventory")), items[0] if items else None)
     if tracked:
         stock_body: dict = {"delta_qty": -2, "reason": "manual_adjustment"}
         if tracked.get("variants"):
@@ -1813,25 +2174,28 @@ async def seed_full_features(
             )
 
     if customers:
-        await attempt(
-            "recurring plan",
-            lambda: send(
-                client.post(
-                    f"{API}/m/{merchant_id}/recurring-plans",
-                    headers=headers,
-                    json={
-                        "customer_id": customers[0]["id"],
-                        "title": "Monthly grocery box",
-                        "billing_cycle": "monthly",
-                        "qty": 1,
-                        "unit_price_paise": 120000,
-                        "next_due_date": (date.today() + timedelta(days=5)).isoformat()
-                        + "T09:00:00",
-                    },
+        # One plan due today so "Bills due / Generate all" lights up on Home,
+        # one upcoming and one further out.
+        for offset, title in ((0, "Monthly grocery box"), (5, "Weekly yoga batch"), (21, "Milk delivery")):
+            await attempt(
+                f"recurring plan {title}",
+                lambda o=offset, t=title: send(
+                    client.post(
+                        f"{API}/m/{merchant_id}/recurring-plans",
+                        headers=headers,
+                        json={
+                            "customer_id": customers[0]["id"],
+                            "title": t,
+                            "recurring_interval": "monthly",
+                            "qty": 1,
+                            "unit_price_paise": 120000,
+                            "next_due_date": (date.today() + timedelta(days=o)).isoformat()
+                            + "T09:00:00",
+                        },
+                    ),
+                    "recurring plan",
                 ),
-                "recurring plan",
-            ),
-        )
+            )
 
     await attempt(
         "money categories",
@@ -1847,7 +2211,7 @@ async def seed_full_features(
         (
             row
             for row in public.get("items", [])
-            if row.get("scheduling_mode") == "none"
+            if row.get("timing_mode") == "none"
             and row.get("availability_badge") != "out_of_stock"
         ),
         None,
@@ -1929,6 +2293,34 @@ async def seed_full_features(
                             ),
                         )
 
+    window_item = next(
+        (row for row in public.get("items", []) if row.get("timing_mode") == "date_window"),
+        None,
+    )
+    if window_item:
+        await attempt(
+            "date-window order",
+            lambda: send(
+                client.post(
+                    f"{API}/public/s/{slug}/orders",
+                    json={
+                        "buyer_name": "Window Customer",
+                        "buyer_phone": "+919999000222",
+                        "lines": [
+                            {
+                                "item_id": window_item["id"],
+                                "qty": 1,
+                                "timing_mode": "date_window",
+                                "preferred_date": (date.today() + timedelta(days=2)).isoformat(),
+                                "preferred_window": "morning",
+                            }
+                        ],
+                    },
+                ),
+                "date-window order",
+            ),
+        )
+
     # Staff: invite by link, then accept as a second user.
     invite = await attempt(
         "team invite",
@@ -1962,7 +2354,17 @@ async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--reset", action="store_true", help="delete demo shops first")
     parser.add_argument("--only", help="seed only one demo slug (fast iteration)")
+    parser.add_argument(
+        "--docs",
+        action="store_true",
+        help="write docs/demo-data.md from the already-seeded database",
+    )
     args = parser.parse_args()
+
+    if args.docs:
+        await write_demo_doc()
+        print(f"wrote {DEMO_DOC_PATH}")
+        return
 
     async with await psycopg.AsyncConnection.connect(DSN, autocommit=True) as db:
         if args.reset:

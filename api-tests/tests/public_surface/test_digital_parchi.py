@@ -44,7 +44,7 @@ def test_verified_payment_unlocks_digital_delivery(
     item = create_item(
         name="Digital Guide",
         base_price_paise=49900,
-        item_type="digital",
+        fulfillment_type="digital",
         digital_delivery_type="external_link",
         digital_delivery_url=file_url,
         digital_instructions="Download once after payment.",

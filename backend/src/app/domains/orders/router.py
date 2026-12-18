@@ -178,6 +178,11 @@ async def create_recurring_plan(
     return await service.create_recurring_plan(ctx, payload.model_dump())
 
 
+@workspace_router.post("/recurring-plans/bill-due")
+async def bill_due_recurring(ctx: WorkspaceDep) -> dict:
+    return await service.bill_due_recurring(ctx)
+
+
 @workspace_router.patch("/recurring-plans/{plan_id}")
 async def update_recurring_plan(
     ctx: WorkspaceDep, plan_id: uuid.UUID, payload: RecurringPlanUpdate

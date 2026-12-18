@@ -22,6 +22,7 @@ from app.domains.billing.entitlements import (
     require_feature,
 )
 from app.domains.bookings.service import (
+    assert_requested_slot,
     blocked_span,
     book_slot_atomic,
     effective_duration_mins,
@@ -84,12 +85,25 @@ async def _resolve_catalog_line(
     item_id = line.get("catalog_item_id") or line.get("item_id")
     item = await (
         await conn.execute(
-            "SELECT * FROM catalog_items WHERE id = %s AND merchant_id = %s",
+            "SELECT * FROM catalog_items WHERE id = %s AND merchant_id = %s "
+            "AND deleted_at IS NULL",
             (item_id, merchant_id),
         )
     ).fetchone()
     if item is None or (public and item["visibility"] != "public"):
         raise AppError(404, "ITEM_NOT_FOUND", "Item unavailable", "This item is not on the menu.")
+
+    # How an item is booked is a property of the item, not the cart. The
+    # storefront can never opt out of a required slot; staff may still book a
+    # slot for a walk-in item when they want to.
+    item_mode = item["timing_mode"] or "none"
+    requested_mode = line.get("timing_mode") or "none"
+    if item_mode == "exact_slot":
+        timing_mode = "exact_slot"
+    elif public:
+        timing_mode = item_mode
+    else:
+        timing_mode = requested_mode if requested_mode != "none" else item_mode
 
     variant = None
     variant_id = line.get("variant_id")
@@ -140,10 +154,10 @@ async def _resolve_catalog_line(
             )
         price = int(explicit_price)
 
-    # on_request is strictly unpriced unless the merchant sets a price now.
-    if pricing_mode == "on_request" and explicit_price is None:
+    # ask_price is strictly unpriced unless the merchant sets a price now.
+    if pricing_mode == "ask_price" and explicit_price is None:
         price = None
-    if price is None and pricing_mode != "on_request":
+    if price is None and pricing_mode != "ask_price":
         raise AppError(
             422,
             "ITEM_PRICE_ON_REQUEST",
@@ -162,7 +176,7 @@ async def _resolve_catalog_line(
         is_price_finalized = False
     else:
         unit_price = price + modifier_delta
-        # starting_from is only an estimate until the merchant confirms it;
+        # starts_from is only an estimate until the merchant confirms it;
         # an explicit merchant price finalizes any mode immediately.
         is_price_finalized = pricing_mode == "fixed" or explicit_price is not None
 
@@ -194,7 +208,7 @@ async def _resolve_catalog_line(
         cost = int(item["cost_price_paise"])
 
     digital_snapshot = None
-    if item["item_type"] == "digital" and item["digital_delivery_type"]:
+    if item["fulfillment_type"] == "digital" and item["digital_delivery_type"]:
         digital_snapshot = {
             "delivery_type": item["digital_delivery_type"],
             "url": item["digital_delivery_url"],
@@ -205,7 +219,7 @@ async def _resolve_catalog_line(
     return {
         "catalog_item_id": item["id"],
         "variant_id": variant["id"] if variant is not None else None,
-        "item_type": item["item_type"],
+        "item_type": item["fulfillment_type"],
         "name": item["name"],
         "variant_label": variant["label"] if variant is not None else None,
         "selected_modifiers": selected,
@@ -219,7 +233,9 @@ async def _resolve_catalog_line(
         "max_qty_per_order": item["max_qty_per_order"],
         "resource_id": item["resource_id"],
         "daily_capacity_limit": item["daily_capacity_limit"],
-        "timing_mode_snapshot": item["scheduling_mode"],
+        "timing_mode_snapshot": item["timing_mode"],
+        "lead_time_mins": item["lead_time_mins"],
+        "max_advance_days": item["max_advance_days"],
         "preferred_date": line.get("preferred_date"),
         "preferred_window": line.get("preferred_window"),
         "unit_label": item["unit_label"],
@@ -236,15 +252,15 @@ async def _resolve_catalog_line(
             or 0
         ),
         "hsn_sac_code": item["hsn_sac_code"],
-        "billing_cycle": item["billing_cycle"],
+        "recurring_interval": item["recurring_interval"],
         "customer_note": line.get("customer_note"),
         "digital_delivery_snapshot": digital_snapshot,
-        "scheduling_mode": line.get("scheduling_mode", "none"),
+        "timing_mode": timing_mode,
         "preferred_label": line.get("preferred_label"),
         "starts_at": line.get("starts_at"),
         "ends_at": line.get("ends_at"),
         "schedule_label": line.get("schedule_label"),
-        "track_stock": bool(item["track_stock"]),
+        "track_inventory": bool(item["track_inventory"]),
         "max_bookings_per_slot": int(item["max_bookings_per_slot"] or 1),
     }
 
@@ -384,7 +400,7 @@ async def _resolve_lines(
                 "max_qty_per_order": None,
                 "resource_id": None,
                 "daily_capacity_limit": None,
-                "timing_mode_snapshot": line.get("scheduling_mode", "none"),
+                "timing_mode_snapshot": line.get("timing_mode", "none"),
                 "preferred_date": line.get("preferred_date"),
                 "preferred_window": line.get("preferred_window"),
                 "unit_label": None,
@@ -397,15 +413,15 @@ async def _resolve_lines(
                 "is_tax_inclusive": True,
                 "tax_rate_bps": int(line.get("tax_rate_bps") or 0),
                 "hsn_sac_code": line.get("hsn_sac_code"),
-                "billing_cycle": "one_time",
+                "recurring_interval": None,
                 "customer_note": line.get("customer_note"),
                 "digital_delivery_snapshot": None,
-                "scheduling_mode": line.get("scheduling_mode", "none"),
+                "timing_mode": line.get("timing_mode", "none"),
                 "preferred_label": line.get("preferred_label"),
                 "starts_at": line.get("starts_at"),
                 "ends_at": line.get("ends_at"),
                 "schedule_label": line.get("schedule_label"),
-                "track_stock": False,
+                "track_inventory": False,
                 "max_bookings_per_slot": 1,
             }
         item["sort_order"] = index
@@ -571,7 +587,7 @@ async def _insert_items(
                      unit_price_paise, cost_price_paise, line_discount_paise,
                      is_tax_inclusive, tax_rate_bps, hsn_sac_code,
                      taxable_value_paise, tax_amount_paise, line_total_paise,
-                     billing_cycle, customer_note, digital_delivery_snapshot,
+                     recurring_interval, customer_note, digital_delivery_snapshot,
                      sort_order, pricing_mode_snapshot, is_price_finalized,
                      timing_mode_snapshot, preferred_date, preferred_window,
                      duration_mins_snapshot)
@@ -599,7 +615,7 @@ async def _insert_items(
                     totals_line.taxable_value_paise,
                     totals_line.tax_amount_paise,
                     line_total,
-                    line["billing_cycle"],
+                    line["recurring_interval"],
                     line["customer_note"],
                     Jsonb(line["digital_delivery_snapshot"])
                     if line["digital_delivery_snapshot"] is not None
@@ -618,6 +634,26 @@ async def _insert_items(
     return rows
 
 
+_WINDOW_SPANS = {
+    "morning": (9, 0, 12, 0),
+    "afternoon": (12, 0, 16, 0),
+    "evening": (16, 0, 21, 0),
+}
+
+
+def _preferred_window_span(
+    day: date, window: str | None, timezone: str
+) -> tuple[datetime, datetime]:
+    """Turn a preferred day + window into a concrete calendar span."""
+    tz = ZoneInfo(timezone)
+    start_hour, start_min, end_hour, end_min = _WINDOW_SPANS.get(
+        window or "anytime", (0, 0, 23, 59)
+    )
+    start = datetime(day.year, day.month, day.day, start_hour, start_min, tzinfo=tz)
+    end = datetime(day.year, day.month, day.day, end_hour, end_min, tzinfo=tz)
+    return start, end
+
+
 async def _insert_bookings(
     conn: AsyncConnection,
     *,
@@ -629,7 +665,7 @@ async def _insert_bookings(
 ) -> None:
     exact_lines: list[tuple[dict[str, Any], datetime, datetime, int]] = []
     for item in items:
-        mode = item.get("scheduling_mode") or "none"
+        mode = item.get("timing_mode") or "none"
         if mode == "none":
             continue
         starts_at = item.get("starts_at")
@@ -668,11 +704,42 @@ async def _insert_bookings(
                 (item, starts_at, starts_at + timedelta(minutes=span_mins), seats)
             )
             continue
+        preferred_date = item.get("preferred_date")
+        if mode == "date_window" and preferred_date is None:
+            raise AppError(
+                422, "DATE_REQUIRED", "Pick a date", "This item is booked by date."
+            )
+        if preferred_date is not None:
+            if preferred_date < date.today():
+                raise AppError(
+                    422, "DATE_IN_PAST", "Pick a future date", "That date has already passed."
+                )
+            if mode == "date_window":
+                # slot_bookings stores a span per booking, so the preferred
+                # day becomes an explicit window on the calendar.
+                starts_at, ends_at = _preferred_window_span(
+                    preferred_date, item.get("preferred_window"), timezone
+                )
+            daily_cap = item.get("daily_capacity_limit")
+            if daily_cap is not None and item.get("catalog_item_id"):
+                booked = await (
+                    await conn.execute(
+                        "SELECT app.daily_capacity_used(%s, %s, %s, %s) AS c",
+                        (merchant_id, item["catalog_item_id"], preferred_date, item["id"]),
+                    )
+                ).fetchone()
+                if int(booked["c"] if booked else 0) >= int(daily_cap):
+                    raise AppError(
+                        409,
+                        "DATE_FULL",
+                        "That day is full",
+                        "Pick another date for this item.",
+                    )
         await conn.execute(
             """
-            INSERT INTO order_bookings
+            INSERT INTO slot_bookings
                 (merchant_id, order_id, order_item_id, catalog_item_id, variant_id,
-                 scheduling_mode, starts_at, ends_at, preferred_label, schedule_label,
+                 timing_mode, starts_at, ends_at, preferred_label, schedule_label,
                  booking_status)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
@@ -695,6 +762,13 @@ async def _insert_bookings(
     for item, starts_at, ends_at, seats in sorted(
         exact_lines, key=lambda entry: str(entry[0].get("resource_id") or "")
     ):
+        await assert_requested_slot(
+            conn,
+            merchant_id=merchant_id,
+            item=item,
+            starts_at=starts_at,
+            timezone=timezone,
+        )
         await book_slot_atomic(
             conn,
             merchant_id=merchant_id,
@@ -725,7 +799,7 @@ async def _stock_move(
         if not item.get("catalog_item_id"):
             continue
         if direction < 0:
-            if not item.get("track_stock"):
+            if not item.get("track_inventory"):
                 continue
             qty = Decimal(str(item["qty"]))
             units = int(qty)
@@ -848,11 +922,7 @@ async def _spawn_recurring_from_order(
     if order.get("recurring_plan_id") or order.get("customer_id") is None:
         return None
     line = next(
-        (
-            item
-            for item in items
-            if (item.get("billing_cycle") or "one_time") != "one_time"
-        ),
+        (item for item in items if item.get("recurring_interval") is not None),
         None,
     )
     if line is None:
@@ -866,7 +936,7 @@ async def _spawn_recurring_from_order(
             """
             INSERT INTO recurring_plans
                 (merchant_id, customer_id, origin_order_id, catalog_item_id, variant_id,
-                 title, billing_cycle, qty, unit_price_paise, tax_rate_bps,
+                 title, recurring_interval, qty, unit_price_paise, tax_rate_bps,
                  hsn_sac_code, is_tax_inclusive, next_due_date, created_by)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
@@ -878,13 +948,13 @@ async def _spawn_recurring_from_order(
                 line.get("catalog_item_id"),
                 line.get("variant_id"),
                 title[:160],
-                line["billing_cycle"],
+                line["recurring_interval"],
                 line["qty"],
                 int(line["unit_price_paise"]),
                 int(line.get("tax_rate_bps") or 0),
                 line.get("hsn_sac_code"),
                 bool(line.get("is_tax_inclusive", True)),
-                _advance_date(today, line["billing_cycle"]),
+                _advance_date(today, line["recurring_interval"]),
                 actor_user_id,
             ),
         )
@@ -1000,7 +1070,7 @@ async def _order_detail(
     ).fetchall()
     bookings = await (
         await conn.execute(
-            "SELECT * FROM order_bookings WHERE order_id = %s ORDER BY starts_at ASC NULLS LAST, id ASC",
+            "SELECT * FROM slot_bookings WHERE order_id = %s ORDER BY starts_at ASC NULLS LAST, id ASC",
             (order_id,),
         )
     ).fetchall()
@@ -1637,7 +1707,7 @@ async def transition_order(
             actor_user_id=ctx.user.user_id,
         )
         await ctx.conn.execute(
-            "UPDATE order_bookings SET booking_status = 'confirmed' "
+            "UPDATE slot_bookings SET booking_status = 'confirmed' "
             "WHERE order_id = %s AND booking_status = 'soft_held'",
             (order_id,),
         )
@@ -1676,7 +1746,7 @@ async def transition_order(
             (reason, order_id),
         )
         await ctx.conn.execute(
-            "UPDATE order_bookings SET booking_status = 'released' WHERE order_id = %s",
+            "UPDATE slot_bookings SET booking_status = 'released' WHERE order_id = %s",
             (order_id,),
         )
     elif action == "start":
@@ -1695,7 +1765,7 @@ async def transition_order(
             (order_id,),
         )
         await ctx.conn.execute(
-            "UPDATE order_bookings SET booking_status = 'completed' WHERE order_id = %s",
+            "UPDATE slot_bookings SET booking_status = 'completed' WHERE order_id = %s",
             (order_id,),
         )
     elif action == "cancel":
@@ -1717,7 +1787,7 @@ async def transition_order(
                 actor_user_id=ctx.user.user_id,
             )
         await ctx.conn.execute(
-            "UPDATE order_bookings SET booking_status = 'released' WHERE order_id = %s",
+            "UPDATE slot_bookings SET booking_status = 'released' WHERE order_id = %s",
             (order_id,),
         )
         if int(order["billed_to_khata_paise"]) > 0 and order["customer_id"]:
@@ -2136,7 +2206,7 @@ async def create_recurring_plan(ctx: WorkspaceContext, payload: dict[str, Any]) 
             """
             INSERT INTO recurring_plans
                 (merchant_id, customer_id, origin_order_id, catalog_item_id, variant_id,
-                 title, schedule_label, billing_cycle, qty, unit_price_paise, tax_rate_bps,
+                 title, schedule_label, recurring_interval, qty, unit_price_paise, tax_rate_bps,
                  hsn_sac_code, is_tax_inclusive, next_due_date, note, created_by)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING *
@@ -2149,7 +2219,7 @@ async def create_recurring_plan(ctx: WorkspaceContext, payload: dict[str, Any]) 
                 payload.get("variant_id"),
                 payload["title"],
                 payload.get("schedule_label"),
-                payload["billing_cycle"],
+                payload["recurring_interval"],
                 payload["qty"],
                 int(unit_price),
                 tax_rate,
@@ -2239,9 +2309,22 @@ async def bill_recurring_now(
 
     customer = await _customer_snapshot(ctx.conn, ctx.merchant_id, plan["customer_id"])
     finance = await _finance(ctx.conn, ctx.merchant_id)
+    # A deleted item still has a plan snapshot (title, price, tax): keep
+    # billing from that snapshot instead of failing the renewal.
+    catalog_item_id = plan["catalog_item_id"]
+    if catalog_item_id is not None:
+        live_item = await (
+            await ctx.conn.execute(
+                "SELECT 1 FROM catalog_items WHERE id = %s AND merchant_id = %s "
+                "AND deleted_at IS NULL",
+                (catalog_item_id, ctx.merchant_id),
+            )
+        ).fetchone()
+        if live_item is None:
+            catalog_item_id = None
     line = {
-        "catalog_item_id": plan["catalog_item_id"],
-        "variant_id": plan["variant_id"],
+        "catalog_item_id": catalog_item_id,
+        "variant_id": plan["variant_id"] if catalog_item_id else None,
         "name": None,
         "item_type": "physical",
         "qty": plan["qty"],
@@ -2249,13 +2332,13 @@ async def bill_recurring_now(
         "line_discount_paise": 0,
         "selected_modifiers": [],
         "customer_note": None,
-        "scheduling_mode": "none",
+        "timing_mode": "none",
         "preferred_label": None,
         "starts_at": None,
         "ends_at": None,
         "schedule_label": plan["schedule_label"],
     }
-    if plan["catalog_item_id"] is not None:
+    if catalog_item_id is not None:
         resolved = await _resolve_catalog_line(
             ctx.conn,
             ctx.merchant_id,
@@ -2279,15 +2362,15 @@ async def bill_recurring_now(
             "is_tax_inclusive": bool(plan["is_tax_inclusive"]),
             "tax_rate_bps": int(plan["tax_rate_bps"]),
             "hsn_sac_code": plan["hsn_sac_code"],
-            "billing_cycle": plan["billing_cycle"],
+            "recurring_interval": plan["recurring_interval"],
             "customer_note": None,
             "digital_delivery_snapshot": None,
-            "scheduling_mode": "none",
+            "timing_mode": "none",
             "preferred_label": None,
             "starts_at": None,
             "ends_at": None,
             "schedule_label": plan["schedule_label"],
-            "track_stock": False,
+            "track_inventory": False,
             "max_bookings_per_slot": 1,
         }
     resolved["sort_order"] = 0
@@ -2343,7 +2426,7 @@ async def bill_recurring_now(
         reason="order_confirmed",
         actor_user_id=ctx.user.user_id,
     )
-    next_due = _advance_date(plan["next_due_date"], plan["billing_cycle"])
+    next_due = _advance_date(plan["next_due_date"], plan["recurring_interval"])
     await ctx.conn.execute(
         """
         UPDATE recurring_plans
@@ -2393,6 +2476,42 @@ async def bill_recurring_now(
         "upi_link": upi_link,
         "whatsapp_url": build_whatsapp_url(customer.get("phone"), message),
     }
+
+
+async def bill_due_recurring(ctx: WorkspaceContext) -> dict[str, Any]:
+    """One tap: generate bills for every active plan that is due today."""
+    ctx.require("recurring_plans.bill")
+    require_feature(ctx.entitlements, "recurring_bills")
+    today = datetime.now(ZoneInfo(ctx.merchant["timezone"])).date()
+    rows = await (
+        await ctx.conn.execute(
+            """
+            SELECT id, title FROM recurring_plans
+             WHERE merchant_id = %s AND status = 'active' AND next_due_date <= %s
+             ORDER BY next_due_date ASC, id ASC
+             LIMIT 200
+            """,
+            (ctx.merchant_id, today),
+        )
+    ).fetchall()
+    billed: list[dict[str, Any]] = []
+    failed: list[dict[str, str]] = []
+    for row in rows:
+        try:
+            result = await bill_recurring_now(ctx, row["id"])
+        except AppError as exc:
+            # One broken plan must not stop the rest of the batch.
+            failed.append({"plan_id": str(row["id"]), "title": row["title"], "code": exc.code})
+            continue
+        billed.append(
+            {
+                "plan_id": str(row["id"]),
+                "title": row["title"],
+                "order_id": result["order"]["id"],
+                "order_number": result["order"]["order_number"],
+            }
+        )
+    return {"due": len(rows), "billed": billed, "failed": failed}
 
 
 # ---------------------------------------------------------------------------
@@ -2499,8 +2618,10 @@ async def submit_public_order(
                 "qty": line.qty,
                 "selected_modifier_option_ids": line.selected_modifier_option_ids,
                 "customer_note": line.customer_note,
-                "scheduling_mode": line.scheduling_mode,
+                "timing_mode": line.timing_mode,
                 "preferred_label": line.preferred_label,
+                "preferred_date": line.preferred_date,
+                "preferred_window": line.preferred_window,
                 "starts_at": line.starts_at,
                 "ends_at": line.ends_at,
             }
@@ -2678,7 +2799,7 @@ def _public_order_payload(
         "items": public_items,
         "bookings": [
             {
-                "scheduling_mode": row["scheduling_mode"],
+                "timing_mode": row["timing_mode"],
                 "starts_at": row["starts_at"],
                 "ends_at": row["ends_at"],
                 "preferred_label": row["preferred_label"],
@@ -2734,7 +2855,7 @@ async def get_public_order(pool: Any, token: str) -> dict[str, Any]:
         ).fetchall()
         bookings = await (
             await conn.execute(
-                "SELECT * FROM order_bookings WHERE order_id = %s ORDER BY starts_at NULLS LAST",
+                "SELECT * FROM slot_bookings WHERE order_id = %s ORDER BY starts_at NULLS LAST",
                 (order_id,),
             )
         ).fetchall()

@@ -46,16 +46,16 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
         name: item.name,
         visibility: item.isPublic ? "public" : "internal",
         base_price_paise: item.pricePaise,
-        track_stock: variants.length === 0 && item.trackStock,
+        track_inventory: variants.length === 0 && item.trackStock,
         stock_qty: variants.length === 0 ? item.stockQty : null,
         variant_options: item.variantOptions,
         variants,
         is_featured: false,
         sort_order: 0,
-        item_type: "physical",
+        fulfillment_type: "physical",
         pricing_mode: "fixed",
-        billing_cycle: "one_time",
-        scheduling_mode: "none",
+        billing_cadence: "one_time",
+        timing_mode: "none",
         min_order_qty: 1,
         qty_step: 1,
         is_out_of_stock: false,
@@ -117,7 +117,7 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
           qty: line.qty,
           item_type: "physical" as const,
           line_discount_paise: 0,
-          scheduling_mode: "none" as const,
+          timing_mode: "none" as const,
         };
       }
       return {
@@ -126,7 +126,7 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
         unit_price_paise: line.unitPricePaise,
         item_type: "custom" as const,
         line_discount_paise: 0,
-        scheduling_mode: "none" as const,
+        timing_mode: "none" as const,
       };
     });
     const { data, error } = await api.POST("/api/v1/m/{merchant_id}/orders", {

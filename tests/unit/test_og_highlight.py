@@ -13,11 +13,11 @@ def test_price_label_never_renders_none_or_fake_zero() -> None:
     assert _price_label({"pricing_mode": "fixed", "base_price_paise": 85000}) == "₹850"
     assert _price_label({"pricing_mode": "fixed", "base_price_paise": 0}) == "Free"
     assert (
-        _price_label({"pricing_mode": "starting_from", "base_price_paise": 85000})
+        _price_label({"pricing_mode": "starts_from", "base_price_paise": 85000})
         == "Starts from ₹850"
     )
     assert (
-        _price_label({"pricing_mode": "on_request", "base_price_paise": None})
+        _price_label({"pricing_mode": "ask_price", "base_price_paise": None})
         == "Ask for Price"
     )
     assert _price_label({"pricing_mode": "fixed", "base_price_paise": None}) == "Ask for Price"

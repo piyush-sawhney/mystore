@@ -155,17 +155,19 @@ export function CustomersPage() {
             </button>
           ))}
         </div>
-        <select
-          aria-label="Sort customers"
-          value={sort}
-          onChange={(event) => setSort(event.target.value)}
-          className="h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-2 text-[13px] text-ink-secondary outline-none focus:border-brand-600"
-        >
-          <option value="recent">Recent</option>
-          <option value="name">Name</option>
-          <option value="dues">Dues</option>
-          <option value="advances">Advance</option>
-        </select>
+        <div className="w-28 shrink-0">
+          <Select
+            aria-label="Sort customers"
+            value={sort}
+            onChange={(event) => setSort(event.target.value)}
+            className="h-9 rounded-full px-2 text-[13px]"
+          >
+            <option value="recent">Recent</option>
+            <option value="name">Name</option>
+            <option value="dues">Dues</option>
+            <option value="advances">Advance</option>
+          </Select>
+        </div>
       </div>
 
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}

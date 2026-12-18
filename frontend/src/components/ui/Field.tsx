@@ -1,9 +1,9 @@
-import { Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { Check, Eye, EyeOff } from "lucide-react";
+import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState } from "react";
 import type {
   InputHTMLAttributes,
+  KeyboardEvent,
   ReactNode,
-  SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from "react";
 
@@ -140,25 +140,217 @@ export function TextArea({
   );
 }
 
+interface ParsedOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+function flattenText(node: ReactNode): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(flattenText).join("");
+  if (isValidElement(node)) {
+    return flattenText((node.props as { children?: ReactNode }).children);
+  }
+  return "";
+}
+
+/** Read the <option> children so existing call sites keep their markup. */
+function collectOptions(children: ReactNode): ParsedOption[] {
+  const options: ParsedOption[] = [];
+  const walk = (node: ReactNode) => {
+    if (node == null || typeof node === "boolean") return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if (!isValidElement(node)) return;
+    if (node.type === "option") {
+      const props = node.props as {
+        value?: string | number;
+        disabled?: boolean;
+        children?: ReactNode;
+      };
+      options.push({
+        value: String(props.value ?? ""),
+        label: flattenText(props.children) || String(props.value ?? ""),
+        disabled: props.disabled,
+      });
+      return;
+    }
+    if (node.type === Fragment) {
+      walk((node.props as { children?: ReactNode }).children);
+    }
+  };
+  walk(children);
+  return options;
+}
+
+export interface SelectChangeEvent {
+  target: { value: string };
+}
+
+/**
+ * Searchable dropdown. Looks and behaves like a select, but typing filters the
+ * options - long item, category and role lists stay usable on a phone.
+ */
 export function Select({
   label,
   hint,
   id,
   className,
+  value = "",
+  onChange,
   children,
+  disabled,
+  placeholder = "Type to search…",
   ...props
-}: SelectHTMLAttributes<HTMLSelectElement> & { label?: string; hint?: string }) {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "children"> & {
+  label?: string;
+  hint?: string;
+  value?: string;
+  onChange?: (event: SelectChangeEvent) => void;
+  children?: ReactNode;
+}) {
   const inputId = id ?? props.name;
+  const listId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const options = useMemo(() => collectOptions(children), [children]);
+  const selected = options.find((option) => option.value === value);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlight, setHighlight] = useState(0);
+
+  // The label itself is not a filter: focusing shows everything, typing narrows.
+  const effectiveQuery = open && selected && query === selected.label ? "" : query;
+  const needle = effectiveQuery.trim().toLowerCase();
+  const filtered = needle
+    ? options.filter((option) => option.label.toLowerCase().includes(needle))
+    : options;
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent | TouchEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("touchstart", onPointer);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("touchstart", onPointer);
+    };
+  }, [open]);
+
+  const openList = () => {
+    if (disabled) return;
+    setOpen(true);
+    setQuery(selected?.label ?? "");
+    setHighlight(Math.max(0, options.findIndex((option) => option.value === value)));
+  };
+
+  const choose = (option: ParsedOption) => {
+    if (option.disabled) return;
+    onChange?.({ target: { value: option.value } });
+    setOpen(false);
+    setQuery("");
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (!open) {
+      if (event.key === "ArrowDown" || event.key === "Enter") {
+        event.preventDefault();
+        openList();
+      }
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setHighlight((current) => Math.min(current + 1, filtered.length - 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setHighlight((current) => Math.max(current - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const option = filtered[highlight];
+      if (option) choose(option);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      setQuery("");
+    }
+  };
+
   return (
-    <div>
+    <div ref={rootRef}>
       {label ? (
         <Label htmlFor={inputId} hint={hint}>
           {label}
         </Label>
       ) : null}
-      <select id={inputId} className={cn(control, "h-11", className)} {...props}>
-        {children}
-      </select>
+      <input
+        {...props}
+        id={inputId}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        autoComplete="off"
+        disabled={disabled}
+        value={open ? query : (selected?.label ?? "")}
+        placeholder={open ? placeholder : (selected ? undefined : placeholder)}
+        onFocus={(event) => {
+          openList();
+          event.target.select();
+        }}
+        onClick={() => {
+          if (!open) openList();
+        }}
+        onChange={(event) => {
+          setOpen(true);
+          setQuery(event.target.value);
+          setHighlight(0);
+        }}
+        onKeyDown={onKeyDown}
+        className={cn(control, "h-11", className)}
+      />
+      {open ? (
+        <ul
+          id={listId}
+          role="listbox"
+          className="mt-1 max-h-56 overflow-y-auto rounded-xl border border-border-subtle bg-surface py-1 shadow-card"
+        >
+          {filtered.length === 0 ? (
+            <li className="px-3 py-2 text-[13px] text-ink-muted">No matches</li>
+          ) : (
+            filtered.map((option, index) => (
+              <li key={`${option.value}-${index}`}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={option.value === value}
+                  disabled={option.disabled}
+                  onMouseEnter={() => setHighlight(index)}
+                  onClick={() => choose(option)}
+                  className={cn(
+                    "flex w-full items-center gap-1.5 px-3 py-2 text-left text-[14px] disabled:opacity-40",
+                    index === highlight && "bg-surface-subtle",
+                    option.value === value ? "font-medium text-brand-700" : "text-ink-primary",
+                  )}
+                >
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                  {option.value === value ? (
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                  ) : null}
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+      ) : null}
     </div>
   );
 }

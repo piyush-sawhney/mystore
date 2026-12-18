@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from app.worker.jobs.billing import billing_lifecycle, referral_rewards
 from app.worker.jobs.reminders import task_reminders
-from app.worker.jobs.sweeps import orphan_sweep, webhook_retention
+from app.worker.jobs.sweeps import booking_hold_sweep, orphan_sweep, webhook_retention
 from app.worker.jobs.usage import refresh_usage_snapshots
 
 __all__ = [
     "billing_lifecycle",
+    "booking_hold_sweep",
     "orphan_sweep",
     "referral_rewards",
     "refresh_usage_snapshots",

@@ -32,3 +32,9 @@ async def webhook_retention(conn: AsyncConnection, settings: Settings) -> dict[s
         "DELETE FROM billing_webhook_events WHERE created_at < now() - interval '90 days'"
     )
     return {"webhook_events_deleted": deleted.rowcount}
+
+
+async def booking_hold_sweep(conn: AsyncConnection, settings: Settings) -> dict[str, Any]:
+    """Release soft-held slots that can never be confirmed anymore."""
+    row = await (await conn.execute("SELECT app.release_expired_booking_holds() AS n")).fetchone()
+    return {"bookings_released": int(row["n"] if row else 0)}

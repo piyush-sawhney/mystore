@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { SlotPicker } from "../../components/ui/SlotPicker";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { copy } from "../../lib/copy";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
@@ -237,6 +238,8 @@ interface BillLine {
   qty: string;
   variantId: string | null;
   modifiers: BillModifier[];
+  startsAt: string | null;
+  endsAt: string | null;
 }
 
 function emptyBillLine(): BillLine {
@@ -246,6 +249,8 @@ function emptyBillLine(): BillLine {
     qty: "1",
     variantId: null,
     modifiers: [],
+    startsAt: null,
+    endsAt: null,
   };
 }
 
@@ -393,9 +398,9 @@ function NewBillSheet({
             visibility: "public",
             is_featured: false,
             sort_order: 0,
-            item_type: "physical",
+            fulfillment_type: "physical",
             pricing_mode: "fixed",
-            billing_cycle: "one_time",
+            billing_cadence: "one_time",
             min_order_qty: 1,
             qty_step: 1,
             is_out_of_stock: false,
@@ -404,12 +409,12 @@ function NewBillSheet({
             is_tax_inclusive: true,
             base_price_paise: newItem.price ? rupeesToPaise(newItem.price) : null,
             category_id: null,
-            track_stock: false,
+            track_inventory: false,
             stock_qty: null,
             cost_price_paise: null,
             tax_rate_bps: null,
             hsn_sac_code: null,
-            scheduling_mode: "none",
+            timing_mode: "none",
             duration_mins: null,
             media: [],
             variant_options: [],
@@ -453,7 +458,9 @@ function NewBillSheet({
           qty: Number(line.qty),
           item_type: "physical" as const,
           line_discount_paise: 0,
-          scheduling_mode: "none" as const,
+          timing_mode: (line.startsAt ? "exact_slot" : "none") as "exact_slot" | "none",
+          starts_at: line.startsAt,
+          ends_at: line.endsAt,
         }));
       if (payloadLines.length === 0) throw new Error("Add at least one item");
       const { data, error: apiError } = await api.POST("/api/v1/m/{merchant_id}/orders", {
@@ -527,6 +534,8 @@ function NewBillSheet({
                           catalog_item_id: event.target.value,
                           variantId: null,
                           modifiers: [],
+                          startsAt: null,
+                          endsAt: null,
                         })
                   }
                 >
@@ -640,8 +649,10 @@ function BillLineOptions({
       options: group.options.filter((option) => option.is_active !== false),
     }))
     .filter((group) => group.options.length > 0);
+  const needsSlot = detail?.timing_mode === "exact_slot";
 
-  if (!line.catalog_item_id || (variants.length === 0 && groups.length === 0)) return null;
+  if (!line.catalog_item_id || (variants.length === 0 && groups.length === 0 && !needsSlot))
+    return null;
 
   const chosen = new Set(line.modifiers.map((modifier) => modifier.option_id));
 
@@ -742,6 +753,29 @@ function BillLineOptions({
           </div>
         );
       })}
+      {needsSlot ? (
+        <div className="w-full">
+          <p className="mb-1 text-[11px] font-medium text-ink-muted">Time slot</p>
+          <SlotPicker
+            merchantId={merchantId}
+            itemId={line.catalog_item_id}
+            variantId={line.variantId}
+            modifierIds={line.modifiers.map((modifier) => modifier.option_id)}
+            qty={Math.max(1, Math.round(Number(line.qty) || 1))}
+            value={
+              line.startsAt && line.endsAt
+                ? { startsAt: line.startsAt, endsAt: line.endsAt }
+                : null
+            }
+            onChange={(slot) =>
+              onChange({
+                startsAt: slot?.startsAt ?? null,
+                endsAt: slot?.endsAt ?? null,
+              })
+            }
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

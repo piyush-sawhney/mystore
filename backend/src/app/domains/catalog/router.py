@@ -110,6 +110,16 @@ async def archive_item(ctx: WorkspaceDep, item_id: uuid.UUID) -> dict:
     return await service.archive_item(ctx, item_id)
 
 
+@workspace_router.post("/items/{item_id}/restore")
+async def restore_item(ctx: WorkspaceDep, item_id: uuid.UUID) -> dict:
+    return await service.restore_item(ctx, item_id)
+
+
+@workspace_router.delete("/items/{item_id}/permanent")
+async def delete_item(ctx: WorkspaceDep, item_id: uuid.UUID) -> dict:
+    return await service.delete_item(ctx, item_id)
+
+
 @workspace_router.put("/items/{item_id}/variants")
 async def replace_variants(
     request: Request,
@@ -161,10 +171,21 @@ async def item_slots(
     item_id: uuid.UUID,
     start_date: date | None = None,
     days: Annotated[int, Query(ge=1, le=60)] = 7,
+    variant_id: uuid.UUID | None = None,
+    modifier_ids: str | None = None,
+    qty: Annotated[int, Query(ge=1, le=100)] = 1,
 ) -> dict:
+    parsed_modifiers = (
+        [uuid.UUID(part) for part in modifier_ids.split(",") if part.strip()]
+        if modifier_ids
+        else []
+    )
     return await service.available_slots(
         ctx,
         item_id,
+        variant_id=variant_id,
+        modifier_ids=parsed_modifiers,
+        qty=qty,
         start_date=start_date or date.today(),
         days=days,
     )

@@ -27,6 +27,7 @@ from app.db.pools import DatabasePools, build_pools
 from app.errors import configure_logging
 from app.worker.jobs import (
     billing_lifecycle,
+    booking_hold_sweep,
     orphan_sweep,
     referral_rewards,
     refresh_usage_snapshots,
@@ -52,6 +53,7 @@ SCHEDULE: tuple[ScheduledJob, ...] = (
     ScheduledJob("usage_rollups", refresh_usage_snapshots, 900, run_on_start=False),
     ScheduledJob("billing_lifecycle", billing_lifecycle, 3600, run_on_start=False),
     ScheduledJob("referral_rewards", referral_rewards, 3600, run_on_start=False),
+    ScheduledJob("booking_hold_sweep", booking_hold_sweep, 900, run_on_start=False),
     ScheduledJob("orphan_sweep", orphan_sweep, 3600, run_on_start=False),
     ScheduledJob("webhook_retention", webhook_retention, 86_400, run_on_start=False),
 )

@@ -181,10 +181,10 @@ def _price_label(item: dict[str, Any]) -> str:
         if variant.get("is_active", True) and variant.get("price_paise") is not None
     ]
     base = min(variant_prices) if variant_prices else item.get("base_price_paise")
-    if pricing_mode == "on_request" or base is None:
+    if pricing_mode == "ask_price" or base is None:
         return "Ask for Price"
     label = _format_inr(int(base))
-    if pricing_mode == "starting_from" or len(variant_prices) > 1:
+    if pricing_mode == "starts_from" or len(variant_prices) > 1:
         return f"Starts from {label}"
     if int(base) == 0:
         return "Free"

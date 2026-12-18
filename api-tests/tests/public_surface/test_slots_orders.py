@@ -92,8 +92,8 @@ def test_concurrent_double_booking_only_one_wins(
     item = create_item(
         name="Haircut",
         base_price_paise=20000,
-        item_type="service",
-        scheduling_mode="exact_slot",
+        fulfillment_type="service",
+        timing_mode="exact_slot",
         duration_mins=30,
         max_bookings_per_slot=1,
     )
@@ -111,7 +111,7 @@ def test_concurrent_double_booking_only_one_wins(
     line = {
         "item_id": item["id"],
         "qty": 1,
-        "scheduling_mode": "exact_slot",
+        "timing_mode": "exact_slot",
         "starts_at": slot["starts_at"],
         "ends_at": slot["ends_at"],
     }

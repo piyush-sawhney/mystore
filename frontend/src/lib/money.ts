@@ -51,21 +51,21 @@ export function paiseToRupees(paise: number | null | undefined): string {
   return safe % 100 === 0 ? String(safe / 100) : (safe / 100).toFixed(2);
 }
 
-export type PricingMode = "fixed" | "starting_from" | "on_request";
+export type PricingMode = "fixed" | "starts_from" | "ask_price";
 
 /**
  * Customer-facing label for one item. An unpriced item is never rendered as
- * ₹0: on_request always reads "Ask for Price", and a fixed item at 0 is
+ * ₹0: ask_price always reads "Ask for Price", and a fixed item at 0 is
  * genuinely "Free".
  */
 export function formatItemPriceLabel(
   pricingMode: string | null | undefined,
   paise: number | null | undefined,
 ): string {
-  if (pricingMode === "on_request" || paise === null || paise === undefined) {
+  if (pricingMode === "ask_price" || paise === null || paise === undefined) {
     return "Ask for Price";
   }
-  if (pricingMode === "starting_from") {
+  if (pricingMode === "starts_from") {
     return `Starts from ${formatPaise(paise)}`;
   }
   if (paise === 0) return "Free";
@@ -91,8 +91,8 @@ export function formatCartSummary(lines: CartSummaryLine[]): CartSummary {
   if (lines.length === 0) {
     return { primary: formatPaise(0), secondary: null, needsConfirmation: false };
   }
-  const hasAsk = lines.some((line) => line.pricingMode === "on_request");
-  const hasStarting = lines.some((line) => line.pricingMode === "starting_from");
+  const hasAsk = lines.some((line) => line.pricingMode === "ask_price");
+  const hasStarting = lines.some((line) => line.pricingMode === "starts_from");
   const knownTotal = lines.reduce((sum, line) => sum + (line.lineTotalPaise ?? 0), 0);
 
   if (hasAsk && !hasStarting && knownTotal === 0) {

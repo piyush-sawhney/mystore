@@ -96,11 +96,13 @@ export interface OrderItemDetail {
   tax_rate_bps?: number;
   hsn_sac_code?: string | null;
   customer_note?: string | null;
+  preferred_date?: string | null;
+  preferred_window?: string | null;
 }
 
 export interface OrderBookingDetail {
   order_item_id?: string | null;
-  scheduling_mode?: string;
+  timing_mode?: string;
   starts_at?: string | null;
   ends_at?: string | null;
   preferred_label?: string | null;
@@ -189,13 +191,14 @@ export interface ItemRow {
   base_price_paise?: number | null;
   pricing_mode: string;
   is_featured: boolean;
-  track_stock: boolean;
+  track_inventory: boolean;
   stock_qty?: number | null;
   is_out_of_stock: boolean;
   item_type: string;
   primary_media_url?: string | null;
   variant_options?: Array<{ name: string; values: string[] }>;
-  billing_cycle?: string;
+  recurring_interval?: string | null;
+  timing_mode?: string | null;
 }
 
 export interface ItemVariantRow {

@@ -35,6 +35,7 @@ async def refresh_usage_snapshots(
                 SELECT merchant_id, count(*) AS active_items
                 FROM catalog_items
                 WHERE visibility <> 'archived'
+                  AND deleted_at IS NULL
                 GROUP BY merchant_id
             ),
             khata_stats AS (

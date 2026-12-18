@@ -1,15 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Archive,
   Check,
   ExternalLink,
   ImagePlus,
   Loader2,
-  Lock,
   MessageCircle,
   Package,
   Palette,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Share2,
   Star,
@@ -17,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, uploadHeaders } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
@@ -25,7 +26,7 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { AccordionSection } from "../../components/ui/AccordionSection";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { MoneyInput, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { SectionTitle } from "../../components/ui/SectionTitle";
 import { StatusBadge } from "../../components/ui/StatusBadge";
@@ -41,7 +42,7 @@ import { copy } from "../../lib/copy";
 import { waShareLink } from "../../lib/customerLinks";
 import { buildCustomerMessage } from "../../lib/templates";
 import { compressImage, compressOgThumb } from "../../lib/imageCompress";
-import { rupeesToPaise, paiseToRupees, formatItemPriceLabel } from "../../lib/money";
+import { rupeesToPaise, paiseToRupees, formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { cn } from "../../lib/utils";
 import {
   useGstEnabled,
@@ -51,6 +52,18 @@ import {
   type ItemRow,
   type ModifierGroupListRow,
 } from "./hooks";
+
+type ItemsFilter =
+  | { kind: "all" }
+  | { kind: "low" }
+  | { kind: "archived" }
+  | { kind: "category"; id: string };
+
+function isLowStock(item: ItemRow) {
+  return Boolean(
+    item.track_inventory && (item.is_out_of_stock || (item.stock_qty ?? 0) <= 5),
+  );
+}
 
 export function ItemsPage() {
   const { merchantId } = useWorkspace();
@@ -65,12 +78,14 @@ export function ItemsPage() {
     setParams(next, { replace: true });
   };
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("all");
-  const [lowOnly, setLowOnly] = useState(false);
+  const [filter, setFilter] = useState<ItemsFilter>({ kind: "all" });
   const [editItem, setEditItem] = useState<ItemRow | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const look = useWorkspaceSettings(merchantId);
+  const slotsEnabled = Boolean(
+    (look.data?.merchant?.feature_flags as Record<string, unknown> | undefined)?.slots,
+  );
   const [picked, setPicked] = useState<string[]>([]);
   const [pickTag, setPickTag] = useState("");
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
@@ -113,15 +128,31 @@ export function ItemsPage() {
   });
 
   const needle = search.trim().toLowerCase();
-  const visibleItems = (data?.items ?? []).filter((item) => {
-    if (category !== "all" && item.category_id !== category) return false;
-    if (
-      lowOnly &&
-      !(item.track_stock && (item.is_out_of_stock || (item.stock_qty ?? 0) <= 5))
-    )
-      return false;
+  const allItems = data?.items ?? [];
+  const activeItems = allItems.filter((item) => item.visibility !== "archived");
+  const archivedCount = allItems.length - activeItems.length;
+  const visibleItems = allItems.filter((item) => {
+    if (filter.kind === "archived") {
+      if (item.visibility !== "archived") return false;
+    } else {
+      if (item.visibility === "archived") return false;
+      if (filter.kind === "low" && !isLowStock(item)) return false;
+      if (filter.kind === "category" && item.category_id !== filter.id) return false;
+    }
     return !needle || item.name.toLowerCase().includes(needle);
   });
+  const filterIs = (candidate: ItemsFilter) =>
+    filter.kind === candidate.kind &&
+    (candidate.kind !== "category" ||
+      (filter.kind === "category" && filter.id === candidate.id));
+  const chipClass = (active: boolean, tone: "brand" | "attention" | "neutral" = "brand") =>
+    active
+      ? tone === "attention"
+        ? "min-h-9 shrink-0 rounded-full bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
+        : tone === "neutral"
+          ? "min-h-9 shrink-0 rounded-full bg-surface-subtle px-3.5 text-[13px] font-medium text-ink-primary ring-1 ring-border-strong"
+          : "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+      : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary";
 
   return (
     <div
@@ -189,37 +220,39 @@ export function ItemsPage() {
         />
       </div>
 
-      {(categories.data ?? []).length > 0 ? (
-        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        <button
+          onClick={() => setFilter({ kind: "all" })}
+          className={chipClass(filterIs({ kind: "all" }))}
+        >
+          All
+        </button>
+        <button
+          onClick={() => setFilter({ kind: "low" })}
+          className={chipClass(filterIs({ kind: "low" }), "attention")}
+        >
+          Low stock
+        </button>
+        <button
+          onClick={() => setFilter({ kind: "archived" })}
+          className={chipClass(filterIs({ kind: "archived" }), "neutral")}
+        >
+          Archived{archivedCount > 0 ? ` (${archivedCount})` : ""}
+        </button>
+        {(categories.data ?? []).map((entry) => (
           <button
-            onClick={() => setLowOnly((value) => !value)}
-            className={
-              lowOnly
-                ? "min-h-9 shrink-0 rounded-full bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
-                : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
-            }
+            key={entry.id}
+            onClick={() => setFilter({ kind: "category", id: entry.id })}
+            className={chipClass(filterIs({ kind: "category", id: entry.id }))}
           >
-            Low stock
+            {entry.name}
           </button>
-          {[{ id: "all", name: "All" }, ...(categories.data ?? [])].map((entry) => (
-            <button
-              key={entry.id}
-              onClick={() => setCategory(entry.id)}
-              className={
-                category === entry.id
-                  ? "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                  : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
-              }
-            >
-              {entry.name}
-            </button>
-          ))}
-        </div>
-      ) : null}
+        ))}
+      </div>
 
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
-      {!isLoading && (data?.items.length ?? 0) === 0 ? (
+      {!isLoading && allItems.length === 0 ? (
         <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
           <Package className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
           <p className="text-base font-semibold">{copy.empty.items.title}</p>
@@ -230,20 +263,31 @@ export function ItemsPage() {
         </div>
       ) : null}
 
-      {!isLoading && (data?.items.length ?? 0) > 0 && visibleItems.length === 0 ? (
+      {!isLoading && allItems.length > 0 && visibleItems.length === 0 ? (
         <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
-          <p className="text-base font-semibold">{copy.empty.search.title}</p>
-          <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.search.body}</p>
+          <p className="text-base font-semibold">
+            {filter.kind === "archived"
+              ? "No archived items"
+              : filter.kind === "low"
+                ? "No low-stock items"
+                : copy.empty.search.title}
+          </p>
+          <p className="mt-1 text-[15px] text-ink-secondary">
+            {filter.kind === "archived"
+              ? "Items you archive stay here, with their stock, until you restore or delete them."
+              : filter.kind === "low"
+                ? "Every stocked item is above its low-stock threshold."
+                : copy.empty.search.body}
+          </p>
           <Button
             variant="secondary"
             className="mt-4"
             onClick={() => {
               setSearch("");
-              setCategory("all");
-              setLowOnly(false);
+              setFilter({ kind: "all" });
             }}
           >
-            {copy.empty.search.cta}
+            {filter.kind === "all" ? copy.empty.search.cta : "Show all items"}
           </Button>
         </div>
       ) : null}
@@ -260,7 +304,7 @@ export function ItemsPage() {
         ))}
       </ul>
 
-      {!isLoading && (data?.items.length ?? 0) > 0 ? (
+      {!isLoading && allItems.length > 0 && filter.kind !== "archived" ? (
         <button
           onClick={() => setAddOpen(true)}
           className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong bg-surface/60 px-3 py-4 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle"
@@ -272,6 +316,7 @@ export function ItemsPage() {
       <ItemSheet
         open={addOpen || editItem !== null}
         itemId={editItem?.id ?? null}
+        slotsEnabled={slotsEnabled}
         onOpenChange={(open) => {
           if (open) return;
           setAddOpen(false);
@@ -409,7 +454,30 @@ function ItemCard({
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
   const [pinning, setPinning] = useState(false);
+  const [stockBusy, setStockBusy] = useState(false);
+  const [priceEditing, setPriceEditing] = useState(false);
+  const [priceDraft, setPriceDraft] = useState("");
+  const [priceBusy, setPriceBusy] = useState(false);
   const itemUrl = shopSlug ? `${window.location.origin}/${shopSlug}/i/${item.slug}` : "";
+
+  const toggleStock = async () => {
+    setStockBusy(true);
+    try {
+      const { error } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
+        {
+          params: { path: { merchant_id: merchantId, item_id: item.id } },
+          body: { is_out_of_stock: !item.is_out_of_stock },
+        },
+      );
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["items", merchantId] });
+    } catch {
+      /* the badge simply stays where it was */
+    } finally {
+      setStockBusy(false);
+    }
+  };
 
   const toggleFeatured = async () => {
     setPinning(true);
@@ -430,8 +498,44 @@ function ItemCard({
     }
   };
 
+  const startPriceEdit = () => {
+    setPriceDraft(item.base_price_paise != null ? paiseToRupees(item.base_price_paise) : "");
+    setPriceEditing(true);
+  };
+
+  const savePrice = async () => {
+    const amount = priceDraft.trim();
+    if (!amount) {
+      setPriceEditing(false);
+      return;
+    }
+    setPriceBusy(true);
+    try {
+      const { error } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
+        {
+          params: { path: { merchant_id: merchantId, item_id: item.id } },
+          body: { base_price_paise: rupeesToPaise(amount) },
+        },
+      );
+      if (error) throw error;
+      setPriceEditing(false);
+      await queryClient.invalidateQueries({ queryKey: ["items", merchantId] });
+    } catch {
+      /* keep the editor open so the amount can be corrected */
+    } finally {
+      setPriceBusy(false);
+    }
+  };
+
   return (
-    <li className="flex items-center gap-1 rounded-2xl border border-border-subtle bg-surface p-3 shadow-card transition-colors hover:border-border-strong">
+    <li
+      className={cn(
+        "rounded-2xl border border-border-subtle bg-surface p-3 shadow-card transition-colors hover:border-border-strong",
+        item.visibility === "archived" && "opacity-70",
+      )}
+    >
+      <div className="flex items-center gap-1">
       <button
         onClick={() => onOpen(item)}
         className="flex min-w-0 flex-1 items-center gap-3 text-left"
@@ -458,42 +562,93 @@ function ItemCard({
             ) : null}
           </span>
         </span>
-        {item.track_stock ? (
-          <StatusBadge
-            status={item.is_out_of_stock ? "out_of_stock" : "active"}
-            label={item.is_out_of_stock ? "Out of Stock" : `${item.stock_qty ?? 0} in stock`}
-            tone={item.is_out_of_stock ? "danger" : "positive"}
-          />
-        ) : null}
       </button>
-      {itemUrl && item.visibility === "public" ? (
-        <a
-          href={waShareLink(
-            `Check out ${item.name} at ${shopName}: ${itemUrl}`,
-          )}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`Share ${item.name} on WhatsApp`}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
-        >
-          <MessageCircle className="h-5 w-5" />
-        </a>
-      ) : null}
-      <button
-        type="button"
-        aria-label={item.is_featured ? "Remove from Today's Special" : "Pin to Today's Special"}
-        aria-pressed={item.is_featured}
-        disabled={pinning}
-        onClick={() => void toggleFeatured()}
-        className="grid h-11 w-11 shrink-0 place-items-center rounded-full disabled:opacity-40"
-      >
-        <Star
+      {item.track_inventory ? (
+        <button
+          type="button"
+          aria-pressed={!item.is_out_of_stock}
+          aria-label={
+            item.is_out_of_stock
+              ? `Mark ${item.name} as in stock`
+              : `Mark ${item.name} as out of stock`
+          }
+          disabled={stockBusy}
+          onClick={() => void toggleStock()}
           className={cn(
-            "h-5 w-5",
-            item.is_featured ? "fill-attention-200 text-attention-700" : "text-ink-muted",
+            "flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-50",
+            item.is_out_of_stock
+              ? "bg-danger-50 text-danger-700"
+              : "bg-positive-50 text-positive-700",
           )}
-        />
-      </button>
+        >
+          <span
+            className={cn(
+              "h-1.5 w-1.5 rounded-full",
+              item.is_out_of_stock ? "bg-danger-700" : "bg-positive-700",
+            )}
+          />
+          {item.is_out_of_stock ? "Out" : (item.stock_qty ?? "In")}
+        </button>
+      ) : null}
+      </div>
+      <div className="mt-2 flex items-center gap-1.5 border-t border-border-subtle pt-2">
+        {item.pricing_mode !== "ask_price" ? (
+          <button
+            type="button"
+            aria-pressed={priceEditing}
+            onClick={() => (priceEditing ? setPriceEditing(false) : startPriceEdit())}
+            className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle"
+          >
+            <Pencil className="h-3.5 w-3.5" /> Price
+          </button>
+        ) : null}
+        {itemUrl && item.visibility === "public" ? (
+          <a
+            href={waShareLink(
+              `Check out ${item.name} at ${shopName}: ${itemUrl}`,
+            )}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium text-whatsapp-600 transition-colors hover:bg-whatsapp-50"
+          >
+            <MessageCircle className="h-3.5 w-3.5" /> Share
+          </a>
+        ) : null}
+        {item.visibility !== "archived" ? (
+          <button
+            type="button"
+            aria-pressed={item.is_featured}
+            disabled={pinning}
+            onClick={() => void toggleFeatured()}
+            className={cn(
+              "inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium transition-colors hover:bg-surface-subtle disabled:opacity-40",
+              item.is_featured ? "text-attention-700" : "text-ink-secondary",
+            )}
+          >
+            <Star className={cn("h-3.5 w-3.5", item.is_featured && "fill-attention-200")} />
+            {item.is_featured ? "Pinned" : "Pin"}
+          </button>
+        ) : null}
+      </div>
+      {priceEditing ? (
+        <div className="mt-2 flex items-end gap-2 border-t border-border-subtle pt-2">
+          <div className="min-w-0 flex-1">
+            <MoneyInput
+              label="Price"
+              autoFocus
+              value={priceDraft}
+              onChange={(event) => setPriceDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void savePrice();
+                if (event.key === "Escape") setPriceEditing(false);
+              }}
+            />
+          </div>
+          <Button variant="secondary" loading={priceBusy} onClick={() => void savePrice()}>
+            Save
+          </Button>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -509,7 +664,7 @@ interface ItemDetail {
   is_featured?: boolean;
   compare_at_price_paise?: number | null;
   cost_price_paise?: number | null;
-  track_stock?: boolean;
+  track_inventory?: boolean;
   stock_qty?: number | null;
   low_stock_threshold?: number | null;
   is_out_of_stock?: boolean;
@@ -517,6 +672,15 @@ interface ItemDetail {
   hsn_sac_code?: string | null;
   is_tax_inclusive?: boolean;
   duration_mins?: number | null;
+  buffer_mins?: number | null;
+  max_qty_per_order?: number | null;
+  quantity_mode?: string | null;
+  timing_mode?: string | null;
+  recurring_interval?: string | null;
+  lead_time_mins?: number | null;
+  max_advance_days?: number | null;
+  daily_capacity_limit?: number | null;
+  resource_id?: string | null;
   variant_options?: Array<{ name: string; values: string[] }>;
   media?: Array<{
     id: string;
@@ -568,7 +732,7 @@ const emptyItemForm = {
   category_id: "",
   visibility: "public",
   description: "",
-  track_stock: false,
+  track_inventory: false,
   stock_qty: "",
   low_stock: "",
   out_of_stock: false,
@@ -577,6 +741,17 @@ const emptyItemForm = {
   hsn: "",
   tax_inclusive: true,
   duration_mins: "",
+  buffer: "",
+  max_per_order: "",
+  quantity_mode: "seats",
+  timing_mode: "none",
+  item_kind: "simple",
+  needs_date: false,
+  recurring_interval: "",
+  lead_time: "",
+  max_advance: "",
+  daily_capacity: "",
+  resource_id: "",
 };
 
 /**
@@ -586,11 +761,13 @@ const emptyItemForm = {
 function ItemSheet({
   open,
   itemId,
+  slotsEnabled,
   onOpenChange,
   categories,
 }: {
   open: boolean;
   itemId: string | null;
+  slotsEnabled: boolean;
   onOpenChange: (open: boolean) => void;
   categories: Array<{ id: string; name: string }>;
 }) {
@@ -598,6 +775,17 @@ function ItemSheet({
   const { membership } = useAuth();
   const gstEnabled = useGstEnabled(merchantId);
   const { data: modifierGroups } = useModifierGroups(merchantId, open);
+  const { data: schedulePools } = useQuery({
+    queryKey: ["resources", merchantId],
+    enabled: open && slotsEnabled,
+    queryFn: async () => {
+      const { data, error: apiError } = await api.GET("/api/v1/m/{merchant_id}/resources", {
+        params: { path: { merchant_id: merchantId } },
+      });
+      if (apiError) throw apiError;
+      return data as unknown as Array<{ id: string; name: string }>;
+    },
+  });
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const editing = itemId !== null;
@@ -615,6 +803,7 @@ function ItemSheet({
     },
   });
   const detail = detailQuery.data;
+  const isArchived = detail?.visibility === "archived";
 
   const [form, setForm] = useState(emptyItemForm);
   const [media, setMedia] = useState<Array<{ key: string; thumbKey?: string; url: string }>>([]);
@@ -661,7 +850,7 @@ function ItemSheet({
       category_id: detail.category_id ?? "",
       visibility: detail.visibility,
       description: detail.description ?? "",
-      track_stock: Boolean(detail.track_stock),
+      track_inventory: Boolean(detail.track_inventory),
       stock_qty: detail.stock_qty != null ? String(detail.stock_qty) : "",
       low_stock:
         detail.low_stock_threshold != null ? String(detail.low_stock_threshold) : "",
@@ -672,6 +861,24 @@ function ItemSheet({
       hsn: detail.hsn_sac_code ?? "",
       tax_inclusive: detail.is_tax_inclusive !== false,
       duration_mins: detail.duration_mins != null ? String(detail.duration_mins) : "",
+      buffer: detail.buffer_mins != null ? String(detail.buffer_mins) : "",
+      max_per_order:
+        detail.max_qty_per_order != null ? String(detail.max_qty_per_order) : "",
+      quantity_mode: detail.quantity_mode ?? "seats",
+      timing_mode:
+        detail.timing_mode ?? (detail.duration_mins != null ? "exact_slot" : "none"),
+      item_kind: detail.recurring_interval
+        ? "plan"
+        : detail.timing_mode === "exact_slot"
+          ? "slot"
+          : "simple",
+      needs_date: detail.timing_mode === "date_window",
+      recurring_interval: detail.recurring_interval ?? "",
+      lead_time: detail.lead_time_mins != null ? String(detail.lead_time_mins) : "",
+      max_advance: detail.max_advance_days != null ? String(detail.max_advance_days) : "",
+      daily_capacity:
+        detail.daily_capacity_limit != null ? String(detail.daily_capacity_limit) : "",
+      resource_id: detail.resource_id ?? "",
     });
     setMedia(
       (detail.media ?? []).map((photo) => ({
@@ -714,6 +921,16 @@ function ItemSheet({
     setForm((current) => ({ ...current, [key]: value }));
 
   const variantCount = variantCombinations(parseVariantAxes(variants.axes)).length;
+  const pricePaise = form.price ? rupeesToPaise(form.price) : 0;
+  const gstRateBps = form.tax_rate ? Math.round(Number(form.tax_rate) * 100) : 0;
+  const gstPreview =
+    pricePaise > 0 && gstRateBps > 0
+      ? form.tax_inclusive
+        ? Math.round((pricePaise * gstRateBps) / (10000 + gstRateBps))
+        : Math.round((pricePaise * gstRateBps) / 10000)
+      : 0;
+  const costPaise = form.cost_price ? rupeesToPaise(form.cost_price) : 0;
+  const marginPaise = pricePaise - costPaise;
 
   const pickPhotos = async (files: File[]) => {
     setUploading(true);
@@ -923,7 +1140,7 @@ function ItemSheet({
         name: form.name.trim(),
         pricing_mode: form.pricing_mode,
         base_price_paise:
-          form.pricing_mode === "on_request"
+          form.pricing_mode === "ask_price"
             ? null
             : form.price
               ? rupeesToPaise(form.price)
@@ -933,16 +1150,51 @@ function ItemSheet({
         visibility: form.visibility,
         is_featured: form.is_featured,
         description: form.description.trim() || null,
-        track_stock: form.track_stock,
+        track_inventory: form.track_inventory,
         stock_qty:
-          form.track_stock && combinations.length === 0 && form.stock_qty
+          form.track_inventory && combinations.length === 0 && form.stock_qty
             ? Number(form.stock_qty)
             : undefined,
         low_stock_threshold: form.low_stock ? Number(form.low_stock) : null,
         is_out_of_stock: form.out_of_stock,
-        scheduling_mode: form.duration_mins ? "exact_slot" : "none",
-        duration_mins: form.duration_mins ? Number(form.duration_mins) : null,
+        timing_mode:
+          form.item_kind === "slot"
+            ? "exact_slot"
+            : form.item_kind === "simple"
+              ? form.needs_date
+                ? "date_window"
+                : "none"
+              : form.timing_mode === "exact_slot"
+                ? "exact_slot"
+                : "none",
+        billing_cadence: form.item_kind === "plan" ? "recurring" : "one_time",
+        recurring_interval:
+          form.item_kind === "plan" ? form.recurring_interval || "monthly" : null,
+        duration_mins:
+          (form.item_kind === "slot" || form.timing_mode === "exact_slot") &&
+          form.duration_mins
+            ? Number(form.duration_mins)
+            : null,
+        buffer_mins: form.item_kind === "slot" ? Number(form.buffer || 0) : undefined,
+        max_qty_per_order:
+          form.item_kind === "slot"
+            ? form.max_per_order
+              ? Number(form.max_per_order)
+              : null
+            : undefined,
+        quantity_mode:
+          form.item_kind === "slot"
+            ? (form.quantity_mode as "seats" | "consecutive_duration")
+            : undefined,
       };
+      if (slotsEnabled) {
+        payload.lead_time_mins = form.lead_time ? Number(form.lead_time) : null;
+        payload.max_advance_days = form.max_advance ? Number(form.max_advance) : null;
+        payload.daily_capacity_limit = form.daily_capacity
+          ? Number(form.daily_capacity)
+          : null;
+        if (form.resource_id) payload.resource_id = form.resource_id;
+      }
       if (gstEnabled) {
         payload.tax_rate_bps = form.tax_rate ? Math.round(Number(form.tax_rate) * 100) : null;
         payload.hsn_sac_code = form.hsn.trim() || null;
@@ -954,8 +1206,7 @@ function ItemSheet({
       if (!editing) {
         Object.assign(payload, {
           sort_order: 0,
-          item_type: "physical",
-          billing_cycle: "one_time",
+          fulfillment_type: "physical",
           min_order_qty: 1,
           qty_step: 1,
           buffer_mins: 0,
@@ -984,7 +1235,7 @@ function ItemSheet({
             ? rupeesToPaise(variants.rows[variantKey(options)].price)
             : null,
           stock_qty:
-            form.track_stock && variants.rows[variantKey(options)]?.stock
+            form.track_inventory && variants.rows[variantKey(options)]?.stock
               ? Number(variants.rows[variantKey(options)].stock)
               : null,
           is_out_of_stock: false,
@@ -1014,12 +1265,69 @@ function ItemSheet({
 
   const archive = async () => {
     if (!itemId) return;
-    if (!window.confirm(`Archive "${form.name}"? It disappears from your shop page.`)) return;
+    const stockNote =
+      form.track_inventory && (detail?.stock_qty ?? 0) > 0
+        ? ` Its ${detail?.stock_qty} in stock stays saved and comes back if you restore it.`
+        : "";
+    if (
+      !window.confirm(
+        `Archive "${form.name}"? It disappears from your shop page but stays here.${stockNote}`,
+      )
+    )
+      return;
     setBusy(true);
     setError("");
     try {
       const { error: apiError } = await api.DELETE(
         "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
+        { params: { path: { merchant_id: merchantId, item_id: itemId } } },
+      );
+      if (apiError) throw apiError;
+      onOpenChange(false);
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restore = async () => {
+    if (!itemId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}/restore",
+        { params: { path: { merchant_id: merchantId, item_id: itemId } } },
+      );
+      if (apiError) throw apiError;
+      onOpenChange(false);
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const destroy = async () => {
+    if (!itemId) return;
+    const stockNote =
+      form.track_inventory && (detail?.stock_qty ?? 0) > 0
+        ? `\n\nIt still has ${detail?.stock_qty} in stock - the stock history is kept for your records.`
+        : "";
+    if (
+      !window.confirm(
+        `Delete "${form.name}" permanently? It is removed from the app for good.${stockNote}\n\nPast bills and stock history stay intact. This cannot be undone.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.DELETE(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}/permanent",
         { params: { path: { merchant_id: merchantId, item_id: itemId } } },
       );
       if (apiError) throw apiError;
@@ -1125,8 +1433,8 @@ function ItemSheet({
           >
             {[
               { value: "fixed", label: "Fixed" },
-              { value: "starting_from", label: "Starts from" },
-              { value: "on_request", label: "Ask for price" },
+              { value: "starts_from", label: "Starts from" },
+              { value: "ask_price", label: "Ask for price" },
             ].map((entry) => (
               <button
                 key={entry.value}
@@ -1144,28 +1452,36 @@ function ItemSheet({
               </button>
             ))}
           </div>
-          <div
-            className={cn(
-              "grid gap-2",
-              form.pricing_mode !== "on_request" && "grid-cols-2",
-            )}
-          >
-            {form.pricing_mode !== "on_request" ? (
+          {form.pricing_mode !== "ask_price" ? (
+            <div className="grid grid-cols-2 gap-2">
               <MoneyInput
-                label={form.pricing_mode === "starting_from" ? "Starting price" : "Price"}
-                hint={form.pricing_mode === "starting_from" ? "estimate" : undefined}
+                label={form.pricing_mode === "starts_from" ? "Starting price" : "Price"}
+                hint={form.pricing_mode === "starts_from" ? "estimate" : undefined}
                 value={form.price}
                 onChange={(event) => update("price", event.target.value)}
               />
-            ) : null}
-            <MoneyInput
-              label="Compare at"
-              hint="optional"
-              value={form.compare}
-              onChange={(event) => update("compare", event.target.value)}
-            />
-          </div>
-          <SectionTitle>Shop page</SectionTitle>
+              <MoneyInput
+                label="Compare at"
+                hint="optional"
+                value={form.compare}
+                onChange={(event) => update("compare", event.target.value)}
+              />
+            </div>
+          ) : (
+            <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+              You quote the price when the request comes in.
+            </p>
+          )}
+          <p className="text-[12px] text-ink-muted">
+            Customers see:{" "}
+            <span className="font-medium text-ink-secondary">
+              {formatItemPriceLabel(
+                form.pricing_mode,
+                form.price ? rupeesToPaise(form.price) : null,
+              )}
+            </span>
+            {variantCount > 0 ? " · option prices override this" : ""}
+          </p>
           <Select
             label="Category"
             hint="optional"
@@ -1207,32 +1523,113 @@ function ItemSheet({
               </Button>
             </div>
           ) : null}
-          <Select
-            label="Visibility"
-            value={form.visibility}
-            onChange={(event) => update("visibility", event.target.value)}
+          <AccordionSection
+            title="Item type"
+            hint={
+              form.item_kind === "simple"
+                ? "Product / Service"
+                : form.item_kind === "slot"
+                  ? "Time Slot"
+                  : "Monthly / Weekly Plan"
+            }
           >
-            <option value="public">Public - shown on your page</option>
-            <option value="internal">Internal - only in your workspace</option>
-          </Select>
-
-          <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
-            <span className="min-w-0">
-              Today's Special
-              <span className="block text-[13px] text-ink-secondary">
-                Pin to the top strip (max 3 items).
+            <div
+              role="group"
+              aria-label="What are you selling?"
+              className="grid grid-cols-3 gap-1 rounded-xl bg-surface-subtle p-1"
+            >
+              {[
+                { value: "simple", label: "Product / Service" },
+                { value: "slot", label: "Time Slot" },
+                { value: "plan", label: "Monthly / Weekly" },
+              ].map((entry) => (
+                <button
+                  key={entry.value}
+                  type="button"
+                  aria-pressed={form.item_kind === entry.value}
+                  onClick={() => update("item_kind", entry.value)}
+                  className={cn(
+                    "min-h-10 rounded-lg px-1 text-[12px] font-medium leading-tight transition-colors",
+                    form.item_kind === entry.value
+                      ? "bg-surface text-brand-700 shadow-card ring-1 ring-border-subtle"
+                      : "text-ink-secondary",
+                  )}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[12px] leading-snug text-ink-muted">
+              {form.item_kind === "simple"
+                ? "Sold in units or weight - groceries, cakes, repairs, PDFs."
+                : form.item_kind === "slot"
+                  ? "Customers pick a time - salons, clinics, classes, rentals."
+                  : "Billed again every week or month - tiffins, tuition, memberships."}
+            </p>
+            <p className="flex items-start gap-1.5 text-[12px] leading-snug text-ink-secondary">
+              <span className="mt-0.5 shrink-0 rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-700">
+                Customers
               </span>
-            </span>
-            <input
-              type="checkbox"
-              className="h-5 w-5 accent-[var(--color-brand-600)]"
-              checked={form.is_featured}
-              onChange={(event) => update("is_featured", event.target.checked)}
-            />
-          </label>
+              {form.item_kind === "simple"
+                ? form.needs_date
+                  ? "pick a delivery date and a time window."
+                  : "add it to the cart like any product."
+                : form.item_kind === "slot"
+                  ? slotsEnabled
+                    ? "pick a time from your opening hours."
+                    : "cannot book yet - turn on bookings in Settings."
+                  : "join once; the first confirmed order starts the plan."}
+            </p>
+
+            {form.item_kind === "simple" ? (
+              <>
+                <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
+                  Needs delivery/pickup date?
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-[var(--color-brand-600)]"
+                    checked={form.needs_date}
+                    onChange={(event) => update("needs_date", event.target.checked)}
+                  />
+                </label>
+                {form.needs_date ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <TextInput
+                      label="Max per day"
+                      hint="optional"
+                      inputMode="numeric"
+                      value={form.daily_capacity}
+                      onChange={(event) => update("daily_capacity", event.target.value)}
+                    />
+                    <TextInput
+                      label="Book ahead (min)"
+                      hint="optional"
+                      inputMode="numeric"
+                      value={form.lead_time}
+                      onChange={(event) => update("lead_time", event.target.value)}
+                    />
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+
+            {form.item_kind === "plan" ? (
+              <Select
+                label="Bill every"
+                value={form.recurring_interval || "monthly"}
+                onChange={(event) => update("recurring_interval", event.target.value)}
+              >
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="yearly">Yearly</option>
+                <option value="daily">Daily</option>
+              </Select>
+            ) : null}
+          </AccordionSection>
 
           <AccordionSection
-            title="Options & variants"
+            title="Sizes, packs & options"
             hint={variantCount ? `${variantCount} prices` : undefined}
           >
             <VariantEditor
@@ -1241,7 +1638,7 @@ function ItemSheet({
                 setVariants(next);
                 setVariantsDirty(true);
               }}
-              trackStock={form.track_stock}
+              trackStock={form.track_inventory}
             />
           </AccordionSection>
 
@@ -1456,34 +1853,106 @@ function ItemSheet({
             )}
           </AccordionSection>
 
-          <AccordionSection
-            title="Bookings"
-            hint={form.duration_mins ? `${form.duration_mins} min` : undefined}
-          >
-            <TextInput
-              label="Duration (minutes)"
-              hint="customers pick a time slot"
-              inputMode="numeric"
-              value={form.duration_mins}
-              onChange={(event) => update("duration_mins", event.target.value)}
-            />
-          </AccordionSection>
+          {form.item_kind === "slot" ? (
+            <AccordionSection
+              title="Booking & time slots"
+              hint={form.duration_mins ? `${form.duration_mins} min` : "Needs duration"}
+            >
+              {slotsEnabled ? (
+                <>
+                  <TextInput
+                    label="Duration (minutes)"
+                    hint="length of one appointment"
+                    inputMode="numeric"
+                    value={form.duration_mins}
+                    onChange={(event) => update("duration_mins", event.target.value)}
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <TextInput
+                      label="Buffer after (min)"
+                      hint="optional"
+                      inputMode="numeric"
+                      value={form.buffer}
+                      onChange={(event) => update("buffer", event.target.value)}
+                    />
+                    <TextInput
+                      label="Max per order"
+                      hint="blank = no cap"
+                      inputMode="numeric"
+                      value={form.max_per_order}
+                      onChange={(event) => update("max_per_order", event.target.value)}
+                    />
+                  </div>
+                  <Select
+                    label="Quantity means"
+                    value={form.quantity_mode}
+                    onChange={(event) => update("quantity_mode", event.target.value)}
+                  >
+                    <option value="seats">
+                      Spots at the same time (class, shared table)
+                    </option>
+                    <option value="consecutive_duration">
+                      Back-to-back time (1-on-1, rental)
+                    </option>
+                  </Select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <TextInput
+                      label="Book ahead (min)"
+                      hint="optional"
+                      inputMode="numeric"
+                      value={form.lead_time}
+                      onChange={(event) => update("lead_time", event.target.value)}
+                    />
+                    <TextInput
+                      label="Max days ahead"
+                      hint="optional"
+                      inputMode="numeric"
+                      value={form.max_advance}
+                      onChange={(event) => update("max_advance", event.target.value)}
+                    />
+                  </div>
+                  {(schedulePools?.length ?? 0) > 1 ? (
+                    <Select
+                      label="Schedule"
+                      value={form.resource_id}
+                      onChange={(event) => update("resource_id", event.target.value)}
+                    >
+                      <option value="">Default schedule</option>
+                      {(schedulePools ?? []).map((pool) => (
+                        <option key={pool.id} value={pool.id}>
+                          {pool.name}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-[13px] text-ink-secondary">
+                  Bookings are off. Turn them on in{" "}
+                  <Link to="/app/settings" className="text-brand-600 underline">
+                    Settings
+                  </Link>{" "}
+                  to sell appointments and time slots.
+                </p>
+              )}
+            </AccordionSection>
+          ) : null}
 
-          <p className="flex items-center gap-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-            <Lock className="h-3.5 w-3.5" /> Only you see these
-          </p>
-
-          <AccordionSection title="Stock" hint={form.track_stock ? "Tracked" : undefined}>
+          <AccordionSection title="Stock" hint={form.track_inventory ? "Tracked" : undefined}>
+            <p className="text-[13px] text-ink-secondary">
+              Stock goes down when an order is confirmed and comes back if it is
+              canceled.
+            </p>
             <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
               Track stock for this item
               <input
                 type="checkbox"
                 className="h-5 w-5 accent-[var(--color-brand-600)]"
-                checked={form.track_stock}
-                onChange={(event) => update("track_stock", event.target.checked)}
+                checked={form.track_inventory}
+                onChange={(event) => update("track_inventory", event.target.checked)}
               />
             </label>
-            {form.track_stock ? (
+            {form.track_inventory ? (
               <>
                 <TextInput
                   label="Stock quantity"
@@ -1518,8 +1987,7 @@ function ItemSheet({
           <AccordionSection
             title="GST & tax"
             hint={gstEnabled ? (form.tax_rate ? `${form.tax_rate}%` : "Not set") : "Off"}
-          >
-            {gstEnabled ? (
+          >            {gstEnabled ? (
               <>
                 <TextInput
                   label="GST rate (%)"
@@ -1541,6 +2009,12 @@ function ItemSheet({
                     onChange={(event) => update("tax_inclusive", event.target.checked)}
                   />
                 </label>
+                {gstPreview > 0 ? (
+                  <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[12px] text-ink-secondary">
+                    On {formatPaise(pricePaise)}: {form.tax_inclusive ? "includes" : "plus"}{" "}
+                    {formatPaise(gstPreview)} GST at {form.tax_rate}%.
+                  </p>
+                ) : null}
               </>
             ) : (
               <p className="text-[13px] text-ink-secondary">
@@ -1562,22 +2036,98 @@ function ItemSheet({
               <p className="text-[13px] text-ink-secondary">
                 Only owners see this. It powers the profit estimate.
               </p>
+              {pricePaise > 0 && costPaise > 0 ? (
+                <p
+                  className={cn(
+                    "rounded-xl px-3 py-2 text-[12px]",
+                    marginPaise >= 0
+                      ? "bg-positive-50 text-positive-700"
+                      : "bg-danger-50 text-danger-700",
+                  )}
+                >
+                  You keep {formatPaise(Math.abs(marginPaise))} per unit
+                  {marginPaise < 0 ? " loss" : ""} ·{" "}
+                  {Math.round((marginPaise / pricePaise) * 100)}% of the price.
+                </p>
+              ) : null}
             </AccordionSection>
           ) : null}
+          <AccordionSection title="Visibility & highlights">
+            <Segmented
+              label="Visibility"
+              value={form.visibility}
+              onChange={(next) => update("visibility", next)}
+              options={[
+                { value: "public", label: "Public" },
+                { value: "internal", label: "Internal" },
+                ...(form.visibility === "archived"
+                  ? [{ value: "archived", label: "Archived" }]
+                  : []),
+              ]}
+            />
+            <p className="text-[12px] text-ink-muted">
+              {form.visibility === "public"
+                ? "Shown on your shop page."
+                : form.visibility === "internal"
+                  ? "Only visible in your workspace."
+                  : "Hidden everywhere - restore it anytime."}
+            </p>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.is_featured}
+              onClick={() => update("is_featured", !form.is_featured)}
+              className={cn(
+                "flex min-h-11 w-full items-center gap-2 rounded-xl border px-3 text-[14px] font-medium transition-colors",
+                form.is_featured
+                  ? "border-attention-200 bg-attention-50 text-attention-700"
+                  : "border-border-subtle bg-surface text-ink-secondary",
+              )}
+            >
+              <Star className={cn("h-4 w-4", form.is_featured && "fill-attention-200")} />
+              Today's Special
+              <span className="ml-auto text-[11px] font-semibold">
+                {form.is_featured ? "On · top of page" : "Off"}
+              </span>
+            </button>
+          </AccordionSection>
 
           {error ? (
             <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
           ) : null}
           {editing ? (
-            <Button
-              variant="ghost"
-              className="w-full text-danger-700"
-              leading={<Trash2 className="h-4 w-4" />}
-              disabled={busy}
-              onClick={() => void archive()}
-            >
-              Archive item
-            </Button>
+            isArchived ? (
+              <div className="space-y-1">
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  leading={<RotateCcw className="h-4 w-4" />}
+                  disabled={busy}
+                  onClick={() => void restore()}
+                >
+                  Restore item
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="w-full text-danger-700"
+                  leading={<Trash2 className="h-4 w-4" />}
+                  disabled={busy}
+                  onClick={() => void destroy()}
+                >
+                  Delete permanently
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="ghost"
+                className="w-full text-danger-700"
+                leading={<Archive className="h-4 w-4" />}
+                disabled={busy}
+                onClick={() => void archive()}
+              >
+                Archive item
+              </Button>
+            )
           ) : null}
         </div>
       )}
@@ -1596,11 +2146,15 @@ const ACCENT_PRESETS = [
 type AccentPreset = (typeof ACCENT_PRESETS)[number]["value"];
 
 interface WorkspaceSettings {
+  merchant?: {
+    feature_flags?: Record<string, unknown> | null;
+  } | null;
   storefront?: {
     storefront_layout?: string | null;
     storefront_accent?: string | null;
     shop_notice?: string | null;
     banner_key?: string | null;
+    weekly_hours?: Record<string, unknown> | null;
   } | null;
 }
 

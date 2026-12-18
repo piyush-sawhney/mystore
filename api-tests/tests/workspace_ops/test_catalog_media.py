@@ -26,7 +26,7 @@ def test_variants_are_created_for_an_item(owner: Account, create_item) -> None:
 def test_stock_adjustment_price_update_and_archive(
     api: ApiClient, owner: Account, create_item
 ) -> None:
-    item = create_item(name="Steel Dabba", base_price_paise=10000, track_stock=True, stock_qty=10)
+    item = create_item(name="Steel Dabba", base_price_paise=10000, track_inventory=True, stock_qty=10)
     item_path = f"/api/v1/m/{owner.merchant_id}/catalog/items/{item['id']}"
 
     adjusted = owner.client.post(

@@ -365,6 +365,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/resources/{resource_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Resource */
+        delete: operations["delete_resource_api_v1_m__merchant_id__resources__resource_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Resource */
+        patch: operations["update_resource_api_v1_m__merchant_id__resources__resource_id__patch"];
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/schedule": {
         parameters: {
             query?: never;
@@ -504,6 +522,40 @@ export interface paths {
         head?: never;
         /** Update Item */
         patch: operations["update_item_api_v1_m__merchant_id__catalog_items__item_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/catalog/items/{item_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Item */
+        post: operations["restore_item_api_v1_m__merchant_id__catalog_items__item_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/catalog/items/{item_id}/permanent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Item */
+        delete: operations["delete_item_api_v1_m__merchant_id__catalog_items__item_id__permanent_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/m/{merchant_id}/catalog/items/{item_id}/variants": {
@@ -1088,6 +1140,23 @@ export interface paths {
         put?: never;
         /** Create Recurring Plan */
         post: operations["create_recurring_plan_api_v1_m__merchant_id__recurring_plans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/recurring-plans/bill-due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bill Due Recurring */
+        post: operations["bill_due_recurring_api_v1_m__merchant_id__recurring_plans_bill_due_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2231,29 +2300,31 @@ export interface components {
              */
             sort_order: number;
             /**
-             * Item Type
+             * Fulfillment Type
              * @default physical
              * @enum {string}
              */
-            item_type: "physical" | "service" | "digital" | "custom";
+            fulfillment_type: "physical" | "service" | "digital";
             /**
              * Pricing Mode
              * @default fixed
              * @enum {string}
              */
-            pricing_mode: "fixed" | "starting_from" | "on_request";
+            pricing_mode: "fixed" | "starts_from" | "ask_price";
             /**
-             * Billing Cycle
+             * Billing Cadence
              * @default one_time
              * @enum {string}
              */
-            billing_cycle: "one_time" | "daily" | "weekly" | "monthly" | "quarterly" | "yearly";
+            billing_cadence: "one_time" | "recurring";
+            /** Recurring Interval */
+            recurring_interval?: ("daily" | "weekly" | "monthly" | "quarterly" | "yearly") | null;
             /**
-             * Scheduling Mode
+             * Timing Mode
              * @default none
              * @enum {string}
              */
-            scheduling_mode: "none" | "preferred_time" | "exact_slot" | "fixed_schedule" | "date_range";
+            timing_mode: "none" | "date_window" | "exact_slot";
             /** Base Price Paise */
             base_price_paise?: number | null;
             /** Compare At Price Paise */
@@ -2275,10 +2346,10 @@ export interface components {
              */
             qty_step: number | string;
             /**
-             * Track Stock
+             * Track Inventory
              * @default false
              */
-            track_stock: boolean;
+            track_inventory: boolean;
             /** Stock Qty */
             stock_qty?: number | null;
             /** Low Stock Threshold */
@@ -2316,6 +2387,14 @@ export interface components {
             lead_time_mins?: number | null;
             /** Max Advance Days */
             max_advance_days?: number | null;
+            /** Resource Id */
+            resource_id?: string | null;
+            /** Quantity Mode */
+            quantity_mode?: ("seats" | "consecutive_duration") | null;
+            /** Max Qty Per Order */
+            max_qty_per_order?: number | null;
+            /** Daily Capacity Limit */
+            daily_capacity_limit?: number | null;
             /** Digital Delivery Type */
             digital_delivery_type?: ("external_link" | "hosted_file") | null;
             /** Digital Delivery Url */
@@ -2362,14 +2441,16 @@ export interface components {
             is_featured?: boolean | null;
             /** Sort Order */
             sort_order?: number | null;
-            /** Item Type */
-            item_type?: ("physical" | "service" | "digital" | "custom") | null;
+            /** Fulfillment Type */
+            fulfillment_type?: ("physical" | "service" | "digital") | null;
             /** Pricing Mode */
-            pricing_mode?: ("fixed" | "starting_from" | "on_request") | null;
-            /** Billing Cycle */
-            billing_cycle?: ("one_time" | "daily" | "weekly" | "monthly" | "quarterly" | "yearly") | null;
-            /** Scheduling Mode */
-            scheduling_mode?: ("none" | "preferred_time" | "exact_slot" | "fixed_schedule" | "date_range") | null;
+            pricing_mode?: ("fixed" | "starts_from" | "ask_price") | null;
+            /** Billing Cadence */
+            billing_cadence?: ("one_time" | "recurring") | null;
+            /** Recurring Interval */
+            recurring_interval?: ("daily" | "weekly" | "monthly" | "quarterly" | "yearly") | null;
+            /** Timing Mode */
+            timing_mode?: ("none" | "date_window" | "exact_slot") | null;
             /** Base Price Paise */
             base_price_paise?: number | null;
             /** Compare At Price Paise */
@@ -2384,8 +2465,8 @@ export interface components {
             max_order_qty?: number | string | null;
             /** Qty Step */
             qty_step?: number | string | null;
-            /** Track Stock */
-            track_stock?: boolean | null;
+            /** Track Inventory */
+            track_inventory?: boolean | null;
             /** Stock Qty */
             stock_qty?: number | null;
             /** Low Stock Threshold */
@@ -2414,6 +2495,14 @@ export interface components {
             lead_time_mins?: number | null;
             /** Max Advance Days */
             max_advance_days?: number | null;
+            /** Resource Id */
+            resource_id?: string | null;
+            /** Quantity Mode */
+            quantity_mode?: ("seats" | "consecutive_duration") | null;
+            /** Max Qty Per Order */
+            max_qty_per_order?: number | null;
+            /** Daily Capacity Limit */
+            daily_capacity_limit?: number | null;
             /** Digital Delivery Type */
             digital_delivery_type?: ("external_link" | "hosted_file") | null;
             /** Digital Delivery Url */
@@ -2557,11 +2646,11 @@ export interface components {
             /** Customer Note */
             customer_note?: string | null;
             /**
-             * Scheduling Mode
+             * Timing Mode
              * @default none
              * @enum {string}
              */
-            scheduling_mode: "none" | "preferred_time" | "exact_slot" | "fixed_schedule" | "date_range";
+            timing_mode: "none" | "date_window" | "exact_slot";
             /** Preferred Label */
             preferred_label?: string | null;
             /** Preferred Date */
@@ -2892,6 +2981,14 @@ export interface components {
             slug?: string | null;
             /** Referred By Slug */
             referred_by_slug?: string | null;
+            /** Accepts Bookings */
+            accepts_bookings?: boolean | null;
+            /** Weekly Hours */
+            weekly_hours?: {
+                [key: string]: unknown;
+            } | {
+                [key: string]: unknown;
+            }[] | null;
         };
         /** OnboardingResponse */
         OnboardingResponse: {
@@ -3129,11 +3226,11 @@ export interface components {
             /** Customer Note */
             customer_note?: string | null;
             /**
-             * Scheduling Mode
+             * Timing Mode
              * @default none
              * @enum {string}
              */
-            scheduling_mode: "none" | "preferred_time" | "exact_slot" | "fixed_schedule" | "date_range";
+            timing_mode: "none" | "date_window" | "exact_slot";
             /** Preferred Label */
             preferred_label?: string | null;
             /** Preferred Date */
@@ -3193,10 +3290,10 @@ export interface components {
             /** Schedule Label */
             schedule_label?: string | null;
             /**
-             * Billing Cycle
+             * Recurring Interval
              * @enum {string}
              */
-            billing_cycle: "daily" | "weekly" | "monthly" | "quarterly" | "yearly";
+            recurring_interval: "daily" | "weekly" | "monthly" | "quarterly" | "yearly";
             /**
              * Qty
              * @default 1
@@ -3305,6 +3402,21 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ResourceUpdate */
+        ResourceUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Max Capacity */
+            max_capacity?: number | null;
+            /** Slot Step Minutes */
+            slot_step_minutes?: number | null;
+            /** Weekly Hours Override */
+            weekly_hours_override?: {
+                [key: string]: unknown;
+            } | null;
+            /** Is Active */
+            is_active?: boolean | null;
+        };
         /** SeatScheduleRequest */
         SeatScheduleRequest: {
             /** Extra Staff Seats */
@@ -3399,6 +3511,8 @@ export interface components {
             contact_name?: string | null;
             /** Tagline */
             tagline?: string | null;
+            /** Description */
+            description?: string | null;
             /** Logo Key */
             logo_key?: string | null;
             /** Banner Key */
@@ -3421,6 +3535,10 @@ export interface components {
             maps_url?: string | null;
             /** Show Full Address */
             show_full_address?: boolean | null;
+            /** Address Display */
+            address_display?: ("full" | "locality" | "none") | null;
+            /** Show Hours */
+            show_hours?: boolean | null;
             /** Fulfillment Modes */
             fulfillment_modes?: ("at_my_place" | "at_your_place" | "online_remote")[] | null;
             /** Service Area */
@@ -3629,8 +3747,8 @@ export interface components {
             cost_price_paise?: number | null;
             /** Duration Mins */
             duration_mins?: number | null;
-            /** Billing Cycle */
-            billing_cycle?: ("one_time" | "daily" | "weekly" | "monthly" | "quarterly" | "yearly") | null;
+            /** Recurring Interval */
+            recurring_interval?: ("daily" | "weekly" | "monthly" | "quarterly" | "yearly") | null;
             /** Tax Rate Bps */
             tax_rate_bps?: number | null;
             /** Stock Qty */
@@ -4467,6 +4585,80 @@ export interface operations {
             };
         };
     };
+    delete_resource_api_v1_m__merchant_id__resources__resource_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_resource_api_v1_m__merchant_id__resources__resource_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResourceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_schedule_api_v1_m__merchant_id__schedule_get: {
         parameters: {
             query?: {
@@ -4945,6 +5137,76 @@ export interface operations {
             };
         };
     };
+    restore_item_api_v1_m__merchant_id__catalog_items__item_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_item_api_v1_m__merchant_id__catalog_items__item_id__permanent_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     replace_variants_api_v1_m__merchant_id__catalog_items__item_id__variants_put: {
         parameters: {
             query?: never;
@@ -5103,6 +5365,9 @@ export interface operations {
             query?: {
                 start_date?: string | null;
                 days?: number;
+                variant_id?: string | null;
+                modifier_ids?: string | null;
+                qty?: number;
             };
             header?: never;
             path: {
@@ -6555,6 +6820,40 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bill_due_recurring_api_v1_m__merchant_id__recurring_plans_bill_due_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

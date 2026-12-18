@@ -12,7 +12,7 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
@@ -28,6 +28,11 @@ import { formatPaise } from "../../lib/money";
 import { notifyMessage } from "../../lib/templates";
 import { formatDate, timeAgo, titleCase } from "../../lib/utils";
 import { useCashflow, useCustomers, useOrders, useToday, useWorkspace, type OrderRow } from "./hooks";
+import { toLocalIso } from "./schedule/DateStripBar";
+
+function timeLabel(ms: number): string {
+  return new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+}
 
 interface NotifyState {
   title: string;
@@ -153,6 +158,65 @@ export function HomePage() {
       setBusy(null);
     }
   };
+
+  const billAllDue = async () => {
+    setBusy("bill:all");
+    setError("");
+    try {
+      const { data, error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/recurring-plans/bill-due",
+        { params: { path: { merchant_id: merchantId } } },
+      );
+      if (apiError) throw apiError;
+      const result = data as unknown as {
+        due: number;
+        billed: unknown[];
+        failed: unknown[];
+      };
+      setToast({
+        message:
+          result.billed.length === 0
+            ? "No bills generated"
+            : `${result.billed.length} bill${result.billed.length === 1 ? "" : "s"} generated`,
+      });
+      await refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const bookingTimeline = useMemo(() => {
+    const rows = [...(today?.today_bookings ?? [])]
+      .map((booking) => ({
+        booking,
+        start: booking.starts_at ? new Date(String(booking.starts_at)).getTime() : NaN,
+        end: booking.ends_at ? new Date(String(booking.ends_at)).getTime() : NaN,
+      }))
+      .filter((row) => Number.isFinite(row.start))
+      .sort((left, right) => left.start - right.start);
+    const entries: Array<
+      | { kind: "booking"; booking: Record<string, unknown>; start: number }
+      | { kind: "gap"; start: number; mins: number }
+    > = [];
+    rows.forEach((row, index) => {
+      const previous = rows[index - 1];
+      if (
+        previous &&
+        Number.isFinite(previous.end) &&
+        row.start - previous.end >= 15 * 60_000
+      ) {
+        entries.push({
+          kind: "gap",
+          start: previous.end,
+          mins: Math.round((row.start - previous.end) / 60_000),
+        });
+      }
+      entries.push({ kind: "booking", booking: row.booking, start: row.start });
+    });
+    return entries;
+  }, [today]);
 
   const firstName = user?.full_name.split(" ")[0] ?? "there";
   const counts = today?.counts;
@@ -384,40 +448,73 @@ export function HomePage() {
 
       {today?.today_bookings.length ? (
         <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
-          <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
-            <CalendarClock className="h-4 w-4 text-ink-secondary" /> Today's bookings
-          </h2>
-          <ul className="divide-y divide-border-subtle">
-            {today.today_bookings.map((booking) => (
-              <li key={String(booking.id)}>
-                <button
-                  onClick={() => setSelectedOrder(String(booking.order_id))}
-                  className="flex w-full items-center justify-between gap-2 py-2 text-left"
-                >
-                  <span className="min-w-0 truncate text-[15px]">
-                    {String(booking.order_number)} ·{" "}
-                    {String(booking.schedule_label ?? "Booking")}
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <CalendarClock className="h-4 w-4 text-ink-secondary" /> Today's timeline
+            </h2>
+            <Link
+              to={`/app/schedule?date=${toLocalIso(new Date())}`}
+              className="shrink-0 text-xs text-brand-600 underline"
+            >
+              Block time
+            </Link>
+          </div>
+          <ul className="space-y-1">
+            {bookingTimeline.map((entry, index) =>
+              entry.kind === "gap" ? (
+                <li key={`gap-${index}`}>
+                  <Link
+                    to={`/app/schedule?date=${toLocalIso(new Date(entry.start))}`}
+                    className="flex min-h-9 items-center gap-2 rounded-lg border border-dashed border-border-subtle px-2 text-[12px] text-ink-muted hover:bg-surface-subtle"
+                  >
+                    <span className="w-12 shrink-0 text-right tabular-nums">
+                      {timeLabel(entry.start)}
+                    </span>
+                    Free · {entry.mins} min
+                    <span className="ml-auto font-medium text-brand-600">+ Book</span>
+                  </Link>
+                </li>
+              ) : (
+                <li key={String(entry.booking.id)} className="flex gap-2">
+                  <span className="w-12 shrink-0 pt-2 text-right text-[11px] font-medium tabular-nums text-ink-muted">
+                    {timeLabel(entry.start)}
                   </span>
-                  <span className="shrink-0 text-xs text-ink-muted">
-                    {booking.starts_at
-                      ? new Date(String(booking.starts_at)).toLocaleTimeString("en-IN", {
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })
-                      : ""}
-                  </span>
-                </button>
-              </li>
-            ))}
+                  <button
+                    onClick={() => setSelectedOrder(String(entry.booking.order_id))}
+                    className="min-w-0 flex-1 rounded-xl border border-border-subtle px-3 py-2 text-left hover:border-border-strong"
+                  >
+                    <span className="block truncate text-[14px] font-medium">
+                      {String(entry.booking.order_number)} ·{" "}
+                      {String(entry.booking.schedule_label ?? "Booking")}
+                    </span>
+                    {entry.booking.ends_at ? (
+                      <span className="block text-[11px] text-ink-muted">
+                        until {timeLabel(new Date(String(entry.booking.ends_at)).getTime())}
+                      </span>
+                    ) : null}
+                  </button>
+                </li>
+              ),
+            )}
           </ul>
         </section>
       ) : null}
 
       {today?.due_recurring.length ? (
         <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
-          <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
-            <Repeat className="h-4 w-4 text-ink-secondary" /> Bills due
-          </h2>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <Repeat className="h-4 w-4 text-ink-secondary" /> Bills due
+            </h2>
+            <Button
+              variant="secondary"
+              className="h-8 min-h-8 px-2.5 text-xs"
+              loading={busy === "bill:all"}
+              onClick={() => void billAllDue()}
+            >
+              Generate all
+            </Button>
+          </div>
           <ul className="divide-y divide-border-subtle">
             {today.due_recurring.map((plan) => (
               <li key={String(plan.id)} className="flex items-center gap-2 py-2">
@@ -426,7 +523,7 @@ export function HomePage() {
                     {String(plan.customer_name)} · {String(plan.title)}
                   </span>
                   <span className="block text-xs text-ink-muted">
-                    {String(plan.billing_cycle)} · {formatDate(String(plan.next_due_date))}
+                    {String(plan.recurring_interval)} · {formatDate(String(plan.next_due_date))}
                   </span>
                 </span>
                 <MoneyAmount paise={Number(plan.unit_price_paise)} size="sm" />

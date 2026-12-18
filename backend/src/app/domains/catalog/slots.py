@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import datetime, time
 from typing import Any
-from zoneinfo import ZoneInfo
 
 _DAY_ALIASES = {
     "mon": 0, "monday": 0,
@@ -134,84 +133,3 @@ def _day_index(value: Any) -> int | None:
             return int(lowered)
         return _DAY_ALIASES.get(lowered)
     return None
-
-
-def generate_available_slots(
-    *,
-    now: datetime,
-    timezone: str,
-    weekly_hours: Any,
-    duration_mins: int,
-    buffer_mins: int = 0,
-    max_bookings_per_slot: int = 1,
-    lead_time_mins: int = 0,
-    max_advance_days: int = 30,
-    away_until: datetime | None = None,
-    blocked_times: list[tuple[datetime, datetime]] | None = None,
-    bookings: list[tuple[datetime, datetime]] | None = None,
-    start_date: date | None = None,
-    days: int = 14,
-) -> list[Slot]:
-    """Pure on-the-fly `exact_slot` availability engine (no pre-generated rows)."""
-
-    if duration_mins <= 0:
-        return []
-    tz = ZoneInfo(timezone)
-    now = now.astimezone(tz) if now.tzinfo else now.replace(tzinfo=UTC).astimezone(tz)
-    earliest = now + timedelta(minutes=max(lead_time_mins, 0))
-    latest = now + timedelta(days=max(max_advance_days, 1))
-    if away_until is not None:
-        away = away_until.astimezone(tz) if away_until.tzinfo else away_until.replace(tzinfo=UTC)
-        earliest = max(earliest, away)
-    if earliest >= latest:
-        return []
-
-    windows = parse_weekly_hours(weekly_hours)
-    if not windows:
-        return []
-
-    blocked = [
-        (start.astimezone(tz), end.astimezone(tz))
-        for start, end in (blocked_times or [])
-    ]
-    booked = [
-        (start.astimezone(tz), end.astimezone(tz))
-        for start, end in (bookings or [])
-    ]
-
-    step = timedelta(minutes=duration_mins + max(buffer_mins, 0))
-    slot_duration = timedelta(minutes=duration_mins)
-    horizon_days = max(1, min(days, max_advance_days or days))
-    first_day = start_date or earliest.date()
-    results: list[Slot] = []
-
-    for offset in range(horizon_days + 1):
-        day = first_day + timedelta(days=offset)
-        for window in windows.get(day.weekday(), []):
-            window_start = datetime.combine(day, window.start, tzinfo=tz)
-            window_end = datetime.combine(day, window.end, tzinfo=tz)
-            cursor = window_start
-            while cursor + slot_duration <= window_end:
-                slot_start = cursor
-                slot_end = cursor + slot_duration
-                cursor = slot_start + step
-
-                if slot_end <= earliest or slot_start >= latest:
-                    continue
-                if any(
-                    slot_start < block_end and slot_end > block_start
-                    for block_start, block_end in blocked
-                ):
-                    continue
-                overlap = sum(
-                    1
-                    for booking_start, booking_end in booked
-                    if slot_start < booking_end and slot_end > booking_start
-                )
-                remaining = max_bookings_per_slot - overlap
-                if remaining <= 0:
-                    continue
-                results.append(Slot(starts_at=slot_start, ends_at=slot_end, remaining=remaining))
-
-    results.sort(key=lambda slot: slot.starts_at)
-    return results
