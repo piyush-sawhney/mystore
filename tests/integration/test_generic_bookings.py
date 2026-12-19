@@ -181,3 +181,20 @@ async def test_slot_capacity_overlap_block_and_reschedule() -> None:
             payload = schedule.json()
             assert len(payload["bookings"]) >= 3
             assert any(block["block_note"] == "Lunch break" for block in payload["blocks"])
+
+            # The month summary powers the calendar: one entry per busy day.
+            month = await client.get(
+                f"/api/v1/m/{merchant_id}/schedule/month",
+                headers=headers,
+                params={"month": day[:7]},
+            )
+            assert month.status_code == 200, month.text
+            month_days = {entry["date"]: entry for entry in month.json()["days"]}
+            assert month_days[day]["bookings"] >= 3
+            assert month_days[day]["blocks"] >= 1
+            bad_month = await client.get(
+                f"/api/v1/m/{merchant_id}/schedule/month",
+                headers=headers,
+                params={"month": "2026-13"},
+            )
+            assert bad_month.status_code == 422, bad_month.text

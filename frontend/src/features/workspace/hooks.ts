@@ -542,6 +542,7 @@ export function useItemDetail(merchantId: string, itemId: string | null) {
 }
 
 interface SettingsSummary {
+  merchant?: { feature_flags?: Record<string, unknown> | null } | null;
   storefront?: {
     location_label?: string | null;
     accepting_orders?: boolean | null;
@@ -568,6 +569,33 @@ function useSettingsSummary(merchantId: string, enabled = true) {
 export function useStoreCity(merchantId: string, enabled = true): string {
   const { data } = useSettingsSummary(merchantId, enabled);
   return cityFromLocationLabel(data?.storefront?.location_label);
+}
+
+export interface ShopCapabilities {
+  /** Sells physical/digital products (the simple item type). */
+  products: boolean;
+  /** Sells services at all - gates booking and plan UI. */
+  services: boolean;
+  /** Takes appointments / time slots - gates the Schedule page. */
+  slots: boolean;
+  /** Sells monthly/weekly plans. */
+  plans: boolean;
+}
+
+/**
+ * What the shop offers, from the merchant feature flags. A missing flag means
+ * "on", so shops created before a capability existed keep it.
+ */
+export function useShopCapabilities(merchantId: string): ShopCapabilities {
+  const { data } = useSettingsSummary(merchantId, Boolean(merchantId));
+  const flags = (data?.merchant?.feature_flags ?? {}) as Record<string, unknown>;
+  const services = flags.services !== false;
+  return {
+    products: flags.products !== false,
+    services,
+    slots: services && flags.slots === true,
+    plans: services && flags.plans !== false,
+  };
 }
 
 export function useGstEnabled(merchantId: string): boolean {

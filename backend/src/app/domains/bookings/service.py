@@ -768,6 +768,67 @@ async def day_schedule(    conn: AsyncConnection,
     }
 
 
+async def month_schedule(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    month_start: date,
+    timezone: str,
+) -> dict[str, Any]:
+    """Per-day booking and blocked-time counts, for the schedule calendar.
+
+    One query per source, grouped by the merchant's local date, so the
+    calendar never needs a request per day.
+    """
+    tz = ZoneInfo(timezone)
+    start = datetime.combine(month_start.replace(day=1), datetime.min.time(), tzinfo=tz)
+    next_month = (start.date().replace(day=28) + timedelta(days=4)).replace(day=1)
+    end = datetime.combine(next_month, datetime.min.time(), tzinfo=tz)
+    bookings = await (
+        await conn.execute(
+            """
+            SELECT (starts_at AT TIME ZONE %s)::date AS day, count(*) AS bookings
+              FROM slot_bookings
+             WHERE merchant_id = %s
+               AND starts_at >= %s AND starts_at < %s
+               AND booking_status IN ('soft_held', 'confirmed')
+             GROUP BY 1
+            """,
+            (timezone, merchant_id, start, end),
+        )
+    ).fetchall()
+    blocks = await (
+        await conn.execute(
+            """
+            SELECT (starts_at AT TIME ZONE %s)::date AS day, count(*) AS blocks
+              FROM merchant_blocked_times
+             WHERE merchant_id = %s AND starts_at >= %s AND starts_at < %s
+             GROUP BY 1
+            """,
+            (timezone, merchant_id, start, end),
+        )
+    ).fetchall()
+    totals: dict[date, dict[str, int]] = {}
+    for row in bookings:
+        totals.setdefault(row["day"], {"bookings": 0, "blocks": 0})["bookings"] = int(
+            row["bookings"]
+        )
+    for row in blocks:
+        totals.setdefault(row["day"], {"bookings": 0, "blocks": 0})["blocks"] = int(row["blocks"])
+    return {
+        "month": start.strftime("%Y-%m"),
+        "timezone": timezone,
+        "days": [
+            {
+                "date": day.isoformat(),
+                "bookings": counts["bookings"],
+                "blocks": counts["blocks"],
+            }
+            for day, counts in sorted(totals.items())
+        ],
+    }
+
+
 async def public_slots_for_item(
     pool: Any,
     merchant_id: uuid.UUID,

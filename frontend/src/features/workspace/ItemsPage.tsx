@@ -52,6 +52,7 @@ import {
   useGstEnabled,
   useItems,
   useModifierGroups,
+  useShopCapabilities,
   useWorkspace,
   type ItemRow,
   type ModifierGroupListRow,
@@ -91,9 +92,11 @@ export function ItemsPage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const look = useWorkspaceSettings(merchantId);
-  const slotsEnabled = Boolean(
-    (look.data?.merchant?.feature_flags as Record<string, unknown> | undefined)?.slots,
-  );
+  const {
+    products: productsEnabled,
+    slots: slotsEnabled,
+    plans: plansEnabled,
+  } = useShopCapabilities(merchantId);
   const [picked, setPicked] = useState<string[]>([]);
   const [pickTag, setPickTag] = useState("");
   const [view, setView] = useState<"shop" | "manage" | "addons">("shop");
@@ -430,7 +433,9 @@ export function ItemsPage() {
       <ItemSheet
         open={addOpen || editItem !== null}
         itemId={editItem?.id ?? null}
+        productsEnabled={productsEnabled}
         slotsEnabled={slotsEnabled}
+        plansEnabled={plansEnabled}
         defaultCategoryId={addCategoryId}
         featuredFull={featuredFull}
         onOpenChange={(open) => {
@@ -956,7 +961,9 @@ const emptyItemForm = {
 function ItemSheet({
   open,
   itemId,
+  productsEnabled,
   slotsEnabled,
+  plansEnabled,
   defaultCategoryId,
   featuredFull,
   onOpenChange,
@@ -964,7 +971,9 @@ function ItemSheet({
 }: {
   open: boolean;
   itemId: string | null;
+  productsEnabled: boolean;
   slotsEnabled: boolean;
+  plansEnabled: boolean;
   defaultCategoryId?: string | null;
   featuredFull: boolean;
   onOpenChange: (open: boolean) => void;
@@ -1892,28 +1901,36 @@ function ItemSheet({
             <div
               role="group"
               aria-label="What are you selling?"
-              className="grid grid-cols-3 gap-1 rounded-xl bg-surface-subtle p-1"
+              className="flex gap-1 rounded-xl bg-surface-subtle p-1"
             >
               {[
-                { value: "simple", label: "Product / Service" },
-                { value: "slot", label: "Time Slot" },
-                { value: "plan", label: "Monthly / Weekly" },
-              ].map((entry) => (
-                <button
-                  key={entry.value}
-                  type="button"
-                  aria-pressed={form.item_kind === entry.value}
-                  onClick={() => update("item_kind", entry.value)}
-                  className={cn(
-                    "min-h-10 rounded-lg px-1 text-[12px] font-medium leading-tight transition-colors",
-                    form.item_kind === entry.value
-                      ? "bg-surface text-brand-700 shadow-card ring-1 ring-border-subtle"
-                      : "text-ink-secondary",
-                  )}
-                >
-                  {entry.label}
-                </button>
-              ))}
+                {
+                  value: "simple",
+                  label: productsEnabled ? "Product / service" : "Service",
+                  enabled: true,
+                },
+                { value: "slot", label: "Time slot", enabled: slotsEnabled },
+                { value: "plan", label: "Monthly / weekly", enabled: plansEnabled },
+              ]
+                // Keep the current kind visible even if the shop turned it off,
+                // so an existing item can still be edited or converted.
+                .filter((entry) => entry.enabled || form.item_kind === entry.value)
+                .map((entry) => (
+                  <button
+                    key={entry.value}
+                    type="button"
+                    aria-pressed={form.item_kind === entry.value}
+                    onClick={() => update("item_kind", entry.value)}
+                    className={cn(
+                      "min-h-10 flex-1 rounded-lg px-1 text-[12px] font-medium leading-tight transition-colors",
+                      form.item_kind === entry.value
+                        ? "bg-surface text-brand-700 shadow-card ring-1 ring-border-subtle"
+                        : "text-ink-secondary",
+                    )}
+                  >
+                    {entry.label}
+                  </button>
+                ))}
             </div>
             <p className="flex items-start gap-1.5 text-[12px] leading-snug text-ink-secondary">
               <span className="mt-0.5 shrink-0 rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-700">
@@ -1927,8 +1944,19 @@ function ItemSheet({
                   ? slotsEnabled
                     ? "pick a time from your opening hours."
                     : "cannot book yet - turn on bookings in Settings."
-                  : "join once; the first confirmed order starts the plan."}
+                  : plansEnabled
+                    ? "join once; the first confirmed order starts the plan."
+                    : "plans are off - turn them on in Settings."}
             </p>
+            {!slotsEnabled && !plansEnabled ? (
+              <p className="text-[12px] text-ink-muted">
+                Need appointments or plans?{" "}
+                <Link to="/app/settings" className="text-brand-600 underline">
+                  Turn them on in Settings
+                </Link>
+                .
+              </p>
+            ) : null}
 
             {form.item_kind === "simple" ? (
               <>

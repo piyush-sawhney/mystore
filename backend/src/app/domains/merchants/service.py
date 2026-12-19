@@ -184,6 +184,8 @@ async def create_onboarding(
     whatsapp_number: str,
     slug: str | None,
     referred_by_slug: str | None,
+    offers: str | None = None,
+    service_modes: list[str] | None = None,
     accepts_bookings: bool | None = None,
     weekly_hours: dict[str, Any] | list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -201,7 +203,19 @@ async def create_onboarding(
                 "UPDATE merchant_storefronts SET weekly_hours = %s WHERE merchant_id = %s",
                 (Jsonb(weekly_hours), merchant_id),
             )
+        flags_update: dict[str, bool] = {}
+        if offers is not None:
+            modes = set(service_modes or [])
+            sells_products = offers in ("products", "products_services")
+            sells_services = offers in ("products_services", "services")
+            flags_update["products"] = sells_products
+            flags_update["services"] = sells_services
+            flags_update["slots"] = sells_services and "slots" in modes
+            flags_update["plans"] = sells_services and "plans" in modes
         if accepts_bookings is not None:
+            # Legacy single question still wins when both are sent.
+            flags_update["slots"] = bool(accepts_bookings)
+        if flags_update:
             flags_row = await (
                 await conn.execute(
                     "SELECT feature_flags FROM merchants WHERE id = %s FOR UPDATE",
@@ -209,12 +223,12 @@ async def create_onboarding(
                 )
             ).fetchone()
             flags = dict((flags_row or {}).get("feature_flags") or {})
-            flags["slots"] = bool(accepts_bookings)
+            flags.update(flags_update)
             await conn.execute(
                 "UPDATE merchants SET feature_flags = %s WHERE id = %s",
                 (Jsonb(flags), merchant_id),
             )
-            if accepts_bookings:
+            if flags.get("slots"):
                 # Materialize the solo schedule pool right away so the
                 # Schedule page and first slot item have somewhere to book.
                 await ensure_default_resource(conn, merchant_id)

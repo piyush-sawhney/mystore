@@ -202,3 +202,78 @@ async def test_onboarding_with_bookings_sets_hours_and_schedule() -> None:
             after = (await client.get(f"{base}/settings", headers=headers)).json()
             assert after["merchant"]["feature_flags"]["slots"] is False
             assert after["merchant"]["feature_flags"]["khata"] is True
+
+
+@pytest.mark.asyncio
+async def test_onboarding_offer_answers_set_feature_flags() -> None:
+    """Products only turns services off; slots/plans follow the service modes."""
+    settings = get_settings()
+    settings.app_env = "test"
+    app = create_app(settings)
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+
+            async def onboard(offers: str, modes: list[str] | None) -> dict:
+                suffix = uuid.uuid4().hex[:10]
+                phone = _random_phone()
+                register = await client.post(
+                    "/api/v1/auth/register",
+                    json={
+                        "email": f"offer-{suffix}@example.com",
+                        "password": "S3cure-pass!",
+                        "full_name": "Offer Owner",
+                        "phone": phone,
+                    },
+                )
+                assert register.status_code == 201, register.text
+                headers = {"Authorization": f"Bearer {register.json()['access_token']}"}
+                created = await client.post(
+                    "/api/v1/merchants",
+                    headers=headers,
+                    json={
+                        "display_name": "Offer Shop",
+                        "whatsapp_number": phone,
+                        "slug": f"offer-{suffix}",
+                        "offers": offers,
+                        "service_modes": modes,
+                    },
+                )
+                assert created.status_code == 201, created.text
+                merchant_id = created.json()["merchant_id"]
+                setup = await client.get(f"/api/v1/m/{merchant_id}/settings", headers=headers)
+                assert setup.status_code == 200, setup.text
+                resources = await client.get(
+                    f"/api/v1/m/{merchant_id}/resources", headers=headers
+                )
+                assert resources.status_code == 200, resources.text
+                return {
+                    "flags": setup.json()["merchant"]["feature_flags"],
+                    "resources": resources.json(),
+                }
+
+            products = await onboard("products", None)
+            assert products["flags"]["products"] is True
+            assert products["flags"]["services"] is False
+            assert products["flags"]["slots"] is False
+            assert products["flags"]["plans"] is False
+            assert products["resources"] == []
+
+            plans = await onboard("products_services", ["plans"])
+            assert plans["flags"]["services"] is True
+            assert plans["flags"]["slots"] is False
+            assert plans["flags"]["plans"] is True
+            assert plans["resources"] == []
+
+            slots = await onboard("products_services", ["slots"])
+            assert slots["flags"]["slots"] is True
+            assert slots["flags"]["plans"] is False
+            assert len(slots["resources"]) == 1
+
+            services = await onboard("services", ["slots", "plans"])
+            assert services["flags"]["products"] is False
+            assert services["flags"]["services"] is True
+            assert services["flags"]["slots"] is True
+            assert services["flags"]["plans"] is True
+            assert len(services["resources"]) == 1

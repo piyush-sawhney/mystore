@@ -9,6 +9,7 @@ import {
   Globe,
   LogOut,
   MessageSquareText,
+  Package,
   Plus,
   Smartphone,
   Store,
@@ -26,6 +27,7 @@ import { Select, TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
+import { cn } from "../../lib/utils";
 import { isIosSafari, isStandalone, useInstallPrompt } from "../../lib/install";
 import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
 import { MESSAGE_TEMPLATES, TEMPLATE_KEYS } from "../../lib/templates";
@@ -143,6 +145,11 @@ export function SettingsPage() {
     setForm((current) => ({
       ...current,
       featureFlags: { ...current.featureFlags, [key]: value },
+    }));
+  const setOffer = (products: boolean, services: boolean) =>
+    setForm((current) => ({
+      ...current,
+      featureFlags: { ...current.featureFlags, products, services },
     }));
 
   const togglePush = async () => {
@@ -267,7 +274,10 @@ export function SettingsPage() {
   };
 
   const financeVisible = (settings.data?.permissions ?? []).includes("finance_profile.read");
+  const productsEnabled = form.featureFlags.products !== false;
+  const servicesEnabled = form.featureFlags.services !== false;
   const slotsEnabled = Boolean(form.featureFlags.slots);
+  const plansEnabled = form.featureFlags.plans !== false;
   const customTemplates = Object.values(form.templates).filter(Boolean).length;
 
   return (
@@ -459,13 +469,65 @@ export function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
+        icon={<Package className="h-4 w-4" />}
+        title="What you offer"
+        description="Products, services, appointments and plans"
+        defaultOpen
+      >
+        <div className="space-y-2">
+          <p className="text-[13px] font-medium text-ink-secondary">What do you sell?</p>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { label: "Products", products: true, services: false },
+                { label: "Services", products: false, services: true },
+                { label: "Both products and services", products: true, services: true, wide: true },
+              ] as const
+            ).map((entry) => {
+              const active =
+                productsEnabled === entry.products && servicesEnabled === entry.services;
+              return (
+                <button
+                  key={entry.label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setOffer(entry.products, entry.services)}
+                  className={cn(
+                    "min-h-11 rounded-xl border px-3 text-[14px] font-medium transition-colors",
+                    "wide" in entry && entry.wide ? "col-span-2" : "",
+                    active
+                      ? "border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-200"
+                      : "border-border-subtle bg-surface text-ink-secondary",
+                  )}
+                >
+                  {entry.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {servicesEnabled ? (
+          <>
+            <ToggleRow
+              label="Appointments & time slots"
+              hint="Adds the Schedule page"
+              checked={slotsEnabled}
+              onChange={(value) => setFlag("slots", value)}
+            />
+            <ToggleRow
+              label="Monthly / weekly plans"
+              hint="Recurring service plans"
+              checked={plansEnabled}
+              onChange={(value) => setFlag("plans", value)}
+            />
+          </>
+        ) : null}
+      </SettingsSection>
+
+      <SettingsSection
         icon={<CalendarClock className="h-4 w-4" />}
-        title="Bookings"
-        description="Appointments, time slots and opening hours"
-        toggle={{
-          checked: slotsEnabled,
-          onChange: (value) => setFlag("slots", value),
-        }}
+        title="Opening hours"
+        description="When customers can visit or book"
       >
         <ToggleRow
           label="Show opening hours on my page"
@@ -477,7 +539,7 @@ export function SettingsPage() {
           hours={form.weeklyHours}
           onChange={(weeklyHours) => update("weeklyHours", weeklyHours)}
         />
-        <SchedulesManager merchantId={merchantId} />
+        {servicesEnabled && slotsEnabled ? <SchedulesManager merchantId={merchantId} /> : null}
       </SettingsSection>
 
       {financeVisible ? (

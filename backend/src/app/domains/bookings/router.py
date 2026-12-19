@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query, status
 from pydantic import BaseModel, Field
@@ -195,6 +196,21 @@ async def read_schedule(
         merchant_id=ctx.merchant_id,
         day=day or date.today(),
         timezone=(ctx.merchant or {}).get("timezone") or "Asia/Kolkata",
+    )
+
+
+@workspace_router.get("/schedule/month")
+async def read_month_schedule(
+    ctx: WorkspaceDep,
+    month: Annotated[str | None, Query(pattern="^[0-9]{4}-(0[1-9]|1[0-2])$")] = None,
+) -> dict:
+    timezone = (ctx.merchant or {}).get("timezone") or "Asia/Kolkata"
+    month = month or datetime.now(ZoneInfo(timezone)).strftime("%Y-%m")
+    return await service.month_schedule(
+        ctx.conn,
+        merchant_id=ctx.merchant_id,
+        month_start=date.fromisoformat(f"{month}-01"),
+        timezone=timezone,
     )
 
 

@@ -400,6 +400,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/schedule/month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Month Schedule */
+        get: operations["read_month_schedule_api_v1_m__merchant_id__schedule_month_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/schedule/block": {
         parameters: {
             query?: never;
@@ -3003,6 +3020,10 @@ export interface components {
             slug?: string | null;
             /** Referred By Slug */
             referred_by_slug?: string | null;
+            /** Offers */
+            offers?: ("products" | "products_services" | "services") | null;
+            /** Service Modes */
+            service_modes?: ("slots" | "plans")[] | null;
             /** Accepts Bookings */
             accepts_bookings?: boolean | null;
             /** Weekly Hours */
@@ -4685,6 +4706,42 @@ export interface operations {
         parameters: {
             query?: {
                 date?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_month_schedule_api_v1_m__merchant_id__schedule_month_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
             };
             header?: never;
             path: {

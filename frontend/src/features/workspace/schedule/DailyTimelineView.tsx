@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus, Clock, Trash2, X } from "lucide-react";
 import { useState } from "react";
 
@@ -7,39 +7,13 @@ import { AdaptiveSheet } from "../../../components/ui/AdaptiveSheet";
 import { Button } from "../../../components/ui/Button";
 import { TextArea, TextInput } from "../../../components/ui/Field";
 import { formatDate, formatDateTime, formatTime } from "../../../lib/utils";
-import { DateStripBar, toLocalIso } from "./DateStripBar";
-
-interface ScheduleBooking {
-  id: string;
-  order_id: string;
-  order_item_id: string;
-  starts_at: string;
-  ends_at: string;
-  booking_status: string;
-  seats_booked: number;
-  resource_name?: string | null;
-  order_number: string;
-  order_status: string;
-  buyer_name?: string | null;
-  buyer_phone?: string | null;
-  item_name?: string | null;
-}
-
-interface ScheduleBlock {
-  id: string;
-  starts_at: string;
-  ends_at: string;
-  block_note?: string | null;
-  resource_id?: string | null;
-}
-
-interface SchedulePayload {
-  date: string;
-  timezone: string;
-  bookings: ScheduleBooking[];
-  blocks: ScheduleBlock[];
-  resources: Array<{ id: string; name: string; max_capacity: number }>;
-}
+import { DateStripBar } from "./DateStripBar";
+import {
+  scheduleEntries,
+  useDaySchedule,
+  type ScheduleBooking,
+  type ScheduleEntry,
+} from "./queries";
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -63,23 +37,20 @@ function gapLabel(ms: number): string {
   return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
 }
 
-type TimelineEntry =
-  | { kind: "booking"; startsAt: number; booking: ScheduleBooking }
-  | { kind: "block"; startsAt: number; block: ScheduleBlock };
-
 /**
  * Chronological day timeline with tappable free gaps, Block Time and 1-tap
  * Reschedule. Surfaces automatically for merchants with exact-slot items.
  */
 export function DailyTimelineView({
   merchantId,
-  initialDay,
+  day,
+  onDayChange,
 }: {
   merchantId: string;
-  initialDay?: string;
+  day: string;
+  onDayChange: (day: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const [day, setDay] = useState(initialDay ?? toLocalIso(new Date()));
   const [block, setBlock] = useState<{ starts: string; ends: string; note: string } | null>(null);
   const [move, setMove] = useState<ScheduleBooking | null>(null);
   const [moveStart, setMoveStart] = useState("");
@@ -88,16 +59,7 @@ export function DailyTimelineView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const schedule = useQuery({
-    queryKey: ["schedule", merchantId, day],
-    queryFn: async () => {
-      const { data, error: apiError } = await api.GET("/api/v1/m/{merchant_id}/schedule", {
-        params: { path: { merchant_id: merchantId }, query: { date: day } },
-      });
-      if (apiError) throw apiError;
-      return data as unknown as SchedulePayload;
-    },
-  });
+  const schedule = useDaySchedule(merchantId, day);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["schedule", merchantId] });
 
@@ -204,36 +166,20 @@ export function DailyTimelineView({
     }
   };
 
-  const payload = schedule.data;
-  const entries: TimelineEntry[] = [
-    ...(payload?.bookings ?? []).map(
-      (booking): TimelineEntry => ({
-        kind: "booking",
-        startsAt: new Date(booking.starts_at).getTime(),
-        booking,
-      }),
-    ),
-    ...(payload?.blocks ?? []).map(
-      (blockRow): TimelineEntry => ({
-        kind: "block",
-        startsAt: new Date(blockRow.starts_at).getTime(),
-        block: blockRow,
-      }),
-    ),
-  ].sort((left, right) => left.startsAt - right.startsAt);
+  const entries: ScheduleEntry[] = scheduleEntries(schedule.data);
 
   return (
     <div className="space-y-3">
-      <DateStripBar value={day} onChange={setDay} />
+      <DateStripBar value={day} onChange={onDayChange} />
 
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">{formatDate(`${day}T00:00`)}</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="min-w-0 truncate text-base font-semibold">{formatDate(`${day}T00:00`)}</h2>
         <Button
           variant="secondary"
           leading={<CalendarPlus className="h-4 w-4" />}
           onClick={() => openBlock(new Date(`${day}T10:00`), 60)}
         >
-          Block Time
+          Block time
         </Button>
       </div>
 
@@ -265,7 +211,16 @@ export function DailyTimelineView({
 
       {schedule.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
-      {!schedule.isLoading && entries.length === 0 ? (
+      {schedule.error ? (
+        <div className="rounded-2xl border border-danger-200 bg-danger-50 p-4 text-center">
+          <p className="text-[13px] text-danger-700">{errorMessage(schedule.error)}</p>
+          <Button variant="secondary" className="mt-2" onClick={() => void schedule.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
+      {!schedule.isLoading && !schedule.error && entries.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border-strong p-6 text-center">
           <Clock className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
           <p className="text-[15px] font-medium">Nothing booked</p>

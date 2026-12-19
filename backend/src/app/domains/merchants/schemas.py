@@ -14,7 +14,11 @@ class OnboardingRequest(BaseModel):
     whatsapp_number: str
     slug: str | None = Field(default=None, min_length=3, max_length=50)
     referred_by_slug: str | None = None
-    # One-tap setup question: does this business take appointments?
+    # What the shop sells, and which service modes it uses. These set the
+    # merchant feature flags that gate Schedule, booking and plan UI.
+    offers: Literal["products", "products_services", "services"] | None = None
+    service_modes: list[Literal["slots", "plans"]] | None = None
+    # Legacy single question: maps to the slots flag.
     accepts_bookings: bool | None = None
     weekly_hours: dict[str, Any] | list[dict[str, Any]] | None = None
 

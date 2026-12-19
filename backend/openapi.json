@@ -1293,6 +1293,70 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/schedule/month": {
+      "get": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Read Month Schedule",
+        "operationId": "read_month_schedule_api_v1_m__merchant_id__schedule_month_get",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Read Month Schedule Api V1 M  Merchant Id  Schedule Month Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/schedule/block": {
       "post": {
         "tags": [
@@ -12053,6 +12117,40 @@
               }
             ],
             "title": "Referred By Slug"
+          },
+          "offers": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "products",
+                  "products_services",
+                  "services"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offers"
+          },
+          "service_modes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "slots",
+                    "plans"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Modes"
           },
           "accepts_bookings": {
             "anyOf": [

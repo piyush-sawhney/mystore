@@ -21,7 +21,7 @@ import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { ImportLocalData } from "../local/ImportLocalData";
 import { LocalWorkspace } from "../local/LocalWorkspace";
-import { useStoreStatus, useToday } from "../features/workspace/hooks";
+import { useShopCapabilities, useStoreStatus, useToday } from "../features/workspace/hooks";
 import { waShareLink } from "../lib/customerLinks";
 import { buildCustomerMessage } from "../lib/templates";
 import { useAppBadge } from "../lib/useAppBadge";
@@ -50,6 +50,51 @@ const primaryNav = [
 ] as const;
 
 const secondaryNav = [{ to: "/app/tasks", label: "Tasks", icon: CheckSquare }] as const;
+
+function navItem(
+  {
+    to,
+    label,
+    shortLabel,
+    icon: Icon,
+    end,
+  }: { to: string; label: string; shortLabel?: string; icon: typeof Home; end?: boolean },
+  compact = false,
+) {
+  return (
+    <NavLink
+      key={to}
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        cn(
+          "flex min-h-11 items-center gap-2 rounded-xl text-[13px] font-medium transition-colors",
+          compact
+            ? "flex-1 flex-col justify-center gap-0.5 rounded-lg py-1"
+            : "px-3 text-[15px]",
+          isActive
+            ? "bg-brand-50 text-brand-700"
+            : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary",
+        )
+      }
+    >
+      <Icon className={compact ? "h-5 w-5" : "h-[18px] w-[18px]"} strokeWidth={1.75} />
+      <span>{compact ? (shortLabel ?? label) : label}</span>
+    </NavLink>
+  );
+}
+
+/** Primary nav with capability gating (Schedule only when bookings are on). */
+function PrimaryNav({ merchantId, compact = false }: { merchantId: string; compact?: boolean }) {
+  const { slots } = useShopCapabilities(merchantId);
+  return (
+    <>
+      {primaryNav
+        .filter((entry) => entry.to !== "/app/schedule" || slots)
+        .map((entry) => navItem(entry, compact))}
+    </>
+  );
+}
 
 function useOnline(): boolean {
   const [online, setOnline] = useState(navigator.onLine);
@@ -109,37 +154,6 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
 
   if (!merchantId) return <Navigate to="/onboarding" replace />;
-
-  const navItem = (
-    {
-      to,
-      label,
-      shortLabel,
-      icon: Icon,
-      end,
-    }: { to: string; label: string; shortLabel?: string; icon: typeof Home; end?: boolean },
-    compact = false,
-  ) => (
-    <NavLink
-      key={to}
-      to={to}
-      end={end}
-      className={({ isActive }) =>
-        cn(
-          "flex min-h-11 items-center gap-2 rounded-xl text-[13px] font-medium transition-colors",
-          compact
-            ? "flex-1 flex-col justify-center gap-0.5 rounded-lg py-1"
-            : "px-3 text-[15px]",
-          isActive
-            ? "bg-brand-50 text-brand-700"
-            : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary",
-        )
-      }
-    >
-      <Icon className={compact ? "h-5 w-5" : "h-[18px] w-[18px]"} strokeWidth={1.75} />
-      <span>{compact ? (shortLabel ?? label) : label}</span>
-    </NavLink>
-  );
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -227,7 +241,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
           </Button>
         </div>
         <nav className="flex flex-1 flex-col gap-1 px-3">
-          {primaryNav.map((entry) => navItem(entry))}
+          <PrimaryNav merchantId={merchantId} />
           <div className="my-2 border-t border-border-subtle" />
           {secondaryNav.map((entry) => navItem(entry))}
         </nav>
@@ -243,7 +257,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       {/* Mobile bottom nav */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
         <div className="flex h-16 items-stretch justify-around px-2">
-          {primaryNav.map((entry) => navItem(entry, true))}
+          <PrimaryNav merchantId={merchantId} compact />
         </div>
       </nav>
 

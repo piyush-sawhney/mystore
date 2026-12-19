@@ -5,6 +5,7 @@ import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
+import { PageSpinner } from "../../components/ui/PageSpinner";
 import { cn } from "../../lib/utils";
 
 const WEEKDAYS = [
@@ -17,36 +18,105 @@ const WEEKDAYS = [
   { key: "sun", label: "Sun" },
 ] as const;
 
+type Offers = "products" | "products_services" | "services";
+type ServiceMode = "slots" | "plans";
+
+function ChoiceButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "min-h-11 w-full rounded-xl border px-3 text-[14px] font-medium transition-colors",
+        active
+          ? "border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-200"
+          : "border-border-subtle bg-surface text-ink-secondary",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function CheckRow({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex min-h-11 items-center justify-between gap-3">
+      <span>
+        <span className="block text-[15px]">{label}</span>
+        <span className="block text-[12px] text-ink-muted">{hint}</span>
+      </span>
+      <input
+        type="checkbox"
+        className="h-5 w-5 shrink-0 accent-[var(--color-brand-600)]"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  );
+}
+
 /**
- * Day-1 onboarding: name, WhatsApp and one setup question. Businesses that take
- * appointments also set their opening hours right away, otherwise the slot
- * picker would have nothing to show.
+ * Day-1 onboarding: name, WhatsApp and what the shop offers. The service
+ * answers set the feature flags that gate Schedule, booking and plan UI.
+ * Businesses that take appointments also set their opening hours right away,
+ * otherwise the slot picker would have nothing to show.
  */
 export function OnboardingPage() {
-  const { user, merchantId, reload, switchMerchant } = useAuth();
+  const { user, merchantId, loading, reload, switchMerchant } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ display_name: "", whatsapp_number: "" });
-  const [acceptsBookings, setAcceptsBookings] = useState<boolean | null>(null);
+  const [offers, setOffers] = useState<Offers | null>(null);
+  const [serviceModes, setServiceModes] = useState<ServiceMode[]>([]);
   const [openTime, setOpenTime] = useState("10:00");
   const [closeTime, setCloseTime] = useState("19:00");
   const [days, setDays] = useState<string[]>(WEEKDAYS.slice(0, 6).map((day) => day.key));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  // Wait for the session check, otherwise a hard reload bounces to /login
+  // before /auth/me has answered.
+  if (loading) return <PageSpinner />;
   if (!user) return <Navigate to="/login" replace />;
   if (merchantId) return <Navigate to="/app" replace />;
 
+  const takesServices = offers === "products_services" || offers === "services";
+  const takesSlots = takesServices && serviceModes.includes("slots");
+
+  const toggleMode = (mode: ServiceMode) =>
+    setServiceModes((current) =>
+      current.includes(mode) ? current.filter((entry) => entry !== mode) : [...current, mode],
+    );
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (acceptsBookings === null) {
-      setError("Tell us whether you take bookings.");
+    if (offers === null) {
+      setError("Tell us what you sell.");
       return;
     }
-    if (acceptsBookings && days.length === 0) {
+    if (takesSlots && days.length === 0) {
       setError("Pick at least one working day.");
       return;
     }
-    if (acceptsBookings && closeTime <= openTime) {
+    if (takesSlots && closeTime <= openTime) {
       setError("Closing time must be after opening time.");
       return;
     }
@@ -57,8 +127,9 @@ export function OnboardingPage() {
         body: {
           display_name: form.display_name.trim(),
           whatsapp_number: form.whatsapp_number.trim(),
-          accepts_bookings: acceptsBookings,
-          weekly_hours: acceptsBookings
+          offers,
+          service_modes: takesServices ? serviceModes : undefined,
+          weekly_hours: takesSlots
             ? Object.fromEntries(
                 days.map((day) => [day, { open: openTime, close: closeTime }]),
               )
@@ -111,41 +182,53 @@ export function OnboardingPage() {
           />
 
           <div className="space-y-2 pt-1">
-            <p className="text-[15px] font-medium">Do you take appointments or bookings?</p>
-            <p className="text-[13px] text-ink-secondary">
-              Services, consultations, classes - anything a customer books for a time.
-            </p>
+            <p className="text-[15px] font-medium">What do you sell?</p>
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                aria-pressed={acceptsBookings === true}
-                onClick={() => setAcceptsBookings(true)}
-                className={cn(
-                  "min-h-11 rounded-xl border px-3 text-[14px] font-medium transition-colors",
-                  acceptsBookings === true
-                    ? "border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-200"
-                    : "border-border-subtle bg-surface text-ink-secondary",
-                )}
+              <ChoiceButton
+                active={offers === "products"}
+                onClick={() => setOffers("products")}
               >
-                Yes, I take bookings
-              </button>
-              <button
-                type="button"
-                aria-pressed={acceptsBookings === false}
-                onClick={() => setAcceptsBookings(false)}
-                className={cn(
-                  "min-h-11 rounded-xl border px-3 text-[14px] font-medium transition-colors",
-                  acceptsBookings === false
-                    ? "border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-200"
-                    : "border-border-subtle bg-surface text-ink-secondary",
-                )}
+                Products
+              </ChoiceButton>
+              <ChoiceButton
+                active={offers === "services"}
+                onClick={() => setOffers("services")}
               >
-                No, walk-ins only
-              </button>
+                Services
+              </ChoiceButton>
+              <div className="col-span-2">
+                <ChoiceButton
+                  active={offers === "products_services"}
+                  onClick={() => setOffers("products_services")}
+                >
+                  Both products and services
+                </ChoiceButton>
+              </div>
             </div>
           </div>
 
-          {acceptsBookings ? (
+          {takesServices ? (
+            <div className="space-y-1 rounded-xl bg-surface-subtle p-3">
+              <p className="text-[15px] font-medium">Do your services include</p>
+              <p className="text-[12px] text-ink-muted">
+                Pick any that apply - you can change this later.
+              </p>
+              <CheckRow
+                label="Appointments & time slots"
+                hint="Customers pick a time"
+                checked={serviceModes.includes("slots")}
+                onChange={() => toggleMode("slots")}
+              />
+              <CheckRow
+                label="Monthly / weekly plans"
+                hint="Recurring service plans"
+                checked={serviceModes.includes("plans")}
+                onChange={() => toggleMode("plans")}
+              />
+            </div>
+          ) : null}
+
+          {takesSlots ? (
             <div className="space-y-3 rounded-xl bg-surface-subtle p-3">
               <div className="grid grid-cols-2 gap-2">
                 <TextInput

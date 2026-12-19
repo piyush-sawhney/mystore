@@ -1,17 +1,82 @@
-import { useSearchParams } from "react-router-dom";
+import { CalendarDays, CalendarOff, Rows3 } from "lucide-react";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
+import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { useWorkspace } from "./hooks";
+import { cn } from "../../lib/utils";
+import { useShopCapabilities, useWorkspace } from "./hooks";
 import { DailyTimelineView } from "./schedule/DailyTimelineView";
+import { toLocalIso } from "./schedule/DateStripBar";
+import { MonthCalendarView } from "./schedule/MonthCalendarView";
+
+type View = "day" | "month";
 
 export function SchedulePage() {
   const { merchantId } = useWorkspace();
+  const { slots } = useShopCapabilities(merchantId);
   const [params] = useSearchParams();
-  const initialDay = params.get("date") ?? undefined;
+  const [day, setDay] = useState(params.get("date") ?? toLocalIso(new Date()));
+  const [view, setView] = useState<View>(params.get("view") === "month" ? "month" : "day");
+
+  const views: Array<{ value: View; label: string; icon: typeof Rows3 }> = [
+    { value: "day", label: "Day", icon: Rows3 },
+    { value: "month", label: "Month", icon: CalendarDays },
+  ];
+
   return (
     <div className="space-y-3">
-      <PageHeader title="Schedule" />
-      <DailyTimelineView merchantId={merchantId} initialDay={initialDay} />
+      <PageHeader
+        title="Schedule"
+        actions={
+          slots ? (
+            <div className="flex rounded-xl border border-border-subtle bg-surface p-0.5">
+              {views.map(({ value, label, icon: Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={view === value}
+                  onClick={() => setView(value)}
+                  className={cn(
+                    "flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium transition",
+                    view === value
+                      ? "bg-brand-600 text-white shadow-card"
+                      : "text-ink-secondary hover:bg-surface-subtle",
+                  )}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : undefined
+        }
+      />
+      {!slots ? (
+        <div className="rounded-2xl border border-dashed border-border-strong p-6 text-center">
+          <CalendarOff className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
+          <p className="text-[15px] font-medium">Bookings are off</p>
+          <p className="mx-auto mt-1 max-w-sm text-[13px] text-ink-secondary">
+            Turn on appointments in Settings to manage your day, block time and
+            reschedule bookings here.
+          </p>
+          <Link to="/app/settings" className="mt-3 inline-block">
+            <Button variant="secondary">Turn on bookings</Button>
+          </Link>
+        </div>
+      ) : view === "day" ? (
+        <DailyTimelineView merchantId={merchantId} day={day} onDayChange={setDay} />
+      ) : (
+        <MonthCalendarView
+          merchantId={merchantId}
+          day={day}
+          onSelectDay={setDay}
+          onOpenDay={(picked) => {
+            setDay(picked);
+            setView("day");
+          }}
+        />
+      )}
     </div>
   );
 }
