@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { LoadMore } from "../../components/ui/LoadMore";
 import { SlotPicker } from "../../components/ui/SlotPicker";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { copy } from "../../lib/copy";
@@ -51,7 +52,7 @@ export function OrdersPage() {
     ? filter
     : undefined;
   const customerFilter = params.get("customer");
-  const { data, isLoading } = useOrders(
+  const { data, isLoading, hasNext, loadingMore, loadMore } = useOrders(
     merchantId,
     statusQuery ?? "all",
     query,
@@ -143,7 +144,7 @@ export function OrdersPage() {
 
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
-      {rows.length === 0 && !isLoading && filter !== "claims" ? (
+      {rows.length === 0 && !isLoading && !hasNext && filter !== "claims" ? (
         query.trim() || filter !== "all" ? (
           <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
             <p className="text-base font-semibold">Nothing here</p>
@@ -219,6 +220,16 @@ export function OrdersPage() {
           ))}
         </ul>
       )}
+
+      {filter !== "claims" ? (
+        <LoadMore
+          shown={data?.items.length ?? 0}
+          total={data?.total ?? 0}
+          hasNext={Boolean(hasNext)}
+          loading={loadingMore}
+          onLoadMore={loadMore}
+        />
+      ) : null}
 
       <NewBillSheet open={newOpen} onOpenChange={setNew} onCreated={(id) => setSelected(id)} />
       <OrderDetailSheet orderId={selected} onOpenChange={() => setSelected(null)} />    </div>

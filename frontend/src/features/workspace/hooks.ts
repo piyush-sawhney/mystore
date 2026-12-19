@@ -1,5 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
 import { api } from "../../api/client";
@@ -273,6 +273,40 @@ export interface SubscriptionOverview {
   plan?: Record<string, unknown> | null;
 }
 
+/** Rows fetched per page by the workspace lists. */
+export const PAGE_SIZE = 50;
+
+interface ListPage {
+  items: unknown[];
+  total: number;
+}
+
+/**
+ * Next offset for an offset-paged list: skip ahead by what was loaded,
+ * or stop once the server's total is reached.
+ */
+function nextOffset(
+  _last: ListPage,
+  pages: ReadonlyArray<ListPage>,
+): number | undefined {
+  const loaded = pages.reduce((count, page) => count + page.items.length, 0);
+  return loaded < (pages[0]?.total ?? 0) ? loaded : undefined;
+}
+
+/** Flatten loaded pages, dropping repeats when rows shift between pages. */
+function uniqueRows<T extends { id: string }>(pages: ListPage[] | undefined): T[] {
+  const seen = new Set<string>();
+  const rows: T[] = [];
+  for (const page of pages ?? []) {
+    for (const row of page.items as T[]) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
 export function useToday(merchantId: string, enabled = true) {
   return useQuery({
     queryKey: ["today", merchantId],
@@ -306,15 +340,16 @@ export function useOrders(
   search = "",
   customerId?: string,
 ) {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ["orders", merchantId, statusFilter, search, customerId ?? ""],
-    queryFn: async () => {
-      const query: Record<string, string | number> = { limit: 50 };
-      if (statusFilter !== "all") query.order_status = statusFilter;
-      if (search.trim()) query.q = search.trim();
-      if (customerId) query.customer_id = customerId;
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const params: Record<string, string | number> = { limit: PAGE_SIZE, offset: pageParam };
+      if (statusFilter !== "all") params.order_status = statusFilter;
+      if (search.trim()) params.q = search.trim();
+      if (customerId) params.customer_id = customerId;
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/orders", {
-        params: { path: { merchant_id: merchantId }, query },
+        params: { path: { merchant_id: merchantId }, query: params },
       });
       if (error) throw error;
       return data as unknown as {
@@ -323,25 +358,53 @@ export function useOrders(
         counts?: OrderCounts;
       };
     },
+    getNextPageParam: nextOffset,
   });
+  const items = useMemo(() => uniqueRows<OrderRow>(query.data?.pages), [query.data]);
+  return {
+    ...query,
+    data: query.data
+      ? {
+          items,
+          total: query.data.pages[0]?.total ?? 0,
+          counts: query.data.pages[0]?.counts,
+        }
+      : undefined,
+    hasNext: query.hasNextPage,
+    loadingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+  };
 }
 
 /** One customer's order history, shown inside the customer sheet. */
 export function useCustomerOrders(merchantId: string, customerId: string | null) {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ["customer-orders", merchantId, customerId],
     enabled: Boolean(customerId),
-    queryFn: async () => {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
       const { data, error } = await api.GET(
         "/api/v1/m/{merchant_id}/customers/{customer_id}/orders",
         {
-          params: { path: { merchant_id: merchantId, customer_id: customerId! }, query: { limit: 20 } },
+          params: {
+            path: { merchant_id: merchantId, customer_id: customerId! },
+            query: { limit: PAGE_SIZE, offset: pageParam },
+          },
         },
       );
       if (error) throw error;
       return data as unknown as { items: CustomerOrderRow[]; total: number };
     },
+    getNextPageParam: nextOffset,
   });
+  const items = useMemo(() => uniqueRows<CustomerOrderRow>(query.data?.pages), [query.data]);
+  return {
+    ...query,
+    data: query.data ? { items, total: query.data.pages[0]?.total ?? 0 } : undefined,
+    hasNext: query.hasNextPage,
+    loadingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+  };
 }
 
 /** Fetch a single customer by id (used by the ?customer= deep link). */
@@ -360,16 +423,20 @@ export function useCustomerQuery(merchantId: string, customerId: string | null) 
 }
 
 export function useCustomers(merchantId: string, search = "", filter = "all", sort = "recent") {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ["customers", merchantId, search, filter, sort],
-    queryFn: async () => {
-      const query: Record<string, string | number | boolean> = { limit: 50 };
-      if (search) query.q = search;
-      if (filter === "dues") query.has_dues = true;
-      if (filter === "advance") query.sort = "advances";
-      else if (sort !== "recent") query.sort = sort;
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const params: Record<string, string | number | boolean> = {
+        limit: PAGE_SIZE,
+        offset: pageParam,
+      };
+      if (search) params.q = search;
+      if (filter === "dues") params.has_dues = true;
+      if (filter === "advance") params.sort = "advances";
+      else if (sort !== "recent") params.sort = sort;
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/customers", {
-        params: { path: { merchant_id: merchantId }, query },
+        params: { path: { merchant_id: merchantId }, query: params },
       });
       if (error) throw error;
       return data as unknown as {
@@ -378,21 +445,56 @@ export function useCustomers(merchantId: string, search = "", filter = "all", so
         summary?: Record<string, number>;
       };
     },
+    getNextPageParam: nextOffset,
   });
+  const items = useMemo(() => uniqueRows<CustomerRow>(query.data?.pages), [query.data]);
+  return {
+    ...query,
+    data: query.data
+      ? {
+          items,
+          total: query.data.pages[0]?.total ?? 0,
+          summary: query.data.pages[0]?.summary,
+        }
+      : undefined,
+    hasNext: query.hasNextPage,
+    loadingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+  };
 }
 
-export function useItems(merchantId: string, enabled = true) {
-  return useQuery({
-    queryKey: ["items", merchantId],
+export function useItems(
+  merchantId: string,
+  enabled = true,
+  search = "",
+  pageSize = PAGE_SIZE,
+) {
+  const query = useInfiniteQuery({
+    queryKey: ["items", merchantId, search, pageSize],
     enabled: Boolean(merchantId) && enabled,
-    queryFn: async () => {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const params: Record<string, string | number> = {
+        limit: pageSize,
+        offset: pageParam,
+      };
+      if (search.trim()) params.q = search.trim();
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/catalog/items", {
-        params: { path: { merchant_id: merchantId }, query: { limit: 100 } },
+        params: { path: { merchant_id: merchantId }, query: params },
       });
       if (error) throw error;
       return data as unknown as { items: ItemRow[]; total: number };
     },
+    getNextPageParam: nextOffset,
   });
+  const items = useMemo(() => uniqueRows<ItemRow>(query.data?.pages), [query.data]);
+  return {
+    ...query,
+    data: query.data ? { items, total: query.data.pages[0]?.total ?? 0 } : undefined,
+    hasNext: query.hasNextPage,
+    loadingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+  };
 }
 
 export interface ModifierGroupListRow {
@@ -509,19 +611,29 @@ export function useStoreStatus(merchantId: string) {
 }
 
 export function useTasks(merchantId: string, scope = "all") {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ["tasks", merchantId, scope],
-    queryFn: async () => {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/tasks", {
         params: {
           path: { merchant_id: merchantId },
-          query: { status: "open", scope, limit: 100 },
+          query: { status: "open", scope, limit: PAGE_SIZE, offset: pageParam },
         },
       });
       if (error) throw error;
       return data as unknown as { items: TaskRow[]; total: number };
     },
+    getNextPageParam: nextOffset,
   });
+  const items = useMemo(() => uniqueRows<TaskRow>(query.data?.pages), [query.data]);
+  return {
+    ...query,
+    data: query.data ? { items, total: query.data.pages[0]?.total ?? 0 } : undefined,
+    hasNext: query.hasNextPage,
+    loadingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+  };
 }
 
 export function useSubscription(merchantId: string) {

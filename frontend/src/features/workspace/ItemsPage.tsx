@@ -27,6 +27,7 @@ import { AccordionSection } from "../../components/ui/AccordionSection";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { LoadMore } from "../../components/ui/LoadMore";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { SectionTitle } from "../../components/ui/SectionTitle";
 import { StatusBadge } from "../../components/ui/StatusBadge";
@@ -76,7 +77,6 @@ function isLowStock(item: ItemRow) {
 export function ItemsPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
-  const { data, isLoading } = useItems(merchantId);
   const [params, setParams] = useSearchParams();
   const addOpen = params.get("new") === "1";
   const setAddOpen = (open: boolean) => {
@@ -97,6 +97,13 @@ export function ItemsPage() {
   const [picked, setPicked] = useState<string[]>([]);
   const [pickTag, setPickTag] = useState("");
   const [view, setView] = useState<"shop" | "manage" | "addons">("shop");
+  // Search hits the server only for the manage list, so the shop view always
+  // shows the full catalog.
+  const { data, isLoading, hasNext, loadingMore, loadMore } = useItems(
+    merchantId,
+    true,
+    view === "manage" ? search : "",
+  );
   const [addCategoryId, setAddCategoryId] = useState<string | null>(null);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [undo, setUndo] = useState<UndoToastState | null>(null);
@@ -246,20 +253,29 @@ export function ItemsPage() {
       />
 
       {view === "shop" ? (
-        <ShopView
-          shopName={look.data?.merchant?.display_name ?? membership?.display_name ?? "My Shop"}
-          items={allItems}
-          categories={categories.data ?? []}
-          look={look.data?.storefront ?? null}
-          onAdd={openAdd}
-          onEdit={setEditItem}
-          onArchive={(item) => void archiveItem(item)}
-          onRestore={(item) => void restoreItem(item)}
-          onShare={setShareItem}
-          busyItemId={busyItemId}
-          loading={isLoading}
-          canEditShop={look.data?.permissions?.includes("storefront.write") ?? false}
-        />
+        <>
+          <ShopView
+            shopName={look.data?.merchant?.display_name ?? membership?.display_name ?? "My Shop"}
+            items={allItems}
+            categories={categories.data ?? []}
+            look={look.data?.storefront ?? null}
+            onAdd={openAdd}
+            onEdit={setEditItem}
+            onArchive={(item) => void archiveItem(item)}
+            onRestore={(item) => void restoreItem(item)}
+            onShare={setShareItem}
+            busyItemId={busyItemId}
+            loading={isLoading}
+            canEditShop={look.data?.permissions?.includes("storefront.write") ?? false}
+          />
+          <LoadMore
+            shown={allItems.length}
+            total={data?.total ?? 0}
+            hasNext={Boolean(hasNext)}
+            loading={loadingMore}
+            onLoadMore={loadMore}
+          />
+        </>
       ) : null}
 
       {view === "addons" ? <AddonsPanel /> : null}
@@ -340,7 +356,7 @@ export function ItemsPage() {
 
         {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
-        {!isLoading && allItems.length === 0 ? (
+        {!isLoading && allItems.length === 0 && !hasNext ? (
           <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
             <Package className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
             <p className="text-base font-semibold">{copy.empty.items.title}</p>
@@ -351,7 +367,7 @@ export function ItemsPage() {
           </div>
         ) : null}
 
-        {!isLoading && allItems.length > 0 && visibleItems.length === 0 ? (
+        {!isLoading && allItems.length > 0 && visibleItems.length === 0 && !hasNext ? (
           <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
             <p className="text-base font-semibold">
               {filter.kind === "archived"
@@ -392,6 +408,14 @@ export function ItemsPage() {
             />
           ))}
         </ul>
+
+        <LoadMore
+          shown={allItems.length}
+          total={data?.total ?? 0}
+          hasNext={Boolean(hasNext)}
+          loading={loadingMore}
+          onLoadMore={loadMore}
+        />
 
         {!isLoading && allItems.length > 0 && filter.kind !== "archived" ? (
           <button
@@ -513,6 +537,13 @@ export function ItemsPage() {
                 );
               })}
             </ul>
+            <LoadMore
+              shown={data?.items.length ?? 0}
+              total={data?.total ?? 0}
+              hasNext={Boolean(hasNext)}
+              loading={loadingMore}
+              onLoadMore={loadMore}
+            />
           </div>
 
           {highlightUrl ? (

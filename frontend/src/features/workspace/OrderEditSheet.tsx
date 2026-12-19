@@ -10,6 +10,7 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { SectionTitle } from "../../components/ui/SectionTitle";
 import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { LoadMore } from "../../components/ui/LoadMore";
 import { SlotPicker } from "../../components/ui/SlotPicker";
 import { paiseToRupees, rupeesToPaise } from "../../lib/money";
 import { cn, formatDateTime } from "../../lib/utils";
@@ -92,7 +93,12 @@ export function OrderEditSheet({
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
   const queryClient = useQueryClient();
-  const { data: itemsData } = useItems(merchantId, open);
+  const [itemSearch, setItemSearch] = useState("");
+  const { data: itemsData, hasNext, loadingMore, loadMore } = useItems(
+    merchantId,
+    open,
+    itemSearch,
+  );
   const gstEnabled = useGstEnabled(merchantId);
 
   const canPrice = membership?.role === "owner" || membership?.role === "manager";
@@ -481,23 +487,38 @@ export function OrderEditSheet({
               This order has a custom-priced item. Ask a manager to edit the items.
             </p>
           ) : (
-            <Select
-              aria-label="Add item"
-              value=""
-              onChange={(event) => {
-                if (event.target.value) addLine(event.target.value);
-              }}
-            >
-              <option value="">＋ Add item…</option>
-              {activeItems.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                  {item.base_price_paise
-                    ? ` · ₹${(item.base_price_paise / 100).toFixed(0)}`
-                    : ""}
-                </option>
-              ))}
-            </Select>
+            <div className="space-y-1.5">
+              <TextInput
+                label="Find an item"
+                placeholder="Search by name"
+                value={itemSearch}
+                onChange={(event) => setItemSearch(event.target.value)}
+              />
+              <Select
+                aria-label="Add item"
+                value=""
+                onChange={(event) => {
+                  if (event.target.value) addLine(event.target.value);
+                }}
+              >
+                <option value="">＋ Add item…</option>
+                {activeItems.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                    {item.base_price_paise
+                      ? ` · ₹${(item.base_price_paise / 100).toFixed(0)}`
+                      : ""}
+                  </option>
+                ))}
+              </Select>
+              <LoadMore
+                shown={itemsData?.items.length ?? 0}
+                total={itemsData?.total ?? 0}
+                hasNext={Boolean(hasNext)}
+                loading={loadingMore}
+                onLoadMore={loadMore}
+              />
+            </div>
           )}
         </section>
 

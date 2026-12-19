@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Contact, MessageCircle, Plus, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -11,6 +11,7 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyInput, Segmented, Select, TextInput } from "../../components/ui/Field";
+import { LoadMore } from "../../components/ui/LoadMore";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -20,6 +21,7 @@ import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { notifyMessage } from "../../lib/templates";
 import { formatDate, formatDateTime } from "../../lib/utils";
 import {
+  PAGE_SIZE,
   useCustomerOrders,
   useCustomerQuery,
   useCustomers,
@@ -54,7 +56,12 @@ export function CustomersPage() {
     else next.delete("new");
     setParams(next, { replace: true });
   };
-  const { data, isLoading } = useCustomers(merchantId, search, tab, sort);
+  const { data, isLoading, hasNext, loadingMore, loadMore } = useCustomers(
+    merchantId,
+    search,
+    tab,
+    sort,
+  );
   const customerParam = params.get("customer");
   const { data: linkedCustomer } = useCustomerQuery(merchantId, customerParam);
 
@@ -172,7 +179,7 @@ export function CustomersPage() {
 
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
-      {!isLoading && (data?.items.length ?? 0) === 0 ? (
+      {!isLoading && (data?.items.length ?? 0) === 0 && !hasNext ? (
         search.trim() || tab !== "all" ? (
           <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
             <Search className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
@@ -248,6 +255,14 @@ export function CustomersPage() {
           </li>
         ))}
       </ul>
+
+      <LoadMore
+        shown={data?.items.length ?? 0}
+        total={data?.total ?? 0}
+        hasNext={Boolean(hasNext)}
+        loading={loadingMore}
+        onLoadMore={loadMore}
+      />
 
       <CustomerSheet customer={selected} onClose={closeSelected} />
       <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} />
@@ -403,25 +418,34 @@ function CustomerSheet({
     setProfile({ name: customer?.name ?? "", phone: customer?.phone ?? "" });
   }, [customer?.id]);
 
-  const ledger = useQuery({
+  const ledger = useInfiniteQuery({
     queryKey: ["ledger", merchantId, customer?.id],
-    enabled: Boolean(customer),    queryFn: async () => {
+    enabled: Boolean(customer),
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
       const { data, error } = await api.GET(
         "/api/v1/m/{merchant_id}/customers/{customer_id}/ledger",
         {
           params: {
             path: { merchant_id: merchantId, customer_id: customer!.id },
-            query: { limit: 50 },
+            query: { limit: PAGE_SIZE, offset: pageParam },
           },
         },
       );
       if (error) throw error;
-      return data as unknown as {
+      const page = data as unknown as {
         entries: Array<Record<string, unknown>>;
         customer: CustomerRow;
+        total: number;
       };
+      return { ...page, items: page.entries };
+    },
+    getNextPageParam: (_last, pages) => {
+      const loaded = pages.reduce((count, page) => count + page.items.length, 0);
+      return loaded < (pages[0]?.total ?? 0) ? loaded : undefined;
     },
   });
+  const ledgerEntries = (ledger.data?.pages ?? []).flatMap((page) => page.items);
 
   const customerOrders = useCustomerOrders(merchantId, customer?.id ?? null);
 
@@ -520,8 +544,12 @@ function CustomerSheet({
     }
   };
 
-  const balance = Number(ledger.data?.customer.balance_paise ?? customer?.balance_paise ?? 0);
-  const ledgerCustomer = ledger.data?.customer as (CustomerRow & { country?: string | null }) | undefined;
+  const balance = Number(
+    ledger.data?.pages[0]?.customer.balance_paise ?? customer?.balance_paise ?? 0,
+  );
+  const ledgerCustomer = ledger.data?.pages[0]?.customer as
+    | (CustomerRow & { country?: string | null })
+    | undefined;
   const addressSource = emptyAddress({
     address_line1: ledgerCustomer?.address_line1 ?? customer?.address_line1 ?? "",
     address_line2: ledgerCustomer?.address_line2 ?? customer?.address_line2 ?? "",
@@ -538,7 +566,7 @@ function CustomerSheet({
       city: addressSource.city || current.city,
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customer?.id, ledger.data?.customer]);
+  }, [customer?.id, ledgerCustomer]);
 
   return (
     <AdaptiveSheet
@@ -653,7 +681,7 @@ function CustomerSheet({
           <p className="mb-1 text-[13px] font-medium text-ink-secondary">{copy.statement}</p>
           {ledger.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
           <ul className="space-y-1">
-            {(ledger.data?.entries ?? []).map((entry) => (
+            {ledgerEntries.map((entry) => (
               <li
                 key={String(entry.id)}
                 className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3 py-2"
@@ -686,6 +714,13 @@ function CustomerSheet({
               </li>
             ))}
           </ul>
+          <LoadMore
+            shown={ledgerEntries.length}
+            total={ledger.data?.pages[0]?.total ?? 0}
+            hasNext={Boolean(ledger.hasNextPage)}
+            loading={ledger.isFetchingNextPage}
+            onLoadMore={() => void ledger.fetchNextPage()}
+          />
         </div>
 
         <div>
@@ -731,6 +766,13 @@ function CustomerSheet({
               ))}
             </ul>
           )}
+          <LoadMore
+            shown={customerOrders.data?.items.length ?? 0}
+            total={customerOrders.data?.total ?? 0}
+            hasNext={Boolean(customerOrders.hasNext)}
+            loading={customerOrders.loadingMore}
+            onLoadMore={customerOrders.loadMore}
+          />
         </div>
       </div>
     </AdaptiveSheet>

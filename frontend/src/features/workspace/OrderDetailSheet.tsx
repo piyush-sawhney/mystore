@@ -222,7 +222,7 @@ export function OrderDetailSheet({
     setEditingNote(null);
     setError("");
   };
-  const { data: catalog } = useItems(merchantId);
+  const { data: catalog } = useItems(merchantId, true, "", 200);
   const mediaByItemId = new Map(
     (catalog?.items ?? []).map((item) => [item.id, item.primary_media_url]),
   );

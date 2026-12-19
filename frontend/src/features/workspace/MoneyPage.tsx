@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, TrendingUp, Wallet } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -8,12 +8,13 @@ import { useAuth } from "../../auth/AuthProvider";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { LoadMore } from "../../components/ui/LoadMore";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { copy } from "../../lib/copy";
 import { rupeesToPaise } from "../../lib/money";
 import { formatDate } from "../../lib/utils";
-import { useCashflow, useWorkspace } from "./hooks";
+import { PAGE_SIZE, useCashflow, useWorkspace } from "./hooks";
 
 interface MoneyEntry {
   id: string;
@@ -117,11 +118,11 @@ export function MoneyPage() {
           <Wallet className="h-4 w-4 text-ink-secondary" /> Recent entries
         </h2>
         {entries.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
-        {(entries.data?.length ?? 0) === 0 && !entries.isLoading ? (
+        {entries.items.length === 0 && !entries.isLoading && !entries.hasNext ? (
           <p className="text-[15px] text-ink-secondary">{copy.empty.money.body}</p>
         ) : null}
         <ul className="space-y-2">
-          {entries.data?.map((entry) => (
+          {entries.items.map((entry) => (
             <li
               key={entry.id}
               className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface px-3 py-2.5 shadow-card"
@@ -144,6 +145,13 @@ export function MoneyPage() {
             </li>
           ))}
         </ul>
+        <LoadMore
+          shown={entries.items.length}
+          total={entries.total}
+          hasNext={Boolean(entries.hasNext)}
+          loading={entries.loadingMore}
+          onLoadMore={entries.loadMore}
+        />
       </section>
 
       <AddExpenseSheet
@@ -176,16 +184,33 @@ function SummaryTile({
 }
 
 function useEntries(merchantId: string) {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ["money-entries", merchantId],
-    queryFn: async () => {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/money/entries", {
-        params: { path: { merchant_id: merchantId }, query: { limit: 50 } },
+        params: {
+          path: { merchant_id: merchantId },
+          query: { limit: PAGE_SIZE, offset: pageParam },
+        },
       });
       if (error) throw error;
-      return (data as unknown as { items: MoneyEntry[] }).items;
+      return data as unknown as { items: MoneyEntry[]; total: number };
+    },
+    getNextPageParam: (_last, pages) => {
+      const loaded = pages.reduce((count, page) => count + page.items.length, 0);
+      return loaded < (pages[0]?.total ?? 0) ? loaded : undefined;
     },
   });
+  const items = (query.data?.pages ?? []).flatMap((page) => page.items);
+  return {
+    ...query,
+    items,
+    total: query.data?.pages[0]?.total ?? 0,
+    hasNext: query.hasNextPage,
+    loadingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+  };
 }
 
 function useCategories(merchantId: string) {

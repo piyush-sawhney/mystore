@@ -6,6 +6,7 @@ import { api, errorMessage } from "../../api/client";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { Segmented, TextArea, TextInput } from "../../components/ui/Field";
+import { LoadMore } from "../../components/ui/LoadMore";
 import { UndoToast } from "../../components/ui/UndoToast";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { copy } from "../../lib/copy";
@@ -16,7 +17,7 @@ export function TasksPage() {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
   const [scope, setScope] = useState<"all" | "mine">("all");
-  const { data, isLoading } = useTasks(merchantId, scope);
+  const { data, isLoading, hasNext, loadingMore, loadMore } = useTasks(merchantId, scope);
   const [addOpen, setAddOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -62,7 +63,7 @@ export function TasksPage() {
       />
 
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
-      {!isLoading && (data?.items.length ?? 0) === 0 ? (
+      {!isLoading && (data?.items.length ?? 0) === 0 && !hasNext ? (
         <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
           <p className="text-base font-semibold">{copy.empty.tasks.title}</p>
           <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.tasks.body}</p>
@@ -105,6 +106,14 @@ export function TasksPage() {
           </li>
         ))}
       </ul>
+
+      <LoadMore
+        shown={data?.items.length ?? 0}
+        total={data?.total ?? 0}
+        hasNext={Boolean(hasNext)}
+        loading={loadingMore}
+        onLoadMore={loadMore}
+      />
 
       <AddTaskSheet open={addOpen} onOpenChange={setAddOpen} />
       <UndoToast state={toast} onDismiss={() => setToast(null)} duration={3200} />
