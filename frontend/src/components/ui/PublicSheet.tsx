@@ -53,6 +53,7 @@ export function PublicSheet({
         <header className="flex shrink-0 items-center gap-1 border-b border-sf-outline-variant/60 bg-sf-surface px-3 py-2">
           <button
             aria-label="Back"
+            title="Back"
             onClick={() => onOpenChange(false)}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sf-on-surface-variant hover:bg-sf-surface-container-high"
           >
@@ -82,7 +83,7 @@ export function PublicSheet({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center">
+    <div className="fixed inset-0 z-50">
       <button
         aria-label="Close"
         className={cn("absolute inset-0", storefront ? "bg-sf-on-surface/40" : "bg-overlay")}
@@ -93,19 +94,13 @@ export function PublicSheet({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          "relative flex max-h-[90dvh] w-full flex-col md:max-w-lg",
+          "absolute inset-y-0 right-0 flex w-full flex-col sm:w-[420px] sm:rounded-l-sf-xl md:w-[440px]",
           storefront
-            ? "rounded-t-sf-xl bg-sf-surface-container-lowest text-sf-on-surface shadow-sf-3 md:rounded-sf-xl"
-            : "rounded-t-2xl bg-surface shadow-sheet md:rounded-2xl",
+            ? "bg-sf-surface-container-lowest text-sf-on-surface shadow-sf-3"
+            : "bg-surface shadow-sheet",
         )}
       >
-        <div
-          className={cn(
-            "mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full md:hidden",
-            storefront ? "bg-sf-outline-variant" : "bg-border-strong",
-          )}
-        />
-        <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-3">
+        <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-4">
           <div>
             <h2
               className={cn(
@@ -129,6 +124,7 @@ export function PublicSheet({
           </div>
           <button
             aria-label="Close"
+            title="Close"
             onClick={() => onOpenChange(false)}
             className={cn(
               "grid h-11 w-11 shrink-0 place-items-center rounded-full",

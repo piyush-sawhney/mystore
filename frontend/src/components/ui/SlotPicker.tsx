@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { formatDateTime } from "../../lib/utils";
 import { SlotCalendar } from "./SlotCalendar";
-import { formatSlotTime, groupSlotsByDay } from "../../lib/slots";
+import { formatSlotRange, groupSlotsByDay, timeZoneLabel } from "../../lib/slots";
 
 export interface PickedSlot {
   startsAt: string;
@@ -55,25 +56,25 @@ export function SlotPicker({
         },
       );
       if (error) throw error;
-      return (
-        data as unknown as {
-          slots: Array<{ starts_at: string; ends_at: string; remaining: number }>;
-        }
-      ).slots;
+      return data as unknown as {
+        slots: Array<{
+          starts_at: string;
+          ends_at: string;
+          session_ends_at?: string;
+          remaining: number;
+        }>;
+        timezone?: string;
+      };
     },
   });
 
+  const timezone = slots.data?.timezone;
+  const zone = timeZoneLabel(timezone);
   if (value) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-lg bg-brand-50 px-2 py-1">
         <span className="text-[11px] font-medium text-brand-700">
-          {new Date(value.startsAt).toLocaleString("en-IN", {
-            weekday: "short",
-            day: "numeric",
-            month: "short",
-            hour: "numeric",
-            minute: "2-digit",
-          })}
+          {formatDateTime(value.startsAt, timezone)}
         </span>
         <button
           type="button"
@@ -91,7 +92,7 @@ export function SlotPicker({
   if (slots.isError) {
     return <p className="text-[11px] text-danger-700">Could not load times.</p>;
   }
-  const slotDays = groupSlotsByDay(slots.data ?? []);
+  const slotDays = groupSlotsByDay(slots.data?.slots ?? []);
   if (!slotDays.length) {
     return (
       <p className="text-[11px] text-ink-muted">
@@ -109,6 +110,7 @@ export function SlotPicker({
         onMonthChange={setMonth}
         onPick={setDay}
       />
+      {zone ? <p className="text-[10px] text-ink-muted">Times in {zone}</p> : null}
       <div className="flex flex-wrap gap-1">
         {activeDay.slots.map((slot) => (
           <button
@@ -117,7 +119,7 @@ export function SlotPicker({
             onClick={() => onChange({ startsAt: slot.starts_at, endsAt: slot.ends_at })}
             className="rounded-full border border-border-strong bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle"
           >
-            {formatSlotTime(slot.starts_at)}
+            {formatSlotRange(slot.starts_at, slot.session_ends_at ?? slot.ends_at, timezone)}
           </button>
         ))}
       </div>

@@ -2359,6 +2359,11 @@ export interface components {
              * @default false
              */
             is_out_of_stock: boolean;
+            /**
+             * Show When Out Of Stock
+             * @default true
+             */
+            show_when_out_of_stock: boolean;
             /** Fulfillment Modes */
             fulfillment_modes?: ("at_my_place" | "at_your_place" | "online_remote")[] | null;
             /** Duration Mins */
@@ -2473,6 +2478,8 @@ export interface components {
             low_stock_threshold?: number | null;
             /** Is Out Of Stock */
             is_out_of_stock?: boolean | null;
+            /** Show When Out Of Stock */
+            show_when_out_of_stock?: boolean | null;
             /** Fulfillment Modes */
             fulfillment_modes?: ("at_my_place" | "at_your_place" | "online_remote")[] | null;
             /** Duration Mins */
@@ -2872,6 +2879,21 @@ export interface components {
              * @default 0
              */
             sort_order: number;
+            /** Tax Rate Bps */
+            tax_rate_bps?: number | null;
+            /** Hsn Sac Code */
+            hsn_sac_code?: string | null;
+            /** Cost Price Paise */
+            cost_price_paise?: number | null;
+            /**
+             * Track Inventory
+             * @default false
+             */
+            track_inventory: boolean;
+            /** Stock Qty */
+            stock_qty?: number | null;
+            /** Low Stock Threshold */
+            low_stock_threshold?: number | null;
         };
         /** ModifierSelection */
         ModifierSelection: {

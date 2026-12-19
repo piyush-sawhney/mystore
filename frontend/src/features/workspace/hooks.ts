@@ -188,17 +188,32 @@ export interface ItemRow {
   slug: string;
   visibility: string;
   category_id?: string | null;
+  description?: string | null;
   base_price_paise?: number | null;
+  compare_at_price_paise?: number | null;
   pricing_mode: string;
   is_featured: boolean;
   track_inventory: boolean;
   stock_qty?: number | null;
+  low_stock_threshold?: number | null;
   is_out_of_stock: boolean;
+  show_when_out_of_stock?: boolean;
   item_type: string;
   primary_media_url?: string | null;
   variant_options?: Array<{ name: string; values: string[] }>;
   recurring_interval?: string | null;
   timing_mode?: string | null;
+  duration_mins?: number | null;
+  lead_time_mins?: number | null;
+  max_qty_per_order?: number | null;
+  min_order_qty?: number | null;
+  max_order_qty?: number | null;
+  qty_step?: number | null;
+  unit_label?: string | null;
+  schedule_label?: string | null;
+  variant_count?: number;
+  variant_in_stock?: number;
+  min_variant_price_paise?: number | null;
 }
 
 export interface ItemVariantRow {
@@ -216,6 +231,12 @@ export interface ModifierOptionRow {
   label: string;
   price_delta_paise?: number | null;
   is_active?: boolean;
+  tax_rate_bps?: number | null;
+  hsn_sac_code?: string | null;
+  cost_price_paise?: number | null;
+  track_inventory?: boolean;
+  stock_qty?: number | null;
+  low_stock_threshold?: number | null;
 }
 
 export interface ModifierGroupRow {
@@ -381,7 +402,7 @@ export interface ModifierGroupListRow {
   is_required: boolean;
   min_select: number;
   max_select?: number | null;
-  options: Array<{ id: string; label: string; price_delta_paise?: number | null }>;
+  options: ModifierOptionRow[];
 }
 
 /** Reusable add-on groups a merchant can attach to items. */

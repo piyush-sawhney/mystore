@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Archive,
   Check,
+  Copy,
   ExternalLink,
   ImagePlus,
   Loader2,
@@ -30,6 +30,8 @@ import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../compon
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { SectionTitle } from "../../components/ui/SectionTitle";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { StatusSwitch, SwitchRow } from "../../components/ui/Switches";
+import { UndoToast, type UndoToastState } from "../../components/ui/UndoToast";
 import {
   VariantEditor,
   emptyVariantDraft,
@@ -42,6 +44,7 @@ import { copy } from "../../lib/copy";
 import { waShareLink } from "../../lib/customerLinks";
 import { buildCustomerMessage } from "../../lib/templates";
 import { compressImage, compressOgThumb } from "../../lib/imageCompress";
+import { useCopy } from "../../lib/useCopy";
 import { rupeesToPaise, paiseToRupees, formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { cn } from "../../lib/utils";
 import {
@@ -52,6 +55,11 @@ import {
   type ItemRow,
   type ModifierGroupListRow,
 } from "./hooks";
+import { AddonEditor, AddonsPanel } from "./AddonsPanel";
+import { ShopView } from "./ShopView";
+import { ACCENT_PRESETS, type AccentPreset } from "../storefront/shopUi";
+
+const MAX_FEATURED_ITEMS = 3;
 
 type ItemsFilter =
   | { kind: "all" }
@@ -88,6 +96,17 @@ export function ItemsPage() {
   );
   const [picked, setPicked] = useState<string[]>([]);
   const [pickTag, setPickTag] = useState("");
+  const [view, setView] = useState<"shop" | "manage" | "addons">("shop");
+  const [addCategoryId, setAddCategoryId] = useState<string | null>(null);
+  const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [undo, setUndo] = useState<UndoToastState | null>(null);
+  const [shareItem, setShareItem] = useState<ItemRow | null>(null);
+  const { copied, copy: copyLink } = useCopy();
+  const queryClient = useQueryClient();
+  const openAdd = (categoryId?: string) => {
+    setAddCategoryId(categoryId ?? null);
+    setAddOpen(true);
+  };
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
 
   const pickedItems = picked
@@ -127,8 +146,47 @@ export function ItemsPage() {
     },
   });
 
+  const archiveItem = async (item: ItemRow) => {
+    setBusyItemId(item.id);
+    try {
+      const { error } = await api.DELETE(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
+        { params: { path: { merchant_id: merchantId, item_id: item.id } } },
+      );
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["items", merchantId] });
+      setUndo({
+        message: `Archived ${item.name}`,
+        onUndo: () => void restoreItem(item),
+      });
+    } catch (err) {
+      setUndo({ message: errorMessage(err) });
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const restoreItem = async (item: ItemRow) => {
+    setBusyItemId(item.id);
+    try {
+      const { error } = await api.POST(
+        "/api/v1/m/{merchant_id}/catalog/items/{item_id}/restore",
+        { params: { path: { merchant_id: merchantId, item_id: item.id } } },
+      );
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["items", merchantId] });
+    } catch (err) {
+      setUndo({ message: errorMessage(err) });
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
   const needle = search.trim().toLowerCase();
   const allItems = data?.items ?? [];
+  const featuredFull =
+    allItems.filter((item) => item.is_featured && item.visibility !== "archived").length >=
+    MAX_FEATURED_ITEMS;
   const activeItems = allItems.filter((item) => item.visibility !== "archived");
   const archivedCount = allItems.length - activeItems.length;
   const visibleItems = allItems.filter((item) => {
@@ -170,157 +228,192 @@ export function ItemsPage() {
             >
               Look
             </Button>
-            <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+            <Button leading={<Plus className="h-4 w-4" />} onClick={() => openAdd()}>
               Add Item
             </Button>
           </div>
         }
       />
 
-      {/* Pinned business page preview / share card */}
-      <div className="rounded-2xl border border-brand-200 bg-brand-50 p-4">
-        <p className="text-[13px] font-medium text-brand-700">My Business Page</p>
-        <p className="mt-0.5 truncate text-[15px] font-semibold">{membership?.display_name}</p>
-        <p className="truncate text-[13px] text-ink-secondary">{shopUrl}</p>
-        <div className="mt-2 flex gap-2">
-          <a
-            href={shopUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-surface text-[13px] font-medium text-brand-700"
-          >
-            <ExternalLink className="h-4 w-4" /> Open
-          </a>
-          <a
-            href={`https://wa.me/?text=${encodeURIComponent(`Order from ${membership?.display_name}: ${shopUrl}`)}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-whatsapp-600 text-[13px] font-medium text-white"
-          >
-            <Share2 className="h-4 w-4" /> Share
-          </a>
-        </div>
-        <button
-          onClick={() => setShareOpen(true)}
-          className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-surface text-[13px] font-medium text-brand-700"
-        >
-          <MessageCircle className="h-4 w-4" /> Share picks
-        </button>
-      </div>
+      <Segmented
+        options={[
+          { value: "shop", label: "Shop view" },
+          { value: "manage", label: "Manage list" },
+          { value: "addons", label: "Add-ons" },
+        ]}
+        value={view}
+        onChange={setView}
+      />
 
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-        <input
-          type="search"
-          aria-label="Search items"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search items"
-          className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
+      {view === "shop" ? (
+        <ShopView
+          shopName={look.data?.merchant?.display_name ?? membership?.display_name ?? "My Shop"}
+          items={allItems}
+          categories={categories.data ?? []}
+          look={look.data?.storefront ?? null}
+          onAdd={openAdd}
+          onEdit={setEditItem}
+          onArchive={(item) => void archiveItem(item)}
+          onRestore={(item) => void restoreItem(item)}
+          onShare={setShareItem}
+          busyItemId={busyItemId}
+          loading={isLoading}
+          canEditShop={look.data?.permissions?.includes("storefront.write") ?? false}
         />
-      </div>
+      ) : null}
 
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        <button
-          onClick={() => setFilter({ kind: "all" })}
-          className={chipClass(filterIs({ kind: "all" }))}
-        >
-          All
-        </button>
-        <button
-          onClick={() => setFilter({ kind: "low" })}
-          className={chipClass(filterIs({ kind: "low" }), "attention")}
-        >
-          Low stock
-        </button>
-        <button
-          onClick={() => setFilter({ kind: "archived" })}
-          className={chipClass(filterIs({ kind: "archived" }), "neutral")}
-        >
-          Archived{archivedCount > 0 ? ` (${archivedCount})` : ""}
-        </button>
-        {(categories.data ?? []).map((entry) => (
+      {view === "addons" ? <AddonsPanel /> : null}
+
+      <div className={view === "manage" ? "space-y-3" : "hidden"}>
+        {/* Pinned business page preview / share card */}
+        <div className="rounded-2xl border border-brand-200 bg-brand-50 p-4">
+          <p className="text-[13px] font-medium text-brand-700">My Business Page</p>
+          <p className="mt-0.5 truncate text-[15px] font-semibold">{membership?.display_name}</p>
+          <p className="truncate text-[13px] text-ink-secondary">{shopUrl}</p>
+          <div className="mt-2 flex gap-2">
+            <a
+              href={shopUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-surface text-[13px] font-medium text-brand-700"
+            >
+              <ExternalLink className="h-4 w-4" /> Open
+            </a>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`Order from ${membership?.display_name}: ${shopUrl}`)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-whatsapp-600 text-[13px] font-medium text-white"
+            >
+              <Share2 className="h-4 w-4" /> Share
+            </a>
+          </div>
           <button
-            key={entry.id}
-            onClick={() => setFilter({ kind: "category", id: entry.id })}
-            className={chipClass(filterIs({ kind: "category", id: entry.id }))}
+            onClick={() => setShareOpen(true)}
+            className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-surface text-[13px] font-medium text-brand-700"
           >
-            {entry.name}
+            <MessageCircle className="h-4 w-4" /> Share picks
           </button>
-        ))}
-      </div>
-
-      {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
-
-      {!isLoading && allItems.length === 0 ? (
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
-          <Package className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
-          <p className="text-base font-semibold">{copy.empty.items.title}</p>
-          <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.items.body}</p>
-          <Button className="mt-4" onClick={() => setAddOpen(true)}>
-            {copy.empty.items.cta}
-          </Button>
         </div>
-      ) : null}
 
-      {!isLoading && allItems.length > 0 && visibleItems.length === 0 ? (
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
-          <p className="text-base font-semibold">
-            {filter.kind === "archived"
-              ? "No archived items"
-              : filter.kind === "low"
-                ? "No low-stock items"
-                : copy.empty.search.title}
-          </p>
-          <p className="mt-1 text-[15px] text-ink-secondary">
-            {filter.kind === "archived"
-              ? "Items you archive stay here, with their stock, until you restore or delete them."
-              : filter.kind === "low"
-                ? "Every stocked item is above its low-stock threshold."
-                : copy.empty.search.body}
-          </p>
-          <Button
-            variant="secondary"
-            className="mt-4"
-            onClick={() => {
-              setSearch("");
-              setFilter({ kind: "all" });
-            }}
-          >
-            {filter.kind === "all" ? copy.empty.search.cta : "Show all items"}
-          </Button>
-        </div>
-      ) : null}
-
-      <ul className="space-y-2">
-        {visibleItems.map((item) => (
-          <ItemCard
-            key={item.id}
-            item={item}
-            onOpen={setEditItem}
-            shopSlug={membership?.slug ?? ""}
-            shopName={membership?.display_name ?? "my shop"}
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+          <input
+            type="search"
+            aria-label="Search items"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search items"
+            className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
           />
-        ))}
-      </ul>
+        </div>
 
-      {!isLoading && allItems.length > 0 && filter.kind !== "archived" ? (
-        <button
-          onClick={() => setAddOpen(true)}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong bg-surface/60 px-3 py-4 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle"
-        >
-          <Plus className="h-5 w-5" /> Add item
-        </button>
-      ) : null}
+        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+          <button
+            onClick={() => setFilter({ kind: "all" })}
+            className={chipClass(filterIs({ kind: "all" }))}
+          >
+            All
+          </button>
+          <button
+            onClick={() => setFilter({ kind: "low" })}
+            className={chipClass(filterIs({ kind: "low" }), "attention")}
+          >
+            Low stock
+          </button>
+          <button
+            onClick={() => setFilter({ kind: "archived" })}
+            className={chipClass(filterIs({ kind: "archived" }), "neutral")}
+          >
+            Archived{archivedCount > 0 ? ` (${archivedCount})` : ""}
+          </button>
+          {(categories.data ?? []).map((entry) => (
+            <button
+              key={entry.id}
+              onClick={() => setFilter({ kind: "category", id: entry.id })}
+              className={chipClass(filterIs({ kind: "category", id: entry.id }))}
+            >
+              {entry.name}
+            </button>
+          ))}
+        </div>
+
+        {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
+
+        {!isLoading && allItems.length === 0 ? (
+          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+            <Package className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
+            <p className="text-base font-semibold">{copy.empty.items.title}</p>
+            <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.items.body}</p>
+            <Button className="mt-4" onClick={() => openAdd()}>
+              {copy.empty.items.cta}
+            </Button>
+          </div>
+        ) : null}
+
+        {!isLoading && allItems.length > 0 && visibleItems.length === 0 ? (
+          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+            <p className="text-base font-semibold">
+              {filter.kind === "archived"
+                ? "No archived items"
+                : filter.kind === "low"
+                  ? "No low-stock items"
+                  : copy.empty.search.title}
+            </p>
+            <p className="mt-1 text-[15px] text-ink-secondary">
+              {filter.kind === "archived"
+                ? "Items you archive stay here, with their stock, until you restore or delete them."
+                : filter.kind === "low"
+                  ? "Every stocked item is above its low-stock threshold."
+                  : copy.empty.search.body}
+            </p>
+            <Button
+              variant="secondary"
+              className="mt-4"
+              onClick={() => {
+                setSearch("");
+                setFilter({ kind: "all" });
+              }}
+            >
+              {filter.kind === "all" ? copy.empty.search.cta : "Show all items"}
+            </Button>
+          </div>
+        ) : null}
+
+        <ul className="space-y-2">
+          {visibleItems.map((item) => (
+            <ItemCard
+              key={item.id}
+              item={item}
+              onOpen={setEditItem}
+              shopSlug={membership?.slug ?? ""}
+              shopName={membership?.display_name ?? "my shop"}
+              featuredFull={featuredFull}
+            />
+          ))}
+        </ul>
+
+        {!isLoading && allItems.length > 0 && filter.kind !== "archived" ? (
+          <button
+            onClick={() => openAdd()}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong bg-surface/60 px-3 py-4 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle"
+          >
+            <Plus className="h-5 w-5" /> Add item
+          </button>
+        ) : null}
+      </div>
 
       <ItemSheet
         open={addOpen || editItem !== null}
         itemId={editItem?.id ?? null}
         slotsEnabled={slotsEnabled}
+        defaultCategoryId={addCategoryId}
+        featuredFull={featuredFull}
         onOpenChange={(open) => {
           if (open) return;
           setAddOpen(false);
           setEditItem(null);
+          setAddCategoryId(null);
         }}
         categories={categories.data ?? []}
       />
@@ -336,7 +429,6 @@ export function ItemsPage() {
         }}
         title="Share picks"
         description="Pick up to 3 items. Customers land on your shop with them highlighted."
-        desktop="drawer"
         footer={
           <a
             href={highlightUrl ? waShareLink(shareMessage) : undefined}
@@ -436,6 +528,72 @@ export function ItemsPage() {
         onOpenChange={setStyleOpen}
         slug={membership?.slug ?? ""}
       />
+
+      <AdaptiveSheet
+        open={shareItem !== null}
+        onOpenChange={(open) => {
+          if (!open) setShareItem(null);
+        }}
+        title="Share item"
+        description={shareItem ? `Send ${shareItem.name} to a customer.` : undefined}
+      >
+        {shareItem ? (
+          <ShareItemBody
+            item={shareItem}
+            shopName={membership?.display_name ?? "my shop"}
+            slug={membership?.slug ?? ""}
+            copied={copied}
+            onCopy={(url) => void copyLink(url)}
+          />
+        ) : null}
+      </AdaptiveSheet>
+
+      <UndoToast state={undo} onDismiss={() => setUndo(null)} />
+    </div>
+  );
+}
+
+function ShareItemBody({
+  item,
+  shopName,
+  slug,
+  copied,
+  onCopy,
+}: {
+  item: ItemRow;
+  shopName: string;
+  slug: string;
+  copied: boolean;
+  onCopy: (url: string) => void;
+}) {
+  const itemUrl = slug ? `${window.location.origin}/${slug}/i/${item.slug}` : "";
+  return (
+    <div className="space-y-3 pb-2">
+      {item.visibility !== "public" ? (
+        <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+          This item is {item.visibility === "archived" ? "archived" : "hidden"}. The link
+          only works for customers once it is public.
+        </p>
+      ) : null}
+      <p className="break-all rounded-xl bg-surface-subtle p-3 text-[15px] text-ink-secondary">
+        {itemUrl}
+      </p>
+      <a
+        href={waShareLink(`Check out ${item.name} at ${shopName}: ${itemUrl}`)}
+        target="_blank"
+        rel="noreferrer"
+        className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-whatsapp-600 font-medium text-white"
+      >
+        <MessageCircle className="h-4 w-4" /> Share on WhatsApp
+      </a>
+      <Button
+        variant="secondary"
+        className="w-full"
+        leading={copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+        onClick={() => onCopy(itemUrl)}
+      >
+        {copied ? "Copied!" : "Copy link"}
+      </Button>
     </div>
   );
 }
@@ -445,11 +603,13 @@ function ItemCard({
   onOpen,
   shopSlug,
   shopName,
+  featuredFull,
 }: {
   item: ItemRow;
   onOpen: (item: ItemRow) => void;
   shopSlug: string;
   shopName: string;
+  featuredFull: boolean;
 }) {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
@@ -459,6 +619,13 @@ function ItemCard({
   const [priceDraft, setPriceDraft] = useState("");
   const [priceBusy, setPriceBusy] = useState(false);
   const itemUrl = shopSlug ? `${window.location.origin}/${shopSlug}/i/${item.slug}` : "";
+  const variantStockOut = Boolean(item.variant_count) && (item.variant_in_stock ?? 0) <= 0;
+  const stockOut =
+    item.is_out_of_stock ||
+    variantStockOut ||
+    (item.track_inventory && (item.stock_qty ?? 0) <= 0);
+  const oversold =
+    !item.variant_count && item.track_inventory && (item.stock_qty ?? 0) < 0;
 
   const toggleStock = async () => {
     setStockBusy(true);
@@ -555,7 +722,10 @@ function ItemCard({
           <span className="block truncate text-[15px] font-medium">{item.name}</span>
           <span className="mt-0.5 flex items-center gap-1.5">
             <span className="text-[13px] text-ink-secondary">
-              {formatItemPriceLabel(item.pricing_mode, item.base_price_paise)}
+              {formatItemPriceLabel(
+                item.pricing_mode,
+                item.base_price_paise ?? item.min_variant_price_paise,
+              )}
             </span>
             {item.visibility !== "public" ? (
               <StatusBadge status={item.visibility} tone="neutral" />
@@ -574,20 +744,27 @@ function ItemCard({
           }
           disabled={stockBusy}
           onClick={() => void toggleStock()}
+          title={oversold ? "Oversold - stock is below zero" : undefined}
           className={cn(
             "flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-50",
-            item.is_out_of_stock
-              ? "bg-danger-50 text-danger-700"
-              : "bg-positive-50 text-positive-700",
+            stockOut ? "bg-danger-50 text-danger-700" : "bg-positive-50 text-positive-700",
           )}
         >
           <span
             className={cn(
               "h-1.5 w-1.5 rounded-full",
-              item.is_out_of_stock ? "bg-danger-700" : "bg-positive-700",
+              stockOut ? "bg-danger-700" : "bg-positive-700",
             )}
           />
-          {item.is_out_of_stock ? "Out" : (item.stock_qty ?? "In")}
+          {item.variant_count
+            ? variantStockOut
+              ? "Out"
+              : `${item.variant_in_stock ?? 0}/${item.variant_count}`
+            : oversold
+              ? item.stock_qty
+              : stockOut
+                ? "Out"
+                : (item.stock_qty ?? "In")}
         </button>
       ) : null}
       </div>
@@ -618,7 +795,14 @@ function ItemCard({
           <button
             type="button"
             aria-pressed={item.is_featured}
-            disabled={pinning}
+            disabled={pinning || (featuredFull && !item.is_featured)}
+            title={
+              featuredFull && !item.is_featured
+                ? "3 highlights max - unpin one first"
+                : item.is_featured
+                  ? "Unpin from Today's Special"
+                  : "Pin to Today's Special"
+            }
             onClick={() => void toggleFeatured()}
             className={cn(
               "inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium transition-colors hover:bg-surface-subtle disabled:opacity-40",
@@ -668,6 +852,7 @@ interface ItemDetail {
   stock_qty?: number | null;
   low_stock_threshold?: number | null;
   is_out_of_stock?: boolean;
+  show_when_out_of_stock?: boolean;
   tax_rate_bps?: number | null;
   hsn_sac_code?: string | null;
   is_tax_inclusive?: boolean;
@@ -696,32 +881,10 @@ interface ItemDetail {
     label?: string | null;
     price_paise?: number | null;
     stock_qty?: number | null;
+    cost_price_paise?: number | null;
   }>;
   modifier_groups?: Array<{ id: string; name: string }>;
 }
-
-interface AddonOptionDraft {
-  label: string;
-  price: string;
-}
-
-interface AddonDraft {
-  id: string | null;
-  name: string;
-  options: AddonOptionDraft[];
-  required: boolean;
-  multiple: boolean;
-  maxSelect: string;
-}
-
-const emptyAddonDraft: AddonDraft = {
-  id: null,
-  name: "",
-  options: [{ label: "", price: "" }],
-  required: false,
-  multiple: true,
-  maxSelect: "",
-};
 
 const emptyItemForm = {
   name: "",
@@ -736,6 +899,7 @@ const emptyItemForm = {
   stock_qty: "",
   low_stock: "",
   out_of_stock: false,
+  show_when_out_of_stock: true,
   cost_price: "",
   tax_rate: "",
   hsn: "",
@@ -762,12 +926,16 @@ function ItemSheet({
   open,
   itemId,
   slotsEnabled,
+  defaultCategoryId,
+  featuredFull,
   onOpenChange,
   categories,
 }: {
   open: boolean;
   itemId: string | null;
   slotsEnabled: boolean;
+  defaultCategoryId?: string | null;
+  featuredFull: boolean;
   onOpenChange: (open: boolean) => void;
   categories: Array<{ id: string; name: string }>;
 }) {
@@ -810,31 +978,42 @@ function ItemSheet({
   const [mediaDirty, setMediaDirty] = useState(false);
   const [variants, setVariants] = useState<VariantDraft>(emptyVariantDraft);
   const [variantsDirty, setVariantsDirty] = useState(false);
+  const [optionsJustAdded, setOptionsJustAdded] = useState(false);
   const [modifierGroupIds, setModifierGroupIds] = useState<string[]>([]);
   const [modifiersDirty, setModifiersDirty] = useState(false);
-  const [addonDraft, setAddonDraft] = useState<AddonDraft | null>(null);
-  const [savingAddon, setSavingAddon] = useState(false);
+  const [addonEditing, setAddonEditing] = useState<ModifierGroupListRow | "new" | null>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [attachSearch, setAttachSearch] = useState("");
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
   const [categoryName, setCategoryName] = useState("");
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pendingDelete, setPendingDelete] = useState(false);
+  const [trackCost, setTrackCost] = useState(false);
+  const [variantCosts, setVariantCosts] = useState<Record<string, string>>({});
+  const [addonCosts, setAddonCosts] = useState<Record<string, string>>({});
+  const [saved, setSaved] = useState(false);
 
   const MAX_PHOTOS = 4;
 
   useEffect(() => {
     if (!open) return;
     setError("");
+    setPendingDelete(false);
+    setSaved(false);
     if (!editing) {
-      setForm(emptyItemForm);
+      setForm({ ...emptyItemForm, category_id: defaultCategoryId ?? "" });
       setMedia([]);
       setMediaDirty(false);
       setVariants(emptyVariantDraft);
       setVariantsDirty(false);
       setModifierGroupIds([]);
       setModifiersDirty(false);
-      setAddonDraft(null);
+      setTrackCost(false);
+      setVariantCosts({});
+      setAddonCosts({});
       return;
     }
     if (!detail) return;
@@ -855,6 +1034,7 @@ function ItemSheet({
       low_stock:
         detail.low_stock_threshold != null ? String(detail.low_stock_threshold) : "",
       out_of_stock: Boolean(detail.is_out_of_stock),
+      show_when_out_of_stock: detail.show_when_out_of_stock !== false,
       cost_price:
         detail.cost_price_paise != null ? paiseToRupees(detail.cost_price_paise) : "",
       tax_rate: detail.tax_rate_bps ? String(detail.tax_rate_bps / 100) : "",
@@ -911,17 +1091,56 @@ function ItemSheet({
     setVariantsDirty(false);
     setModifierGroupIds((detail.modifier_groups ?? []).map((group) => group.id));
     setModifiersDirty(false);
-    setAddonDraft(null);
+    const seededVariantCosts: Record<string, string> = {};
+    for (const variant of detail.variants ?? []) {
+      if (variant.cost_price_paise == null) continue;
+      seededVariantCosts[
+        variantKey([variant.option1, variant.option2 ?? null, variant.option3 ?? null])
+      ] = paiseToRupees(variant.cost_price_paise);
+    }
+    setVariantCosts(seededVariantCosts);
+    setTrackCost(
+      detail.cost_price_paise != null ||
+        Object.keys(seededVariantCosts).length > 0,
+    );
     // Re-seed when the sheet opens or the fetched detail arrives, never on a
     // background refetch of the same item.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, itemId, detail?.id]);
 
+  useEffect(() => {
+    if (!open || !modifierGroups) return;
+    setAddonCosts((current) => {
+      const next = { ...current };
+      for (const group of modifierGroups) {
+        for (const option of group.options) {
+          if (option.id in next) continue;
+          next[option.id] =
+            option.cost_price_paise != null ? paiseToRupees(option.cost_price_paise) : "";
+        }
+      }
+      return next;
+    });
+  }, [open, modifierGroups]);
+
   const update = (key: keyof typeof form, value: string | boolean) =>
     setForm((current) => ({ ...current, [key]: value }));
 
-  const variantCount = variantCombinations(parseVariantAxes(variants.axes)).length;
+  const combinations = variantCombinations(parseVariantAxes(variants.axes));
+  const variantCount = combinations.length;
   const pricePaise = form.price ? rupeesToPaise(form.price) : 0;
+  const variantPrices = combinations
+    .map((options) => variants.rows[variantKey(options)]?.price)
+    .filter((value): value is string => Boolean(value))
+    .map((value) => rupeesToPaise(value));
+  const previewPricePaise = variantPrices.length
+    ? Math.min(...variantPrices)
+    : pricePaise;
+  const comparePaise = form.compare ? rupeesToPaise(form.compare) : 0;
+  const showCompare =
+    form.pricing_mode !== "ask_price" &&
+    previewPricePaise > 0 &&
+    comparePaise > previewPricePaise;
   const gstRateBps = form.tax_rate ? Math.round(Number(form.tax_rate) * 100) : 0;
   const gstPreview =
     pricePaise > 0 && gstRateBps > 0
@@ -1017,119 +1236,6 @@ function ItemSheet({
     }
   };
 
-  const startAddon = (group?: ModifierGroupListRow) => {
-    setAddonDraft(
-      group
-        ? {
-            id: group.id,
-            name: group.name,
-            options: group.options.length
-              ? group.options.map((option) => ({
-                  label: option.label,
-                  price:
-                    option.price_delta_paise != null
-                      ? paiseToRupees(option.price_delta_paise)
-                      : "",
-                }))
-              : [{ label: "", price: "" }],
-            required: group.is_required,
-            multiple: group.selection_type === "multiple",
-            maxSelect: group.max_select ? String(group.max_select) : "",
-          }
-        : { ...emptyAddonDraft, options: [{ label: "", price: "" }] },
-    );
-  };
-
-  const patchAddon = (patch: Partial<AddonDraft>) =>
-    setAddonDraft((current) => (current ? { ...current, ...patch } : current));
-
-  const saveAddon = async () => {
-    if (!addonDraft) return;
-    const name = addonDraft.name.trim();
-    const options = addonDraft.options
-      .map((option, index) => ({
-        label: option.label.trim(),
-        price_delta_paise: option.price ? rupeesToPaise(option.price) : 0,
-        is_active: true,
-        sort_order: index,
-      }))
-      .filter((option) => option.label);
-    if (!name || options.length === 0) return;
-    setSavingAddon(true);
-    setError("");
-    try {
-      const body = {
-        name,
-        selection_type: (addonDraft.multiple ? "multiple" : "single") as
-          | "multiple"
-          | "single",
-        is_required: addonDraft.required,
-        min_select: addonDraft.required ? 1 : 0,
-        max_select: addonDraft.multiple
-          ? addonDraft.maxSelect
-            ? Number(addonDraft.maxSelect)
-            : options.length
-          : 1,
-        options,
-      };
-      if (addonDraft.id) {
-        const { error: apiError } = await api.PATCH(
-          "/api/v1/m/{merchant_id}/catalog/modifier-groups/{group_id}",
-          {
-            params: { path: { merchant_id: merchantId, group_id: addonDraft.id } },
-            body,
-          },
-        );
-        if (apiError) throw apiError;
-      } else {
-        const { data, error: apiError } = await api.POST(
-          "/api/v1/m/{merchant_id}/catalog/modifier-groups",
-          { params: { path: { merchant_id: merchantId } }, body },
-        );
-        if (apiError || !data) throw apiError ?? new Error("Could not create add-on group");
-        setModifierGroupIds((current) => [
-          ...current,
-          (data as unknown as { id: string }).id,
-        ]);
-        setModifiersDirty(true);
-      }
-      setAddonDraft(null);
-      await queryClient.invalidateQueries({ queryKey: ["modifier-groups", merchantId] });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setSavingAddon(false);
-    }
-  };
-
-  const deleteAddon = async () => {
-    if (!addonDraft?.id) return;
-    if (
-      !window.confirm(
-        `Delete "${addonDraft.name}"? It will be removed from every item using it.`,
-      )
-    ) {
-      return;
-    }
-    setSavingAddon(true);
-    setError("");
-    try {
-      const { error: apiError } = await api.DELETE(
-        "/api/v1/m/{merchant_id}/catalog/modifier-groups/{group_id}",
-        { params: { path: { merchant_id: merchantId, group_id: addonDraft.id } } },
-      );
-      if (apiError) throw apiError;
-      setModifierGroupIds((current) => current.filter((id) => id !== addonDraft.id));
-      setModifiersDirty(true);
-      setAddonDraft(null);
-      await queryClient.invalidateQueries({ queryKey: ["modifier-groups", merchantId] });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setSavingAddon(false);
-    }
-  };
-
   const submit = async () => {
     setBusy(true);
     setError("");
@@ -1157,6 +1263,7 @@ function ItemSheet({
             : undefined,
         low_stock_threshold: form.low_stock ? Number(form.low_stock) : null,
         is_out_of_stock: form.out_of_stock,
+        show_when_out_of_stock: form.show_when_out_of_stock,
         timing_mode:
           form.item_kind === "slot"
             ? "exact_slot"
@@ -1238,6 +1345,9 @@ function ItemSheet({
             form.track_inventory && variants.rows[variantKey(options)]?.stock
               ? Number(variants.rows[variantKey(options)].stock)
               : null,
+          cost_price_paise: variantCosts[variantKey(options)]
+            ? rupeesToPaise(variantCosts[variantKey(options)])
+            : null,
           is_out_of_stock: false,
           is_active: true,
           sort_order: index,
@@ -1254,37 +1364,44 @@ function ItemSheet({
             body: payload as never,
           });
       if (apiError) throw apiError;
-      onOpenChange(false);
+      for (const group of modifierGroups ?? []) {
+        if (!modifierGroupIds.includes(group.id)) continue;
+        const changed = group.options.some((option) => {
+          const value = addonCosts[option.id];
+          if (value === undefined) return false;
+          const next = value ? rupeesToPaise(value) : null;
+          return next !== (option.cost_price_paise ?? null);
+        });
+        if (!changed) continue;
+        const { error: costError } = await api.PATCH(
+          "/api/v1/m/{merchant_id}/catalog/modifier-groups/{group_id}",
+          {
+            params: { path: { merchant_id: merchantId, group_id: group.id } },
+            body: {
+              options: group.options.map((option, index) => ({
+                label: option.label,
+                price_delta_paise: option.price_delta_paise ?? 0,
+                is_active: option.is_active ?? true,
+                sort_order: index,
+                tax_rate_bps: option.tax_rate_bps ?? null,
+                hsn_sac_code: option.hsn_sac_code ?? null,
+                track_inventory: option.track_inventory ?? false,
+                stock_qty: option.stock_qty ?? null,
+                low_stock_threshold: option.low_stock_threshold ?? null,
+                cost_price_paise: addonCosts[option.id]
+                  ? rupeesToPaise(addonCosts[option.id])
+                  : null,
+              })),
+            },
+          },
+        );
+        if (costError) throw costError;
+      }
       await queryClient.invalidateQueries();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const archive = async () => {
-    if (!itemId) return;
-    const stockNote =
-      form.track_inventory && (detail?.stock_qty ?? 0) > 0
-        ? ` Its ${detail?.stock_qty} in stock stays saved and comes back if you restore it.`
-        : "";
-    if (
-      !window.confirm(
-        `Archive "${form.name}"? It disappears from your shop page but stays here.${stockNote}`,
-      )
-    )
-      return;
-    setBusy(true);
-    setError("");
-    try {
-      const { error: apiError } = await api.DELETE(
-        "/api/v1/m/{merchant_id}/catalog/items/{item_id}",
-        { params: { path: { merchant_id: merchantId, item_id: itemId } } },
-      );
-      if (apiError) throw apiError;
-      onOpenChange(false);
-      await queryClient.invalidateQueries();
+      // Stay open so the merchant can keep tweaking and watching the shop;
+      // only the close button leaves the sidebar.
+      if (editing) setSaved(true);
+      else onOpenChange(false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -1313,16 +1430,6 @@ function ItemSheet({
 
   const destroy = async () => {
     if (!itemId) return;
-    const stockNote =
-      form.track_inventory && (detail?.stock_qty ?? 0) > 0
-        ? `\n\nIt still has ${detail?.stock_qty} in stock - the stock history is kept for your records.`
-        : "";
-    if (
-      !window.confirm(
-        `Delete "${form.name}" permanently? It is removed from the app for good.${stockNote}\n\nPast bills and stock history stay intact. This cannot be undone.`,
-      )
-    )
-      return;
     setBusy(true);
     setError("");
     try {
@@ -1340,6 +1447,16 @@ function ItemSheet({
     }
   };
 
+  const attachedGroups = (modifierGroups ?? []).filter((group) =>
+    modifierGroupIds.includes(group.id),
+  );
+  const availableGroups = (modifierGroups ?? []).filter(
+    (group) =>
+      !modifierGroupIds.includes(group.id) &&
+      (!attachSearch.trim() ||
+        group.name.toLowerCase().includes(attachSearch.trim().toLowerCase())),
+  );
+
   return (
     <AdaptiveSheet
       open={open}
@@ -1350,10 +1467,15 @@ function ItemSheet({
           ? "Changes appear on your shop page right away."
           : "Name and price are enough - everything else is optional."
       }
-      desktop="drawer"
       footer={
-        <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
-          {editing ? "Save changes" : "Save Item"}
+        <Button
+          className="w-full"
+          size="lg"
+          loading={busy}
+          leading={saved ? <Check className="h-4 w-4" /> : undefined}
+          onClick={() => void submit()}
+        >
+          {editing ? (saved ? "Saved" : "Save changes") : "Save Item"}
         </Button>
       }
     >
@@ -1365,40 +1487,55 @@ function ItemSheet({
         </p>
       ) : (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {media.map((photo) => (
-              <div key={photo.key} className="relative h-16 w-16">
-                <img src={photo.url} alt="" className="h-full w-full rounded-xl object-cover" />
+          <div>
+            <div className="mb-1 flex items-baseline justify-between gap-2">
+              <p className="text-[13px] font-medium text-ink-secondary">Photos</p>
+              <p className="text-[11px] text-ink-muted">
+                {media.length}/{MAX_PHOTOS}
+                {media.length > 1 ? " · scroll to see all" : ""}
+              </p>
+            </div>
+            <div className="no-scrollbar -mx-1 flex snap-x items-center gap-2 overflow-x-auto px-1 pb-1">
+              {media.map((photo) => (
+                <div key={photo.key} className="relative h-20 w-20 shrink-0 snap-start">
+                  <img
+                    src={photo.url}
+                    alt=""
+                    className="h-full w-full rounded-xl object-cover"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remove photo"
+                    title="Remove photo"
+                    onClick={() => {
+                      setMedia((current) => current.filter((entry) => entry.key !== photo.key));
+                      setMediaDirty(true);
+                    }}
+                    className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-ink-primary text-ink-inverse"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+              {media.length < MAX_PHOTOS ? (
                 <button
                   type="button"
-                  aria-label="Remove photo"
-                  onClick={() => {
-                    setMedia((current) => current.filter((entry) => entry.key !== photo.key));
-                    setMediaDirty(true);
-                  }}
-                  className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-ink-primary text-ink-inverse"
+                  aria-label={media.length ? "Add another photo" : "Add a photo"}
+                  title={media.length ? "Add another photo" : "Add a photo"}
+                  onClick={() => fileRef.current?.click()}
+                  className="grid h-20 w-20 shrink-0 snap-start place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary"
                 >
-                  <X className="h-3 w-3" />
+                  {uploading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-5 w-5" />
+                  )}
                 </button>
-              </div>
-            ))}
-            {media.length < MAX_PHOTOS ? (
-              <button
-                type="button"
-                aria-label={media.length ? "Add another photo" : "Add a photo"}
-                onClick={() => fileRef.current?.click()}
-                className="grid h-16 w-16 place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary"
-              >
-                {uploading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ImagePlus className="h-5 w-5" />
-                )}
-              </button>
-            ) : null}
-            {media.length === 0 ? (
-              <p className="text-[13px] text-ink-muted">Add a photo (optional)</p>
-            ) : null}
+              ) : null}
+              {media.length === 0 ? (
+                <p className="pl-1 text-[13px] text-ink-muted">Add a photo (optional)</p>
+              ) : null}
+            </div>
           </div>
           <input
             ref={fileRef}
@@ -1412,12 +1549,155 @@ function ItemSheet({
               event.target.value = "";
             }}
           />
+          <div
+            role="group"
+            aria-label="Visibility and highlights"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            <div className="flex gap-0.5 rounded-full bg-surface-subtle p-0.5">
+              {[
+                { value: "public", label: "Public", hint: "Shown on your shop page" },
+                { value: "internal", label: "Internal", hint: "Only in your workspace" },
+                {
+                  value: "archived",
+                  label: "Archived",
+                  hint: "Hidden everywhere - restore it anytime",
+                },
+              ].map((entry) => (
+                <button
+                  key={entry.value}
+                  type="button"
+                  title={entry.hint}
+                  aria-pressed={form.visibility === entry.value}
+                  onClick={() => {
+                    update("visibility", entry.value);
+                    if (entry.value !== "public") update("is_featured", false);
+                  }}
+                  className={cn(
+                    "h-7 rounded-full px-2.5 text-[11px] font-medium transition-colors",
+                    form.visibility !== entry.value
+                      ? "text-ink-secondary hover:text-ink-primary"
+                      : entry.value === "public"
+                        ? "bg-brand-50 text-brand-700 shadow-card ring-1 ring-brand-200"
+                        : entry.value === "internal"
+                          ? "bg-attention-50 text-attention-700 shadow-card ring-1 ring-attention-200"
+                          : "bg-danger-50 text-danger-700 shadow-card ring-1 ring-danger-200",
+                  )}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.is_featured}
+              aria-label="Today's Special"
+              disabled={form.visibility !== "public" || (featuredFull && !form.is_featured)}
+              title={
+                form.visibility !== "public"
+                  ? "Only public items can be highlighted"
+                  : featuredFull && !form.is_featured
+                    ? "3 highlights max - unpin one first"
+                    : "Today's Special - pin to the top of your shop page"
+              }
+              onClick={() => update("is_featured", !form.is_featured)}
+              className={cn(
+                "inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors disabled:opacity-40",
+                form.is_featured
+                  ? "bg-attention-50 text-attention-700 ring-1 ring-attention-200"
+                  : "bg-surface-subtle text-ink-secondary",
+              )}
+            >
+              <Star className={cn("h-3 w-3", form.is_featured && "fill-attention-200")} />
+              Special
+            </button>
+            <StatusSwitch
+              label="Availability"
+              value={form.out_of_stock ? "sold_out" : "available"}
+              onChange={(next) => update("out_of_stock", next === "sold_out")}
+              options={[
+                { value: "available", label: "Available", tone: "positive" },
+                { value: "sold_out", label: "Sold out", tone: "danger" },
+              ]}
+            />
+            {variants.axes.length > 0 ? (
+              <span className="text-[11px] text-ink-muted">
+                Availability follows each option's stock
+              </span>
+            ) : form.track_inventory &&
+              form.stock_qty !== "" &&
+              Number(form.stock_qty) <= 0 &&
+              !form.out_of_stock ? (
+              <span className="text-[11px] font-medium text-danger-700">
+                stock is 0 - already shows as sold out
+              </span>
+            ) : null}
+            <span className="text-[11px] text-ink-muted">When sold out:</span>
+            <StatusSwitch
+              label="When sold out"
+              value={form.show_when_out_of_stock ? "show" : "hide"}
+              onChange={(next) => update("show_when_out_of_stock", next === "show")}
+              options={[
+                { value: "show", label: "Still show", tone: "attention" },
+                { value: "hide", label: "Hide", tone: "brand" },
+              ]}
+            />
+            {featuredFull && !form.is_featured && form.visibility === "public" ? (
+              <span className="text-[11px] font-medium text-attention-700">
+                3/3 highlights - unpin one first
+              </span>
+            ) : null}
+          </div>
           <TextInput
             label="Item name"
             autoFocus={!editing}
             value={form.name}
             onChange={(event) => update("name", event.target.value)}
           />
+          <div>
+            <SwitchRow
+              label="Keep stock"
+              hint={
+                form.track_inventory
+                  ? "Stock goes down when you confirm an order and comes back if it is cancelled."
+                  : "Count what is left and get low-stock alerts."
+              }
+              checked={form.track_inventory}
+              onChange={(next) => update("track_inventory", next)}
+            />
+            {form.track_inventory ? (
+              <div className="mt-1 space-y-2 rounded-xl bg-surface-subtle/50 p-2.5">
+                {variants.axes.length > 0 ? (
+                  <p className="text-[12px] text-ink-secondary">
+                    Stock is tracked per option in Options or Variants below.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <TextInput
+                      label="Stock quantity"
+                      inputMode="numeric"
+                      value={form.stock_qty}
+                      onChange={(event) => update("stock_qty", event.target.value)}
+                    />
+                    <TextInput
+                      label="Low stock alert at"
+                      hint="optional"
+                      inputMode="numeric"
+                      value={form.low_stock}
+                      onChange={(event) => update("low_stock", event.target.value)}
+                    />
+                  </div>
+                )}
+                {Number(form.stock_qty) < 0 ? (
+                  <p className="rounded-xl bg-danger-50 px-3 py-2 text-[12px] text-danger-700">
+                    Oversold - you have {form.stock_qty} in stock. Confirmed orders can take
+                    stock below zero; restock or adjust it when you can.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
           <TextArea
             label="Description"
             hint="optional · shown to customers"
@@ -1475,13 +1755,51 @@ function ItemSheet({
           <p className="text-[12px] text-ink-muted">
             Customers see:{" "}
             <span className="font-medium text-ink-secondary">
-              {formatItemPriceLabel(
-                form.pricing_mode,
-                form.price ? rupeesToPaise(form.price) : null,
-              )}
+              {formatItemPriceLabel(form.pricing_mode, previewPricePaise || null)}
             </span>
+            {showCompare ? (
+              <>
+                <span className="ml-1.5 line-through">was {formatPaise(comparePaise)}</span>
+                <span className="ml-1.5 rounded-full bg-positive-50 px-1.5 py-0.5 text-[11px] font-semibold text-positive-700">
+                  {Math.round((1 - previewPricePaise / comparePaise) * 100)}% off
+                </span>
+              </>
+            ) : null}
             {variantCount > 0 ? " · option prices override this" : ""}
           </p>
+          {gstEnabled ? (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <TextInput
+                  label="GST rate (%)"
+                  inputMode="decimal"
+                  value={form.tax_rate}
+                  onChange={(event) => update("tax_rate", event.target.value)}
+                />
+                <TextInput
+                  label="HSN / SAC"
+                  value={form.hsn}
+                  onChange={(event) => update("hsn", event.target.value)}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[12px] text-ink-muted">
+                  {gstPreview > 0
+                    ? `On ${formatPaise(pricePaise)}: ${form.tax_inclusive ? "includes" : "plus"} ${formatPaise(gstPreview)} GST at ${form.tax_rate}%.`
+                    : "Prices stay as entered until you set a GST rate."}
+                </p>
+                <label className="flex shrink-0 items-center gap-2 text-[13px] text-ink-secondary">
+                  Includes GST
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-[var(--color-brand-600)]"
+                    checked={form.tax_inclusive}
+                    onChange={(event) => update("tax_inclusive", event.target.checked)}
+                  />
+                </label>
+              </div>
+            </>
+          ) : null}
           <Select
             label="Category"
             hint="optional"
@@ -1500,7 +1818,7 @@ function ItemSheet({
                 {category.name}
               </option>
             ))}
-            <option value="__new">＋ New category</option>
+            <option value="__new">+ New category</option>
           </Select>
           {categoryFormOpen ? (
             <div className="flex items-end gap-2">
@@ -1511,8 +1829,23 @@ function ItemSheet({
                   placeholder="Snacks"
                   value={categoryName}
                   onChange={(event) => setCategoryName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void createCategory();
+                    }
+                  }}
                 />
               </div>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setCategoryFormOpen(false);
+                  setCategoryName("");
+                }}
+              >
+                Cancel
+              </Button>
               <Button
                 variant="secondary"
                 loading={creatingCategory}
@@ -1523,16 +1856,8 @@ function ItemSheet({
               </Button>
             </div>
           ) : null}
-          <AccordionSection
-            title="Item type"
-            hint={
-              form.item_kind === "simple"
-                ? "Product / Service"
-                : form.item_kind === "slot"
-                  ? "Time Slot"
-                  : "Monthly / Weekly Plan"
-            }
-          >
+          <div className="space-y-2 rounded-xl border border-border-subtle bg-surface p-3">
+            <p className="text-[13px] font-medium text-ink-secondary">Item type</p>
             <div
               role="group"
               aria-label="What are you selling?"
@@ -1559,21 +1884,14 @@ function ItemSheet({
                 </button>
               ))}
             </div>
-            <p className="text-[12px] leading-snug text-ink-muted">
-              {form.item_kind === "simple"
-                ? "Sold in units or weight - groceries, cakes, repairs, PDFs."
-                : form.item_kind === "slot"
-                  ? "Customers pick a time - salons, clinics, classes, rentals."
-                  : "Billed again every week or month - tiffins, tuition, memberships."}
-            </p>
             <p className="flex items-start gap-1.5 text-[12px] leading-snug text-ink-secondary">
-              <span className="mt-0.5 shrink-0 rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-700">
+              <span className="mt-0.5 shrink-0 rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-700">
                 Customers
               </span>
               {form.item_kind === "simple"
                 ? form.needs_date
                   ? "pick a delivery date and a time window."
-                  : "add it to the cart like any product."
+                  : "pick a variant or option if there are any, then add it to the cart."
                 : form.item_kind === "slot"
                   ? slotsEnabled
                     ? "pick a time from your opening hours."
@@ -1626,233 +1944,7 @@ function ItemSheet({
                 <option value="daily">Daily</option>
               </Select>
             ) : null}
-          </AccordionSection>
-
-          <AccordionSection
-            title="Sizes, packs & options"
-            hint={variantCount ? `${variantCount} prices` : undefined}
-          >
-            <VariantEditor
-              value={variants}
-              onChange={(next) => {
-                setVariants(next);
-                setVariantsDirty(true);
-              }}
-              trackStock={form.track_inventory}
-            />
-          </AccordionSection>
-
-          <AccordionSection
-            title="Add-ons"
-            hint={
-              modifierGroupIds.length ? `${modifierGroupIds.length} attached` : undefined
-            }
-          >
-            {(modifierGroups ?? []).length === 0 && !addonDraft ? (
-              <p className="text-[13px] text-ink-secondary">
-                Reusable extras like “Extra cheese +₹30” or “Gift wrap +₹20”. Create a
-                group once and attach it to any item.
-              </p>
-            ) : null}
-            {(modifierGroups ?? []).map((group) => {
-              const attached = modifierGroupIds.includes(group.id);
-              return (
-                <div
-                  key={group.id}
-                  className={cn(
-                    "flex items-center gap-2 rounded-xl border px-2 py-1.5",
-                    attached ? "border-brand-200 bg-brand-50/60" : "border-border-subtle",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    aria-label={`Attach ${group.name}`}
-                    className="h-5 w-5 shrink-0 accent-[var(--color-brand-600)]"
-                    checked={attached}
-                    onChange={() => {
-                      setModifiersDirty(true);
-                      setModifierGroupIds((current) =>
-                        attached
-                          ? current.filter((id) => id !== group.id)
-                          : [...current, group.id],
-                      );
-                    }}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[14px]">{group.name}</p>
-                    <p className="truncate text-[11px] text-ink-muted">
-                      {group.options.map((option) => option.label).join(", ") ||
-                        "No options"}
-                      {group.is_required ? " · must choose" : ""}
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Edit ${group.name}`}
-                    className="h-9 w-9 min-h-9 min-w-9 shrink-0"
-                    onClick={() => startAddon(group)}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                </div>
-              );
-            })}
-            {addonDraft ? (
-              <div className="space-y-2 rounded-xl border border-border-subtle bg-surface p-2.5">
-                <p className="text-[13px] font-medium text-ink-secondary">
-                  {addonDraft.id ? "Edit add-on group" : "New add-on group"}
-                  <span className="ml-1 font-normal text-ink-muted">
-                    · shared by every attached item
-                  </span>
-                </p>
-                <TextInput
-                  label="Group name"
-                  placeholder="Pizza extras"
-                  value={addonDraft.name}
-                  onChange={(event) => patchAddon({ name: event.target.value })}
-                />
-                <div className="space-y-1.5">
-                  <p className="text-[13px] font-medium text-ink-secondary">
-                    What can they add?
-                  </p>
-                  {addonDraft.options.map((option, index) => (
-                    <div key={index} className="flex items-center gap-1.5">
-                      <div className="min-w-0 flex-1">
-                        <TextInput
-                          aria-label={`Extra ${index + 1}`}
-                          placeholder="Extra cheese"
-                          className="h-10"
-                          value={option.label}
-                          onChange={(event) =>
-                            patchAddon({
-                              options: addonDraft.options.map((entry, entryIndex) =>
-                                entryIndex === index
-                                  ? { ...entry, label: event.target.value }
-                                  : entry,
-                              ),
-                            })
-                          }
-                        />
-                      </div>
-                      <div className="w-24">
-                        <MoneyInput
-                          aria-label={`Price for extra ${index + 1}`}
-                          placeholder="0"
-                          className="h-10 pl-7 text-sm font-normal"
-                          value={option.price}
-                          onChange={(event) =>
-                            patchAddon({
-                              options: addonDraft.options.map((entry, entryIndex) =>
-                                entryIndex === index
-                                  ? { ...entry, price: event.target.value }
-                                  : entry,
-                              ),
-                            })
-                          }
-                        />
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Remove extra"
-                        className="h-10 w-10 min-h-10 min-w-10 shrink-0"
-                        disabled={addonDraft.options.length <= 1}
-                        onClick={() =>
-                          patchAddon({
-                            options: addonDraft.options.filter(
-                              (_, entryIndex) => entryIndex !== index,
-                            ),
-                          })
-                        }
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
-                  <Button
-                    variant="secondary"
-                    className="w-full"
-                    leading={<Plus className="h-4 w-4" />}
-                    onClick={() =>
-                      patchAddon({
-                        options: [...addonDraft.options, { label: "", price: "" }],
-                      })
-                    }
-                  >
-                    Add another extra
-                  </Button>
-                </div>
-                <label className="flex min-h-11 items-center justify-between gap-3 text-[14px]">
-                  Can choose more than one
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-[var(--color-brand-600)]"
-                    checked={addonDraft.multiple}
-                    onChange={(event) => patchAddon({ multiple: event.target.checked })}
-                  />
-                </label>
-                {addonDraft.multiple ? (
-                  <TextInput
-                    label="Most they can pick"
-                    hint="blank = all"
-                    inputMode="numeric"
-                    value={addonDraft.maxSelect}
-                    onChange={(event) => patchAddon({ maxSelect: event.target.value })}
-                  />
-                ) : null}
-                <label className="flex min-h-11 items-center justify-between gap-3 text-[14px]">
-                  Must choose one
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-[var(--color-brand-600)]"
-                    checked={addonDraft.required}
-                    onChange={(event) => patchAddon({ required: event.target.checked })}
-                  />
-                </label>
-                <div className="flex gap-2">
-                  {addonDraft.id ? (
-                    <Button
-                      variant="danger"
-                      aria-label="Delete add-on group"
-                      loading={savingAddon}
-                      onClick={() => void deleteAddon()}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  ) : null}
-                  <Button
-                    variant="secondary"
-                    className="flex-1"
-                    onClick={() => setAddonDraft(null)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    className="flex-1"
-                    loading={savingAddon}
-                    disabled={
-                      !addonDraft.name.trim() ||
-                      !addonDraft.options.some((option) => option.label.trim())
-                    }
-                    onClick={() => void saveAddon()}
-                  >
-                    {addonDraft.id ? "Save" : "Create & attach"}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <Button
-                variant="secondary"
-                className="w-full"
-                leading={<Plus className="h-4 w-4" />}
-                onClick={() => startAddon()}
-              >
-                New add-on group
-              </Button>
-            )}
-          </AccordionSection>
-
+          </div>
           {form.item_kind === "slot" ? (
             <AccordionSection
               title="Booking & time slots"
@@ -1938,196 +2030,394 @@ function ItemSheet({
             </AccordionSection>
           ) : null}
 
-          <AccordionSection title="Stock" hint={form.track_inventory ? "Tracked" : undefined}>
-            <p className="text-[13px] text-ink-secondary">
-              Stock goes down when an order is confirmed and comes back if it is
-              canceled.
-            </p>
-            <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
-              Track stock for this item
-              <input
-                type="checkbox"
-                className="h-5 w-5 accent-[var(--color-brand-600)]"
-                checked={form.track_inventory}
-                onChange={(event) => update("track_inventory", event.target.checked)}
-              />
-            </label>
-            {form.track_inventory ? (
-              <>
-                <TextInput
-                  label="Stock quantity"
-                  inputMode="numeric"
-                  value={form.stock_qty}
-                  onChange={(event) => update("stock_qty", event.target.value)}
-                />
-                <TextInput
-                  label="Low stock alert at"
-                  hint="optional"
-                  inputMode="numeric"
-                  value={form.low_stock}
-                  onChange={(event) => update("low_stock", event.target.value)}
-                />
-                <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
-                  Mark as out of stock
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-[var(--color-brand-600)]"
-                    checked={form.out_of_stock}
-                    onChange={(event) => update("out_of_stock", event.target.checked)}
-                  />
-                </label>
-              </>
-            ) : (
-              <p className="text-[13px] text-ink-secondary">
-                Turn on to get an out-of-stock badge on your shop page.
-              </p>
-            )}
+          {variants.axes.length === 0 ? (
+            <Button
+              variant="secondary"
+              className="w-full"
+              leading={<Plus className="h-4 w-4" />}
+              onClick={() => {
+                setVariants({ ...emptyVariantDraft, axes: [{ name: "", values: [""] }] });
+                setVariantsDirty(true);
+                setOptionsJustAdded(true);
+              }}
+            >
+              Add Options or Variants
+            </Button>
+          ) : (
+          <AccordionSection
+            title="Options or Variants"
+            hint={variantCount ? `${variantCount} prices` : undefined}
+            defaultOpen={optionsJustAdded}
+          >
+            <VariantEditor
+              value={variants}
+              onChange={(next) => {
+                setVariants(next);
+                setVariantsDirty(true);
+              }}
+              trackStock={form.track_inventory}
+            />
           </AccordionSection>
+          )}
 
           <AccordionSection
-            title="GST & tax"
-            hint={gstEnabled ? (form.tax_rate ? `${form.tax_rate}%` : "Not set") : "Off"}
-          >            {gstEnabled ? (
-              <>
-                <TextInput
-                  label="GST rate (%)"
-                  inputMode="decimal"
-                  value={form.tax_rate}
-                  onChange={(event) => update("tax_rate", event.target.value)}
-                />
-                <TextInput
-                  label="HSN / SAC"
-                  value={form.hsn}
-                  onChange={(event) => update("hsn", event.target.value)}
-                />
-                <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
-                  Price includes GST
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-[var(--color-brand-600)]"
-                    checked={form.tax_inclusive}
-                    onChange={(event) => update("tax_inclusive", event.target.checked)}
-                  />
-                </label>
-                {gstPreview > 0 ? (
-                  <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[12px] text-ink-secondary">
-                    On {formatPaise(pricePaise)}: {form.tax_inclusive ? "includes" : "plus"}{" "}
-                    {formatPaise(gstPreview)} GST at {form.tax_rate}%.
-                  </p>
-                ) : null}
-              </>
+            title="Add-ons"
+            hint={
+              modifierGroupIds.length ? `${modifierGroupIds.length} attached` : undefined
+            }
+            defaultOpen={addonEditing !== null || attachOpen}
+          >
+            {attachedGroups.length ? (
+              <div className="space-y-1.5">
+                {attachedGroups.map((group) => (
+                  <div
+                    key={group.id}
+                    className="flex items-center gap-1 rounded-xl border border-brand-200 bg-brand-50/60 px-2 py-1.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14px]">{group.name}</p>
+                      <p className="truncate text-[11px] text-ink-muted">
+                        {group.options.map((option) => option.label).join(", ") ||
+                          "No items"}
+                        {group.is_required ? " · must choose" : ""}
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Edit ${group.name}`}
+                      title="Edit add-on"
+                      className="h-9 w-9 min-h-9 min-w-9 shrink-0"
+                      onClick={() => setAddonEditing(group)}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Remove ${group.name} from this item`}
+                      title="Remove from this item"
+                      className="h-9 w-9 min-h-9 min-w-9 shrink-0"
+                      onClick={() => {
+                        setModifiersDirty(true);
+                        setModifierGroupIds((current) =>
+                          current.filter((id) => id !== group.id),
+                        );
+                      }}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
             ) : (
               <p className="text-[13px] text-ink-secondary">
-                Turn on GST in Settings to add a tax rate and HSN code.
+                Extras customers can add - an upgrade, an accessory, more time.
               </p>
+            )}
+
+            {addonEditing ? (
+              <div className="rounded-xl border border-border-subtle bg-surface p-2.5">
+                <div className="flex items-center justify-between gap-2 pb-1.5">
+                  <p className="min-w-0 truncate text-[13px] font-medium text-ink-secondary">
+                    {addonEditing === "new" ? "New add-on" : `Editing ${addonEditing.name}`}
+                  </p>
+                  <button
+                    type="button"
+                    aria-label="Close add-on editor"
+                    title="Close"
+                    onClick={() => setAddonEditing(null)}
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-secondary transition hover:bg-surface-subtle"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <AddonEditor
+                  initial={addonEditing === "new" ? null : addonEditing}
+                  gstEnabled={gstEnabled}
+                  onCreated={(id) => {
+                    setModifierGroupIds((current) => [...current, id]);
+                    setModifiersDirty(true);
+                  }}
+                  onDone={() => setAddonEditing(null)}
+                  onCancel={() => setAddonEditing(null)}
+                />
+              </div>
+            ) : attachOpen ? (
+              <div className="space-y-1.5 rounded-xl border border-border-subtle p-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[13px] font-medium text-ink-secondary">
+                    Attach add-ons
+                  </p>
+                  <button
+                    type="button"
+                    aria-label="Close add-on picker"
+                    title="Close"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      setAttachSearch("");
+                    }}
+                    className="grid h-8 w-8 place-items-center rounded-full text-ink-secondary transition hover:bg-surface-subtle"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <TextInput
+                  label="Find an add-on"
+                  placeholder="Search by name"
+                  value={attachSearch}
+                  onChange={(event) => setAttachSearch(event.target.value)}
+                />
+                {availableGroups.length ? (
+                  availableGroups.map((group) => (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => {
+                        setModifiersDirty(true);
+                        setModifierGroupIds((current) => [...current, group.id]);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left transition hover:bg-surface-subtle"
+                    >
+                      <Plus className="h-4 w-4 shrink-0 text-ink-muted" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[14px]">{group.name}</span>
+                        <span className="block truncate text-[11px] text-ink-muted">
+                          {group.options.map((option) => option.label).join(", ") ||
+                            "No items"}
+                        </span>
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <p className="px-1 text-[12px] text-ink-muted">
+                    {(modifierGroups ?? []).length
+                      ? "Every add-on is attached."
+                      : "No add-ons yet."}
+                  </p>
+                )}
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => {
+                    setAttachOpen(false);
+                    setAttachSearch("");
+                  }}
+                >
+                  Done
+                </Button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  onClick={() => setAttachOpen(true)}
+                >
+                  Attach add-ons
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  onClick={() => setAddonEditing("new")}
+                >
+                  New add-on
+                </Button>
+              </div>
             )}
           </AccordionSection>
 
+
+
+
           {membership?.role !== "staff" ? (
-            <AccordionSection
-              title="Buying cost"
-              hint={form.cost_price ? `₹${form.cost_price}` : "For profit only"}
-            >
-              <MoneyInput
-                label={copy.buyingCost}
-                value={form.cost_price}
-                onChange={(event) => update("cost_price", event.target.value)}
+            <div className="space-y-3 rounded-xl border border-border-subtle bg-surface p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[15px] font-medium text-ink-secondary">Buying cost</p>
+                <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                  {trackCost ? "On" : "Off"}
+                </span>
+              </div>
+              <SwitchRow
+                label="Track buying cost"
+                hint="What each item, option and add-on costs you - powers profit."
+                checked={trackCost}
+                onChange={setTrackCost}
               />
-              <p className="text-[13px] text-ink-secondary">
-                Only owners see this. It powers the profit estimate.
-              </p>
-              {pricePaise > 0 && costPaise > 0 ? (
-                <p
-                  className={cn(
-                    "rounded-xl px-3 py-2 text-[12px]",
-                    marginPaise >= 0
-                      ? "bg-positive-50 text-positive-700"
-                      : "bg-danger-50 text-danger-700",
-                  )}
-                >
-                  You keep {formatPaise(Math.abs(marginPaise))} per unit
-                  {marginPaise < 0 ? " loss" : ""} ·{" "}
-                  {Math.round((marginPaise / pricePaise) * 100)}% of the price.
-                </p>
+              {trackCost ? (
+                <>
+                  <MoneyInput
+                    label={copy.buyingCost}
+                    value={form.cost_price}
+                    onChange={(event) => update("cost_price", event.target.value)}
+                  />
+                  <p className="text-[13px] text-ink-secondary">
+                    Only owners see this. It powers the profit estimate.
+                  </p>
+                  {combinations.length ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[13px] font-medium text-ink-secondary">
+                        Option costs
+                      </p>
+                      {combinations.map((options) => {
+                        const key = variantKey(options);
+                        const optionPrice = variants.rows[key]?.price
+                          ? rupeesToPaise(variants.rows[key].price)
+                          : null;
+                        const optionCost = variantCosts[key]
+                          ? rupeesToPaise(variantCosts[key])
+                          : null;
+                        const optionMargin =
+                          optionPrice != null && optionCost != null
+                            ? optionPrice - optionCost
+                            : null;
+                        return (
+                          <div key={key} className="flex items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
+                              {key || "Default"}
+                            </span>
+                            {optionMargin != null ? (
+                              <span
+                                className={cn(
+                                  "w-20 shrink-0 text-right text-[11px] tabular-nums",
+                                  optionMargin >= 0
+                                    ? "text-positive-700"
+                                    : "text-danger-700",
+                                )}
+                              >
+                                {formatPaise(optionMargin)}
+                              </span>
+                            ) : null}
+                            <div className="w-32 shrink-0">
+                              <MoneyInput
+                                aria-label={`Cost for ${key || "default"}`}
+                                placeholder="0"
+                                value={variantCosts[key] ?? ""}
+                                onChange={(event) =>
+                                  setVariantCosts((current) => ({
+                                    ...current,
+                                    [key]: event.target.value,
+                                  }))
+                                }
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {(modifierGroups ?? []).some(
+                    (group) => modifierGroupIds.includes(group.id) && group.options.length,
+                  ) ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[13px] font-medium text-ink-secondary">
+                        Add-on costs
+                      </p>
+                      {(modifierGroups ?? [])
+                        .filter((group) => modifierGroupIds.includes(group.id))
+                        .flatMap((group) =>
+                          group.options.map((option) => ({ group, option })),
+                        )
+                        .map(({ group, option }) => (
+                          <div key={option.id} className="flex items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
+                              {group.name} · {option.label}
+                            </span>
+                            <div className="w-32 shrink-0">
+                              <MoneyInput
+                                aria-label={`Cost for ${option.label}`}
+                                placeholder="0"
+                                value={addonCosts[option.id] ?? ""}
+                                onChange={(event) =>
+                                  setAddonCosts((current) => ({
+                                    ...current,
+                                    [option.id]: event.target.value,
+                                  }))
+                                }
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      <p className="text-[12px] text-ink-muted">
+                        Shared by every item using that add-on.
+                      </p>
+                    </div>
+                  ) : null}
+                  {pricePaise > 0 && costPaise > 0 ? (
+                    <p
+                      className={cn(
+                        "rounded-xl px-3 py-2 text-[12px]",
+                        marginPaise >= 0
+                          ? "bg-positive-50 text-positive-700"
+                          : "bg-danger-50 text-danger-700",
+                      )}
+                    >
+                      You keep {formatPaise(Math.abs(marginPaise))} per unit
+                      {marginPaise < 0 ? " loss" : ""} ·{" "}
+                      {Math.round((marginPaise / pricePaise) * 100)}% of the price.
+                    </p>
+                  ) : null}
+                </>
               ) : null}
-            </AccordionSection>
+            </div>
           ) : null}
-          <AccordionSection title="Visibility & highlights">
-            <Segmented
-              label="Visibility"
-              value={form.visibility}
-              onChange={(next) => update("visibility", next)}
-              options={[
-                { value: "public", label: "Public" },
-                { value: "internal", label: "Internal" },
-                ...(form.visibility === "archived"
-                  ? [{ value: "archived", label: "Archived" }]
-                  : []),
-              ]}
-            />
-            <p className="text-[12px] text-ink-muted">
-              {form.visibility === "public"
-                ? "Shown on your shop page."
-                : form.visibility === "internal"
-                  ? "Only visible in your workspace."
-                  : "Hidden everywhere - restore it anytime."}
-            </p>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={form.is_featured}
-              onClick={() => update("is_featured", !form.is_featured)}
-              className={cn(
-                "flex min-h-11 w-full items-center gap-2 rounded-xl border px-3 text-[14px] font-medium transition-colors",
-                form.is_featured
-                  ? "border-attention-200 bg-attention-50 text-attention-700"
-                  : "border-border-subtle bg-surface text-ink-secondary",
-              )}
-            >
-              <Star className={cn("h-4 w-4", form.is_featured && "fill-attention-200")} />
-              Today's Special
-              <span className="ml-auto text-[11px] font-semibold">
-                {form.is_featured ? "On · top of page" : "Off"}
-              </span>
-            </button>
-          </AccordionSection>
 
           {error ? (
             <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
           ) : null}
           {editing ? (
-            isArchived ? (
-              <div className="space-y-1">
-                <Button
-                  variant="secondary"
-                  className="w-full"
-                  leading={<RotateCcw className="h-4 w-4" />}
-                  disabled={busy}
-                  onClick={() => void restore()}
-                >
-                  Restore item
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="w-full text-danger-700"
-                  leading={<Trash2 className="h-4 w-4" />}
-                  disabled={busy}
-                  onClick={() => void destroy()}
-                >
-                  Delete permanently
-                </Button>
-              </div>
-            ) : (
-              <Button
-                variant="ghost"
-                className="w-full text-danger-700"
-                leading={<Archive className="h-4 w-4" />}
-                disabled={busy}
-                onClick={() => void archive()}
-              >
-                Archive item
-              </Button>
-            )
+            <>
+              {isArchived ? (
+                <div className="space-y-1">
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    leading={<RotateCcw className="h-4 w-4" />}
+                    disabled={busy}
+                    onClick={() => void restore()}
+                  >
+                    Restore item
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    className="w-full text-danger-700"
+                    leading={<Trash2 className="h-4 w-4" />}
+                    disabled={busy}
+                    onClick={() => setPendingDelete(true)}
+                  >
+                    Delete permanently
+                  </Button>
+                </div>
+              ) : null}
+              {pendingDelete ? (
+                <div className="rounded-xl bg-danger-50 p-3 text-[13px] text-danger-700">
+                  <p>
+                    Delete “{form.name}” permanently? It is removed from the app for good.
+                    {form.track_inventory && (detail?.stock_qty ?? 0) > 0
+                      ? ` It still has ${detail?.stock_qty} in stock - the stock history is kept for your records.`
+                      : ""}{" "}
+                    Past bills and stock history stay intact. This cannot be undone.
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <Button
+                      variant="secondary"
+                      className="flex-1"
+                      onClick={() => setPendingDelete(false)}
+                    >
+                      Keep item
+                    </Button>
+                    <Button
+                      variant="danger"
+                      className="flex-1"
+                      loading={busy}
+                      onClick={() => void destroy()}
+                    >
+                      Delete for good
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </>
           ) : null}
         </div>
       )}
@@ -2135,26 +2425,29 @@ function ItemSheet({
   );
 }
 
-const ACCENT_PRESETS = [
-  { value: "teal", label: "Teal", color: "#0F5C5C" },
-  { value: "terracotta", label: "Terracotta", color: "#9A3412" },
-  { value: "forest", label: "Forest", color: "#166534" },
-  { value: "indigo", label: "Indigo", color: "#3730A3" },
-  { value: "maroon", label: "Maroon", color: "#881337" },
-] as const;
-
-type AccentPreset = (typeof ACCENT_PRESETS)[number]["value"];
-
 interface WorkspaceSettings {
   merchant?: {
+    display_name?: string | null;
     feature_flags?: Record<string, unknown> | null;
   } | null;
+  permissions?: string[];
   storefront?: {
     storefront_layout?: string | null;
     storefront_accent?: string | null;
     shop_notice?: string | null;
     banner_key?: string | null;
+    banner_url?: string | null;
+    logo_url?: string | null;
+    tagline?: string | null;
+    contact_name?: string | null;
+    location_label?: string | null;
+    description?: string | null;
     weekly_hours?: Record<string, unknown> | null;
+    is_live?: boolean | null;
+    accepting_orders?: boolean | null;
+    away_until?: string | null;
+    away_note?: string | null;
+    show_hours?: boolean | null;
   } | null;
 }
 
@@ -2273,7 +2566,6 @@ function PageStyleSheet({
       onOpenChange={onOpenChange}
       title="Look & feel"
       description="Three safe knobs. Your page stays fast and familiar."
-      desktop="drawer"
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void save()}>
           Save look

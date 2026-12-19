@@ -6,7 +6,7 @@ import { api, errorMessage } from "../../../api/client";
 import { AdaptiveSheet } from "../../../components/ui/AdaptiveSheet";
 import { Button } from "../../../components/ui/Button";
 import { TextArea, TextInput } from "../../../components/ui/Field";
-import { formatDate, formatDateTime } from "../../../lib/utils";
+import { formatDate, formatDateTime, formatTime } from "../../../lib/utils";
 import { DateStripBar, toLocalIso } from "./DateStripBar";
 
 interface ScheduleBooking {
@@ -52,7 +52,7 @@ function toLocalInput(value: string | Date): string {
 }
 
 function timeLabel(value: string): string {
-  return new Date(value).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  return formatTime(value);
 }
 
 function gapLabel(ms: number): string {
@@ -194,7 +194,7 @@ export function DailyTimelineView({
           phone: move.buyer_phone,
           text:
             `Hi ${move.buyer_name ?? "there"}, your booking ${move.order_number} ` +
-            `has a new time: ${new Date(starts).toLocaleString("en-IN")}.`,
+            `has a new time: ${formatDateTime(starts)}.`,
         });
       }
     } catch (err) {

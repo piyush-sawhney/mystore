@@ -10,6 +10,16 @@ def round_half_up(value: Decimal | int | float | str) -> int:
 
 
 @dataclass(slots=True)
+class TaxComponent:
+    """One taxable slice of a line: the item itself or a selected add-on."""
+
+    amount_paise: int
+    tax_rate_bps: int = 0
+    hsn_sac_code: str | None = None
+    label: str | None = None
+
+
+@dataclass(slots=True)
 class LineInput:
     qty: Decimal | int | float | str
     unit_price_paise: int
@@ -18,6 +28,9 @@ class LineInput:
     is_tax_inclusive: bool = True
     cost_price_paise: int | None = None
     item_type: str = "physical"
+    # When present, tax is computed per component (item + add-ons) instead of
+    # at one rate for the whole line.
+    tax_components: list[TaxComponent] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -41,6 +54,8 @@ class LineTotals:
     tax_amount_paise: int
     line_total_paise: int
     cost_price_paise: int | None = None
+    # HSN/rate split for GST invoices; one entry per distinct slab.
+    tax_breakdown: list[dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -52,6 +67,7 @@ class LineTotals:
             "tax_amount_paise": self.tax_amount_paise,
             "line_total_paise": self.line_total_paise,
             "cost_price_paise": self.cost_price_paise,
+            "tax_breakdown": self.tax_breakdown,
         }
 
 
@@ -175,7 +191,58 @@ def calculate_order_totals(
         net = gross - line_discount - allocations[index]
         net = max(net, 0)
 
-        if is_gst_invoice and line.tax_rate_bps > 0:
+        breakdown: list[dict[str, Any]] = []
+        if is_gst_invoice and line.tax_components:
+            # Merge slices that share a slab, spread the discounted net over
+            # them, then tax each slab on its own so add-ons can carry their
+            # own HSN/rate while the customer still sees one line.
+            merged: dict[tuple[int, str | None], dict[str, Any]] = {}
+            for component in line.tax_components:
+                amount = max(int(component.amount_paise), 0)
+                if amount <= 0:
+                    continue
+                key = (int(component.tax_rate_bps), component.hsn_sac_code)
+                bucket = merged.setdefault(key, {"amount": 0, "labels": []})
+                bucket["amount"] += amount
+                if component.label and component.label not in bucket["labels"]:
+                    bucket["labels"].append(component.label)
+            keys = list(merged)
+            slices = _allocate_proportionally(net, [merged[key]["amount"] for key in keys])
+            taxable = 0
+            tax = 0
+            for key, slice_paise in zip(keys, slices, strict=True):
+                rate, hsn = key
+                if rate > 0:
+                    if line.is_tax_inclusive:
+                        slice_taxable = round_half_up(
+                            Decimal(slice_paise) * Decimal(10000) / Decimal(10000 + rate)
+                        )
+                        slice_tax = slice_paise - slice_taxable
+                    else:
+                        slice_taxable = slice_paise
+                        slice_tax = round_half_up(
+                            Decimal(slice_paise) * Decimal(rate) / Decimal(10000)
+                        )
+                else:
+                    slice_taxable = slice_paise
+                    slice_tax = 0
+                taxable += slice_taxable
+                tax += slice_tax
+                breakdown.append(
+                    {
+                        "hsn_sac_code": hsn,
+                        "tax_rate_bps": rate,
+                        "label": " + ".join(merged[key]["labels"]) or None,
+                        "amount_paise": slice_paise,
+                        "taxable_value_paise": slice_taxable,
+                        "tax_amount_paise": slice_tax,
+                        "total_paise": (
+                            slice_paise if line.is_tax_inclusive else slice_taxable + slice_tax
+                        ),
+                    }
+                )
+            line_total = net if line.is_tax_inclusive else taxable + tax
+        elif is_gst_invoice and line.tax_rate_bps > 0:
             if line.is_tax_inclusive:
                 taxable = round_half_up(
                     Decimal(net) * Decimal(10000) / Decimal(10000 + line.tax_rate_bps)
@@ -204,6 +271,7 @@ def calculate_order_totals(
                 tax_amount_paise=tax,
                 line_total_paise=line_total,
                 cost_price_paise=line.cost_price_paise,
+                tax_breakdown=breakdown,
             )
         )
 

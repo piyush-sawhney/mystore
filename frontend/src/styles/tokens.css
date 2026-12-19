@@ -43,7 +43,7 @@
 
   /* === Typography === */
   --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", Roboto, sans-serif;
+    "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
   --font-devanagari: "Noto Sans Devanagari", system-ui, sans-serif;
 
   /* === Radii & elevation === */
@@ -65,7 +65,7 @@
  * ------------------------------------------------------------------------- */
 @theme {
   --font-display: "Outfit", "Inter Variable", Inter, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", Roboto, sans-serif;
+    "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
 
   /* Primary - deep heritage green */
   --color-sf-primary: #1f4b39;

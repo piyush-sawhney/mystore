@@ -26,12 +26,12 @@ import { OrderDetailSheet } from "./OrderDetailSheet";
 import { copy } from "../../lib/copy";
 import { formatPaise } from "../../lib/money";
 import { notifyMessage } from "../../lib/templates";
-import { formatDate, timeAgo, titleCase } from "../../lib/utils";
+import { formatDate, formatTime, timeAgo, titleCase } from "../../lib/utils";
 import { useCashflow, useCustomers, useOrders, useToday, useWorkspace, type OrderRow } from "./hooks";
 import { toLocalIso } from "./schedule/DateStripBar";
 
 function timeLabel(ms: number): string {
-  return new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  return formatTime(ms);
 }
 
 interface NotifyState {

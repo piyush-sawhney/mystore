@@ -68,8 +68,8 @@ export const copy = {
   // === Status labels (StatusBadge) -------------------------------------
   status: {
     requested: "New Request",
-    soft_held: "Slot held",
-    claimed: "Check UPI",
+    soft_held: "Awaiting confirmation",
+    claimed: "Payment to check",
     pending: "Pending",
     pending_sync: "Pending sync",
     low_stock: "Low Stock",
@@ -93,7 +93,7 @@ export const copy = {
     suspended: "Paused",
     out_of_stock: "Out of Stock",
     open: "Open",
-    released: "Released",
+    released: "Time released",
     paused: "Paused",
     ended: "Ended",
     downgraded: "Downgraded",

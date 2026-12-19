@@ -63,3 +63,38 @@ def test_slot_serialises_isoformat() -> None:
     payload = slot.as_dict()
     assert payload["starts_at"].startswith("2026-06-01T09:00")
     assert payload["remaining"] == 2  # noqa: PLR2004
+
+
+def test_session_end_excludes_the_buffer() -> None:
+    from datetime import timedelta
+
+    from app.domains.bookings.service import compute_available_slots
+
+    slots = compute_available_slots(
+        now=datetime(2026, 6, 1, 2, 0, tzinfo=UTC),  # 07:30 IST, before opening
+        timezone="Asia/Kolkata",
+        weekly_hours=HOURS,
+        unit_duration_mins=45,
+        buffer_mins=15,
+        capacity=1,
+        days=1,
+        max_advance_days=5,
+    )
+    first = slots[0]
+    # The blocked span keeps the buffer; the printed service ends at 45 min.
+    assert first.ends_at - first.starts_at == timedelta(minutes=60)
+    assert first.session_ends_at is not None
+    assert first.session_ends_at - first.starts_at == timedelta(minutes=45)
+
+
+def test_slot_dict_includes_session_end_only_when_known() -> None:
+    start = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+    without = Slot(starts_at=start, ends_at=start, remaining=1).as_dict()
+    assert "session_ends_at" not in without
+    with_end = Slot(
+        starts_at=start,
+        ends_at=start,
+        remaining=1,
+        session_ends_at=start,
+    ).as_dict()
+    assert with_end["session_ends_at"].startswith("2026-06-01T09:00")

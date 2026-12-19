@@ -26,13 +26,18 @@ class Slot:
     starts_at: datetime
     ends_at: datetime
     remaining: int = 1
+    # End of the actual service, excluding the cleanup/travel buffer.
+    session_ends_at: datetime | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "starts_at": self.starts_at.isoformat(),
             "ends_at": self.ends_at.isoformat(),
             "remaining": self.remaining,
         }
+        if self.session_ends_at is not None:
+            payload["session_ends_at"] = self.session_ends_at.isoformat()
+        return payload
 
 
 def _parse_time(value: Any) -> time | None:

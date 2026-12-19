@@ -9598,6 +9598,11 @@
             "title": "Is Out Of Stock",
             "default": false
           },
+          "show_when_out_of_stock": {
+            "type": "boolean",
+            "title": "Show When Out Of Stock",
+            "default": true
+          },
           "fulfillment_modes": {
             "anyOf": [
               {
@@ -10213,6 +10218,17 @@
               }
             ],
             "title": "Is Out Of Stock"
+          },
+          "show_when_out_of_stock": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show When Out Of Stock"
           },
           "fulfillment_modes": {
             "anyOf": [
@@ -11614,6 +11630,72 @@
             "type": "integer",
             "title": "Sort Order",
             "default": 0
+          },
+          "tax_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Bps"
+          },
+          "hsn_sac_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code"
+          },
+          "cost_price_paise": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Price Paise"
+          },
+          "track_inventory": {
+            "type": "boolean",
+            "title": "Track Inventory",
+            "default": false
+          },
+          "stock_qty": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Qty"
+          },
+          "low_stock_threshold": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Stock Threshold"
           }
         },
         "type": "object",

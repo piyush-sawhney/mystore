@@ -164,6 +164,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             <StoreStatusToggle merchantId={merchantId} variant="pill" />
             <button
               aria-label="Share my shop page"
+              title="Share my shop page"
               className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
               onClick={() => setShareOpen(true)}
             >
@@ -171,6 +172,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             </button>
             <button
               aria-label="Settings"
+              title="Settings"
               className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
               onClick={() => navigate("/app/settings")}
             >

@@ -25,6 +25,7 @@ export function PageHeader({
         {back ? (
           <button
             aria-label="Back"
+            title="Back"
             onClick={() => navigate(-1)}
             className="-ml-2 grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
           >

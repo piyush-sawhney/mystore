@@ -68,8 +68,16 @@ CATEGORY_NOTES: dict[str, str] = {
     "Mehendi": "Bridal and party mehendi.",
     "Sessions": "Relaxing, guided sessions.",
     "Grocery": "Everyday groceries for the home.",
+    "Household": "Everyday cleaning and home essentials.",
+    "Gifts": "Ready to gift - wrapping on request.",
     "Home care": "Keeps the home clean and fresh.",
     "Personal care": "Daily personal-care basics.",
+    "Drinks": "Fresh, chilled and made to order.",
+    "Herbs": "Fresh herbs, picked this morning.",
+    "Baby care": "Gentle everyday care for little ones.",
+    "Diagnostics": "Quick checks at the clinic.",
+    "Pooja": "Samagri and rituals, arranged by our pandit.",
+    "Skin": "Clean-up and care for every skin type.",
     "Vegetables": "Fresh from the mandi today.",
     "Fruits": "Seasonal, hand-picked fruit.",
     "Chai & Coffee": "Brewed fresh at the counter.",
@@ -87,16 +95,71 @@ CATEGORY_NOTES: dict[str, str] = {
 }
 
 # ---------------------------------------------------------------------------
-# Demo shop definitions. An item is either a tuple
-#   (name, price_rupees, axis?, minutes?)
-# where axis is (group name, choices, extra rupees per step), or a dict for
-# richer catalog rows:
-#   {"name": ..., "price": ..., "axes": [(group, choices, step), ...],
-#    "minutes": 30, "unit_label": "kg", "track_inventory": True,
-#    "modifiers": [{"name": ..., "selection_type": "single",
-#                   "is_required": True, "options": [("Mild", 0), ...]}]}
+# Demo shop definitions.
+#
+# A catalog entry is either a tuple
+#   (name, price_rupees, axis?, minutes?, recurring?)
+# where axis is (group name, choices, extra rupees per step), or a dict made by
+# `item(...)` for richer rows: several option groups, add-ons, stock, MRP, ...
 # ---------------------------------------------------------------------------
+
+
+def addon(
+    name: str,
+    options: list[tuple[str, int]],
+    *,
+    required: bool = False,
+    max_select: int | None = None,
+) -> dict:
+    """One option group a customer picks from: a required choice or extras."""
+    single = max_select == 1
+    return {
+        "name": name,
+        "selection_type": "single" if single else "multiple",
+        "is_required": required,
+        "min_select": 1 if required else 0,
+        "max_select": max_select if max_select is not None else (1 if single else len(options)),
+        "options": options,
+    }
+
+
+def item(
+    name: str,
+    price: int,
+    *,
+    axis: tuple | None = None,
+    axes: list[tuple] | None = None,
+    mins: int | None = None,
+    unit: str | None = None,
+    mods: list[dict] | None = None,
+    stock: bool | None = None,
+    recurring: str | None = None,
+    window: bool = False,
+    capacity: int | None = None,
+    mrp: int | None = None,
+) -> dict:
+    """A catalog row: rupee price, option groups, add-ons and booking details."""
+    return {
+        "name": name,
+        "price": price,
+        "mrp": mrp,
+        "axes": axes if axes is not None else ([axis] if axis else []),
+        "minutes": mins,
+        "unit_label": unit,
+        "modifiers": mods or [],
+        "track_inventory": stock,
+        "recurring": recurring,
+        "window": window,
+        "daily_capacity": capacity,
+    }
+
+
+DELIVERY = addon("Delivery", [("Home delivery", 20), ("Express delivery", 40)])
+GIFT_WRAP = addon("Gift wrap", [("Standard", 20), ("Premium", 40)], max_select=1)
+PREP = addon("Prep", [("Cleaned & cut", 10), ("Home delivery", 20)], max_select=2)
+
 BUSINESSES: list[dict] = [
+    # ---- grocery and general stores --------------------------------------
     {
         "slug": "demo-kirana",
         "email": "kirana@demo.mystore.dev",
@@ -113,16 +176,240 @@ BUSINESSES: list[dict] = [
         "tagline": "Fresh stock daily - home delivery in Kothrud",
         "catalog": {
             "Staples": [
-                ("Basmati Rice", 120, ("Weight", ["1 kg", "5 kg"], 480)),
-                ("Toor Dal", 160, ("Weight", ["500 g", "1 kg"], 160)),
-                ("Sugar", 45, None),
+                item(
+                    "Basmati Rice",
+                    120,
+                    axis=("Weight", ["1 kg", "5 kg", "10 kg"], 480),
+                    unit="kg",
+                    stock=True,
+                    mods=[DELIVERY],
+                ),
+                item("Toor Dal", 80, axis=("Weight", ["500 g", "1 kg"], 80), unit="kg", stock=True),
+                item("Sugar", 45, axis=("Weight", ["1 kg", "5 kg"], 180), unit="kg"),
+                ("Salt 1 kg", 20),
+                item("Sunflower Oil", 140, axis=("Pack", ["1 L", "5 L"], 560), unit="L", mrp=160),
+                item("Atta", 275, axis=("Weight", ["5 kg", "10 kg"], 275), unit="kg"),
             ],
-            "Snacks": [("Parle-G Biscuit", 10, None), ("Namkeen Mixture", 80, None)],
-            "Dairy": [("Amul Milk 500 ml", 30, None), ("Paneer 200 g", 90, None)],
+            "Snacks": [
+                ("Parle-G Biscuit", 10),
+                item("Namkeen Mixture", 80, axis=("Weight", ["250 g", "500 g"], 80)),
+                ("Kurkure Masala Munch", 20),
+                ("Good Day Cashew", 35),
+            ],
+            "Dairy": [
+                ("Amul Milk 500 ml", 30),
+                ("Amul Butter 100 g", 65),
+                ("Paneer 200 g", 90),
+                ("Curd 500 g", 30),
+            ],
+            "Household": [
+                ("Surf Excel 1 kg", 110),
+                ("Vim Dishwash Bar", 20),
+                ("Harpic 500 ml", 95),
+                ("Garbage Bags 30 pc", 70),
+            ],
+            "Personal care": [
+                ("Colgate 100 g", 60),
+                item("Dove Soap", 45, axis=("Pack", ["Single", "Pack of 3"], 90)),
+                ("Clinic Plus Shampoo 175 ml", 85),
+            ],
         },
-        "customers": ["Asha Devi", "Vikram Patil", "Sunita Joshi", "Imran Shaikh"],
+        "customers": [
+            "Asha Devi",
+            "Vikram Patil",
+            "Sunita Joshi",
+            "Imran Shaikh",
+            "Ganesh Kale",
+            "Neha Kulkarni",
+            "Ravi Chavan",
+            "Meenal Deshpande",
+        ],
         "expenses": ["Shop rent", "Wholesale stock", "Electricity bill"],
     },
+    {
+        "slug": "demo-superstore",
+        "email": "superstore@demo.mystore.dev",
+        "owner": "Neelam Chawla",
+        "name": "Chawla Supermart",
+        "whatsapp": "+919733344556",
+        "area": "Sector 18",
+        "city": "Noida",
+        "state": "Uttar Pradesh",
+        "pincode": "201301",
+        "gst": True,
+        "age_days": 1200,
+        "plan": ("shop_pro", "yearly", "active"),
+        "full": True,
+        "tagline": "Everything for the home - open 9 am to 9 pm",
+        "catalog": {
+            "Grocery": [
+                ("Atta 5 kg", 260),
+                item("Sunflower Oil", 145, axis=("Pack", ["1 L", "5 L"], 580)),
+                ("Rice 1 kg", 55),
+                ("Sugar 1 kg", 45),
+                ("Toor Dal 1 kg", 160),
+                ("Tata Tea 250 g", 130),
+            ],
+            "Home care": [
+                ("Detergent 1 kg", 110),
+                ("Floor Cleaner 1 L", 99),
+                ("Dishwash Gel 500 ml", 45),
+            ],
+            "Personal care": [
+                item("Soap", 35, axis=("Pack", ["Single", "Pack of 4"], 105)),
+                ("Shampoo 180 ml", 180),
+                ("Toothpaste 100 g", 95),
+            ],
+            "Snacks": [
+                ("Lays Classic Salted", 20),
+                ("Good Day Biscuit", 30),
+                item("Festive Sweet Box", 450, mods=[GIFT_WRAP]),
+            ],
+        },
+        "customers": [
+            "Nitin Verma",
+            "Preeti Saxena",
+            "Amit Chauhan",
+            "Ritu Bansal",
+            "Sameer Khan",
+            "Kavita Joshi",
+            "Rohit Sethi",
+            "Anjali Mathur",
+            "Deepak Yadav",
+        ],
+        "expenses": ["Stock purchase", "Shop rent", "Staff salary"],
+    },
+    {
+        "slug": "demo-vegetables",
+        "email": "vegetables@demo.mystore.dev",
+        "owner": "Sunil Yadav",
+        "name": "Yadav Fruit & Vegetable Cart",
+        "whatsapp": "+919812300001",
+        "area": "Vashi",
+        "city": "Navi Mumbai",
+        "state": "Maharashtra",
+        "pincode": "400703",
+        "gst": False,
+        "age_days": 260,
+        "plan": ("free_basic", "free", "active"),
+        "tagline": "Fresh sabzi and fruit, delivered to your society",
+        "catalog": {
+            "Vegetables": [
+                item("Tomato", 40, axis=("Weight", ["500 g", "1 kg"], 40), unit="kg", mods=[PREP]),
+                item("Onion", 35, axis=("Weight", ["1 kg", "5 kg"], 140), unit="kg"),
+                item("Potato", 30, axis=("Weight", ["1 kg", "2 kg"], 30), unit="kg"),
+                ("Spinach (Palak)", 20),
+                ("Brinjal", 30, ("Weight", ["500 g", "1 kg"], 30)),
+                ("Green Chilli 100 g", 10),
+            ],
+            "Fruits": [
+                item("Banana", 50, axis=("Pack", ["6", "12"], 50), mods=[PREP]),
+                item("Shimla Apple", 120, axis=("Weight", ["500 g", "1 kg"], 120), unit="kg"),
+                item("Alphonso Mango", 150, axis=("Weight", ["1 kg", "2 kg"], 150), unit="kg"),
+            ],
+            "Herbs": [
+                ("Coriander Bunch", 10),
+                ("Mint Bunch", 10),
+                ("Curry Leaves", 10),
+            ],
+        },
+        "customers": [
+            "Sneha Pawar",
+            "Rakesh Gupta",
+            "Fatima Ansari",
+            "Aniket Patil",
+            "Sushma Nair",
+            "Vijay Kadam",
+        ],
+        "expenses": ["Mandi purchase", "Cart rent", "Ice and crates"],
+    },
+    {
+        "slug": "demo-stationery",
+        "email": "stationery@demo.mystore.dev",
+        "owner": "Anil Jain",
+        "name": "Jain Stationery Mart",
+        "whatsapp": "+919877788990",
+        "area": "Sarafa Bazaar",
+        "city": "Indore",
+        "state": "Madhya Pradesh",
+        "pincode": "452002",
+        "gst": False,
+        "age_days": 150,
+        "plan": ("free_basic", "free", "active"),
+        "tagline": "School and office supplies",
+        "catalog": {
+            "School": [
+                ("Classmate Notebook", 60),
+                item("Gel Pen", 15, axis=("Pack", ["Single", "Pack of 10"], 135)),
+                ("Pencil Box", 120),
+                ("Geometry Box", 90),
+            ],
+            "Office": [
+                ("A4 Paper Ream", 280),
+                ("Stapler", 120),
+                ("File Folder", 40),
+            ],
+            "Gifts": [
+                item("Gift Wrapping Paper", 20, mods=[GIFT_WRAP]),
+                ("Greeting Card", 30),
+            ],
+        },
+        "customers": ["Manish Agrawal", "Sonal Bansal", "Pooja Jain", "Rahul Soni"],
+        "expenses": ["Paper supplier", "Shop rent"],
+    },
+    {
+        "slug": "demo-hardware",
+        "email": "hardware@demo.mystore.dev",
+        "owner": "Mahesh Gupta",
+        "name": "Kumar Hardware & Electricals",
+        "whatsapp": "+919812300005",
+        "area": "Sadar Bazaar",
+        "city": "Kanpur",
+        "state": "Uttar Pradesh",
+        "pincode": "208001",
+        "gst": True,
+        "age_days": 1400,
+        "plan": ("free_basic", "free", "active"),
+        "tagline": "Pipes, fittings, wiring and repair visits",
+        "catalog": {
+            "Electrical": [
+                ("LED Bulb 9W", 90),
+                ("Extension Board", 250),
+                item("Switch Socket", 45, axis=("Pack", ["Single", "Pack of 5"], 180)),
+                ("LED Bulb 15W", 140),
+            ],
+            "Hardware": [
+                item("PVC Pipe 1 inch", 120, axis=("Length", ["1 m", "3 m"], 240)),
+                item("Door Hinge", 40, axis=("Pack", ["1", "4"], 120)),
+                item("Wood Screws", 60, axis=("Pack", ["10", "50"], 120)),
+                ("Claw Hammer", 250),
+            ],
+            "Services": [
+                item(
+                    "Wiring Visit",
+                    200,
+                    mins=60,
+                    mods=[
+                        addon(
+                            "Service add-ons",
+                            [("Material included", 150), ("Extra point", 100)],
+                            max_select=2,
+                        )
+                    ],
+                ),
+                ("Fan Installation", 150, None, 30),
+            ],
+        },
+        "customers": [
+            "Ramesh Chandra",
+            "Anita Singh",
+            "Vivek Tiwari",
+            "Suresh Pandey",
+            "Neeraj Mishra",
+        ],
+        "expenses": ["Supplier payment", "Shop rent", "Transport"],
+    },
+    # ---- food and drink --------------------------------------------------
     {
         "slug": "demo-bakery",
         "email": "bakery@demo.mystore.dev",
@@ -139,18 +426,171 @@ BUSINESSES: list[dict] = [
         "tagline": "Eggless cakes, fresh bread, custom orders",
         "catalog": {
             "Cakes": [
-                ("Chocolate Truffle", 650, ("Weight", ["500 g", "1 kg"], 550)),
-                ("Fresh Cream Vanilla", 550, ("Weight", ["500 g", "1 kg"], 450)),
+                item(
+                    "Chocolate Truffle",
+                    650,
+                    axis=("Weight", ["500 g", "1 kg"], 550),
+                    mrp=700,
+                    mods=[
+                        addon(
+                            "Cake add-ons",
+                            [
+                                ("Candles", 10),
+                                ("Knife & plates", 15),
+                                ("Message on cake", 25),
+                                ("Gift box", 40),
+                            ],
+                            max_select=3,
+                        )
+                    ],
+                ),
+                item("Fresh Cream Vanilla", 550, axis=("Weight", ["500 g", "1 kg"], 450)),
+                item("Red Velvet Cake", 750, axis=("Weight", ["500 g", "1 kg"], 600)),
+                item("Black Forest Cake", 700, axis=("Weight", ["500 g", "1 kg"], 550)),
             ],
-            "Breads": [("Sourdough Loaf", 180, None), ("Multigrain Bread", 90, None)],
-            "Cookies": [("Butter Cookies 250 g", 160, None)],
+            "Breads": [
+                ("Sourdough Loaf", 180),
+                ("Multigrain Bread", 90),
+                item("Burger Buns", 40, axis=("Pack", ["4", "6"], 20)),
+            ],
+            "Cookies": [
+                ("Butter Cookies 250 g", 160),
+                ("Choco Chip Cookies 250 g", 200),
+                item("Gift Cookie Tin", 350, mods=[GIFT_WRAP]),
+            ],
             "Custom Orders": [
-                {"name": "Custom Photo Cake", "price": 1200, "window": True, "daily_capacity": 5},
+                item(
+                    "Custom Photo Cake",
+                    1200,
+                    window=True,
+                    capacity=5,
+                    mods=[
+                        addon(
+                            "Flavour",
+                            [("Chocolate", 0), ("Vanilla", 0), ("Red Velvet", 50)],
+                            required=True,
+                            max_select=1,
+                        ),
+                        GIFT_WRAP,
+                    ],
+                ),
             ],
         },
-        "customers": ["Riya Kapoor", "Aarav Mehta", "Neha Kulkarni", "Sanjay Rao", "Priya Nair"],
+        "customers": [
+            "Riya Kapoor",
+            "Aarav Mehta",
+            "Neha Kulkarni",
+            "Sanjay Rao",
+            "Priya Nair",
+            "Fatima Merchant",
+            "Dinesh Shetty",
+        ],
         "expenses": ["Flour and butter", "Oven repair", "Packaging"],
     },
+    {
+        "slug": "demo-tiffin",
+        "email": "tiffin@demo.mystore.dev",
+        "owner": "Lata Deshmukh",
+        "name": "Ghar Ka Tiffin",
+        "whatsapp": "+919855566778",
+        "area": "College Road",
+        "city": "Nashik",
+        "state": "Maharashtra",
+        "pincode": "422005",
+        "gst": True,
+        "age_days": 540,
+        "plan": ("shop_pro", "quarterly", "active"),
+        "tagline": "Home-style lunch and dinner subscriptions",
+        "catalog": {
+            "Meals": [
+                item(
+                    "Veg Thali",
+                    120,
+                    mods=[
+                        addon(
+                            "Thali preferences",
+                            [("Extra spicy", 0), ("No onion garlic", 10), ("Extra sabzi", 25)],
+                            max_select=2,
+                        )
+                    ],
+                ),
+                ("Dal Rice Combo", 90),
+                item("Monthly Lunch Plan", 2600, recurring="monthly"),
+            ],
+            "Extras": [
+                item("Extra Roti", 10, axis=("Count", ["2", "4"], 10)),
+                ("Sweet of the Day", 40),
+                ("Papad", 10),
+            ],
+            "Drinks": [
+                ("Masala Chaas", 15),
+                ("Aam Panna", 30),
+            ],
+        },
+        "customers": [
+            "Pooja Pawar",
+            "Sachin More",
+            "Ritu Agarwal",
+            "Sameer Kulkarni",
+            "Vaishali Patil",
+            "Nitin Sonawane",
+        ],
+        "expenses": ["Vegetables", "Gas cylinder", "Delivery fuel"],
+    },
+    {
+        "slug": "demo-chai",
+        "email": "chai@demo.mystore.dev",
+        "owner": "Ravi Mishra",
+        "name": "Kulhad Chai Corner",
+        "whatsapp": "+919812300002",
+        "area": "Gomti Nagar",
+        "city": "Lucknow",
+        "state": "Uttar Pradesh",
+        "pincode": "226010",
+        "gst": False,
+        "age_days": 430,
+        "plan": ("solo", "quarterly", "active"),
+        "tagline": "Kulhad chai, filter coffee and hot snacks",
+        "catalog": {
+            "Chai & Coffee": [
+                item(
+                    "Masala Chai",
+                    15,
+                    mods=[
+                        addon(
+                            "Sugar",
+                            [("Normal", 0), ("Less", 0), ("No sugar", 0)],
+                            required=True,
+                            max_select=1,
+                        ),
+                        addon("Add-ons", [("Extra ginger", 5), ("Elaichi", 5)], max_select=2),
+                    ],
+                ),
+                ("Filter Coffee", 25),
+                ("Kulhad Chai", 20),
+                ("Cold Coffee", 40),
+            ],
+            "Snacks": [
+                item(
+                    "Samosa",
+                    15,
+                    mods=[addon("Snack add-ons", [("Extra chutney", 5), ("Green chilli", 0)], max_select=1)],
+                ),
+                ("Vada Pav", 20),
+                ("Biscuit", 10),
+                ("Bun Maska", 25),
+            ],
+        },
+        "customers": [
+            "Amit Srivastava",
+            "Nisha Tiwari",
+            "Deepak Yadav",
+            "Rekha Pandey",
+            "Gaurav Singh",
+        ],
+        "expenses": ["Milk", "Tea leaves", "Gas cylinder"],
+    },
+    # ---- services --------------------------------------------------------
     {
         "slug": "demo-tailor",
         "email": "tailor@demo.mystore.dev",
@@ -167,13 +607,35 @@ BUSINESSES: list[dict] = [
         "tagline": "Stitching, alterations, blouse work",
         "catalog": {
             "Stitching": [
-                ("Shirt Stitching", 450, None),
-                ("Trouser Stitching", 550, None),
-                ("Blouse Stitching", 700, ("Size", ["32", "34", "36", "38"], 60)),
+                item(
+                    "Shirt Stitching",
+                    450,
+                    mods=[
+                        addon(
+                            "Add-ons",
+                            [("Express (24 h)", 100), ("Pickup & drop", 50), ("Matching buttons", 30)],
+                            max_select=2,
+                        )
+                    ],
+                ),
+                ("Trouser Stitching", 550),
+                item("Blouse Stitching", 700, axis=("Size", ["32", "34", "36", "38"], 60)),
+                ("Kurta Stitching", 600),
+                ("Suit Stitching", 1500),
             ],
-            "Alteration": [("Trouser Hemming", 120, None), ("Zip Replacement", 150, None)],
+            "Alteration": [
+                ("Trouser Hemming", 120),
+                ("Zip Replacement", 150),
+                ("Waist Adjustment", 200),
+            ],
         },
-        "customers": ["Kavita Singh", "Rohit Verma", "Anjali Gupta"],
+        "customers": [
+            "Kavita Singh",
+            "Rohit Verma",
+            "Anjali Gupta",
+            "Shabana Ansari",
+            "Deepak Bansal",
+        ],
         "expenses": ["Thread and buttons", "Sewing machine service"],
     },
     {
@@ -192,39 +654,87 @@ BUSINESSES: list[dict] = [
         "tagline": "Screen repair while you wait",
         "catalog": {
             "Repairs": [
-                ("Screen Replacement", 1500, ("Model", ["Android", "iPhone"], 2500)),
-                ("Battery Replacement", 800, None),
-                ("Charging Port Repair", 600, None),
+                item(
+                    "Screen Replacement",
+                    1500,
+                    axis=("Model", ["Android", "iPhone"], 2500),
+                    mods=[
+                        addon(
+                            "Repair add-ons",
+                            [("Same-day service", 200), ("Screen guard fitted", 100), ("Old parts returned", 0)],
+                            max_select=2,
+                        )
+                    ],
+                ),
+                ("Battery Replacement", 800),
+                ("Charging Port Repair", 600),
+                ("Water Damage Cleaning", 1200),
             ],
-            "Accessories": [("Tempered Glass", 150, None), ("Fast Charger", 450, None)],
+            "Accessories": [
+                ("Tempered Glass", 150),
+                ("Fast Charger", 450),
+                ("Back Cover", 250),
+                ("Wireless Earbuds", 799),
+            ],
         },
-        "customers": ["Deepak Sharma", "Fatima Sheikh", "Arjun Yadav", "Meena Jain"],
+        "customers": [
+            "Deepak Sharma",
+            "Fatima Sheikh",
+            "Arjun Yadav",
+            "Meena Jain",
+            "Vikram Rathore",
+            "Suman Choudhary",
+        ],
         "expenses": ["Spare parts", "Shop rent"],
     },
     {
-        "slug": "demo-tiffin",
-        "email": "tiffin@demo.mystore.dev",
-        "owner": "Lata Deshmukh",
-        "name": "Ghar Ka Tiffin",
-        "whatsapp": "+919855566778",
-        "area": "College Road",
-        "city": "Nashik",
-        "state": "Maharashtra",
-        "pincode": "422005",
-        "gst": True,
-        "age_days": 540,
-        "plan": ("shop_pro", "quarterly", "active"),
-        "tagline": "Home-style lunch and dinner subscriptions",
+        "slug": "demo-laundry",
+        "email": "laundry@demo.mystore.dev",
+        "owner": "Joseph Thomas",
+        "name": "Fresh Fold Laundry",
+        "whatsapp": "+919812300006",
+        "area": "Kalyan Nagar",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "pincode": "560043",
+        "gst": False,
+        "age_days": 300,
+        "plan": ("trial_90d", "free", "trialing"),
+        "tagline": "Wash, fold and dry clean with pickup",
         "catalog": {
-            "Meals": [
-                ("Veg Thali", 120, None),
-                ("Dal Rice Combo", 90, None),
-                {"name": "Monthly Lunch Plan", "price": 2600, "recurring": "monthly"},
+            "Wash & Fold": [
+                item(
+                    "Wash & Fold",
+                    60,
+                    axis=("Weight", ["3 kg", "5 kg"], 40),
+                    unit="kg",
+                    mods=[
+                        addon(
+                            "Add-ons",
+                            [("Stain treatment", 40), ("Fabric softener", 20), ("Pickup & drop", 30)],
+                            max_select=2,
+                        )
+                    ],
+                ),
             ],
-            "Extras": [("Extra Roti", 10, ("Count", ["2", "4"], 10)), ("Sweet of the Day", 40, None)],
+            "Dry Clean": [
+                ("Shirt Dry Clean", 80),
+                ("Saree Dry Clean", 180),
+                item("Curtain Dry Clean", 220, axis=("Size", ["Small", "Large"], 120)),
+            ],
+            "Express": [
+                ("Express Service", 100),
+                item("Monthly Laundry Plan", 900, recurring="monthly"),
+            ],
         },
-        "customers": ["Pooja Pawar", "Sachin More", "Ritu Agarwal", "Sameer Kulkarni"],
-        "expenses": ["Vegetables", "Gas cylinder", "Delivery fuel"],
+        "customers": [
+            "Suman Rao",
+            "Naveen Kumar",
+            "Latha Menon",
+            "Prakash Shetty",
+            "Divya Nambiar",
+        ],
+        "expenses": ["Detergent", "Machine service", "Pickup fuel"],
     },
     {
         "slug": "demo-salon",
@@ -242,37 +752,88 @@ BUSINESSES: list[dict] = [
         "tagline": "Haircut, beard, bridal grooming",
         "catalog": {
             "Hair": [
-                ("Haircut", 350, ("Style", ["Classic", "Fade", "Layered"], 100), 45),
-                ("Beard Trim", 150, None),
-                ("Hair Colour", 900, None, 60),
-                {"name": "Monthly Grooming Membership", "price": 1200, "recurring": "monthly"},
+                item(
+                    "Haircut",
+                    350,
+                    axis=("Style", ["Classic", "Fade", "Layered"], 100),
+                    mins=45,
+                    mods=[addon("Hair add-ons", [("Head massage", 100), ("Hair wash", 80)], max_select=2)],
+                ),
+                ("Beard Trim", 150),
+                item(
+                    "Hair Colour",
+                    900,
+                    mins=60,
+                    mods=[
+                        addon(
+                            "Colour add-ons",
+                            [("Ammonia-free colour", 150), ("Deep conditioning", 200)],
+                            max_select=1,
+                        )
+                    ],
+                ),
+                item("Monthly Grooming Membership", 1200, recurring="monthly"),
             ],
-            "Bridal": [("Bridal Package", 6500, None)],
+            "Skin": [
+                item("Clean-up", 600, mins=30),
+                ("Face Massage", 400, None, 20),
+            ],
+            "Bridal": [
+                ("Bridal Package", 6500, None, 180),
+            ],
         },
-        "customers": ["Karan Shetty", "Divya Iyer", "Rahul Nayak", "Ananya Hegde", "Vivek Gowda"],
+        "customers": [
+            "Karan Shetty",
+            "Divya Iyer",
+            "Rahul Nayak",
+            "Ananya Hegde",
+            "Vivek Gowda",
+            "Sneha Kamath",
+            "Arjun Menon",
+        ],
         "expenses": ["Salon rent", "Products", "Electricity bill"],
     },
     {
-        "slug": "demo-stationery",
-        "email": "stationery@demo.mystore.dev",
-        "owner": "Anil Jain",
-        "name": "Jain Stationery Mart",
-        "whatsapp": "+919877788990",
-        "area": "Sarafa Bazaar",
-        "city": "Indore",
-        "state": "Madhya Pradesh",
-        "pincode": "452002",
+        "slug": "demo-nails",
+        "email": "nails@demo.mystore.dev",
+        "owner": "Aarohi Shah",
+        "name": "Glow by Aarohi",
+        "whatsapp": "+919711122334",
+        "area": "Vastrapur",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "pincode": "380015",
         "gst": False,
-        "age_days": 150,
-        "plan": ("free_basic", "free", "active"),
-        "tagline": "School and office supplies",
+        "age_days": 400,
+        "plan": ("trial_90d", "free", "trialing"),
+        "tagline": "Nail art and bridal mehendi at your doorstep",
         "catalog": {
-            "School": [("Classmate Notebook", 60, None), ("Gel Pen", 15, ("Pack", ["Single", "Pack of 10"], 135))],
-            "Office": [("A4 Paper Ream", 280, None), ("Stapler", 120, None)],
+            "Nails": [
+                item(
+                    "Gel Polish",
+                    500,
+                    axis=("Shade", ["Nude", "Red", "Chrome"], 150),
+                    mins=45,
+                    mods=[
+                        addon(
+                            "Nail add-ons",
+                            [("Nail art per nail", 50), ("Cuticle care", 100), ("Rhinestones", 150)],
+                            max_select=3,
+                        )
+                    ],
+                ),
+                item("Nail Extensions", 800, axis=("Style", ["Plain", "Art"], 400), mins=90),
+                ("Nail Art Kit", 450),
+            ],
+            "Mehendi": [
+                item("Bridal Mehendi", 2500, axis=("Coverage", ["Hands", "Hands + Feet"], 2000), mins=180),
+                ("Party Mehendi", 300, None, 30),
+            ],
         },
-        "customers": ["Manish Agrawal", "Sonal Bansal"],
-        "expenses": ["Paper supplier"],
+        "customers": ["Khushi Patel", "Nidhi Mehta", "Tanvi Desai", "Ritika Shah", "Parth Modi"],
+        "expenses": ["Nail supplies", "Travel fuel", "Mehendi cones"],
     },
+    # ---- health and wellness ---------------------------------------------
     {
         "slug": "demo-clinic",
         "email": "clinic@demo.mystore.dev",
@@ -289,15 +850,121 @@ BUSINESSES: list[dict] = [
         "tagline": "General physician - evening consultations",
         "catalog": {
             "Consultations": [
-                ("General Consultation", 300, None, 20),
+                item(
+                    "General Consultation",
+                    300,
+                    mins=20,
+                    mods=[
+                        addon(
+                            "Consultation add-ons",
+                            [("Medical certificate", 50), ("Diet chart", 100)],
+                            max_select=2,
+                        )
+                    ],
+                ),
                 ("Follow-up Visit", 150, None, 10),
                 ("Home Visit", 800, None, 60),
-                {"name": "Monthly Health Plan", "price": 1500, "recurring": "monthly"},
+                item("Monthly Health Plan", 1500, recurring="monthly"),
             ],
-            "Services": [("Dressing", 100, None), ("Injection", 50, None)],
+            "Services": [
+                ("Dressing", 100),
+                ("Injection", 50),
+            ],
+            "Diagnostics": [
+                ("BP Check", 30),
+                ("Sugar Test", 60),
+            ],
         },
-        "customers": ["Prakash Deshpande", "Shalini Wagh"],
+        "customers": ["Prakash Deshpande", "Shalini Wagh", "Anil Bhosale", "Rupali Zade"],
         "expenses": ["Medical supplies", "Clinic rent"],
+    },
+    {
+        "slug": "demo-pharmacy",
+        "email": "pharmacy@demo.mystore.dev",
+        "owner": "Vinod Patel",
+        "name": "Shree Medicals",
+        "whatsapp": "+919812300003",
+        "area": "Navrangpura",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "pincode": "380009",
+        "gst": True,
+        "age_days": 900,
+        "plan": ("shop_pro", "yearly", "active"),
+        "tagline": "Prescriptions, OTC medicines and wellness",
+        "catalog": {
+            "Medicines": [
+                item(
+                    "Paracetamol 500 mg",
+                    30,
+                    axis=("Pack", ["Strip of 10", "Box of 10"], 250),
+                    mods=[DELIVERY],
+                ),
+                ("ORS Sachet", 20),
+                item("Cough Syrup", 95, axis=("Size", ["60 ml", "100 ml"], 40)),
+                ("Cetirizine 10 mg", 25),
+            ],
+            "Wellness": [
+                ("Digital Thermometer", 180),
+                ("Vitamin C Tablets", 150),
+                ("First Aid Kit", 250),
+                item("Monthly Medicine Refill", 600, recurring="monthly"),
+            ],
+            "Baby care": [
+                ("Baby Diapers M", 399),
+                ("Baby Wipes", 99),
+            ],
+        },
+        "customers": ["Mehul Shah", "Rina Desai", "Jignesh Mehta", "Hetal Trivedi", "Kunal Joshi"],
+        "expenses": ["Distributor invoice", "Shop rent", "Cold storage"],
+    },
+    {
+        "slug": "demo-healer",
+        "email": "healer@demo.mystore.dev",
+        "owner": "Sanya Oberoi",
+        "name": "Peace Within Healing",
+        "whatsapp": "+919722233445",
+        "area": "Green Park",
+        "city": "New Delhi",
+        "state": "Delhi",
+        "pincode": "110016",
+        "gst": False,
+        "age_days": 700,
+        "plan": ("free_basic", "free", "active"),
+        "tagline": "Reiki, chakra balancing and crystal remedies",
+        "catalog": {
+            "Sessions": [
+                item(
+                    "Reiki Session",
+                    1200,
+                    mins=60,
+                    mods=[
+                        addon(
+                            "Session add-ons",
+                            [("Guided journal", 150), ("Follow-up call", 300)],
+                            max_select=2,
+                        )
+                    ],
+                ),
+                ("Chakra Balancing", 900, None, 45),
+                ("Distance Healing", 700, None, 30),
+                item("Monthly Healing Circle", 1000, recurring="monthly"),
+            ],
+            "Remedies": [
+                item("Crystal Set", 600, axis=("Set", ["Calm", "Focus", "Sleep"], 250)),
+                ("Bach Flower Remedy", 250),
+                ("Sage Smudge Stick", 180),
+            ],
+        },
+        "customers": [
+            "Ishita Sen",
+            "Mohit Arora",
+            "Leela Nair",
+            "Vandana Kapoor",
+            "Rohini Malhotra",
+            "Aditya Bhatt",
+        ],
+        "expenses": ["Crystals and supplies", "Studio rent"],
     },
     {
         "slug": "demo-astrologer",
@@ -318,16 +985,34 @@ BUSINESSES: list[dict] = [
                 ("Kundli Reading", 1100, None, 45),
                 ("Matchmaking", 800, None, 30),
                 ("Gemstone Consultation", 500, None, 20),
+                ("Vastu Visit", 1500, None, 60),
             ],
             "Remedies": [
-                ("Rudraksha Mala", 350, None),
-                ("Gemstone Ring", 2100, ("Stone", ["Amethyst", "Ruby", "Emerald"], 900)),
-                ("Havan Kit", 450, None),
+                ("Rudraksha Mala", 350),
+                item("Gemstone Ring", 2100, axis=("Stone", ["Amethyst", "Ruby", "Emerald"], 900)),
+                ("Havan Kit", 450),
+                ("Shri Yantra", 250),
+            ],
+            "Pooja": [
+                item(
+                    "Satyanarayan Pooja",
+                    2500,
+                    mins=120,
+                    mods=[
+                        addon(
+                            "Pooja add-ons",
+                            [("Prasad box", 100), ("Rudraksha bracelet", 200)],
+                            max_select=2,
+                        )
+                    ],
+                ),
+                ("Griha Pravesh Pooja", 3500, None, 90),
             ],
         },
-        "customers": ["Meena Bhatt", "Rajesh Vyas", "Pooja Trivedi"],
+        "customers": ["Meena Bhatt", "Rajesh Vyas", "Pooja Trivedi", "Suresh Sharma", "Kavita Rathore"],
         "expenses": ["Puja samagri", "Office rent", "Electricity bill"],
     },
+    # ---- creative and education ------------------------------------------
     {
         "slug": "demo-promoter",
         "email": "promoter@demo.mystore.dev",
@@ -345,316 +1030,33 @@ BUSINESSES: list[dict] = [
         "catalog": {
             "Promotions": [
                 ("Instagram Story Promo", 1500, None, 20),
-                ("Reel Promotion", 3000, ("Reach Pack", ["10k", "50k", "100k"], 2500), 30),
+                item(
+                    "Reel Promotion",
+                    3000,
+                    axis=("Reach Pack", ["10k", "50k", "100k"], 2500),
+                    mins=30,
+                    mods=[
+                        addon(
+                            "Promo add-ons",
+                            [("Extra swipe-up link", 100), ("Creative edit", 500), ("24 h extension", 300)],
+                            max_select=2,
+                        )
+                    ],
+                ),
                 ("YouTube Shoutout", 5000, None, 60),
             ],
             "Packages": [
-                {
-                    "name": "Monthly Growth Pack",
-                    "price": 9000,
-                    "recurring": "monthly",
-                    "axes": [("Months", ["1", "3", "6"], 8000)],
-                },
-                ("Content Audit", 1200, None),
+                item(
+                    "Monthly Growth Pack",
+                    9000,
+                    axis=("Months", ["1", "3", "6"], 8000),
+                    recurring="monthly",
+                ),
+                ("Content Audit", 1200),
             ],
         },
-        "customers": ["Riya Kapoor", "Aniket Rao", "Sneha Pillai", "Rahul Bose"],
+        "customers": ["Riya Kapoor", "Aniket Rao", "Sneha Pillai", "Rahul Bose", "Mira Shah"],
         "expenses": ["Ad tools", "Internet bill", "Laptop EMI"],
-    },
-    {
-        "slug": "demo-nails",
-        "email": "nails@demo.mystore.dev",
-        "owner": "Aarohi Shah",
-        "name": "Glow by Aarohi",
-        "whatsapp": "+919711122334",
-        "area": "Vastrapur",
-        "city": "Ahmedabad",
-        "state": "Gujarat",
-        "pincode": "380015",
-        "gst": False,
-        "age_days": 400,
-        "plan": ("trial_90d", "free", "trialing"),
-        "tagline": "Nail art and bridal mehendi at your doorstep",
-        "catalog": {
-            "Nails": [
-                ("Gel Polish", 500, ("Shade", ["Nude", "Red", "Chrome"], 150), 45),
-                ("Nail Extensions", 800, ("Style", ["Plain", "Art"], 400), 90),
-                ("Nail Art Kit", 450, None),
-            ],
-            "Mehendi": [
-                ("Bridal Mehendi", 2500, ("Coverage", ["Hands", "Hands + Feet"], 2000), 180),
-                ("Party Mehendi", 300, None, 30),
-            ],
-        },
-        "customers": ["Khushi Patel", "Nidhi Mehta", "Tanvi Desai"],
-        "expenses": ["Nail supplies", "Travel fuel", "Mehendi cones"],
-    },
-    {
-        "slug": "demo-healer",
-        "email": "healer@demo.mystore.dev",
-        "owner": "Sanya Oberoi",
-        "name": "Peace Within Healing",
-        "whatsapp": "+919722233445",
-        "area": "Green Park",
-        "city": "New Delhi",
-        "state": "Delhi",
-        "pincode": "110016",
-        "gst": False,
-        "age_days": 700,
-        "plan": ("free_basic", "free", "active"),
-        "tagline": "Reiki, chakra balancing and crystal remedies",
-        "catalog": {
-            "Sessions": [
-                ("Reiki Session", 1200, None, 60),
-                ("Chakra Balancing", 900, None, 45),
-                ("Distance Healing", 700, None, 30),
-                {"name": "Monthly Healing Circle", "price": 1000, "recurring": "monthly"},
-            ],
-            "Remedies": [
-                ("Crystal Set", 600, ("Set", ["Calm", "Focus", "Sleep"], 250)),
-                ("Bach Flower Remedy", 250, None),
-            ],
-        },
-        "customers": ["Ishita Sen", "Mohit Arora", "Leela Nair", "Vandana Kapoor"],
-        "expenses": ["Crystals and supplies", "Studio rent"],
-    },
-    {
-        "slug": "demo-superstore",
-        "email": "superstore@demo.mystore.dev",
-        "owner": "Neelam Chawla",
-        "name": "Chawla Supermart",
-        "whatsapp": "+919733344556",
-        "area": "Sector 18",
-        "city": "Noida",
-        "state": "Uttar Pradesh",
-        "pincode": "201301",
-        "gst": True,
-        "age_days": 1200,
-        "plan": ("shop_pro", "yearly", "active"),
-        "full": True,
-        "tagline": "Everything for the home - open 9 am to 9 pm",
-        "catalog": {
-            "Grocery": [
-                ("Atta 5 kg", 260, None),
-                ("Sunflower Oil", 145, ("Pack", ["1 L", "5 L"], 580)),
-                ("Rice 1 kg", 55, None),
-            ],
-            "Home care": [("Detergent 1 kg", 110, None), ("Floor Cleaner", 99, None)],
-            "Personal care": [("Soap", 35, ("Pack", ["Single", "Pack of 4"], 105))],
-        },
-        "customers": ["Nitin Verma", "Preeti Saxena", "Amit Chauhan", "Ritu Bansal", "Sameer Khan"],
-        "expenses": ["Stock purchase", "Shop rent", "Staff salary"],
-    },
-    # ---- the high-frequency informal formats the research keeps surfacing ----
-    {
-        "slug": "demo-vegetables",
-        "email": "vegetables@demo.mystore.dev",
-        "owner": "Sunil Yadav",
-        "name": "Yadav Fruit & Vegetable Cart",
-        "whatsapp": "+919812300001",
-        "area": "Vashi",
-        "city": "Navi Mumbai",
-        "state": "Maharashtra",
-        "pincode": "400703",
-        "gst": False,
-        "age_days": 260,
-        "plan": ("free_basic", "free", "active"),
-        "tagline": "Fresh sabzi and fruit, delivered to your society",
-        "catalog": {
-            "Vegetables": [
-                ("Tomato", 40, ("Weight", ["500 g", "1 kg"], 40)),
-                ("Onion", 35, ("Weight", ["1 kg", "5 kg"], 140)),
-                ("Potato", 30, ("Weight", ["1 kg", "2 kg"], 30)),
-                ("Spinach (Palak)", 20, None),
-            ],
-            "Fruits": [
-                ("Banana", 50, ("Pack", ["6", "12"], 50)),
-                ("Shimla Apple", 120, ("Weight", ["500 g", "1 kg"], 120)),
-            ],
-        },
-        "customers": ["Sneha Pawar", "Rakesh Gupta", "Fatima Ansari"],
-        "expenses": ["Mandi purchase", "Cart rent", "Ice and crates"],
-    },
-    {
-        "slug": "demo-chai",
-        "email": "chai@demo.mystore.dev",
-        "owner": "Ravi Mishra",
-        "name": "Kulhad Chai Corner",
-        "whatsapp": "+919812300002",
-        "area": "Gomti Nagar",
-        "city": "Lucknow",
-        "state": "Uttar Pradesh",
-        "pincode": "226010",
-        "gst": False,
-        "age_days": 430,
-        "plan": ("solo", "quarterly", "active"),
-        "tagline": "Kulhad chai, filter coffee and hot snacks",
-        "catalog": {
-            "Chai & Coffee": [
-                {
-                    "name": "Masala Chai",
-                    "price": 15,
-                    "modifiers": [
-                        {
-                            "name": "Sugar",
-                            "selection_type": "single",
-                            "is_required": True,
-                            "options": [("Normal", 0), ("Less", 0), ("No sugar", 0)],
-                        },
-                        {
-                            "name": "Add-ons",
-                            "selection_type": "multiple",
-                            "is_required": False,
-                            "max_select": 2,
-                            "options": [("Extra ginger", 5), ("Elaichi", 5)],
-                        },
-                    ],
-                },
-                ("Filter Coffee", 25, None),
-                ("Kulhad Chai", 20, None),
-            ],
-            "Snacks": [("Samosa", 15, None), ("Vada Pav", 20, None), ("Biscuit", 10, None)],
-        },
-        "customers": ["Amit Srivastava", "Nisha Tiwari", "Deepak Yadav"],
-        "expenses": ["Milk", "Tea leaves", "Gas cylinder"],
-    },
-    {
-        "slug": "demo-pharmacy",
-        "email": "pharmacy@demo.mystore.dev",
-        "owner": "Vinod Patel",
-        "name": "Shree Medicals",
-        "whatsapp": "+919812300003",
-        "area": "Navrangpura",
-        "city": "Ahmedabad",
-        "state": "Gujarat",
-        "pincode": "380009",
-        "gst": True,
-        "age_days": 900,
-        "plan": ("shop_pro", "yearly", "active"),
-        "tagline": "Prescriptions, OTC medicines and wellness",
-        "catalog": {
-            "Medicines": [
-                ("Paracetamol 500 mg", 30, ("Pack", ["Strip of 10", "Box of 10"], 250)),
-                ("ORS Sachet", 20, None),
-                ("Cough Syrup", 95, ("Size", ["60 ml", "100 ml"], 40)),
-            ],
-            "Wellness": [
-                ("Digital Thermometer", 180, None),
-                ("Vitamin C Tablets", 150, None),
-                ("First Aid Kit", 250, None),
-                {"name": "Monthly Medicine Refill", "price": 600, "recurring": "monthly"},
-            ],
-        },
-        "customers": ["Mehul Shah", "Rina Desai", "Jignesh Mehta"],
-        "expenses": ["Distributor invoice", "Shop rent", "Cold storage"],
-    },
-    {
-        "slug": "demo-garments",
-        "email": "garments@demo.mystore.dev",
-        "owner": "Farida Khan",
-        "name": "Trend Threads",
-        "whatsapp": "+919812300004",
-        "area": "Banjara Hills",
-        "city": "Hyderabad",
-        "state": "Telangana",
-        "pincode": "500034",
-        "gst": True,
-        "age_days": 650,
-        "plan": ("solo", "yearly", "active"),
-        "tagline": "Kurtas, tees and dupattas in every size",
-        "catalog": {
-            "Kurtas": [
-                {
-                    "name": "Cotton Kurta",
-                    "price": 899,
-                    "axes": [
-                        ("Size", ["S", "M", "L", "XL"], 0),
-                        ("Colour", ["White", "Blue", "Maroon"], 0),
-                    ],
-                    "track_inventory": True,
-                    "unit_label": "piece",
-                },
-            ],
-            "T-Shirts": [
-                {
-                    "name": "Graphic Tee",
-                    "price": 499,
-                    "axes": [("Size", ["S", "M", "L"], 0), ("Colour", ["Black", "White"], 0)],
-                    "track_inventory": True,
-                },
-            ],
-            "Accessories": [("Cotton Dupatta", 299, None), ("Belt", 199, None)],
-        },
-        "customers": ["Ayesha Begum", "Kiran Reddy", "Sanjay Verma", "Priya Rao"],
-        "expenses": ["Wholesale purchase", "Shop rent", "Tailoring"],
-    },
-    {
-        "slug": "demo-hardware",
-        "email": "hardware@demo.mystore.dev",
-        "owner": "Mahesh Gupta",
-        "name": "Kumar Hardware & Electricals",
-        "whatsapp": "+919812300005",
-        "area": "Sadar Bazaar",
-        "city": "Kanpur",
-        "state": "Uttar Pradesh",
-        "pincode": "208001",
-        "gst": True,
-        "age_days": 1400,
-        "plan": ("free_basic", "free", "active"),
-        "tagline": "Pipes, fittings, wiring and repair visits",
-        "catalog": {
-            "Electrical": [
-                ("LED Bulb 9W", 90, None),
-                ("Extension Board", 250, None),
-                ("Switch Socket", 45, ("Pack", ["Single", "Pack of 5"], 180)),
-            ],
-            "Hardware": [
-                ("PVC Pipe 1 inch", 120, ("Length", ["1 m", "3 m"], 240)),
-                ("Door Hinge", 40, ("Pack", ["1", "4"], 120)),
-            ],
-            "Services": [
-                ("Wiring Visit", 200, None, 60),
-                ("Fan Installation", 150, None, 30),
-            ],
-        },
-        "customers": ["Ramesh Chandra", "Anita Singh", "Vivek Tiwari"],
-        "expenses": ["Supplier payment", "Shop rent", "Transport"],
-    },
-    {
-        "slug": "demo-laundry",
-        "email": "laundry@demo.mystore.dev",
-        "owner": "Joseph Thomas",
-        "name": "Fresh Fold Laundry",
-        "whatsapp": "+919812300006",
-        "area": "Kalyan Nagar",
-        "city": "Bengaluru",
-        "state": "Karnataka",
-        "pincode": "560043",
-        "gst": False,
-        "age_days": 300,
-        "plan": ("trial_90d", "free", "trialing"),
-        "tagline": "Wash, fold and dry clean with pickup",
-        "catalog": {
-            "Wash & Fold": [
-                {
-                    "name": "Wash & Fold",
-                    "price": 60,
-                    "axes": [("Weight", ["3 kg", "5 kg"], 40)],
-                    "unit_label": "kg",
-                },
-            ],
-            "Dry Clean": [
-                ("Shirt Dry Clean", 80, None),
-                ("Saree Dry Clean", 180, None),
-                ("Curtain Dry Clean", 220, ("Size", ["Small", "Large"], 120)),
-            ],
-            "Express": [
-                ("Express Service", 100, None),
-                {"name": "Monthly Laundry Plan", "price": 900, "recurring": "monthly"},
-            ],
-        },
-        "customers": ["Suman Rao", "Naveen Kumar", "Latha Menon"],
-        "expenses": ["Detergent", "Machine service", "Pickup fuel"],
     },
     {
         "slug": "demo-tuition",
@@ -672,14 +1074,88 @@ BUSINESSES: list[dict] = [
         "tagline": "Maths, science and spoken English batches",
         "catalog": {
             "Classes": [
-                {"name": "Maths - Class 10", "price": 1500, "minutes": 60, "recurring": "monthly"},
-                {"name": "Science - Class 10", "price": 1500, "minutes": 60, "recurring": "monthly"},
-                ("Spoken English", 1200, None, 45),
+                item(
+                    "Maths - Class 10",
+                    1500,
+                    axis=("Batch", ["Morning", "Evening"], 0),
+                    mins=60,
+                    recurring="monthly",
+                    mods=[
+                        addon(
+                            "Class add-ons",
+                            [("Workbook", 200), ("Doubt session", 150)],
+                            max_select=2,
+                        )
+                    ],
+                ),
+                item("Science - Class 10", 1500, mins=60, recurring="monthly"),
+                item("Spoken English", 1200, axis=("Batch", ["Morning", "Evening"], 0), mins=45),
+                ("Olympiad Prep", 2000, None, 90),
             ],
-            "Test Series": [("Monthly Test", 300, None)],
+            "Test Series": [
+                ("Monthly Test", 300),
+            ],
         },
-        "customers": ["Rutuja Kale", "Anas Sheikh", "Pratik Jha"],
+        "customers": ["Rutuja Kale", "Anas Sheikh", "Pratik Jha", "Sakshi Deshpande", "Omkar Jadhav"],
         "expenses": ["Study material", "Class rent", "Internet bill"],
+    },
+    # ---- fashion and apparel ---------------------------------------------
+    {
+        "slug": "demo-garments",
+        "email": "garments@demo.mystore.dev",
+        "owner": "Farida Khan",
+        "name": "Trend Threads",
+        "whatsapp": "+919812300004",
+        "area": "Banjara Hills",
+        "city": "Hyderabad",
+        "state": "Telangana",
+        "pincode": "500034",
+        "gst": True,
+        "age_days": 650,
+        "plan": ("solo", "yearly", "active"),
+        "tagline": "Kurtas, tees and dupattas in every size",
+        "catalog": {
+            "Kurtas": [
+                item(
+                    "Cotton Kurta",
+                    899,
+                    axes=[("Size", ["S", "M", "L", "XL"], 0), ("Colour", ["White", "Blue", "Maroon"], 0)],
+                    stock=True,
+                    unit="piece",
+                    mrp=1099,
+                    mods=[
+                        addon(
+                            "Alteration",
+                            [("Hemming", 50), ("Take-in", 100)],
+                            max_select=1,
+                        )
+                    ],
+                ),
+                item("Silk Kurta", 1499, axis=("Size", ["M", "L", "XL"], 100), stock=True),
+            ],
+            "T-Shirts": [
+                item(
+                    "Graphic Tee",
+                    499,
+                    axes=[("Size", ["S", "M", "L"], 0), ("Colour", ["Black", "White"], 0)],
+                    stock=True,
+                    mods=[GIFT_WRAP],
+                ),
+            ],
+            "Accessories": [
+                ("Cotton Dupatta", 299),
+                ("Belt", 199),
+            ],
+        },
+        "customers": [
+            "Ayesha Begum",
+            "Kiran Reddy",
+            "Sanjay Verma",
+            "Priya Rao",
+            "Meghana Chowdhary",
+            "Farhan Ali",
+        ],
+        "expenses": ["Wholesale purchase", "Shop rent", "Tailoring"],
     },
 ]
 
@@ -720,6 +1196,7 @@ def item_spec(entry) -> dict:
         return {
             "name": entry["name"],
             "price": entry["price"],
+            "mrp": entry.get("mrp"),
             "description": entry.get("description"),
             "axes": axes,
             "minutes": entry.get("minutes"),
@@ -736,6 +1213,7 @@ def item_spec(entry) -> dict:
     return {
         "name": name,
         "price": price,
+        "mrp": None,
         "description": None,
         "axes": [axis] if axis else [],
         "minutes": minutes,
@@ -1155,6 +1633,9 @@ async def seed_business(
                         "min_order_qty": 1,
                         "qty_step": 1,
                         "base_price_paise": price * 100,
+                        "compare_at_price_paise": (
+                            spec["mrp"] * 100 if spec["mrp"] else None
+                        ),
                         "unit_label": spec["unit_label"],
                         "track_inventory": track_inventory,
                         "stock_qty": (
@@ -1959,7 +2440,7 @@ async def write_demo_doc() -> None:
             "",
         ]
         if simple:
-            lines.append(f"- **Products / services**: {len(simple)} simple items")
+            lines.append(f"- **One-time items**: {len(simple)}")
         if variants:
             lines.append(
                 "- **Variants**: "
@@ -2017,6 +2498,12 @@ async def write_demo_doc() -> None:
         "- **Subscriptions**: recurring items spawn `recurring_plans` when an order is",
         "  confirmed. The superstore has a plan due today, so `Bills due -> Generate all`",
         "  can be tried immediately.",
+        "- **Variants & add-ons**: option groups are shared across a shop's items.",
+        "  Variant axes (weight, size, colour, ...) price each combination; add-ons are",
+        "  single-choice or multi-select groups with their own price per option, and",
+        "  required groups (sugar, flavour, ...) must be picked before checkout.",
+        "- **Pricing**: some items carry an MRP above the selling price, so the",
+        "  storefront shows the strike-through price alongside it.",
         "- **Stock**: stocked items carry stock levels and an append-only stock ledger.",
         "- **GST**: only shops marked `✓` charge tax; the rest keep GST off so the",
         "  simple bill flow is also represented.",

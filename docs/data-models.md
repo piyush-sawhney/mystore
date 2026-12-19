@@ -224,7 +224,7 @@ erDiagram
 | `catalog_items` | Everything a shop sells or offers: physical goods, services, digital files, custom work. |
 | `catalog_item_variants` | Sizes/weights/flavours with their own price and stock. When any variant is active, an order line must choose one. |
 | `catalog_item_media` | Photos stored in R2; the database keeps only the object key. |
-| `catalog_modifier_groups` / `catalog_modifier_options` | Reusable add-ons ("Extra cheese +₹30"). |
+| `catalog_modifier_groups` / `catalog_modifier_options` | Reusable add-ons ("Extra cheese +₹30"). Each option can carry its own HSN/GST slab and stock. |
 | `catalog_item_modifier_groups` | Which add-on groups belong to which item. |
 | `catalog_stock_movements` | An append-only stock diary: every +/− change with the balance afterwards. |
 | `merchant_blocked_times` | Holidays, breaks and one-off closures used by the slot generator. |
@@ -355,7 +355,7 @@ erDiagram
 | Table | Holds |
 |---|---|
 | `orders` | The bill header: who bought, status, all totals, payment status, invoice number + frozen snapshot. |
-| `order_items` | A **snapshot** of what was sold: the item's name and price copied at sale time, so later catalog edits never rewrite history. |
+| `order_items` | A **snapshot** of what was sold: the item's name and price copied at sale time, so later catalog edits never rewrite history. Includes the HSN/rate split (`tax_breakdown`) when add-ons use another GST slab. |
 | `order_bookings` | Exact time slots (with a `tstzrange` used for overlap checks). |
 | `order_payments` | Every payment attempt: customer claims, merchant-recorded cash, verified/rejected/voided. |
 | `recurring_plans` | "Give this customer 2 tiffins every month" - a plan that can generate the next order in one tap. |

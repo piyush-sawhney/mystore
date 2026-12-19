@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { api, errorMessage } from "../../../api/client";
 import { Button } from "../../../components/ui/Button";
+import { ConfirmButton } from "../../../components/ui/ConfirmButton";
 import { TextInput } from "../../../components/ui/Field";
 
 interface ScheduleRowData {
@@ -136,7 +137,6 @@ function ScheduleRow({
   };
 
   const deactivate = async () => {
-    if (!window.confirm(`Remove schedule "${resource.name}"?`)) return;
     setBusy(true);
     setError("");
     try {
@@ -201,14 +201,15 @@ function ScheduleRow({
             >
               Save schedule
             </Button>
-            <Button
+            <ConfirmButton
               variant="danger"
               className="h-9 min-h-9 text-[13px]"
+              confirmLabel="Tap again"
               disabled={busy}
-              onClick={() => void deactivate()}
+              onConfirm={() => void deactivate()}
             >
               Remove
-            </Button>
+            </ConfirmButton>
           </div>
         </div>
       ) : null}

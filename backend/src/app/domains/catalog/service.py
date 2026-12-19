@@ -29,7 +29,7 @@ _ITEM_COLUMNS = frozenset(
         "fulfillment_type", "pricing_mode", "recurring_interval", "timing_mode",
         "base_price_paise", "compare_at_price_paise", "cost_price_paise", "unit_label",
         "min_order_qty", "max_order_qty", "qty_step", "track_inventory", "stock_qty",
-        "low_stock_threshold", "is_out_of_stock", "fulfillment_modes",
+        "low_stock_threshold", "is_out_of_stock", "show_when_out_of_stock", "fulfillment_modes",
         "duration_mins", "buffer_mins", "max_bookings_per_slot", "schedule_label",
         "max_capacity", "custom_hours", "lead_time_mins", "max_advance_days",
         "digital_delivery_type", "digital_delivery_url", "digital_file_key",
@@ -134,9 +134,20 @@ def _apply_billing(payload: dict[str, Any]) -> None:
 
 def _validate_item_payload(payload: dict[str, Any]) -> None:
     mode = payload.get("pricing_mode", "fixed")
-    if mode in ("fixed", "starts_from") and payload.get("base_price_paise") is None:
+    has_variant_pricing = bool(payload.get("variant_options")) or any(
+        isinstance(variant, dict) and variant.get("price_paise") is not None
+        for variant in (payload.get("variants") or [])
+    )
+    if (
+        mode in ("fixed", "starts_from")
+        and payload.get("base_price_paise") is None
+        and not has_variant_pricing
+    ):
         raise AppError(
-            422, "ITEM_PRICE_REQUIRED", "Price required", "Fixed and starting-from items need a price."
+            422,
+            "ITEM_PRICE_REQUIRED",
+            "Price required",
+            "Give the item a price, or a price on at least one option.",
         )
     max_qty = payload.get("max_order_qty")
     min_qty = payload.get("min_order_qty") or Decimal("1")
@@ -162,7 +173,7 @@ async def _check_featured_cap(
         await conn.execute(
             """
             SELECT count(*) AS c FROM catalog_items
-             WHERE visibility <> 'archived'
+             WHERE visibility = 'public'
                AND deleted_at IS NULL
                AND is_featured = true
                AND id <> COALESCE(%s, '00000000-0000-0000-0000-000000000000'::uuid)
@@ -476,7 +487,15 @@ async def list_items(
             sql.SQL(
                 "SELECT i.*, "
                 "(SELECT id FROM catalog_item_media m WHERE m.item_id = i.id "
-                " ORDER BY sort_order ASC, id ASC LIMIT 1) AS primary_media_id "
+                " ORDER BY sort_order ASC, id ASC LIMIT 1) AS primary_media_id, "
+                "(SELECT count(*) FROM catalog_item_variants v "
+                " WHERE v.item_id = i.id AND v.is_active) AS variant_count, "
+                "(SELECT count(*) FROM catalog_item_variants v "
+                " WHERE v.item_id = i.id AND v.is_active "
+                " AND COALESCE(v.stock_qty, 0) > 0) AS variant_in_stock, "
+                "(SELECT min(v.price_paise) FROM catalog_item_variants v "
+                " WHERE v.item_id = i.id AND v.is_active "
+                " AND v.price_paise IS NOT NULL) AS min_variant_price_paise "
                 "FROM catalog_items i WHERE "
             )
             + sql.SQL(where)
@@ -514,6 +533,8 @@ async def create_item(
     if payload.get("cost_price_paise") is not None:
         ctx.require("catalog.cost_price.write")
     _apply_billing(payload)
+    if payload.get("visibility", "public") != "public":
+        payload["is_featured"] = False
     _validate_item_payload(payload)
 
     if payload.get("is_featured"):
@@ -637,6 +658,16 @@ async def update_item(
         for key, value in payload.items()
         if key in _ITEM_COLUMNS and (value is not None or key in _ITEM_CLEARABLE)
     }
+    if merged.get("visibility") != "public":
+        if payload.get("is_featured"):
+            raise AppError(
+                422,
+                "ITEM_NOT_PUBLIC_CANNOT_BE_FEATURED",
+                "Only public items can be highlighted",
+                "Make the item public first, then pin it.",
+            )
+        # Internal or archived items are never highlights.
+        values["is_featured"] = False
     if (
         merged.get("timing_mode") == "exact_slot"
         and merged.get("resource_id") is None
@@ -749,6 +780,7 @@ async def archive_item(ctx: WorkspaceContext, item_id: uuid.UUID) -> dict[str, A
         """
         UPDATE catalog_items
            SET visibility = 'archived',
+               is_featured = false,
                archived_at = now(),
                archived_from_visibility = %s
          WHERE id = %s
@@ -1106,7 +1138,15 @@ async def list_modifier_groups(ctx: WorkspaceContext) -> list[dict[str, Any]]:
             )
         ).fetchall()
         item = dict(group)
-        item["options"] = [dict(option) for option in options]
+        can_see_cost = "catalog.cost_price.write" in ctx.permissions
+        item["options"] = [
+            {
+                key: value
+                for key, value in dict(option).items()
+                if can_see_cost or key != "cost_price_paise"
+            }
+            for option in options
+        ]
         result.append(item)
     return result
 
@@ -1136,6 +1176,12 @@ async def create_modifier_group(
                 "price_delta_paise": option.get("price_delta_paise", 0),
                 "is_active": option.get("is_active", True),
                 "sort_order": option.get("sort_order", index),
+                "tax_rate_bps": option.get("tax_rate_bps"),
+                "hsn_sac_code": option.get("hsn_sac_code"),
+                "cost_price_paise": option.get("cost_price_paise"),
+                "track_inventory": option.get("track_inventory", False),
+                "stock_qty": option.get("stock_qty"),
+                "low_stock_threshold": option.get("low_stock_threshold"),
             },
         )
     groups = await list_modifier_groups(ctx)
@@ -1178,6 +1224,12 @@ async def update_modifier_group(
                     "price_delta_paise": option.get("price_delta_paise", 0),
                     "is_active": option.get("is_active", True),
                     "sort_order": option.get("sort_order", index),
+                    "tax_rate_bps": option.get("tax_rate_bps"),
+                    "hsn_sac_code": option.get("hsn_sac_code"),
+                    "cost_price_paise": option.get("cost_price_paise"),
+                "track_inventory": option.get("track_inventory", False),
+                    "stock_qty": option.get("stock_qty"),
+                    "low_stock_threshold": option.get("low_stock_threshold"),
                 },
             )
     groups = await list_modifier_groups(ctx)
@@ -1206,6 +1258,23 @@ def _availability_badge(item: dict[str, Any]) -> str:
         return "out_of_stock"
     threshold = item.get("low_stock_threshold")
     if stock is not None and threshold is not None and int(stock) <= int(threshold):
+        return "low_stock"
+    return "available"
+
+
+def _effective_availability(
+    item: dict[str, Any], variants: list[dict[str, Any]]
+) -> str:
+    """Option stock wins when an item has variants; the manual flag overrides."""
+    if item.get("is_out_of_stock"):
+        return "out_of_stock"
+    active = [variant for variant in variants if variant.get("is_active", True)]
+    if not active:
+        return _availability_badge(item)
+    badges = [variant.get("availability_badge", "available") for variant in active]
+    if all(badge == "out_of_stock" for badge in badges):
+        return "out_of_stock"
+    if any(badge != "available" for badge in badges):
         return "low_stock"
     return "available"
 
@@ -1272,6 +1341,13 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
                 "ORDER BY is_featured DESC, sort_order ASC, created_at DESC"
             )
         ).fetchall()
+        # Sold-out items stay listed unless the merchant chose to hide them.
+        items = [
+            row
+            for row in items
+            if row["show_when_out_of_stock"]
+            or _availability_badge(row) != "out_of_stock"
+        ]
         item_ids = [row["id"] for row in items]
         media_rows = await (
             await conn.execute(
@@ -1354,6 +1430,8 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
                 "label": row["label"],
                 "price_delta_paise": row["price_delta_paise"],
                 "sort_order": row["sort_order"],
+                "track_inventory": row["track_inventory"],
+                "stock_qty": row["stock_qty"],
             }
         )
     groups_by_item: dict[uuid.UUID, list[dict[str, Any]]] = {}
@@ -1367,7 +1445,9 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
             "max_select": row["max_select"],
             "options": options_by_group.get(row["id"], []),
         }
-        groups_by_item.setdefault(row["item_id"], []).append(group)
+        # A question with no live choices is not shown (and not required).
+        if options_by_group.get(row["id"]):
+            groups_by_item.setdefault(row["item_id"], []).append(group)
 
     # Two-level tree with auto-hidden empty categories.
     category_rows = {
@@ -1389,6 +1469,7 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
         item["media"] = media_by_item.get(row["id"], [])
         item["variants"] = variants_by_item.get(row["id"], [])
         item["modifier_groups"] = groups_by_item.get(row["id"], [])
+        item["availability_badge"] = _effective_availability(row, item["variants"])
         item_payloads.append(item)
     for item in item_payloads:
         owning = category_rows.get(item["category_id"])

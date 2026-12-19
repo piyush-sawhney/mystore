@@ -1,4 +1,5 @@
 import { ChevronDown } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -21,9 +22,17 @@ export function AccordionSection({
   defaultOpen?: boolean;
   className?: string;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
+  // Callers flip `defaultOpen` on to reveal content they just created (a new
+  // option, an add-on editor). Open when that happens, but never force a
+  // close: dismissing the content should not collapse the whole section.
+  useEffect(() => {
+    if (defaultOpen) setOpen(true);
+  }, [defaultOpen]);
   return (
     <details
-      open={defaultOpen}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
       className={cn(
         "group rounded-xl border border-border-subtle bg-surface",
         className,

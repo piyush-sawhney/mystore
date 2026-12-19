@@ -343,7 +343,6 @@ function AddCustomerSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Add customer"
-      desktop="drawer"
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
           Save customer
@@ -549,7 +548,6 @@ function CustomerSheet({
       }}
       title={customer?.name ?? "Customer"}
       description={customer?.phone ?? undefined}
-      desktop="drawer"
     >
       <div className="space-y-3 pb-2">
         <div className="rounded-xl bg-surface-subtle p-3 text-center">

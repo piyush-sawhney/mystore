@@ -389,7 +389,6 @@ export function OrderEditSheet({
       onOpenChange={onOpenChange}
       title="Edit order"
       description="Change items, discount, delivery or notes."
-      desktop="drawer"
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void save()}>
           Save changes

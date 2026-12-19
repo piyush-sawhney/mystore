@@ -28,6 +28,16 @@ export function normalizeWeeklyHours(raw: unknown): Record<string, DayHours> {
     return result;
   }
   if (raw && typeof raw === "object") {
+    const windows = (raw as { windows?: unknown }).windows;
+    if (Array.isArray(windows)) {
+      for (const entry of windows) {
+        if (entry && typeof entry === "object") {
+          const row = entry as Record<string, unknown>;
+          put(row.day, row.open ?? row.start, row.close ?? row.end);
+        }
+      }
+      return result;
+    }
     for (const [day, value] of Object.entries(raw as Record<string, unknown>)) {
       if (Array.isArray(value)) {
         put(day, value[0], value[1]);

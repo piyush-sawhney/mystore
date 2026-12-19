@@ -404,6 +404,7 @@ function NewBillSheet({
             min_order_qty: 1,
             qty_step: 1,
             is_out_of_stock: false,
+            show_when_out_of_stock: true,
             buffer_mins: 0,
             max_bookings_per_slot: 1,
             is_tax_inclusive: true,
@@ -494,7 +495,6 @@ function NewBillSheet({
       onOpenChange={onOpenChange}
       title="New Bill"
       description="Pick items, then save. Customer dues and stock update automatically."
-      desktop="drawer"
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
           Save Bill

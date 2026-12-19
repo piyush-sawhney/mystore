@@ -90,6 +90,7 @@ class ItemCreate(BaseModel):
     stock_qty: int | None = None
     low_stock_threshold: int | None = Field(default=None, ge=0)
     is_out_of_stock: bool = False
+    show_when_out_of_stock: bool = True
     fulfillment_modes: list[FulfillmentMode] | None = None
 
     duration_mins: int | None = Field(default=None, gt=0)
@@ -151,6 +152,7 @@ class ItemUpdate(BaseModel):
     stock_qty: int | None = None
     low_stock_threshold: int | None = Field(default=None, ge=0)
     is_out_of_stock: bool | None = None
+    show_when_out_of_stock: bool | None = None
     fulfillment_modes: list[FulfillmentMode] | None = None
     duration_mins: int | None = Field(default=None, gt=0)
     buffer_mins: int | None = Field(default=None, ge=0)
@@ -253,6 +255,14 @@ class ModifierOptionInput(BaseModel):
     price_delta_paise: int = Field(default=0, ge=0)
     is_active: bool = True
     sort_order: int = 0
+    # Optional GST details; None inherits the parent item's rate/HSN.
+    tax_rate_bps: int | None = Field(default=None, ge=0, le=10000)
+    hsn_sac_code: str | None = Field(default=None, max_length=16)
+    cost_price_paise: int | None = Field(default=None, ge=0)
+    # Optional inventory tracking for add-ons that consume stock.
+    track_inventory: bool = False
+    stock_qty: int | None = Field(default=None, ge=0)
+    low_stock_threshold: int | None = Field(default=None, ge=0)
 
 
 class ModifierGroupCreate(BaseModel):

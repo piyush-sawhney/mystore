@@ -84,6 +84,7 @@ export function SlotCalendar({
         <button
           type="button"
           aria-label="Previous month"
+          title="Previous month"
           disabled={!canPrev}
           onClick={() => onMonthChange(new Date(year, monthIndex - 1, 1))}
           className={cn(
@@ -106,6 +107,7 @@ export function SlotCalendar({
         <button
           type="button"
           aria-label="Next month"
+          title="Next month"
           disabled={!canNext}
           onClick={() => onMonthChange(new Date(year, monthIndex + 1, 1))}
           className={cn(
@@ -123,7 +125,7 @@ export function SlotCalendar({
           <span
             key={`${label}-${index}`}
             className={cn(
-              "grid h-6 place-items-center text-[10px] font-semibold uppercase",
+              "grid h-6 place-items-center text-[11px] font-semibold uppercase",
               theme === "storefront" ? "text-sf-outline" : "text-ink-muted",
             )}
           >
@@ -166,7 +168,7 @@ export function SlotCalendar({
       </div>
       <div
         className={cn(
-          "mt-1.5 flex items-center justify-end gap-1 text-[10px]",
+          "mt-1.5 flex items-center justify-end gap-1 text-[11px]",
           theme === "storefront" ? "text-sf-outline" : "text-ink-muted",
         )}
       >

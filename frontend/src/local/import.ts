@@ -51,6 +51,7 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
         variant_options: item.variantOptions,
         variants,
         is_featured: false,
+        show_when_out_of_stock: true,
         sort_order: 0,
         fulfillment_type: "physical",
         pricing_mode: "fixed",

@@ -11,15 +11,14 @@ export interface AdaptiveSheetProps {
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
-  /** Desktop presentation: centered short modal or calm right drawer. */
-  desktop?: "modal" | "drawer";
   className?: string;
 }
 
 /**
- * Mobile bottom sheet <-> desktop dialog/drawer.
- * Focus is trapped, Escape closes, and the primary action stays above the
- * mobile keyboard via the sticky footer.
+ * The app's only overlay: a right-side sidebar at every screen size.
+ * On a phone it fills the width and slides in like a page; on desktop it is a
+ * calm right drawer. Focus is trapped, Escape closes, and the primary action
+ * stays above the mobile keyboard via the sticky footer.
  */
 export function AdaptiveSheet({
   open,
@@ -28,7 +27,6 @@ export function AdaptiveSheet({
   description,
   children,
   footer,
-  desktop = "modal",
   className,
 }: AdaptiveSheetProps) {
   return (
@@ -37,18 +35,11 @@ export function AdaptiveSheet({
         <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay data-[state=open]:animate-in" />
         <Dialog.Content
           className={cn(
-            "fixed z-50 flex flex-col bg-surface shadow-sheet outline-none",
-            // Mobile: bottom sheet.
-            "inset-x-0 bottom-0 max-h-[90dvh] rounded-t-2xl",
-            // Desktop: modal or drawer.
-            desktop === "drawer"
-              ? "md:inset-y-0 md:right-0 md:left-auto md:w-[440px] md:max-h-none md:rounded-none md:rounded-l-2xl"
-              : "md:inset-x-auto md:top-1/2 md:bottom-auto md:left-1/2 md:w-full md:max-w-lg md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl",
+            "fixed inset-y-0 right-0 left-auto z-50 flex w-full flex-col bg-surface shadow-sheet outline-none sm:w-[420px] sm:rounded-l-2xl md:w-[440px]",
             className,
           )}
         >
-          <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-border-strong md:hidden" />
-          <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-3">
+          <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-4">
             <div>
               <Dialog.Title className="text-base font-semibold text-ink-primary">
                 {title}
@@ -61,6 +52,7 @@ export function AdaptiveSheet({
             </div>
             <Dialog.Close
               aria-label="Close"
+              title="Close"
               className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
             >
               <X className="h-5 w-5" />

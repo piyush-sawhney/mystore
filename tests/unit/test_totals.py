@@ -7,6 +7,7 @@ from decimal import Decimal
 from app.domains.orders.totals import (
     ExtraCharge,
     LineInput,
+    TaxComponent,
     _allocate_proportionally,
     calculate_order_totals,
     round_half_up,
@@ -148,3 +149,61 @@ def test_allocation_is_exact_and_handles_zero() -> None:
     allocated = _allocate_proportionally(100, [1, 1, 1])
     assert sum(allocated) == 100  # noqa: PLR2004
     assert allocated == [34, 33, 33]
+
+
+def test_tax_components_split_addons_by_slab() -> None:
+    totals = calculate_order_totals(
+        [
+            LineInput(
+                qty=1,
+                unit_price_paise=10500,  # 10000 item + 500 add-on, GST-inclusive
+                is_tax_inclusive=True,
+                tax_rate_bps=500,
+                tax_components=[
+                    TaxComponent(amount_paise=10000, tax_rate_bps=500, hsn_sac_code="996331"),
+                    TaxComponent(amount_paise=500, tax_rate_bps=1800, hsn_sac_code="2202"),
+                ],
+            )
+        ],
+        is_gst_invoice=True,
+        merchant_state_code="27",
+        buyer_state_code="27",
+    )
+    line = totals.lines[0]
+    breakdown = line.tax_breakdown
+    assert [row["hsn_sac_code"] for row in breakdown] == ["996331", "2202"]
+    # 10000 @ 5% inclusive -> 476 tax; 500 @ 18% inclusive -> 76 tax.
+    assert [row["tax_amount_paise"] for row in breakdown] == [476, 76]
+    assert sum(row["tax_amount_paise"] for row in breakdown) == line.tax_amount_paise
+    assert sum(row["taxable_value_paise"] for row in breakdown) == line.taxable_value_paise
+    assert totals.total_tax_paise == 552  # noqa: PLR2004
+    assert totals.grand_total_paise == 10500  # noqa: PLR2004
+
+
+def test_tax_components_merge_same_slab_and_follow_discounts() -> None:
+    totals = calculate_order_totals(
+        [
+            LineInput(
+                qty=1,
+                unit_price_paise=6000,
+                is_tax_inclusive=False,
+                line_discount_paise=600,
+                tax_components=[
+                    TaxComponent(amount_paise=5000, tax_rate_bps=500, hsn_sac_code="996331"),
+                    TaxComponent(amount_paise=500, tax_rate_bps=500, hsn_sac_code="996331"),
+                    TaxComponent(amount_paise=500, tax_rate_bps=1800, hsn_sac_code="2202"),
+                ],
+            )
+        ],
+        is_gst_invoice=True,
+        round_to_rupee=False,
+    )
+    breakdown = totals.lines[0].tax_breakdown
+    assert len(breakdown) == 2  # noqa: PLR2004 - same slab merged
+    assert breakdown[0]["hsn_sac_code"] == "996331"
+    assert breakdown[0]["taxable_value_paise"] == 4950  # 5400 split 5500:500
+    assert breakdown[0]["tax_amount_paise"] == 248  # noqa: PLR2004
+    assert breakdown[1]["taxable_value_paise"] == 450  # noqa: PLR2004
+    assert breakdown[1]["tax_amount_paise"] == 81  # noqa: PLR2004
+    assert totals.total_tax_paise == 329  # noqa: PLR2004
+    assert totals.lines[0].taxable_value_paise == 5400  # noqa: PLR2004

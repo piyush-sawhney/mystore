@@ -56,19 +56,30 @@ it should be ink.
 
 ## Typography
 
-Font stack: **Inter** for Latin, **Noto Sans Devanagari** for हिंदी, both loaded
-from Google Fonts with `display=swap` and fallbacks to the system stack.
+Font families, all loaded from Google Fonts with `display=swap` and system
+fallbacks (`frontend/index.html`):
+
+| Token | Family | Used for |
+|---|---|---|
+| `font-sans` (default) | **Inter** | The whole workspace UI. |
+| `font-display` | **Outfit** | Storefront display headings, shop name, product sections. |
+| Devanagari fallback | **Noto Sans Devanagari** | हिंदी text inside either stack. |
+
+`font-display` belongs to the storefront theme only - never use it in the
+workspace. The workspace is always Inter.
 
 | Size | Used for |
 |---|---|
 | 11-13px | Captions, badges, metadata, table hints |
+| 14px | Compact body copy in dense rows and storefront descriptions |
 | 15px | Body copy, list rows, inputs |
 | 16px | Inputs on mobile (prevents iOS zoom-on-focus) |
 | 18-20px | Section headers and page titles (`text-xl`) |
 | 24-30px | Hero money amounts only |
 
-Weights: 400 body, 500 controls, 600 headings and amounts. Tracking is tight
-only on large headings (`tracking-tight`).
+Weights: 400 body, 500 controls, 600 headings and amounts. Nothing heavier than
+600 - `font-bold`/700 is off-system. Tracking is tight only on large headings
+(`tracking-tight`).
 
 **Numbers:** every rupee figure goes through `MoneyAmount` (or `formatPaise`),
 which applies `tabular-nums` and Indian grouping (₹1,25,000). Never format
@@ -84,6 +95,11 @@ money by hand.
 
 ## Interaction rules
 
+- **No modals.** Every overlay is a right-side sidebar (`AdaptiveSheet`, or
+  `PublicSheet` on the storefront): full width on a phone, a 420-440px drawer
+  from `sm` up. Never add a centered dialog, and never use `window.confirm` /
+  `window.alert` - destructive actions confirm inline (`ConfirmButton`) or with
+  an undo toast.
 - Minimum **44px** touch targets (`min-h-11`), one-thumb reach on mobile.
 - Respect safe areas: `safe-top`, `safe-bottom`, `pb-nav` utilities.
 - Focus is always visible: `focus-visible:ring-2 ring-brand-200` on buttons,
@@ -97,6 +113,31 @@ money by hand.
 `StatusBadge` maps every order/payment/subscription status to one tone
 (see `statusTone` in `components/ui/StatusBadge.tsx`). New statuses must be
 added there - not styled ad hoc in a page.
+
+**Never render a database value.** Labels live in `lib/copy.ts` (`status`):
+`soft_held` is "Awaiting confirmation", not "Soft Held". If a value has no
+label, add one - do not `titleCase` the raw enum in a component.
+
+## Dates and times
+
+One format everywhere, via the helpers in `lib/utils.ts`:
+
+| Context | Format | Example |
+|---|---|---|
+| Date | `formatDate` | `1 January 2026` |
+| Time | `formatTime` | `09:45 AM` |
+| Time range | `formatTimeRange` | `09:00-09:45 AM` |
+| Date + time | `formatDateTime` | `1 January 2026, 09:45 AM` |
+| Compact chips / cards | `formatShortDate` | `12 Jan` |
+
+- 12-hour clock with AM/PM, minutes always two digits.
+- A range shares one AM/PM when both ends do; it repeats it across noon:
+  `11:30 AM-12:15 PM`.
+- Never show `2026-01-01`, `01/01/2026` or an unpadded `9:00`.
+- Booking and slot times render in the **shop's timezone**, labelled (`IST`),
+  never the device's timezone.
+- Relative words (`Today`, `Tomorrow`, `12m ago`) are allowed in lists, with
+  the absolute time in the detail view.
 
 ## Where to change what
 

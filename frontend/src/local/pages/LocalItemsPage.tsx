@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyInput, Segmented, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
@@ -184,17 +185,16 @@ export function LocalItemsPage({
         footer={
           <div className="flex gap-2">
             {editing ? (
-              <Button
+              <ConfirmButton
                 variant="danger"
                 leading={<Trash2 className="h-4 w-4" />}
-                onClick={() => {
-                  if (window.confirm(`Remove ${editing.name}?`)) {
-                    void deleteItem(editing.id).then(() => setOpen(false));
-                  }
+                confirmLabel="Tap to remove"
+                onConfirm={() => {
+                  void deleteItem(editing.id).then(() => setOpen(false));
                 }}
               >
                 Remove
-              </Button>
+              </ConfirmButton>
             ) : null}
             <Button className="flex-1" size="lg" onClick={() => void save()}>
               Save Item

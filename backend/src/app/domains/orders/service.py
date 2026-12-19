@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -32,6 +33,7 @@ from app.domains.orders.schemas import PublicOrderCreate
 from app.domains.orders.totals import (
     ExtraCharge,
     OrderTotals,
+    TaxComponent,
     calculate_order_totals,
 )
 from app.domains.orders.totals import (
@@ -206,6 +208,13 @@ async def _resolve_catalog_line(
         cost = int(variant["cost_price_paise"])
     elif item["cost_price_paise"] is not None:
         cost = int(item["cost_price_paise"])
+    modifier_cost = sum(int(modifier.get("cost_price_paise") or 0) for modifier in selected)
+    if modifier_cost:
+        cost = (cost or 0) + modifier_cost
+    # Buying cost is merchant-only: never store it in the customer-facing
+    # selected_modifiers snapshot.
+    for modifier in selected:
+        modifier.pop("cost_price_paise", None)
 
     digital_snapshot = None
     if item["fulfillment_type"] == "digital" and item["digital_delivery_type"]:
@@ -215,6 +224,37 @@ async def _resolve_catalog_line(
             "file_key": item["digital_file_key"],
             "instructions": item["digital_instructions"],
         }
+
+    line_tax_rate = int(
+        (variant["tax_rate_bps"] if variant and variant["tax_rate_bps"] is not None else None)
+        or item["tax_rate_bps"]
+        or 0
+    )
+    line_hsn = item["hsn_sac_code"]
+    tax_components: list[dict[str, Any]] = []
+    if price is not None:
+        tax_components.append(
+            {
+                "amount_paise": int(price),
+                "tax_rate_bps": line_tax_rate,
+                "hsn_sac_code": line_hsn,
+                "label": item["name"],
+            }
+        )
+        for modifier in selected:
+            delta = int(modifier.get("price_delta_paise") or 0)
+            if delta <= 0:
+                continue
+            tax_components.append(
+                {
+                    "amount_paise": delta,
+                    "tax_rate_bps": int(modifier["tax_rate_bps"])
+                    if modifier.get("tax_rate_bps") is not None
+                    else line_tax_rate,
+                    "hsn_sac_code": modifier.get("hsn_sac_code") or line_hsn,
+                    "label": modifier.get("option_label"),
+                }
+            )
 
     return {
         "catalog_item_id": item["id"],
@@ -246,12 +286,9 @@ async def _resolve_catalog_line(
         "cost_price_paise": cost,
         "line_discount_paise": int(line.get("line_discount_paise") or 0),
         "is_tax_inclusive": bool(item["is_tax_inclusive"]),
-        "tax_rate_bps": int(
-            (variant["tax_rate_bps"] if variant and variant["tax_rate_bps"] is not None else None)
-            or item["tax_rate_bps"]
-            or 0
-        ),
-        "hsn_sac_code": item["hsn_sac_code"],
+        "tax_rate_bps": line_tax_rate,
+        "hsn_sac_code": line_hsn,
+        "tax_components": tax_components,
         "recurring_interval": item["recurring_interval"],
         "customer_note": line.get("customer_note"),
         "digital_delivery_snapshot": digital_snapshot,
@@ -307,6 +344,8 @@ async def _resolve_modifiers(
                         "extra_duration_mins": int(
                             selection.get("extra_duration_mins") or 0
                         ),
+                        "tax_rate_bps": selection.get("tax_rate_bps"),
+                        "hsn_sac_code": selection.get("hsn_sac_code"),
                     }
                 )
             continue
@@ -326,13 +365,21 @@ async def _resolve_modifiers(
         resolved.append(
             {
                 "group_name": owning_group["name"],
+                "option_id": str(option["id"]),
                 "option_label": option["label"],
                 "price_delta_paise": int(option["price_delta_paise"] or 0),
                 "extra_duration_mins": int(option.get("extra_duration_mins") or 0),
+                # None means "inherit the parent item's rate/HSN".
+                "tax_rate_bps": option.get("tax_rate_bps"),
+                "hsn_sac_code": option.get("hsn_sac_code"),
+                "cost_price_paise": option.get("cost_price_paise"),
+                "track_inventory": bool(option.get("track_inventory")),
             }
         )
 
     for group in groups:
+        if not options_by_group.get(group["id"]):
+            continue
         chosen = chosen_by_group.get(group["id"], 0)
         if group["is_required"] and chosen < int(group["min_select"] or 1):
             raise AppError(
@@ -458,6 +505,15 @@ def _compute_totals(
             is_tax_inclusive=line["is_tax_inclusive"],
             cost_price_paise=line["cost_price_paise"],
             item_type=line["item_type"],
+            tax_components=[
+                TaxComponent(
+                    amount_paise=int(component["amount_paise"]),
+                    tax_rate_bps=int(component.get("tax_rate_bps") or 0),
+                    hsn_sac_code=component.get("hsn_sac_code"),
+                    label=component.get("label"),
+                )
+                for component in line.get("tax_components") or []
+            ],
         )
         for line in resolved
     ]
@@ -585,14 +641,14 @@ async def _insert_items(
                     (merchant_id, order_id, catalog_item_id, variant_id, item_type,
                      name, variant_label, selected_modifiers, unit_label, qty,
                      unit_price_paise, cost_price_paise, line_discount_paise,
-                     is_tax_inclusive, tax_rate_bps, hsn_sac_code,
+                     is_tax_inclusive, tax_rate_bps, hsn_sac_code, tax_breakdown,
                      taxable_value_paise, tax_amount_paise, line_total_paise,
                      recurring_interval, customer_note, digital_delivery_snapshot,
                      sort_order, pricing_mode_snapshot, is_price_finalized,
                      timing_mode_snapshot, preferred_date, preferred_window,
                      duration_mins_snapshot)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
@@ -612,6 +668,7 @@ async def _insert_items(
                     line["is_tax_inclusive"],
                     line["tax_rate_bps"],
                     line["hsn_sac_code"],
+                    Jsonb(totals_line.tax_breakdown),
                     totals_line.taxable_value_paise,
                     totals_line.tax_amount_paise,
                     line_total,
@@ -781,6 +838,126 @@ async def _insert_bookings(
             seats_needed=seats,
             confirmed=confirmed,
             resource_id=item.get("resource_id"),
+            service_ends_at=(
+                starts_at
+                + timedelta(
+                    minutes=max(
+                        0,
+                        int(item.get("duration_mins_snapshot") or 0)
+                        * (
+                            max(1, int(item["qty"]))
+                            if (item.get("quantity_mode") or "seats")
+                            == "consecutive_duration"
+                            else 1
+                        ),
+                    )
+                )
+                if int(item.get("duration_mins_snapshot") or 0) > 0
+                else None
+            ),
+        )
+
+
+async def _modifier_stock_move(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    order_id: uuid.UUID,
+    item: dict[str, Any],
+    direction: int,
+    reason: str,
+    actor_user_id: uuid.UUID | None,
+) -> None:
+    """Deduct/restock add-ons. Each selected option counts once per line."""
+    modifiers = item.get("selected_modifiers") or []
+    if isinstance(modifiers, str):
+        modifiers = json.loads(modifiers)
+    if direction < 0:
+        deducted: dict[str, int] = {}
+        for modifier in modifiers:
+            option_id = modifier.get("option_id")
+            if not option_id or not modifier.get("track_inventory"):
+                continue
+            row = await (
+                await conn.execute(
+                    """
+                    UPDATE catalog_modifier_options
+                       SET stock_qty = COALESCE(stock_qty, 0) - 1
+                     WHERE id = %s AND merchant_id = %s
+                     RETURNING new.stock_qty AS balance
+                    """,
+                    (uuid.UUID(str(option_id)), merchant_id),
+                )
+            ).fetchone()
+            if row is None:
+                continue
+            await conn.execute(
+                """
+                INSERT INTO catalog_stock_movements
+                    (merchant_id, modifier_option_id, delta_qty, balance_after,
+                     reason, reference_order_id, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    merchant_id,
+                    uuid.UUID(str(option_id)),
+                    -1,
+                    int(row["balance"] or 0),
+                    reason,
+                    order_id,
+                    actor_user_id,
+                ),
+            )
+            key = str(option_id)
+            deducted[key] = deducted.get(key, 0) + 1
+        if deducted and item.get("id"):
+            await conn.execute(
+                "UPDATE order_items SET modifier_stock_deducted = %s WHERE id = %s",
+                (Jsonb(deducted), item["id"]),
+            )
+        return
+
+    deducted_raw = item.get("modifier_stock_deducted") or {}
+    if isinstance(deducted_raw, str):
+        deducted_raw = json.loads(deducted_raw)
+    for option_id, units in deducted_raw.items():
+        units = int(units or 0)
+        if units <= 0:
+            continue
+        row = await (
+            await conn.execute(
+                """
+                UPDATE catalog_modifier_options
+                   SET stock_qty = COALESCE(stock_qty, 0) + %s
+                 WHERE id = %s AND merchant_id = %s
+                 RETURNING new.stock_qty AS balance
+                """,
+                (units, uuid.UUID(str(option_id)), merchant_id),
+            )
+        ).fetchone()
+        if row is None:
+            continue
+        await conn.execute(
+            """
+            INSERT INTO catalog_stock_movements
+                (merchant_id, modifier_option_id, delta_qty, balance_after,
+                 reason, reference_order_id, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                merchant_id,
+                uuid.UUID(str(option_id)),
+                units,
+                int(row["balance"] or 0),
+                reason,
+                order_id,
+                actor_user_id,
+            ),
+        )
+    if deducted_raw and item.get("id"):
+        await conn.execute(
+            "UPDATE order_items SET modifier_stock_deducted = '{}'::jsonb WHERE id = %s",
+            (item["id"],),
         )
 
 
@@ -796,6 +973,15 @@ async def _stock_move(
 ) -> None:
     """direction = -1 deduct on confirm, +1 restock on cancel/edit."""
     for item in items:
+        await _modifier_stock_move(
+            conn,
+            merchant_id=merchant_id,
+            order_id=order_id,
+            item=item,
+            direction=direction,
+            reason=reason,
+            actor_user_id=actor_user_id,
+        )
         if not item.get("catalog_item_id"):
             continue
         if direction < 0:
@@ -1094,6 +1280,7 @@ async def _order_detail(
         else:
             payload = {key: value for key, value in payload.items() if key not in _PRIVATE_ITEM_FIELDS}
         payload.pop("digital_delivery_snapshot", None)
+        payload.pop("modifier_stock_deducted", None)
         item_payloads.append(payload)
     return {
         **order,
@@ -2749,6 +2936,10 @@ def _public_order_payload(
             balance_due,
             note=order["order_number"],
         )
+    bookings_by_item: dict[Any, dict[str, Any]] = {}
+    for row in bookings:
+        if row.get("order_item_id") is not None:
+            bookings_by_item.setdefault(row["order_item_id"], row)
     public_items = []
     order_open = order["order_status"] not in ("declined", "canceled")
     for row in items:
@@ -2757,8 +2948,10 @@ def _public_order_payload(
             order["payment_status"] in ("paid", "overpaid")
             or int(order["grand_total_paise"]) == 0
         )
+        booking = bookings_by_item.get(row["id"])
         public_items.append(
             {
+                "id": row["id"],
                 "name": row["name"],
                 "variant_label": row["variant_label"],
                 "selected_modifiers": row["selected_modifiers"],
@@ -2768,8 +2961,23 @@ def _public_order_payload(
                 "pricing_mode_snapshot": row.get("pricing_mode_snapshot", "fixed"),
                 "is_price_finalized": row.get("is_price_finalized", True),
                 "tax_rate_bps": row["tax_rate_bps"],
+                "hsn_sac_code": row["hsn_sac_code"],
+                "tax_breakdown": row["tax_breakdown"] or [],
                 "customer_note": row["customer_note"],
                 "digital_delivery": digital if is_paid else None,
+                "booking": (
+                    {
+                        "timing_mode": booking["timing_mode"],
+                        "starts_at": booking["starts_at"],
+                        "ends_at": booking["ends_at"],
+                        "service_ends_at": booking.get("service_ends_at"),
+                        "preferred_label": booking["preferred_label"],
+                        "schedule_label": booking["schedule_label"],
+                        "booking_status": booking["booking_status"],
+                    }
+                    if booking is not None
+                    else None
+                ),
             }
         )
     return {
@@ -2799,9 +3007,11 @@ def _public_order_payload(
         "items": public_items,
         "bookings": [
             {
+                "order_item_id": row["order_item_id"],
                 "timing_mode": row["timing_mode"],
                 "starts_at": row["starts_at"],
                 "ends_at": row["ends_at"],
+                "service_ends_at": row.get("service_ends_at"),
                 "preferred_label": row["preferred_label"],
                 "schedule_label": row["schedule_label"],
                 "booking_status": row["booking_status"],
@@ -2824,6 +3034,7 @@ def _public_order_payload(
         "merchant": {
             "slug": merchant["slug"],
             "display_name": merchant["display_name"],
+            "timezone": merchant["timezone"],
             "whatsapp_number": (storefront or {}).get("whatsapp_number"),
             "tagline": (storefront or {}).get("tagline"),
             "logo_url": (storefront or {}).get("logo_key") and
@@ -2867,7 +3078,7 @@ async def get_public_order(pool: Any, token: str) -> dict[str, Any]:
         ).fetchall()
         merchant = await (
             await conn.execute(
-                "SELECT id, slug, display_name FROM merchants WHERE id = %s", (merchant_id,)
+                "SELECT id, slug, display_name, timezone FROM merchants WHERE id = %s", (merchant_id,)
             )
         ).fetchone()
         storefront = await (

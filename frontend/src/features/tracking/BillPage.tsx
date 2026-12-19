@@ -1,9 +1,11 @@
+import { Fragment } from "react";
 import { ArrowLeft, Printer } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { formatItemPriceLabel, formatPaise } from "../../lib/money";
+import { formatBookingLabel } from "../../lib/slots";
 import { formatDateTime } from "../../lib/utils";
 import { usePublicOrder } from "./usePublicOrder";
 
@@ -78,30 +80,96 @@ export function BillPage() {
             </tr>
           </thead>
           <tbody>
-            {data.items.map((item, index) => (
-              <tr key={index} className="border-b border-border-subtle align-top">
-                <td className="py-1.5 pr-1">
-                  {item.name}
-                  {item.variant_label ? (
-                    <span className="block text-[11px] text-ink-secondary">{item.variant_label}</span>
-                  ) : null}
-                  {item.tax_rate_bps ? (
-                    <span className="block text-[11px] text-ink-muted">
-                      GST {item.tax_rate_bps / 100}%
-                    </span>
-                  ) : null}
-                </td>
-                <td className="py-1.5 text-right tabular-nums">{item.qty}</td>
-                <td className="py-1.5 text-right tabular-nums">
-                  {formatItemPriceLabel(item.pricing_mode_snapshot, item.unit_price_paise)}
-                </td>
-                <td className="py-1.5 text-right tabular-nums">
-                  {item.line_total_paise != null
-                    ? formatPaise(item.line_total_paise)
-                    : "On confirmation"}
-                </td>
-              </tr>
-            ))}
+            {data.items.map((item, index) => {
+              const breakdown = item.tax_breakdown ?? [];
+              const bookingLabel = item.booking
+                ? formatBookingLabel(item.booking, data.merchant.timezone)
+                : null;
+              // A line whose add-ons sit in another GST slab prints one row per
+              // slab so every HSN/rate is explicit on the invoice.
+              if (breakdown.length > 1) {
+                return (
+                  <Fragment key={index}>
+                    {breakdown.map((row, rowIndex) => (
+                      <tr
+                        key={rowIndex}
+                        className="border-b border-border-subtle align-top"
+                      >
+                        <td className="py-1.5 pr-1">
+                          {rowIndex === 0 ? (
+                            item.name
+                          ) : (
+                            <span className="text-ink-secondary">
+                              + {row.label ?? "Add-on"}
+                            </span>
+                          )}
+                          {rowIndex === 0 && item.variant_label ? (
+                            <span className="block text-[11px] text-ink-secondary">
+                              {item.variant_label}
+                            </span>
+                          ) : null}
+                          {rowIndex === 0 && bookingLabel ? (
+                            <span className="block text-[11px] font-medium text-brand-700">
+                              {bookingLabel}
+                            </span>
+                          ) : null}
+                          {row.tax_rate_bps ? (
+                            <span className="block text-[11px] text-ink-muted">
+                              GST {row.tax_rate_bps / 100}%
+                              {row.hsn_sac_code ? ` · HSN ${row.hsn_sac_code}` : ""}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums">
+                          {rowIndex === 0 ? item.qty : ""}
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums">
+                          {rowIndex === 0
+                            ? formatItemPriceLabel(
+                                item.pricing_mode_snapshot,
+                                item.unit_price_paise,
+                              )
+                            : ""}
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums">
+                          {formatPaise(row.total_paise)}
+                        </td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                );
+              }
+              return (
+                <tr key={index} className="border-b border-border-subtle align-top">
+                  <td className="py-1.5 pr-1">
+                    {item.name}
+                    {item.variant_label ? (
+                      <span className="block text-[11px] text-ink-secondary">{item.variant_label}</span>
+                    ) : null}
+                    {bookingLabel ? (
+                      <span className="block text-[11px] font-medium text-brand-700">
+                        {bookingLabel}
+                      </span>
+                    ) : null}
+                    {item.tax_rate_bps ? (
+                      <span className="block text-[11px] text-ink-muted">
+                        GST {item.tax_rate_bps / 100}%
+                        {item.hsn_sac_code ? ` · HSN ${item.hsn_sac_code}` : ""}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums">{item.qty}</td>
+                  <td className="py-1.5 text-right tabular-nums">
+                    {formatItemPriceLabel(item.pricing_mode_snapshot, item.unit_price_paise)}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums">
+                    {item.line_total_paise != null
+                      ? formatPaise(item.line_total_paise)
+                      : "On confirmation"}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
 

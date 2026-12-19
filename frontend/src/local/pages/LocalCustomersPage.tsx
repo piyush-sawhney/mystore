@@ -260,7 +260,6 @@ function CustomerDetailSheet({
       }}
       title={customer?.name ?? "Customer"}
       description={customer?.phone ?? undefined}
-      desktop="drawer"
     >
       {customer ? (
         <div className="space-y-3 pb-2">

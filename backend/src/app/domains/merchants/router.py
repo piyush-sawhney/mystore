@@ -50,6 +50,19 @@ async def create_merchant(
 @workspace_router.get("/settings", response_model=SettingsResponse)
 async def read_settings(request: Request, ctx: WorkspaceDep) -> dict:
     data = await service.get_settings(ctx)
+    storefront = data.get("storefront")
+    if storefront:
+        base = request.app.state.settings.media_base_url
+        storefront["logo_url"] = (
+            f"{base}/{storefront['logo_key'].lstrip('/')}"
+            if storefront.get("logo_key")
+            else None
+        )
+        storefront["banner_url"] = (
+            f"{base}/{storefront['banner_key'].lstrip('/')}"
+            if storefront.get("banner_key")
+            else None
+        )
     data["push_public_key"] = request.app.state.settings.vapid_public_key
     return data
 

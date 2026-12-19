@@ -27,6 +27,8 @@ import {
 } from "../../lib/address";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { cn, formatDateTime, titleCase } from "../../lib/utils";
+import { copy } from "../../lib/copy";
+import { formatBookingLabel } from "../../lib/slots";
 import { OrderEditSheet } from "./OrderEditSheet";
 import { useItems, useWorkspace, type OrderDetailRow } from "./hooks";
 
@@ -35,6 +37,13 @@ import { useItems, useWorkspace, type OrderDetailRow } from "./hooks";
  * every action. Shared by the Orders page and the Home dashboard so a tap on
  * an order always opens the same thing without losing the current screen.
  */
+function statusLabel(status: string): string {
+  return (
+    (copy.status as Record<string, string>)[status] ??
+    titleCase(status.replace(/_/g, " "))
+  );
+}
+
 export function OrderDetailSheet({
   orderId,
   onOpenChange,
@@ -357,7 +366,6 @@ export function OrderDetailSheet({
               .join(" · ")
           : undefined
       }
-      desktop="drawer"
       footer={
         row ? (
           <div className="flex flex-wrap gap-2">
@@ -586,15 +594,14 @@ export function OrderDetailSheet({
                         key={bookingIndex}
                         className="text-[12px] font-medium text-brand-700"
                       >
-                        {booking.starts_at
-                          ? formatDateTime(String(booking.starts_at))
-                          : String(
-                              booking.preferred_label ??
-                                booking.schedule_label ??
-                                "Requested slot",
-                            )}
+                        {formatBookingLabel(booking) ??
+                          String(
+                            booking.preferred_label ??
+                              booking.schedule_label ??
+                              "Requested slot",
+                          )}
                         {booking.booking_status
-                          ? ` · ${titleCase(String(booking.booking_status))}`
+                          ? ` · ${statusLabel(String(booking.booking_status))}`
                           : ""}
                       </p>
                     ))}
@@ -617,7 +624,7 @@ export function OrderDetailSheet({
                         booking.preferred_label ?? booking.schedule_label ?? "Requested slot",
                       )}
                   {booking.booking_status
-                    ? ` · ${titleCase(String(booking.booking_status))}`
+                    ? ` · ${statusLabel(String(booking.booking_status))}`
                     : ""}
                 </p>
               ))}

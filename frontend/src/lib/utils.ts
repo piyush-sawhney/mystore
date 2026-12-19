@@ -19,32 +19,80 @@ function toDate(value: DateInput): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-// One date format across the whole UI: 01 Jan 2026.
+// One date format across the whole UI: 1 January 2026.
 const dateFormatter = new Intl.DateTimeFormat("en-IN", {
-  day: "2-digit",
-  month: "short",
+  day: "numeric",
+  month: "long",
   year: "numeric",
 });
 
-const dateTimeFormatter = new Intl.DateTimeFormat("en-IN", {
-  day: "2-digit",
+const shortDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
   month: "short",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
 });
 
-/** "01 Jan 2026" (Indian English). Returns "" for missing/invalid values. */
+function timeParts(
+  date: Date,
+  timeZone?: string,
+): { clock: string; meridiem: string } {
+  const parts = new Intl.DateTimeFormat("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    ...(timeZone ? { timeZone } : {}),
+  }).formatToParts(date);
+  const read = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return {
+    clock: `${read("hour")}:${read("minute")}`,
+    meridiem: read("dayPeriod").toUpperCase(),
+  };
+}
+
+/** "09:45 AM". Returns "" for missing/invalid values. */
+export function formatTime(value: DateInput, timeZone?: string): string {
+  const date = toDate(value);
+  if (!date) return "";
+  const { clock, meridiem } = timeParts(date, timeZone);
+  return `${clock} ${meridiem}`.trim();
+}
+
+/**
+ * "09:00-09:45 AM" - one meridiem when both ends share it,
+ * "11:30 AM-12:15 PM" when the range crosses noon.
+ */
+export function formatTimeRange(
+  start: DateInput,
+  end: DateInput,
+  timeZone?: string,
+): string {
+  const from = toDate(start);
+  if (!from) return "";
+  const to = toDate(end);
+  if (!to) return formatTime(from, timeZone);
+  const left = timeParts(from, timeZone);
+  const right = timeParts(to, timeZone);
+  return left.meridiem === right.meridiem
+    ? `${left.clock}-${right.clock} ${right.meridiem}`.trim()
+    : `${left.clock} ${left.meridiem}-${right.clock} ${right.meridiem}`.trim();
+}
+
+/** "1 January 2026" (Indian English). Returns "" for missing/invalid values. */
 export function formatDate(value: DateInput): string {
   const date = toDate(value);
   return date ? dateFormatter.format(date) : "";
 }
 
-/** "01 Jan 2026, 6:30 pm" (Indian English). Returns "" for missing/invalid values. */
-export function formatDateTime(value: DateInput): string {
+/** "12 Jan" for tight chips and cards. */
+export function formatShortDate(value: DateInput): string {
   const date = toDate(value);
-  return date ? dateTimeFormatter.format(date) : "";
+  return date ? shortDateFormatter.format(date) : "";
+}
+
+/** "1 January 2026, 09:45 AM". Returns "" for missing/invalid values. */
+export function formatDateTime(value: DateInput, timeZone?: string): string {
+  const date = toDate(value);
+  if (!date) return "";
+  return `${dateFormatter.format(date)}, ${formatTime(date, timeZone)}`;
 }
 
 /** "just now" / "12m ago" / "3h ago" / "2d ago", then a plain date. */

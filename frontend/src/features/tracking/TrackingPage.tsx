@@ -10,6 +10,7 @@ import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { waLink } from "../../lib/customerLinks";
 import { rupeesToPaise, formatPaise } from "../../lib/money";
+import { formatBookingLabel } from "../../lib/slots";
 import { buildCustomerMessage } from "../../lib/templates";
 import { useCopy } from "../../lib/useCopy";
 import { useWakeLock } from "../../lib/useWakeLock";
@@ -142,34 +143,50 @@ export function TrackingPage() {
 
         <div className="border border-y-0 border-dashed border-border-strong bg-surface px-5">
           <ul className="divide-y divide-border-subtle">
-            {data.items.map((item, index) => (
-              <li key={`${item.name}-${index}`} className="flex items-start justify-between gap-2 py-2.5">
-                <div className="min-w-0">
-                  <p className="text-[15px]">
-                    {item.qty} × {item.name}
-                  </p>
-                  {item.variant_label ? (
-                    <p className="text-[13px] text-ink-secondary">{item.variant_label}</p>
-                  ) : null}
-                  {item.selected_modifiers.length ? (
-                    <p className="text-[13px] text-ink-secondary">
-                      {item.selected_modifiers.map((modifier) => modifier.option_label).filter(Boolean).join(", ")}
+            {data.items.map((item, index) => {
+              const bookingLabel = item.booking
+                ? formatBookingLabel(item.booking, data.merchant.timezone)
+                : null;
+              return (
+                <li
+                  key={`${item.name}-${index}`}
+                  className="flex items-start justify-between gap-2 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[15px]">
+                      {item.qty} × {item.name}
                     </p>
-                  ) : null}
-                </div>
-                <div className="text-right">
-                  {item.is_price_finalized === false ? (
-                    <span className="text-[13px] font-medium text-attention-700">
-                      {item.pricing_mode_snapshot === "ask_price"
-                        ? "Ask for Price"
-                        : `Starts from ${formatPaise(item.unit_price_paise ?? 0)}`}
-                    </span>
-                  ) : (
-                    <MoneyAmount paise={item.line_total_paise ?? 0} size="sm" />
-                  )}
-                </div>
-              </li>
-            ))}
+                    {item.variant_label ? (
+                      <p className="text-[13px] text-ink-secondary">{item.variant_label}</p>
+                    ) : null}
+                    {item.selected_modifiers.length ? (
+                      <p className="text-[13px] text-ink-secondary">
+                        {item.selected_modifiers
+                          .map((modifier) => modifier.option_label)
+                          .filter(Boolean)
+                          .join(", ")}
+                      </p>
+                    ) : null}
+                    {bookingLabel ? (
+                      <p className="mt-0.5 text-[12px] font-medium text-brand-700">
+                        {bookingLabel}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="text-right">
+                    {item.is_price_finalized === false ? (
+                      <span className="text-[13px] font-medium text-attention-700">
+                        {item.pricing_mode_snapshot === "ask_price"
+                          ? "Ask for Price"
+                          : `Starts from ${formatPaise(item.unit_price_paise ?? 0)}`}
+                      </span>
+                    ) : (
+                      <MoneyAmount paise={item.line_total_paise ?? 0} size="sm" />
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
           <dl className="space-y-1 border-t border-border-subtle py-3 text-[15px]">
             <Row label="Subtotal" paise={data.subtotal_paise} />
@@ -306,9 +323,11 @@ export function TrackingPage() {
             </section>
           ) : null}
 
-          {data.bookings.length ? (
+          {data.bookings.some((booking) => !booking.order_item_id) ? (
             <section className="mt-3 space-y-1">
-              {data.bookings.map((booking, index) => (
+              {data.bookings
+                .filter((booking) => !booking.order_item_id)
+                .map((booking, index) => (
                 <p key={index} className="text-[13px] text-ink-secondary">
                   {booking.starts_at
                     ? `Booked: ${formatDateTime(booking.starts_at)}`

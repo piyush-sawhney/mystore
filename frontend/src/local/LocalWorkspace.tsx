@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 
 import { AdaptiveSheet } from "../components/ui/AdaptiveSheet";
 import { Button } from "../components/ui/Button";
+import { ConfirmButton } from "../components/ui/ConfirmButton";
 import { TextInput } from "../components/ui/Field";
 import { cn, initials } from "../lib/utils";
 import { LocalProvider, useLocal } from "./LocalProvider";
@@ -76,7 +77,7 @@ function LocalShell() {
       <Icon className={compact ? "h-5 w-5" : "h-[18px] w-[18px]"} strokeWidth={1.75} />
       <span>{label}</span>
       {badge[key] ? (
-        <span className="absolute right-1.5 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-attention-700 px-1 text-[10px] font-semibold text-white">
+        <span className="absolute right-1.5 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-attention-700 px-1 text-[11px] font-semibold text-white">
           {badge[key]}
         </span>
       ) : null}
@@ -92,7 +93,7 @@ function LocalShell() {
               {initials(shop.name)}
             </span>
             <span className="max-w-[9rem] truncate text-base font-semibold">{shop.name}</span>
-            <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink-muted">
+            <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-ink-muted">
               Local
             </span>
           </button>
@@ -215,17 +216,16 @@ function LocalShell() {
             {items.length} items · {customers.length} customers · {orders.length} orders saved
             here.
           </div>
-          <Button
+          <ConfirmButton
             variant="danger"
             className="w-full"
-            onClick={() => {
-              if (window.confirm("Delete all local items, customers and orders from this browser?")) {
-                void clearAll().then(() => setShopOpen(false));
-              }
+            confirmLabel="Tap again to delete everything"
+            onConfirm={() => {
+              void clearAll().then(() => setShopOpen(false));
             }}
           >
             Clear this device's data
-          </Button>
+          </ConfirmButton>
         </div>
       </AdaptiveSheet>
     </div>

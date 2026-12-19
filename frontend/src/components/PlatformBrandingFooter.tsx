@@ -46,7 +46,7 @@ export function PlatformBrandingFooter({
   }
 
   return (
-    <p className={cn("mt-4 text-center text-[10px] text-ink-muted", className)}>
+    <p className={cn("mt-4 text-center text-[11px] text-ink-muted", className)}>
       Generated with {APP_DOMAIN}
     </p>
   );

@@ -140,6 +140,7 @@ def compute_available_slots(
         for start, end, seats in (bookings or [])
     ]
     span = timedelta(minutes=span_mins)
+    service_span = timedelta(minutes=max(0, span_mins - max(int(buffer_mins), 0)))
     step = timedelta(minutes=max(1, slot_step_minutes))
     horizon = max(1, min(days, max_advance_days or days))
     first_day = start_date or earliest.date()
@@ -166,7 +167,12 @@ def compute_available_slots(
                 if remaining < seats_needed:
                     continue
                 results.append(
-                    Slot(starts_at=slot_start, ends_at=slot_end, remaining=remaining)
+                    Slot(
+                        starts_at=slot_start,
+                        ends_at=slot_end,
+                        remaining=remaining,
+                        session_ends_at=slot_start + service_span,
+                    )
                 )
 
     results.sort(key=lambda slot: slot.starts_at)
@@ -346,6 +352,7 @@ async def book_slot_atomic(
     seats_needed: int = 1,
     confirmed: bool = False,
     resource_id: uuid.UUID | None = None,
+    service_ends_at: datetime | None = None,
 ) -> uuid.UUID:
     if ends_at <= starts_at:
         raise AppError(422, "SLOT_INVALID", "Invalid slot", "Choose a valid time.")
@@ -368,8 +375,8 @@ async def book_slot_atomic(
             INSERT INTO slot_bookings
                 (merchant_id, order_id, order_item_id, catalog_item_id, variant_id,
                  resource_id, seats_booked, timing_mode, starts_at, ends_at,
-                 booking_status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, 'exact_slot', %s, %s, %s)
+                 booking_status, service_ends_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'exact_slot', %s, %s, %s, %s)
             RETURNING id
             """,
             (
@@ -383,6 +390,7 @@ async def book_slot_atomic(
                 starts_at,
                 ends_at,
                 "confirmed" if confirmed else "soft_held",
+                service_ends_at,
             ),
         )
     ).fetchone()

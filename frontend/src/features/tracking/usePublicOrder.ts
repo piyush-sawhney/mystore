@@ -25,6 +25,7 @@ export interface PublicOrder {
   balance_due_paise: number;
   invoice_number: string | null;
   items: Array<{
+    id: string;
     name: string;
     variant_label: string | null;
     selected_modifiers: Array<{ group_name?: string; option_label?: string; price_delta_paise?: number }>;
@@ -34,7 +35,26 @@ export interface PublicOrder {
     pricing_mode_snapshot?: string;
     is_price_finalized?: boolean;
     tax_rate_bps: number;
+    hsn_sac_code: string | null;
+    tax_breakdown?: Array<{
+      hsn_sac_code: string | null;
+      tax_rate_bps: number;
+      label: string | null;
+      amount_paise: number;
+      taxable_value_paise: number;
+      tax_amount_paise: number;
+      total_paise: number;
+    }>;
     customer_note: string | null;
+    booking: {
+      timing_mode: string;
+      starts_at: string | null;
+      ends_at: string | null;
+      service_ends_at: string | null;
+      preferred_label: string | null;
+      schedule_label: string | null;
+      booking_status: string;
+    } | null;
     digital_delivery: {
       delivery_type: string;
       url: string | null;
@@ -43,9 +63,11 @@ export interface PublicOrder {
     } | null;
   }>;
   bookings: Array<{
+    order_item_id: string | null;
     timing_mode: string;
     starts_at: string | null;
     ends_at: string | null;
+    service_ends_at: string | null;
     preferred_label: string | null;
     schedule_label: string | null;
     booking_status: string;
@@ -62,6 +84,7 @@ export interface PublicOrder {
   merchant: {
     slug: string;
     display_name: string;
+    timezone: string;
     whatsapp_number: string | null;
     tagline: string | null;
     logo_url: string | null;
