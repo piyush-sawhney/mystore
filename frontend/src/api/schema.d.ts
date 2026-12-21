@@ -209,6 +209,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/account/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request Account Deletion */
+        post: operations["request_account_deletion_api_v1_m__merchant_id__account_deletion_post"];
+        /** Cancel Account Deletion */
+        delete: operations["cancel_account_deletion_api_v1_m__merchant_id__account_deletion_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/settings": {
         parameters: {
             query?: never;
@@ -1525,6 +1543,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/billing/checkout/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Checkout */
+        post: operations["verify_checkout_api_v1_m__merchant_id__billing_checkout_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/billing/autopay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Autopay */
+        post: operations["start_autopay_api_v1_m__merchant_id__billing_autopay_post"];
+        /** Cancel Autopay */
+        delete: operations["cancel_autopay_api_v1_m__merchant_id__billing_autopay_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/billing/autopay/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Autopay */
+        post: operations["verify_autopay_api_v1_m__merchant_id__billing_autopay_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/billing/seats/schedule": {
         parameters: {
             query?: never;
@@ -1644,6 +1714,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/referral-cookie": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Referral Cookie */
+        post: operations["referral_cookie_api_v1_public_referral_cookie_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/razorpay": {
         parameters: {
             query?: never;
@@ -1712,6 +1799,23 @@ export interface paths {
         patch: operations["update_entitlements_api_v1_admin_merchants__merchant_id__entitlements_patch"];
         trace?: never;
     };
+    "/api/v1/admin/merchants/{merchant_id}/manual-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Manual Payment */
+        post: operations["record_manual_payment_api_v1_admin_merchants__merchant_id__manual_payment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -1746,6 +1850,25 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /** AdminManualPayment */
+        AdminManualPayment: {
+            /** Amount Paise */
+            amount_paise: number;
+            /**
+             * Plan Code
+             * @enum {string}
+             */
+            plan_code: "base_qtr_v1" | "base_yr_v1";
+            /**
+             * Billing Interval
+             * @enum {string}
+             */
+            billing_interval: "quarterly" | "yearly";
+            /** Utr */
+            utr: string;
+            /** Note */
+            note?: string | null;
+        };
         /** AdminMerchantList */
         AdminMerchantList: {
             /** Items */
@@ -1771,6 +1894,15 @@ export interface components {
             } | null;
             /** Override Notes */
             override_notes?: string | null;
+        };
+        /** AutopayVerifyRequest */
+        AutopayVerifyRequest: {
+            /** Razorpay Subscription Id */
+            razorpay_subscription_id: string;
+            /** Razorpay Payment Id */
+            razorpay_payment_id: string;
+            /** Razorpay Signature */
+            razorpay_signature: string;
         };
         /** BillToKhataRequest */
         BillToKhataRequest: {
@@ -1861,7 +1993,7 @@ export interface components {
              * Plan Code
              * @enum {string}
              */
-            plan_code: "solo" | "shop_pro";
+            plan_code: "base_qtr_v1" | "base_yr_v1";
             /**
              * Billing Interval
              * @enum {string}
@@ -1878,6 +2010,11 @@ export interface components {
              * @default 0
              */
             extra_seats_delta: number;
+            /**
+             * Storage Packs Delta
+             * @default 0
+             */
+            storage_packs_delta: number;
         };
         /** CheckoutResponse */
         CheckoutResponse: {
@@ -1919,6 +2056,15 @@ export interface components {
             notes: {
                 [key: string]: unknown;
             };
+        };
+        /** CheckoutVerifyRequest */
+        CheckoutVerifyRequest: {
+            /** Razorpay Order Id */
+            razorpay_order_id: string;
+            /** Razorpay Payment Id */
+            razorpay_payment_id: string;
+            /** Razorpay Signature */
+            razorpay_signature: string;
         };
         /** CustomerCreate */
         CustomerCreate: {
@@ -3395,6 +3541,11 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** ReferralCookieRequest */
+        ReferralCookieRequest: {
+            /** Slug */
+            slug: string;
+        };
         /** RefreshRequest */
         RefreshRequest: {
             /** Refresh Token */
@@ -3415,6 +3566,10 @@ export interface components {
             full_name: string;
             /** Phone */
             phone?: string | null;
+            /** Accepted Terms Version */
+            accepted_terms_version?: string | null;
+            /** Accepted Privacy Version */
+            accepted_privacy_version?: string | null;
         };
         /** ReminderResponse */
         ReminderResponse: {
@@ -4212,6 +4367,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InviteAcceptResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_account_deletion_api_v1_m__merchant_id__account_deletion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_account_deletion_api_v1_m__merchant_id__account_deletion_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -6441,6 +6664,7 @@ export interface operations {
                 payment_status?: string | null;
                 source?: string | null;
                 customer_id?: string | null;
+                has_balance_due?: boolean | null;
                 q?: string | null;
                 date_from?: string | null;
                 date_to?: string | null;
@@ -7889,6 +8113,150 @@ export interface operations {
             };
         };
     };
+    verify_checkout_api_v1_m__merchant_id__billing_checkout_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_autopay_api_v1_m__merchant_id__billing_autopay_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_autopay_api_v1_m__merchant_id__billing_autopay_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_autopay_api_v1_m__merchant_id__billing_autopay_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutopayVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     schedule_extra_seats_api_v1_m__merchant_id__billing_seats_schedule_post: {
         parameters: {
             query?: never;
@@ -8123,6 +8491,41 @@ export interface operations {
             };
         };
     };
+    referral_cookie_api_v1_public_referral_cookie_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferralCookieRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     razorpay_webhook_api_v1_webhooks_razorpay_post: {
         parameters: {
             query?: never;
@@ -8138,9 +8541,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": unknown;
                 };
             };
         };
@@ -8226,6 +8627,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AdminMerchantUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_manual_payment_api_v1_admin_merchants__merchant_id__manual_payment_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminManualPayment"];
             };
         };
         responses: {

@@ -1,4 +1,4 @@
-"""Entitlement ladder: comp, paid, trial, grace and free fallback."""
+"""3-knob entitlement ladder: comp, paid, trial, grace and free fallback."""
 
 from __future__ import annotations
 
@@ -7,9 +7,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.domains.billing.entitlements import (
-    PLAN_DEFAULTS,
+    BASE_PLANS,
+    MICRO_FREE_PLAN,
+    TRIAL_PLAN,
     check_item_cap,
     check_monthly_cap,
+    check_monthly_order_limit,
+    check_storage_cap,
     plan_upgrade_required,
     require_feature,
     resolve_effective_entitlements,
@@ -21,7 +25,7 @@ NOW = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
 
 
 def _sub(**overrides: object) -> dict[str, object]:
-    base: dict[str, object] = {"plan_code": "solo", "status": "active"}
+    base: dict[str, object] = {"plan_code": "base_qtr_v1", "billing_interval": "quarterly", "status": "active"}
     base.update(overrides)
     return base
 
@@ -29,155 +33,152 @@ def _sub(**overrides: object) -> dict[str, object]:
 def test_comp_grant_wins_over_everything() -> None:
     ent = resolve_effective_entitlements(
         _sub(
-            plan_code="trial_90d",
+            plan_code=TRIAL_PLAN,
             comp_until=NOW + timedelta(days=10),
-            comp_plan_code="shop_pro",
             current_period_end=NOW + timedelta(days=1),
         ),
         NOW,
     )
-    assert ent.effective_plan == "shop_pro"
-    assert ent.days_remaining == 10  # noqa: PLR2004
-
-
-def test_comp_without_explicit_plan_defaults_to_solo() -> None:
-    ent = resolve_effective_entitlements(
-        _sub(plan_code="trial_90d", comp_until=NOW + timedelta(days=5)), NOW
-    )
-    assert ent.effective_plan == "solo"
+    assert ent.effective_plan == "base"
+    assert ent.days_remaining == 10
 
 
 def test_paid_period_wins_over_trial() -> None:
     ent = resolve_effective_entitlements(
         _sub(current_period_end=NOW + timedelta(days=20)), NOW
     )
-    assert ent.effective_plan == "solo"
-    assert ent.days_remaining == 20  # noqa: PLR2004
+    assert ent.effective_plan == "base"
+    assert ent.days_remaining == 20
 
 
-def test_trial_is_trial_90d() -> None:
+def test_trial_has_one_seat_one_gb_and_no_order_cap() -> None:
     ent = resolve_effective_entitlements(
         _sub(
-            plan_code="trial_90d",
+            plan_code=TRIAL_PLAN,
+            billing_interval="free",
             status="trialing",
             trial_ends_at=NOW + timedelta(days=50),
         ),
         NOW,
     )
-    assert ent.effective_plan == "trial_90d"
-    assert ent.limits["gst_invoicing"] is False
-    assert ent.limits["max_staff"] == 3  # noqa: PLR2004
+    assert ent.effective_plan == TRIAL_PLAN
+    assert ent.max_active_seats == 1
+    assert ent.max_storage_bytes == 1024 * 1024 * 1024
+    assert ent.monthly_order_cap is None
+    assert ent.limits["gst_invoicing"] is True
+    assert ent.limits["cost_price"] is True
 
 
-def test_grace_period_keeps_paid_features() -> None:
+def test_grace_period_keeps_paid_limits() -> None:
     ent = resolve_effective_entitlements(
-        _sub(status="past_due", grace_until=NOW + timedelta(days=3)), NOW
+        _sub(status="grace_period", grace_until=NOW + timedelta(days=3)), NOW
     )
     assert ent.in_grace_period is True
-    assert ent.effective_plan == "solo"
+    assert ent.effective_plan == "base"
 
 
-def test_expired_subscription_falls_back_to_free_basic() -> None:
+def test_expired_subscription_falls_back_to_micro_free() -> None:
     ent = resolve_effective_entitlements(
-        _sub(status="expired", current_period_end=NOW - timedelta(days=1)), NOW
+        _sub(status="downgraded", current_period_end=NOW - timedelta(days=1)), NOW
     )
-    assert ent.effective_plan == "free_basic"
-    assert ent.limits == PLAN_DEFAULTS["free_basic"]
+    assert ent.effective_plan == MICRO_FREE_PLAN
+    assert ent.monthly_order_cap == 10
+    assert ent.max_storage_bytes == 25 * 1024 * 1024
+    assert ent.max_active_seats == 1
+    # Every product feature stays unlocked on the free plan.
+    assert ent.limits["gst_invoicing"] is True
+    assert ent.limits["recurring_bills"] is True
 
 
-def test_shop_pro_extra_seats_add_to_max_staff() -> None:
+def test_paid_extra_seats_and_storage_add_to_knobs() -> None:
     ent = resolve_effective_entitlements(
         _sub(
-            plan_code="shop_pro",
             current_period_end=NOW + timedelta(days=20),
             extra_staff_seats=2,
+            extra_storage_packs=3,
         ),
         NOW,
     )
-    assert ent.max_active_seats == 5  # noqa: PLR2004
-    assert ent.extra_staff_seats == 2  # noqa: PLR2004
+    assert ent.max_active_seats == 3
+    assert ent.max_storage_bytes == (1024 + 3 * 2048) * 1024 * 1024
+    assert ent.extra_staff_seats == 2
 
 
 def test_admin_limit_override_beats_seat_math() -> None:
     ent = resolve_effective_entitlements(
         _sub(
-            plan_code="shop_pro",
             current_period_end=NOW + timedelta(days=20),
             extra_staff_seats=4,
             plan_limits={"max_staff": 10},
         ),
         NOW,
     )
-    assert ent.max_active_seats == 10  # noqa: PLR2004
+    assert ent.max_active_seats == 10
 
 
 def test_extra_seats_only_count_on_paid_plans() -> None:
     ent = resolve_effective_entitlements(
         _sub(
-            plan_code="free_basic",
+            plan_code=MICRO_FREE_PLAN,
+            billing_interval="free",
             status="downgraded",
             extra_staff_seats=5,
         ),
         NOW,
     )
-    assert ent.effective_plan == "free_basic"
-    assert ent.extra_staff_seats == 0
+    assert ent.effective_plan == MICRO_FREE_PLAN
     assert ent.max_active_seats == 1
 
 
 def test_seats_paused_when_team_exceeds_plan() -> None:
     ent = resolve_effective_entitlements(
-        _sub(plan_code="free_basic", status="downgraded"), NOW, active_seats_count=3
+        _sub(plan_code=MICRO_FREE_PLAN, billing_interval="free", status="downgraded"),
+        NOW,
+        active_seats_count=3,
     )
     assert ent.seats_paused is True
 
 
 @pytest.mark.parametrize(
-    ("feature", "plan"),
-    [
-        ("gst_invoicing", "free_basic"),
-        ("cost_price", "free_basic"),
-        ("recurring_bills", "free_basic"),
-        ("money_tasks", "free_basic"),
-        ("message_templates_edit", "free_basic"),
-    ],
+    "feature",
+    ["gst_invoicing", "cost_price", "recurring_bills", "money_tasks", "message_templates_edit"],
 )
-def test_locked_features_raise_upgrade_errors(feature: str, plan: str) -> None:
-    ent = resolve_effective_entitlements(_sub(plan_code=plan, status="downgraded"), NOW)
-    with pytest.raises(AppError) as exc:
-        require_feature(ent, feature)
-    assert exc.value.status_code == 402  # noqa: PLR2004
-    assert exc.value.code == "PLAN_UPGRADE_REQUIRED"
+def test_all_features_are_unlocked_on_every_plan(feature: str) -> None:
+    for plan in (TRIAL_PLAN, MICRO_FREE_PLAN, *sorted(BASE_PLANS)):
+        ent = resolve_effective_entitlements(_sub(plan_code=plan), NOW)
+        require_feature(ent, feature)  # must never raise
 
 
-def test_new_catalog_structure_locked_on_free_basic() -> None:
-    ent = resolve_effective_entitlements(_sub(plan_code="free_basic", status="downgraded"), NOW)
-    with pytest.raises(AppError):
-        require_feature(ent, "new_catalog_structure")
-
-
-def test_paid_plan_passes_feature_gate() -> None:
+def test_monthly_order_cap_uses_the_new_error_code() -> None:
     ent = resolve_effective_entitlements(
-        _sub(plan_code="shop_pro", current_period_end=NOW + timedelta(days=10)), NOW
+        _sub(plan_code=MICRO_FREE_PLAN, billing_interval="free", status="downgraded"),
+        NOW,
+        monthly_confirmed_orders=10,
     )
-    require_feature(ent, "gst_invoicing")
-    require_feature(ent, "cost_price")
+    with pytest.raises(AppError) as exc:
+        check_monthly_order_limit(ent)
+    assert exc.value.status_code == 402
+    assert exc.value.code == "MONTHLY_ORDER_LIMIT_REACHED"
+
+    check_monthly_cap(ent, "max_manual_orders_mo", 999)  # not a knob any more
+    check_item_cap(ent, 10_000)  # item counts are not a knob
 
 
-def test_monthly_and_item_caps() -> None:
-    ent = resolve_effective_entitlements(_sub(plan_code="free_basic", status="downgraded"), NOW)
-    check_monthly_cap(ent, "max_manual_orders_mo", 14)
-    with pytest.raises(AppError):
-        check_monthly_cap(ent, "max_manual_orders_mo", 15)
-    check_item_cap(ent, 9)
-    with pytest.raises(AppError):
-        check_item_cap(ent, 10)
+def test_storage_cap() -> None:
+    ent = resolve_effective_entitlements(
+        _sub(plan_code=MICRO_FREE_PLAN, billing_interval="free", status="downgraded"),
+        NOW,
+        storage_bytes_used=25 * 1024 * 1024,
+    )
+    with pytest.raises(AppError) as exc:
+        check_storage_cap(ent)
+    assert exc.value.code == "STORAGE_QUOTA_EXCEEDED"
 
 
-def test_error_builders_carry_plan_metadata() -> None:
-    upgrade = plan_upgrade_required("GST", "shop_pro")
+def test_error_builders_carry_metadata() -> None:
+    upgrade = plan_upgrade_required("GST", "base")
     assert upgrade.code == "PLAN_UPGRADE_REQUIRED"
-    assert upgrade.extra["required_plan"] == "shop_pro"
+    assert upgrade.extra["required_plan"] == "base"
     seat = seat_paused_error()
-    assert seat.status_code == 403  # noqa: PLR2004
+    assert seat.status_code == 403
     assert seat.code == "SEAT_PAUSED_PLAN_REQUIRED"

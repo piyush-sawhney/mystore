@@ -13,6 +13,7 @@ where a picture is clearer than a paragraph.
 | [Software overview](software.md) | What does the app do? Who uses it? What are the moving parts? |
 | [Data models](data-models.md) | What information do we store, and how is it connected? |
 | [Development](development.md) | How do I set it up, run it, and change it? |
+| [Payments](payments.md) | How does Razorpay billing work, and how do I test it in sandbox? |
 | [Testing](testing.md) | How do I know it still works? |
 | [Founder admin](admin.md) | How do I reach the admin API? |
 | [Login security](auth-security.md) | Is signup/login secure? What is still missing? |

@@ -13,6 +13,8 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=1, max_length=120)
     phone: str | None = None
+    accepted_terms_version: str | None = Field(default=None, max_length=20)
+    accepted_privacy_version: str | None = Field(default=None, max_length=20)
 
     @field_validator("phone")
     @classmethod

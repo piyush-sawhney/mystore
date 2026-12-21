@@ -332,7 +332,10 @@ Defined in `backend/src/app/config.py` and read from the environment or a
 | `ACCESS_TOKEN_TTL_SECONDS` | `900` | Access-token lifetime (15 min). |
 | `REFRESH_TOKEN_TTL_SECONDS` | `2592000` | Refresh-token lifetime (30 days). |
 | `GOOGLE_CLIENT_ID` | unset | Enables Google sign-in. |
-| `RAZORPAY_KEY_ID` / `_SECRET` / `_WEBHOOK_SECRET` | unset | Enables real checkout and signed webhooks. |
+| `RAZORPAY_KEY_ID` / `_SECRET` / `_WEBHOOK_SECRET` | unset | Enables real checkout and signed webhooks. See [Payments](payments.md). |
+| `RAZORPAY_AUTOPAY_ENABLED` | `false` | Dormant AutoPay mandate code; the product uses one-time payments. |
+| `RAZORPAY_PLAN_IDS` | unset | JSON map of plan:interval to Razorpay Plan IDs for AutoPay. |
+| `RAZORPAY_SUBSCRIPTION_TOTAL_COUNT` | `120` | Billing cycles in an AutoPay mandate. |
 | `MEDIA_STORAGE` / `LOCAL_MEDIA_DIR` | `local` / `media` | Media is on local disk by default; set `r2` to use R2. |
 | `R2_ACCOUNT_ID` / `_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` / `R2_BUCKET` | unset | Presigned image uploads when `MEDIA_STORAGE=r2`. |
 | `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` / `VAPID_SUBJECT` | unset | Web Push notifications. |
@@ -348,6 +351,11 @@ development: the app falls back to `MyStore` and the current browser origin.
 |---|---|---|
 | `VITE_APP_NAME` | `MyStore` | Product name in the UI, PWA manifest, messages and receipts. |
 | `VITE_APP_BASE_URL` | current origin | Public web origin used in branding links and WhatsApp/SMS footers. |
+| `VITE_LEGAL_ENTITY_NAME` | placeholder | Registered business name on the legal pages and footer. |
+| `VITE_LEGAL_ADDRESS` | placeholder | Registered office address. |
+| `VITE_SUPPORT_EMAIL` / `VITE_SUPPORT_PHONE` | placeholder / empty | Customer support contact. |
+| `VITE_GRIEVANCE_OFFICER` / `VITE_GRIEVANCE_EMAIL` | placeholder | Privacy grievance contact (DPDP Act). |
+| `VITE_LEGAL_JURISDICTION` | placeholder | Courts with jurisdiction, e.g. `Pune, Maharashtra`. |
 
 Copy `frontend/.env.example` to `frontend/.env` to set them.
 

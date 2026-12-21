@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowRight,
   BadgeCheck,
   CalendarClock,
   CheckSquare,
@@ -12,7 +11,7 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
@@ -25,10 +24,9 @@ import { UndoToast } from "../../components/ui/UndoToast";
 import { OrderDetailSheet } from "./OrderDetailSheet";
 import { copy } from "../../lib/copy";
 import { formatPaise } from "../../lib/money";
-import { hasPermission, moneyPermissions } from "../../lib/permissions";
 import { notifyMessage } from "../../lib/templates";
-import { formatDate, formatTime, timeAgo, titleCase } from "../../lib/utils";
-import { useCashflow, useCustomers, useOrders, useToday, useWorkspace, type OrderRow } from "./hooks";
+import { cn, formatDate, formatTime, timeAgo, titleCase } from "../../lib/utils";
+import { useCustomers, useOrders, useShopCapabilities, useToday, useWorkspace, type OrderRow } from "./hooks";
 import { toLocalIso } from "./schedule/DateStripBar";
 
 function timeLabel(ms: number): string {
@@ -41,13 +39,50 @@ interface NotifyState {
   phone?: string | null;
 }
 
+/** One at-a-glance counter on the home dashboard; links to the work it counts. */
+function SummaryTile({
+  icon,
+  label,
+  value,
+  to,
+  tone = "default",
+}: {
+  icon: ReactNode;
+  label: string;
+  value: number;
+  to?: string;
+  tone?: "default" | "attention";
+}) {
+  const body = (
+    <>
+      <span className="flex items-center gap-1.5 text-xs text-ink-secondary">
+        {icon}
+        {label}
+      </span>
+      <span className="mt-1 block text-xl font-semibold tabular-nums">{value}</span>
+    </>
+  );
+  const className = cn(
+    "rounded-xl border p-3 text-left shadow-card transition-colors",
+    tone === "attention"
+      ? "border-attention-200 bg-attention-50 text-attention-700"
+      : "border-border-subtle bg-surface text-ink-primary",
+  );
+  return to ? (
+    <Link to={to} className={className}>
+      {body}
+    </Link>
+  ) : (
+    <div className={className}>{body}</div>
+  );
+}
+
 export function HomePage() {
   const { merchantId } = useWorkspace();
   const { membership, user } = useAuth();
+  const { slots: bookingsEnabled } = useShopCapabilities(merchantId);
   const queryClient = useQueryClient();
-  const canCashflow = hasPermission(membership, moneyPermissions.cashflowRead);
   const { data: today } = useToday(merchantId);
-  const { data: cashflow } = useCashflow(merchantId, canCashflow);
   const { data: customers } = useCustomers(merchantId, "", "dues");
   const { data: orders } = useOrders(merchantId);
   const [notify, setNotify] = useState<NotifyState | null>(null);
@@ -281,44 +316,59 @@ export function HomePage() {
         <h1 className="text-xl font-semibold tracking-tight">Namaste, {firstName}</h1>
       </header>
 
-      <div className="grid grid-cols-2 gap-3">
-        {canCashflow ? (
-          <Link
-            to="/app/money"
-            className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
-          >
-            <p className="text-[13px] text-ink-secondary">Net · this month</p>
-            <MoneyAmount
-              paise={cashflow?.net_cashflow_paise}
-              tone={(cashflow?.net_cashflow_paise ?? 0) < 0 ? "due" : "positive"}
-              size="hero"
-              className="mt-1 block"
-            />
-            <span className="mt-1 inline-flex items-center gap-1 text-xs text-brand-600">
-              Money <ArrowRight className="h-3 w-3" />
-            </span>
+      <section className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[13px] font-medium text-ink-secondary">Today at a glance</h2>
+          <Link to="/app/orders" className="text-xs text-brand-600 underline">
+            Open orders
           </Link>
-        ) : null}
-        <Link
-          to="/app/customers"
-          className={
-            canCashflow
-              ? "rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
-              : "col-span-2 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
-          }
-        >
-          <p className="text-[13px] text-ink-secondary">Pending Dues</p>
-          <MoneyAmount
-            paise={customers?.summary?.total_receivable_paise as number | undefined}
-            tone="due"
-            size="hero"
-            className="mt-1 block"
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <SummaryTile
+            icon={<ReceiptText className="h-3.5 w-3.5" />}
+            label="New requests"
+            value={counts?.pending_orders ?? 0}
+            to="/app/orders?filter=requested"
+            tone={(counts?.pending_orders ?? 0) > 0 ? "attention" : "default"}
           />
-          <span className="mt-1 inline-flex items-center gap-1 text-xs text-brand-600">
-            Customers <ArrowRight className="h-3 w-3" />
-          </span>
-        </Link>
-      </div>
+          <SummaryTile
+            icon={<BadgeCheck className="h-3.5 w-3.5" />}
+            label="Payment claims"
+            value={counts?.unverified_claims ?? 0}
+            to="/app/orders?filter=claims"
+            tone={(counts?.unverified_claims ?? 0) > 0 ? "attention" : "default"}
+          />
+          <SummaryTile
+            icon={<Wallet className="h-3.5 w-3.5" />}
+            label="Unpaid orders"
+            value={orders?.counts?.unpaid ?? 0}
+            to="/app/orders?filter=unpaid"
+            tone={(orders?.counts?.unpaid ?? 0) > 0 ? "attention" : "default"}
+          />
+          <SummaryTile
+            icon={<CheckSquare className="h-3.5 w-3.5" />}
+            label="Open tasks"
+            value={counts?.open_tasks ?? 0}
+            to="/app/tasks"
+          />
+          {bookingsEnabled ? (
+            <SummaryTile
+              icon={<CalendarClock className="h-3.5 w-3.5" />}
+              label="Bookings today"
+              value={counts?.today_bookings ?? 0}
+              to={`/app/schedule?date=${toLocalIso(new Date())}`}
+            />
+          ) : null}
+          {(counts?.due_recurring ?? 0) > 0 ? (
+            <SummaryTile
+              icon={<Repeat className="h-3.5 w-3.5" />}
+              label="Bills due"
+              value={counts?.due_recurring ?? 0}
+              tone="attention"
+            />
+          ) : null}
+        </div>
+      </section>
 
       <div className="grid grid-cols-2 gap-3">
         <Link
@@ -637,26 +687,6 @@ export function HomePage() {
           <p className="text-[15px] text-ink-secondary">{copy.empty.tasks.body}</p>
         )}
       </section>
-
-      {canCashflow ? (
-        <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
-          <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
-            <Wallet className="h-4 w-4 text-ink-secondary" /> This month
-          </h2>
-          <div className="flex items-center justify-between py-1 text-[15px]">
-            <span className="text-ink-secondary">Cash in</span>
-            <MoneyAmount paise={cashflow?.total_cash_in_paise} tone="positive" />
-          </div>
-          <div className="flex items-center justify-between py-1 text-[15px]">
-            <span className="text-ink-secondary">Cash out</span>
-            <MoneyAmount paise={cashflow?.total_cash_out_paise} tone="due" />
-          </div>
-          <div className="mt-1 flex items-center justify-between border-t border-border-subtle pt-2 text-[15px] font-semibold">
-            <span>Net</span>
-            <MoneyAmount paise={cashflow?.net_cashflow_paise} />
-          </div>
-        </section>
-      ) : null}
 
       <PostActionNotifySheet
         open={notify !== null}

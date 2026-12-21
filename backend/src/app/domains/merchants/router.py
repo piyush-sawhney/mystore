@@ -41,13 +41,23 @@ async def create_merchant(
         display_name=payload.display_name,
         whatsapp_number=payload.whatsapp_number,
         slug=payload.slug,
-        referred_by_slug=payload.referred_by_slug,
+        referred_by_slug=payload.referred_by_slug or request.cookies.get("ref_m"),
         offers=payload.offers,
         service_modes=payload.service_modes,
         collect_customer_address=payload.collect_customer_address,
         accepts_bookings=payload.accepts_bookings,
         weekly_hours=payload.weekly_hours,
     )
+
+
+@workspace_router.post("/account/deletion")
+async def request_account_deletion(ctx: WorkspaceDep) -> dict:
+    return await service.request_account_deletion(ctx)
+
+
+@workspace_router.delete("/account/deletion")
+async def cancel_account_deletion(ctx: WorkspaceDep) -> dict:
+    return await service.cancel_account_deletion(ctx)
 
 
 @workspace_router.get("/settings", response_model=SettingsResponse)

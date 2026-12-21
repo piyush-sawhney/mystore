@@ -584,8 +584,8 @@ async def create_item(
         await ctx.conn.execute(
             """
             INSERT INTO catalog_item_media
-                (merchant_id, item_id, media_key, og_thumb_key, alt_text, sort_order)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (merchant_id, item_id, media_key, og_thumb_key, alt_text, sort_order, size_bytes)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 ctx.merchant_id,
@@ -594,8 +594,10 @@ async def create_item(
                 media_item.get("og_thumb_key"),
                 media_item.get("alt_text"),
                 media_item.get("sort_order", index),
+                await _media_size(ctx.conn, ctx.merchant_id, media_item["media_key"]),
             ),
         )
+    await _refresh_storage(ctx)
     for variant in variants:
         await _insert_variant(ctx.conn, ctx.merchant_id, item_id, variant, variant_options)
     for index, group_id in enumerate(modifier_group_ids):
@@ -719,6 +721,24 @@ def _check_image_cap(ctx: WorkspaceContext, count: int) -> None:
         )
 
 
+async def _media_size(
+    conn: AsyncConnection, merchant_id: uuid.UUID, media_key: str
+) -> int:
+    """Consume a staged upload's exact byte count (0 when unknown)."""
+    row = await (
+        await conn.execute(
+            "DELETE FROM catalog_media_uploads "
+            "WHERE media_key = %s AND merchant_id = %s RETURNING size_bytes",
+            (media_key, merchant_id),
+        )
+    ).fetchone()
+    return int(row["size_bytes"]) if row else 0
+
+
+async def _refresh_storage(ctx: WorkspaceContext) -> None:
+    await ctx.conn.execute("SELECT app.refresh_storage_usage(%s)", (ctx.merchant_id,))
+
+
 async def _replace_media(
     ctx: WorkspaceContext, item_id: uuid.UUID, media: list[dict[str, Any]]
 ) -> None:
@@ -733,8 +753,8 @@ async def _replace_media(
         await ctx.conn.execute(
             """
             INSERT INTO catalog_item_media
-                (merchant_id, item_id, media_key, og_thumb_key, alt_text, sort_order)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (merchant_id, item_id, media_key, og_thumb_key, alt_text, sort_order, size_bytes)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 ctx.merchant_id,
@@ -743,8 +763,10 @@ async def _replace_media(
                 media_item.get("og_thumb_key"),
                 media_item.get("alt_text"),
                 media_item.get("sort_order", index),
+                await _media_size(ctx.conn, ctx.merchant_id, media_item["media_key"]),
             ),
         )
+    await _refresh_storage(ctx)
 
 
 async def _replace_modifier_groups(
@@ -943,8 +965,8 @@ async def add_media(
     await ctx.conn.execute(
         """
         INSERT INTO catalog_item_media
-            (merchant_id, item_id, media_key, og_thumb_key, alt_text, sort_order)
-        VALUES (%s, %s, %s, %s, %s, %s)
+            (merchant_id, item_id, media_key, og_thumb_key, alt_text, sort_order, size_bytes)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         """,
         (
             ctx.merchant_id,
@@ -953,8 +975,10 @@ async def add_media(
             payload.get("og_thumb_key"),
             payload.get("alt_text"),
             payload.get("sort_order", 0),
+            await _media_size(ctx.conn, ctx.merchant_id, payload["media_key"]),
         ),
     )
+    await _refresh_storage(ctx)
     return await item_detail(ctx, item_id, settings)
 
 
@@ -965,6 +989,7 @@ async def delete_media(
     await ctx.conn.execute(
         "DELETE FROM catalog_item_media WHERE item_id = %s AND id = %s", (item_id, media_id)
     )
+    await _refresh_storage(ctx)
     return await item_detail(ctx, item_id, settings)
 
 

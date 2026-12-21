@@ -172,7 +172,7 @@ BUSINESSES: list[dict] = [
         "pincode": "411038",
         "gst": True,
         "age_days": 1000,
-        "plan": ("shop_pro", "yearly", "active"),
+        "plan": ("base_yr_v1", "yearly", "active"),
         "tagline": "Fresh stock daily - home delivery in Kothrud",
         "catalog": {
             "Staples": [
@@ -238,7 +238,7 @@ BUSINESSES: list[dict] = [
         "pincode": "201301",
         "gst": True,
         "age_days": 1200,
-        "plan": ("shop_pro", "yearly", "active"),
+        "plan": ("base_yr_v1", "yearly", "active"),
         "full": True,
         "tagline": "Everything for the home - open 9 am to 9 pm",
         "catalog": {
@@ -291,7 +291,7 @@ BUSINESSES: list[dict] = [
         "pincode": "400703",
         "gst": False,
         "age_days": 260,
-        "plan": ("free_basic", "free", "active"),
+        "plan": ("micro_free", "free", "downgraded"),
         "tagline": "Fresh sabzi and fruit, delivered to your society",
         "catalog": {
             "Vegetables": [
@@ -335,7 +335,7 @@ BUSINESSES: list[dict] = [
         "pincode": "452002",
         "gst": False,
         "age_days": 150,
-        "plan": ("free_basic", "free", "active"),
+        "plan": ("micro_free", "free", "downgraded"),
         "tagline": "School and office supplies",
         "catalog": {
             "School": [
@@ -369,7 +369,7 @@ BUSINESSES: list[dict] = [
         "pincode": "208001",
         "gst": True,
         "age_days": 1400,
-        "plan": ("free_basic", "free", "active"),
+        "plan": ("micro_free", "free", "downgraded"),
         "tagline": "Pipes, fittings, wiring and repair visits",
         "catalog": {
             "Electrical": [
@@ -422,7 +422,7 @@ BUSINESSES: list[dict] = [
         "pincode": "400050",
         "gst": False,
         "age_days": 720,
-        "plan": ("solo", "quarterly", "active"),
+        "plan": ("base_qtr_v1", "quarterly", "active"),
         "tagline": "Eggless cakes, fresh bread, custom orders",
         "catalog": {
             "Cakes": [
@@ -499,7 +499,7 @@ BUSINESSES: list[dict] = [
         "pincode": "422005",
         "gst": True,
         "age_days": 540,
-        "plan": ("shop_pro", "quarterly", "active"),
+        "plan": ("base_qtr_v1", "quarterly", "active"),
         "tagline": "Home-style lunch and dinner subscriptions",
         "catalog": {
             "Meals": [
@@ -549,7 +549,7 @@ BUSINESSES: list[dict] = [
         "pincode": "226010",
         "gst": False,
         "age_days": 430,
-        "plan": ("solo", "quarterly", "active"),
+        "plan": ("base_qtr_v1", "quarterly", "active"),
         "tagline": "Kulhad chai, filter coffee and hot snacks",
         "catalog": {
             "Chai & Coffee": [
@@ -603,7 +603,7 @@ BUSINESSES: list[dict] = [
         "pincode": "110006",
         "gst": False,
         "age_days": 95,
-        "plan": ("trial_90d", "free", "trialing"),
+        "plan": ("trial_90_plus_90", "free", "trialing"),
         "tagline": "Stitching, alterations, blouse work",
         "catalog": {
             "Stitching": [
@@ -650,7 +650,7 @@ BUSINESSES: list[dict] = [
         "pincode": "302001",
         "gst": False,
         "age_days": 380,
-        "plan": ("free_basic", "free", "active"),
+        "plan": ("micro_free", "free", "downgraded"),
         "tagline": "Screen repair while you wait",
         "catalog": {
             "Repairs": [
@@ -699,7 +699,7 @@ BUSINESSES: list[dict] = [
         "pincode": "560043",
         "gst": False,
         "age_days": 300,
-        "plan": ("trial_90d", "free", "trialing"),
+        "plan": ("trial_90_plus_90", "free", "trialing"),
         "tagline": "Wash, fold and dry clean with pickup",
         "catalog": {
             "Wash & Fold": [
@@ -748,7 +748,7 @@ BUSINESSES: list[dict] = [
         "pincode": "560038",
         "gst": True,
         "age_days": 850,
-        "plan": ("solo", "yearly", "active"),
+        "plan": ("base_yr_v1", "yearly", "active"),
         "tagline": "Haircut, beard, bridal grooming",
         "catalog": {
             "Hair": [
@@ -805,7 +805,7 @@ BUSINESSES: list[dict] = [
         "pincode": "380015",
         "gst": False,
         "age_days": 400,
-        "plan": ("trial_90d", "free", "trialing"),
+        "plan": ("trial_90_plus_90", "free", "trialing"),
         "tagline": "Nail art and bridal mehendi at your doorstep",
         "catalog": {
             "Nails": [
@@ -846,7 +846,7 @@ BUSINESSES: list[dict] = [
         "pincode": "440010",
         "gst": False,
         "age_days": 45,
-        "plan": ("trial_90d", "free", "trialing"),
+        "plan": ("trial_90_plus_90", "free", "trialing"),
         "tagline": "General physician - evening consultations",
         "catalog": {
             "Consultations": [
@@ -890,7 +890,7 @@ BUSINESSES: list[dict] = [
         "pincode": "380009",
         "gst": True,
         "age_days": 900,
-        "plan": ("shop_pro", "yearly", "active"),
+        "plan": ("base_yr_v1", "yearly", "active"),
         "tagline": "Prescriptions, OTC medicines and wellness",
         "catalog": {
             "Medicines": [
@@ -930,7 +930,7 @@ BUSINESSES: list[dict] = [
         "pincode": "110016",
         "gst": False,
         "age_days": 700,
-        "plan": ("free_basic", "free", "active"),
+        "plan": ("micro_free", "free", "downgraded"),
         "tagline": "Reiki, chakra balancing and crystal remedies",
         "catalog": {
             "Sessions": [
@@ -978,7 +978,7 @@ BUSINESSES: list[dict] = [
         "pincode": "313001",
         "gst": False,
         "age_days": 1100,
-        "plan": ("shop_pro", "yearly", "active"),
+        "plan": ("base_yr_v1", "yearly", "active"),
         "tagline": "Kundli, matchmaking and gemstone guidance",
         "catalog": {
             "Consultations": [
@@ -1025,7 +1025,7 @@ BUSINESSES: list[dict] = [
         "pincode": "560102",
         "gst": True,
         "age_days": 180,
-        "plan": ("solo", "quarterly", "active"),
+        "plan": ("base_qtr_v1", "quarterly", "active"),
         "tagline": "Paid promotions for Instagram and YouTube creators",
         "catalog": {
             "Promotions": [
@@ -1070,7 +1070,7 @@ BUSINESSES: list[dict] = [
         "pincode": "411007",
         "gst": False,
         "age_days": 500,
-        "plan": ("solo", "yearly", "active"),
+        "plan": ("base_yr_v1", "yearly", "active"),
         "tagline": "Maths, science and spoken English batches",
         "catalog": {
             "Classes": [
@@ -1112,7 +1112,7 @@ BUSINESSES: list[dict] = [
         "pincode": "500034",
         "gst": True,
         "age_days": 650,
-        "plan": ("solo", "yearly", "active"),
+        "plan": ("base_yr_v1", "yearly", "active"),
         "tagline": "Kurtas, tees and dupattas in every size",
         "catalog": {
             "Kurtas": [
@@ -1434,12 +1434,12 @@ async def seed_business(
     # Shop Pro shops switch plan up front so GST invoices and cost prices are
     # exercised while seeding; other plans switch after the data is built so
     # free-basic limits never block the demo history.
-    if business["plan"][0] == "shop_pro":
+    if business["plan"][0].startswith("base_"):
         await db.execute(
-            "UPDATE merchant_subscriptions SET plan_code = 'shop_pro', billing_interval = %s, "
+            "UPDATE merchant_subscriptions SET plan_code = %s, billing_interval = %s, "
             "status = 'active', current_period_start = now() - interval '10 days', "
             "current_period_end = now() + interval '20 days' WHERE merchant_id = %s",
-            (business["plan"][1], merchant_id),
+            (business["plan"][0], business["plan"][1], merchant_id),
         )
 
     # ---- brand images (local media store) --------------------------------

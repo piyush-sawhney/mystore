@@ -19,7 +19,7 @@ from app.db.context import (
 )
 from app.deps import WorkspaceContext
 from app.domains.billing.entitlements import (
-    check_monthly_cap,
+    check_monthly_order_limit,
     require_feature,
 )
 from app.domains.bookings.service import (
@@ -1281,6 +1281,8 @@ async def _order_detail(
             payload = {key: value for key, value in payload.items() if key not in _PRIVATE_ITEM_FIELDS}
         payload.pop("digital_delivery_snapshot", None)
         payload.pop("modifier_stock_deducted", None)
+        # qty is NUMERIC in PostgreSQL; JSON should carry a number, not "3.00".
+        payload["qty"] = float(payload["qty"])
         item_payloads.append(payload)
     return {
         **order,
@@ -1304,6 +1306,7 @@ async def list_orders(
     payment_status: str | None,
     source: str | None,
     customer_id: uuid.UUID | None,
+    has_balance_due: bool | None,
     q: str | None,
     date_from: datetime | None,
     date_to: datetime | None,
@@ -1324,6 +1327,10 @@ async def list_orders(
     if customer_id:
         clauses.append("customer_id = %s")
         params.append(customer_id)
+    if has_balance_due is True:
+        clauses.append("balance_due_paise > 0 AND order_status NOT IN ('declined', 'canceled')")
+    elif has_balance_due is False:
+        clauses.append("balance_due_paise = 0")
     if q:
         clauses.append("(order_number ILIKE %s OR buyer_name ILIKE %s OR buyer_phone ILIKE %s)")
         like = f"%{q.strip()}%"
@@ -1453,10 +1460,7 @@ async def create_order(
     ctx: WorkspaceContext, settings: Settings, payload: dict[str, Any]
 ) -> dict[str, Any]:
     ctx.require("orders.create_and_progress")
-    if ctx.entitlements.is_free_basic:
-        check_monthly_cap(
-            ctx.entitlements, "max_manual_orders_mo", await _monthly_workspace_orders(ctx)
-        )
+    check_monthly_order_limit(ctx.entitlements)
 
     finance = await _finance(ctx.conn, ctx.merchant_id)
     gst_enabled = bool(finance.get("gst_enabled"))
@@ -1563,6 +1567,9 @@ async def create_order(
             (confirmed, customer["id"]),
         )
     await _recalc_paid(ctx.conn, order_id)
+    if confirmed:
+        # A confirmed order can unlock the 90+90 trial bonus (no-op otherwise).
+        await ctx.conn.execute("SELECT app.grant_trial_bonus(%s)", (ctx.merchant_id,))
     return await _order_detail(ctx.conn, order_id, ctx.permissions)
 
 
@@ -1605,6 +1612,36 @@ async def update_order(
             "SELECT * FROM order_items WHERE order_id = %s ORDER BY sort_order, id", (order_id,)
         )
     ).fetchall()
+
+    # Header edits (notes, buyer details, discounts) apply whether or not the
+    # lines are being replaced in the same request.
+    await ctx.conn.execute(
+        """
+        UPDATE orders
+           SET buyer_name = %s, buyer_phone = %s, buyer_address = %s,
+               buyer_company_name = %s, buyer_gstin = %s, buyer_state_code = %s,
+               fulfillment_mode = %s, discount_type = %s, discount_value = %s,
+               discount_label = %s, extra_charges = %s, customer_note = %s,
+               internal_note = %s
+         WHERE id = %s
+        """,
+        (
+            header.get("buyer_name"),
+            header.get("buyer_phone"),
+            header.get("buyer_address"),
+            header.get("buyer_company_name"),
+            header.get("buyer_gstin"),
+            header.get("buyer_state_code"),
+            header.get("fulfillment_mode"),
+            header.get("discount_type", "none"),
+            int(header.get("discount_value") or 0),
+            header.get("discount_label"),
+            Jsonb(header.get("extra_charges") or []),
+            header.get("customer_note"),
+            header.get("internal_note"),
+            order_id,
+        ),
+    )
 
     if explicit_lines:
         if not allow_price_override:
@@ -1715,33 +1752,6 @@ async def update_order(
             merchant_state_code=finance.get("state_code"),
             buyer_state_code=header.get("buyer_state_code"),
         )
-        await ctx.conn.execute(
-            """
-            UPDATE orders
-               SET buyer_name = %s, buyer_phone = %s, buyer_address = %s,
-                   buyer_company_name = %s, buyer_gstin = %s, buyer_state_code = %s,
-                   fulfillment_mode = %s, discount_type = %s, discount_value = %s,
-                   discount_label = %s, extra_charges = %s, customer_note = %s,
-                   internal_note = %s
-             WHERE id = %s
-            """,
-            (
-                header.get("buyer_name"),
-                header.get("buyer_phone"),
-                header.get("buyer_address"),
-                header.get("buyer_company_name"),
-                header.get("buyer_gstin"),
-                header.get("buyer_state_code"),
-                header.get("fulfillment_mode"),
-                header.get("discount_type", "none"),
-                int(header.get("discount_value") or 0),
-                header.get("discount_label"),
-                Jsonb(header.get("extra_charges") or []),
-                header.get("customer_note"),
-                header.get("internal_note"),
-                order_id,
-            ),
-        )
         existing_has_unfinalized = any(
             not row["is_price_finalized"] or row["unit_price_paise"] is None
             for row in existing_items
@@ -1820,6 +1830,7 @@ async def transition_order(
         ctx.require("orders.create_and_progress")
         if status != "requested":
             raise AppError(409, "ORDER_STATE_INVALID", "Cannot confirm", "Order is not requested.")
+        check_monthly_order_limit(ctx.entitlements)
 
         # Apply the merchant's final prices in memory first, so the whole
         # finalize-and-confirm step is one atomic transaction: if any line is
@@ -1884,6 +1895,8 @@ async def transition_order(
             "has_unfinalized_pricing = false WHERE id = %s",
             (order_id,),
         )
+        # 90 + 90 trial: the bonus unlocks once, at the configured order count.
+        await ctx.conn.execute("SELECT app.grant_trial_bonus(%s)", (ctx.merchant_id,))
         await _stock_move(
             ctx.conn,
             merchant_id=ctx.merchant_id,

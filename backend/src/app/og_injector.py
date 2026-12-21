@@ -15,22 +15,22 @@ from app.db.context import public_order_transaction
 from app.domains.catalog import service as catalog_service
 from app.domains.public.service import resolve_order_token, resolve_slug
 from app.errors import AppError
+from app.security import RESERVED_SLUGS
 
 router = APIRouter(tags=["og"], include_in_schema=False)
 
 _TITLE_RE = re.compile(r"<title>.*?</title>", re.IGNORECASE | re.DOTALL)
-_RESERVED_PREFIXES = (
-    "api",
-    "admin",
-    "app",
-    "join",
+# Storefront slugs share one namespace with every first-party page. The
+# canonical list lives in security.RESERVED_SLUGS; only server-owned file
+# paths are added here.
+_RESERVED_PREFIXES = RESERVED_SLUGS | {
     "healthz",
     "readyz",
     "assets",
     "static",
     "favicon.ico",
     "robots.txt",
-)
+}
 
 
 @lru_cache(maxsize=4)
@@ -46,9 +46,13 @@ def _read_index(path: str, app_name: str) -> str:
 
 
 def _index_html(settings: Settings) -> str:
-    candidates = [Path(settings.frontend_dist)]
+    # FRONTEND_DIST is the built SPA directory; the shell is its index.html.
+    candidates = [Path(settings.frontend_dist) / "index.html"]
     if not Path(settings.frontend_dist).is_absolute():
-        candidates.append(Path(__file__).resolve().parents[3] / settings.frontend_dist)
+        # FRONTEND_DIST is documented relative to the backend/ directory.
+        candidates.append(
+            Path(__file__).resolve().parents[2] / settings.frontend_dist / "index.html"
+        )
     for candidate in candidates:
         if candidate.is_file():
             return _read_index(str(candidate), settings.app_name)
@@ -58,6 +62,21 @@ def _index_html(settings: Settings) -> str:
 def spa_index(settings: Settings) -> str:
     """Raw prebuilt SPA shell (no injected meta) for non-OG client routes."""
     return _index_html(settings)
+
+
+def landing_index(settings: Settings) -> HTMLResponse:
+    """Public marketing page at "/": real title/description/canonical tags."""
+    return _render(
+        settings,
+        title=f"{settings.app_name} - Run your whole shop from one page",
+        description=(
+            "Orders, khata, items and money for small Indian businesses. "
+            "Share your own shop link - customers order without installing an app."
+        ),
+        image_url=None,
+        canonical=f"{settings.public_base_url.rstrip('/')}/",
+    )
+
 
 
 def _escape(value: Any) -> str:

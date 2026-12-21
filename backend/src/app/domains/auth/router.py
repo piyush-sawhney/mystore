@@ -31,6 +31,10 @@ async def register(request: Request, payload: RegisterRequest) -> dict:
         full_name=payload.full_name,
         phone=payload.phone,
         device_label="PWA signup",
+        accepted_terms_version=payload.accepted_terms_version,
+        accepted_privacy_version=payload.accepted_privacy_version,
+        client_ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
     )
 
 

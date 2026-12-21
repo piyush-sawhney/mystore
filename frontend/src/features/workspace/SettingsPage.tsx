@@ -781,7 +781,7 @@ export function SettingsPage() {
       <p className="pb-4 text-center text-xs text-ink-muted">
         {APP_NAME} ·{" "}
         <StatusBadge
-          status={String(settings.data?.entitlements?.effective_plan ?? "free_basic")}
+          status={String(settings.data?.entitlements?.effective_plan ?? "micro_free")}
           tone="neutral"
         />
       </p>

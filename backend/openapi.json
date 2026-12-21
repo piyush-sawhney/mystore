@@ -462,6 +462,98 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/account/deletion": {
+      "post": {
+        "tags": [
+          "merchants"
+        ],
+        "summary": "Request Account Deletion",
+        "operationId": "request_account_deletion_api_v1_m__merchant_id__account_deletion_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Request Account Deletion Api V1 M  Merchant Id  Account Deletion Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "merchants"
+        ],
+        "summary": "Cancel Account Deletion",
+        "operationId": "cancel_account_deletion_api_v1_m__merchant_id__account_deletion_delete",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Cancel Account Deletion Api V1 M  Merchant Id  Account Deletion Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/settings": {
       "get": {
         "tags": [
@@ -4421,6 +4513,22 @@
             }
           },
           {
+            "name": "has_balance_due",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Balance Due"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -7090,6 +7198,212 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/billing/checkout/verify": {
+      "post": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Verify Checkout",
+        "operationId": "verify_checkout_api_v1_m__merchant_id__billing_checkout_verify_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Verify Checkout Api V1 M  Merchant Id  Billing Checkout Verify Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/billing/autopay": {
+      "post": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Start Autopay",
+        "operationId": "start_autopay_api_v1_m__merchant_id__billing_autopay_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Start Autopay Api V1 M  Merchant Id  Billing Autopay Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Cancel Autopay",
+        "operationId": "cancel_autopay_api_v1_m__merchant_id__billing_autopay_delete",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Cancel Autopay Api V1 M  Merchant Id  Billing Autopay Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/billing/autopay/verify": {
+      "post": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Verify Autopay",
+        "operationId": "verify_autopay_api_v1_m__merchant_id__billing_autopay_verify_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutopayVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Verify Autopay Api V1 M  Merchant Id  Billing Autopay Verify Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/billing/seats/schedule": {
       "post": {
         "tags": [
@@ -7445,6 +7759,49 @@
         }
       }
     },
+    "/api/v1/public/referral-cookie": {
+      "post": {
+        "tags": [
+          "billing-public"
+        ],
+        "summary": "Referral Cookie",
+        "operationId": "referral_cookie_api_v1_public_referral_cookie_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferralCookieRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Referral Cookie Api V1 Public Referral Cookie Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/webhooks/razorpay": {
       "post": {
         "tags": [
@@ -7457,11 +7814,7 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Razorpay Webhook Api V1 Webhooks Razorpay Post"
-                }
+                "schema": {}
               }
             }
           }
@@ -7518,7 +7871,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^(trial_90d|free_basic|solo|shop_pro)$"
+                  "pattern": "^(trial_90_plus_90|micro_free|base_qtr_v1|base_yr_v1)$"
                 },
                 {
                   "type": "null"
@@ -7686,6 +8039,61 @@
         }
       }
     },
+    "/api/v1/admin/merchants/{merchant_id}/manual-payment": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Record Manual Payment",
+        "operationId": "record_manual_payment_api_v1_admin_merchants__merchant_id__manual_payment_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Merchant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminManualPayment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Record Manual Payment Api V1 Admin Merchants  Merchant Id  Manual Payment Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/audit": {
       "get": {
         "tags": [
@@ -7811,6 +8219,58 @@
         ],
         "title": "AdminAuditList"
       },
+      "AdminManualPayment": {
+        "properties": {
+          "amount_paise": {
+            "type": "integer",
+            "maximum": 50000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Amount Paise"
+          },
+          "plan_code": {
+            "type": "string",
+            "enum": [
+              "base_qtr_v1",
+              "base_yr_v1"
+            ],
+            "title": "Plan Code"
+          },
+          "billing_interval": {
+            "type": "string",
+            "enum": [
+              "quarterly",
+              "yearly"
+            ],
+            "title": "Billing Interval"
+          },
+          "utr": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 4,
+            "title": "Utr"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount_paise",
+          "plan_code",
+          "billing_interval",
+          "utr"
+        ],
+        "title": "AdminManualPayment"
+      },
       "AdminMerchantList": {
         "properties": {
           "items": {
@@ -7861,7 +8321,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^(solo|shop_pro)$"
+                "pattern": "^(base_qtr_v1|base_yr_v1)$"
               },
               {
                 "type": "null"
@@ -7896,6 +8356,35 @@
         },
         "type": "object",
         "title": "AdminMerchantUpdate"
+      },
+      "AutopayVerifyRequest": {
+        "properties": {
+          "razorpay_subscription_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 3,
+            "title": "Razorpay Subscription Id"
+          },
+          "razorpay_payment_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 3,
+            "title": "Razorpay Payment Id"
+          },
+          "razorpay_signature": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 16,
+            "title": "Razorpay Signature"
+          }
+        },
+        "type": "object",
+        "required": [
+          "razorpay_subscription_id",
+          "razorpay_payment_id",
+          "razorpay_signature"
+        ],
+        "title": "AutopayVerifyRequest"
       },
       "BillToKhataRequest": {
         "properties": {
@@ -8157,8 +8646,8 @@
           "plan_code": {
             "type": "string",
             "enum": [
-              "solo",
-              "shop_pro"
+              "base_qtr_v1",
+              "base_yr_v1"
             ],
             "title": "Plan Code"
           },
@@ -8185,6 +8674,13 @@
             "maximum": 22.0,
             "minimum": 0.0,
             "title": "Extra Seats Delta",
+            "default": 0
+          },
+          "storage_packs_delta": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Storage Packs Delta",
             "default": 0
           }
         },
@@ -8282,6 +8778,35 @@
           "notes"
         ],
         "title": "CheckoutResponse"
+      },
+      "CheckoutVerifyRequest": {
+        "properties": {
+          "razorpay_order_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 3,
+            "title": "Razorpay Order Id"
+          },
+          "razorpay_payment_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 3,
+            "title": "Razorpay Payment Id"
+          },
+          "razorpay_signature": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 16,
+            "title": "Razorpay Signature"
+          }
+        },
+        "type": "object",
+        "required": [
+          "razorpay_order_id",
+          "razorpay_payment_id",
+          "razorpay_signature"
+        ],
+        "title": "CheckoutVerifyRequest"
       },
       "CustomerCreate": {
         "properties": {
@@ -13671,6 +14196,21 @@
         "type": "object",
         "title": "RecurringPlanUpdate"
       },
+      "ReferralCookieRequest": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Slug"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug"
+        ],
+        "title": "ReferralCookieRequest"
+      },
       "RefreshRequest": {
         "properties": {
           "refresh_token": {
@@ -13726,6 +14266,30 @@
               }
             ],
             "title": "Phone"
+          },
+          "accepted_terms_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Terms Version"
+          },
+          "accepted_privacy_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Privacy Version"
           }
         },
         "type": "object",

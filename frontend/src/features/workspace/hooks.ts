@@ -116,6 +116,8 @@ export interface OrderDetailRow extends OrderRow {
   buyer_company_name?: string | null;
   buyer_gstin?: string | null;
   buyer_state_code?: string | null;
+  billed_to_khata_paise?: number;
+  is_gst_invoice?: boolean;
   customer_note?: string | null;
   internal_note?: string | null;
   fulfillment_mode?: string | null;
@@ -275,10 +277,20 @@ export interface SubscriptionOverview {
     current_period_end?: string | null;
     max_active_seats: number;
     active_seats_count: number;
+    monthly_confirmed_orders?: number;
+    storage_bytes_used?: number;
     limits: Record<string, unknown>;
   };
   active_seats: number;
   plan?: Record<string, unknown> | null;
+  billing_profile?: Record<string, unknown> | null;
+  payment_mode?: "test" | "live" | "off";
+  credit_balance_paise?: number;
+  autopay_available?: boolean;
+  gst_registered?: boolean;
+  platform_state_code?: string | null;
+  deletion_requested_at?: string | null;
+  deletion_scheduled_for?: string | null;
 }
 
 /** Rows fetched per page by the workspace lists. */
@@ -343,20 +355,47 @@ export function useCashflow(merchantId: string, enabled = true) {
   });
 }
 
+export interface OrderListOptions {
+  /** Only orders with money still due (partial payments included). */
+  paymentDue?: boolean;
+  /** ISO timestamps bounding created_at. */
+  dateFrom?: string;
+  dateTo?: string;
+  source?: "storefront" | "workspace" | "recurring";
+}
+
 export function useOrders(
   merchantId: string,
   statusFilter = "all",
   search = "",
   customerId?: string,
+  options: OrderListOptions = {},
 ) {
   const query = useInfiniteQuery({
-    queryKey: ["orders", merchantId, statusFilter, search, customerId ?? ""],
+    queryKey: [
+      "orders",
+      merchantId,
+      statusFilter,
+      search,
+      customerId ?? "",
+      options.paymentDue ?? false,
+      options.dateFrom ?? "",
+      options.dateTo ?? "",
+      options.source ?? "",
+    ],
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
-      const params: Record<string, string | number> = { limit: PAGE_SIZE, offset: pageParam };
+      const params: Record<string, string | number | boolean> = {
+        limit: PAGE_SIZE,
+        offset: pageParam,
+      };
       if (statusFilter !== "all") params.order_status = statusFilter;
       if (search.trim()) params.q = search.trim();
       if (customerId) params.customer_id = customerId;
+      if (options.paymentDue) params.has_balance_due = true;
+      if (options.dateFrom) params.date_from = options.dateFrom;
+      if (options.dateTo) params.date_to = options.dateTo;
+      if (options.source) params.source = options.source;
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/orders", {
         params: { path: { merchant_id: merchantId }, query: params },
       });
@@ -365,6 +404,7 @@ export function useOrders(
         items: OrderRow[];
         total: number;
         counts?: OrderCounts;
+        history_window_days?: number | null;
       };
     },
     getNextPageParam: nextOffset,

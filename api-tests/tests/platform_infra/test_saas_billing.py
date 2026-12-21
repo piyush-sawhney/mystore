@@ -21,8 +21,8 @@ def test_public_plans_and_subscription_overview(api: ApiClient, owner: Account) 
     plans = api.get("/api/v1/public/plans", expected=200).json()
     assert plans
     codes = {(plan["plan_code"], plan["billing_interval"]) for plan in plans}
-    assert ("solo", "quarterly") in codes
-    assert ("shop_pro", "yearly") in codes
+    assert ("base_qtr_v1", "quarterly") in codes
+    assert ("base_yr_v1", "yearly") in codes
 
     overview = parse(
         SubscriptionOverview,
@@ -31,7 +31,7 @@ def test_public_plans_and_subscription_overview(api: ApiClient, owner: Account) 
         ),
     )
     entitlements = overview.entitlements
-    assert entitlements["effective_plan"] == "trial_90d"
+    assert entitlements["effective_plan"] == "trial_90_plus_90"
     assert entitlements["max_active_seats"] >= 1
     assert entitlements["limits"]["money_tasks"] is True
 
@@ -41,7 +41,7 @@ def test_checkout_creates_a_payable_local_order(owner: Account) -> None:
         CheckoutResponse,
         owner.client.post(
             f"/api/v1/m/{owner.merchant_id}/billing/checkout",
-            json={"plan_code": "solo", "billing_interval": "quarterly"},
+            json={"plan_code": "base_qtr_v1", "billing_interval": "quarterly"},
             expected=200,
         ),
     )
@@ -58,7 +58,7 @@ def test_checkout_creates_a_payable_local_order(owner: Account) -> None:
         f"/api/v1/m/{owner.merchant_id}/billing/payments", expected=200
     ).json()
     row = next(payment for payment in payments["items"] if payment["id"] == checkout.payment_id)
-    assert row["status"] == "created"
+    assert row["status"] == "pending"
     assert row["razorpay_order_id"] == checkout.razorpay_order_id
 
     detail = owner.client.get(
@@ -66,6 +66,18 @@ def test_checkout_creates_a_payable_local_order(owner: Account) -> None:
         expected=200,
     ).json()
     assert detail["payment_purpose"] == "plan_upgrade"
+
+
+def test_autopay_is_disabled_for_one_time_billing(owner: Account) -> None:
+    response = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/billing/autopay", expected=404
+    )
+    assert problem(response).code == "AUTOPAY_DISABLED"
+
+    cancel = owner.client.delete(
+        f"/api/v1/m/{owner.merchant_id}/billing/autopay", expected=404
+    )
+    assert problem(cancel).code == "AUTOPAY_DISABLED"
 
 
 def test_razorpay_webhook_signature_and_event_replay(
@@ -103,6 +115,106 @@ def test_razorpay_webhook_signature_and_event_replay(
     assert first.json()["status"] in {"ignored", "processed", "failed"}
     replay = api.post("/api/v1/webhooks/razorpay", content=body, headers=headers, expected=200)
     assert replay.json()["status"] == "duplicate"
+
+
+def test_signed_capture_settles_checkout_and_plan(
+    owner: Account, api: ApiClient, settings: Settings
+) -> None:
+    if not settings.webhook_test_secret:
+        pytest.skip("WEBHOOK_TEST_SECRET not set for this environment")
+
+    checkout = parse(
+        CheckoutResponse,
+        owner.client.post(
+            f"/api/v1/m/{owner.merchant_id}/billing/checkout",
+            json={"plan_code": "base_qtr_v1", "billing_interval": "quarterly"},
+            expected=200,
+        ),
+    )
+    payment_id = f"pay_{uuid.uuid4().hex[:14]}"
+    payload = {
+        "event": "payment.captured",
+        "payload": {
+            "payment": {
+                "entity": {
+                    "id": payment_id,
+                    "order_id": checkout.razorpay_order_id,
+                    "amount": checkout.amount_paise,
+                    "method": "upi",
+                    "notes": {"billing_payment_id": checkout.payment_id},
+                }
+            }
+        },
+    }
+    body = json.dumps(payload).encode()
+    signature = hmac.new(
+        settings.webhook_test_secret.encode(), body, hashlib.sha256
+    ).hexdigest()
+    response = api.post(
+        "/api/v1/webhooks/razorpay",
+        content=body,
+        headers={
+            "x-razorpay-signature": signature,
+            "x-razorpay-event-id": f"evt-{uuid.uuid4().hex}",
+        },
+        expected=200,
+    )
+    assert response.json()["status"] == "processed"
+
+    detail = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/payments/{checkout.payment_id}",
+        expected=200,
+    ).json()
+    assert detail["status"] == "paid"
+    assert detail["razorpay_payment_id"] == payment_id
+
+    overview = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/subscription", expected=200
+    ).json()
+    assert overview["entitlements"]["effective_plan"] == "base"
+    first_period_end = overview["subscription"]["current_period_end"]
+
+    # A second event for the same payment (new event id) must not extend again.
+    replay_payload = dict(payload)
+    replay_payload["event"] = "order.paid"
+    replay_body = json.dumps(replay_payload).encode()
+    replay_signature = hmac.new(
+        settings.webhook_test_secret.encode(), replay_body, hashlib.sha256
+    ).hexdigest()
+    api.post(
+        "/api/v1/webhooks/razorpay",
+        content=replay_body,
+        headers={
+            "x-razorpay-signature": replay_signature,
+            "x-razorpay-event-id": f"evt-{uuid.uuid4().hex}",
+        },
+        expected=200,
+    )
+    after = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/subscription", expected=200
+    ).json()
+    assert after["subscription"]["current_period_end"] == first_period_end
+
+
+def test_tenth_confirmed_order_unlocks_bonus_trial(owner: Account, create_item) -> None:
+    before = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/subscription", expected=200
+    ).json()["subscription"]["trial_ends_at"]
+
+    item = create_item(name="Bonus Item", base_price_paise=1000)
+    for _ in range(10):
+        owner.client.post(
+            f"/api/v1/m/{owner.merchant_id}/orders",
+            json={"lines": [{"catalog_item_id": item["id"], "qty": 1}]},
+            expected=201,
+        )
+
+    after = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/subscription", expected=200
+    ).json()["subscription"]["trial_ends_at"]
+    assert after > before
+
+
 
 
 def test_one_tap_zip_export_has_all_datasets(owner: Account) -> None:

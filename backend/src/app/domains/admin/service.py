@@ -196,6 +196,62 @@ async def update_merchant_entitlements(
     return dict(row) if row else {}
 
 
+async def record_manual_payment(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    merchant_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Pilot bridge: record a bank/UPI transfer while Razorpay KYC is pending."""
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        exists = await (
+            await conn.execute(
+                "SELECT 1 FROM merchants WHERE id = %s", (merchant_id,)
+            )
+        ).fetchone()
+        if exists is None:
+            raise AppError(404, "MERCHANT_NOT_FOUND", "Merchant not found", "Check the id.")
+        row = await (
+            await conn.execute(
+                """
+                SELECT * FROM app.admin_record_manual_payment(
+                    %s, %s, %s, %s, %s, %s, %s
+                )
+                """,
+                (
+                    merchant_id,
+                    int(payload["amount_paise"]),
+                    payload["plan_code"],
+                    payload["billing_interval"],
+                    payload["utr"],
+                    payload.get("note"),
+                    user.user_id,
+                ),
+            )
+        ).fetchone()
+        await conn.execute(
+            """
+            INSERT INTO admin_audit_log (actor_user_id, action, target_merchant_id, details)
+            VALUES (%s, 'manual_payment', %s, %s)
+            """,
+            (
+                user.user_id,
+                merchant_id,
+                Jsonb(
+                    {
+                        "amount_paise": int(payload["amount_paise"]),
+                        "plan_code": payload["plan_code"],
+                        "billing_interval": payload["billing_interval"],
+                        "utr": payload["utr"],
+                        "invoice_id": str(row["id"]) if row else None,
+                    }
+                ),
+            ),
+        )
+    return dict(row) if row else {}
+
+
 async def list_audit(
     pool: AsyncConnectionPool,
     user: AuthUser,

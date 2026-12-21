@@ -32,6 +32,8 @@ interface AuthContextValue {
     password: string;
     full_name: string;
     phone?: string;
+    accepted_terms_version?: string;
+    accepted_privacy_version?: string;
   }) => Promise<void>;
   signOut: () => Promise<void>;
   switchMerchant: (merchantId: string) => void;
@@ -93,7 +95,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const register = useCallback(
-    async (input: { email: string; password: string; full_name: string; phone?: string }) => {
+    async (input: {
+      email: string;
+      password: string;
+      full_name: string;
+      phone?: string;
+      accepted_terms_version?: string;
+      accepted_privacy_version?: string;
+    }) => {
       const { data, error } = await api.POST("/api/v1/auth/register", {
         body: { ...input, phone: input.phone || null },
       });

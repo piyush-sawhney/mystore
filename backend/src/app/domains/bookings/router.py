@@ -9,7 +9,6 @@ from fastapi import APIRouter, Query, status
 from pydantic import BaseModel, Field
 
 from app.deps import WorkspaceDep
-from app.domains.billing.entitlements import plan_upgrade_required
 from app.domains.bookings import service
 from app.errors import AppError
 
@@ -54,9 +53,6 @@ async def list_resources(ctx: WorkspaceDep) -> list[dict]:
 @workspace_router.post("/resources", status_code=status.HTTP_201_CREATED)
 async def create_resource(ctx: WorkspaceDep, payload: ResourceCreate) -> dict:
     ctx.require("catalog.write")
-    existing = await service.list_resources(ctx.conn, ctx.merchant_id)
-    if existing and ctx.entitlements.effective_plan != "shop_pro":
-        raise plan_upgrade_required("Multiple schedules", "shop_pro")
     if payload.slot_step_minutes not in _VALID_STEPS:
         raise AppError(
             422, "STEP_INVALID", "Invalid step", "Choose 5, 10, 15, 20, 30, 45 or 60 minutes."

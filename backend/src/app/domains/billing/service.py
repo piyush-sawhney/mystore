@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import base64
+import contextlib
+import math
 import uuid
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-import httpx
 from psycopg import AsyncConnection
 from psycopg import errors as pg_errors
 from psycopg_pool import AsyncConnectionPool
@@ -14,10 +14,9 @@ from psycopg_pool import AsyncConnectionPool
 from app.config import Settings
 from app.db.context import auth_transaction
 from app.deps import WorkspaceContext
+from app.domains.billing import razorpay
 from app.errors import AppError
 from app.security import new_uuid7
-
-_RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders"
 
 
 # ---------------------------------------------------------------------------
@@ -30,10 +29,11 @@ async def list_plans(pool: AsyncConnectionPool) -> list[dict[str, Any]]:
                 """
                 SELECT plan_code, billing_interval, display_name, base_price_paise,
                        included_seats, extra_seat_price_paise, period_days,
-                       default_limits
+                       default_limits, kind, version, duration_months,
+                       included_storage_mb, sort_order, is_active
                 FROM billing_plans
                 WHERE is_active = true
-                ORDER BY base_price_paise ASC, plan_code ASC, billing_interval ASC
+                ORDER BY sort_order ASC, base_price_paise ASC, plan_code ASC
                 """
             )
         ).fetchall()
@@ -79,6 +79,7 @@ def _public_subscription(subscription: dict[str, Any]) -> dict[str, Any]:
         "status": subscription["status"],
         "plan_price_paise": int(subscription["plan_price_paise"]),
         "extra_staff_seats": int(subscription["extra_staff_seats"]),
+        "extra_storage_packs": int(subscription["extra_storage_packs"]),
         "scheduled_extra_staff_seats": subscription["scheduled_extra_staff_seats"],
         "trial_ends_at": subscription["trial_ends_at"],
         "current_period_start": subscription["current_period_start"],
@@ -91,7 +92,7 @@ def _public_subscription(subscription: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def subscription_overview(ctx: WorkspaceContext) -> dict[str, Any]:
+async def subscription_overview(ctx: WorkspaceContext, settings: Settings) -> dict[str, Any]:
     subscription = await _subscription(ctx.conn, ctx.merchant_id)
     finance = await (
         await ctx.conn.execute(
@@ -107,12 +108,29 @@ async def subscription_overview(ctx: WorkspaceContext) -> dict[str, Any]:
             (subscription["plan_code"], subscription["billing_interval"]),
         )
     ).fetchone()
+    key_id = settings.razorpay_key_id or ""
+    payment_mode = "test" if key_id.startswith("rzp_test_") else "live" if key_id else "off"
+    credit_balance = await _credit_balance(ctx.conn, ctx.merchant_id)
+    config = await _billing_config(ctx.conn)
+    deletion = await (
+        await ctx.conn.execute(
+            "SELECT deletion_requested_at, deletion_scheduled_for FROM merchants WHERE id = %s",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
     return {
         "subscription": _public_subscription(subscription),
         "entitlements": ctx.entitlements.as_dict(),
         "active_seats": ctx.entitlements.active_seats_count,
         "plan": dict(plan_row) if plan_row else None,
         "billing_profile": dict(finance) if finance else None,
+        "payment_mode": payment_mode,
+        "credit_balance_paise": credit_balance,
+        "autopay_available": settings.razorpay_autopay_enabled,
+        "gst_registered": bool(config.get("is_gst_registered")),
+        "platform_state_code": config.get("platform_state_code"),
+        "deletion_requested_at": deletion["deletion_requested_at"] if deletion else None,
+        "deletion_scheduled_for": deletion["deletion_scheduled_for"] if deletion else None,
     }
 
 
@@ -164,59 +182,70 @@ async def _create_razorpay_order(
     receipt: str,
     notes: dict[str, str],
 ) -> dict[str, Any]:
-    if not settings.razorpay_key_id or not settings.razorpay_key_secret:
-        if settings.app_env == "production":
-            raise AppError(
-                503,
-                "PAYMENTS_NOT_CONFIGURED",
-                "Payments unavailable",
-                "Razorpay keys are not configured.",
-            )
-        return {
-            "id": f"local_{uuid.uuid4().hex[:24]}",
-            "amount": amount_paise,
-            "currency": "INR",
-            "provider": "local",
-        }
-    auth = base64.b64encode(
-        f"{settings.razorpay_key_id}:{settings.razorpay_key_secret}".encode()
-    ).decode()
-    body = {
-        "amount": amount_paise,
-        "currency": "INR",
-        "receipt": receipt,
-        "payment_capture": 1,
-        "notes": notes,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.post(
-                _RAZORPAY_ORDERS_URL,
-                json=body,
-                headers={"Authorization": f"Basic {auth}"},
-            )
-    except httpx.HTTPError as exc:
-        raise AppError(
-            502,
-            "PAYMENT_PROVIDER_UNAVAILABLE",
-            "Payment provider unavailable",
-            "Please try again in a moment.",
-        ) from exc
-    if response.status_code >= 400:
-        raise AppError(
-            502,
-            "PAYMENT_PROVIDER_ERROR",
-            "Payment provider error",
-            "Could not start the checkout. Please try again.",
-        )
-    data = response.json()
-    data["provider"] = "razorpay"
-    return data
+    return await razorpay.create_order(
+        settings, amount_paise=amount_paise, receipt=receipt, notes=notes
+    )
 
 
 # ---------------------------------------------------------------------------
 # Checkout.
 # ---------------------------------------------------------------------------
+async def _billing_config(conn: AsyncConnection) -> dict[str, Any]:
+    row = await (
+        await conn.execute("SELECT * FROM platform_billing_config WHERE id")
+    ).fetchone()
+    return dict(row) if row else {}
+
+
+async def _credit_balance(conn: AsyncConnection, merchant_id: uuid.UUID) -> int:
+    row = await (
+        await conn.execute(
+            "SELECT COALESCE(sum(delta_paise), 0) AS balance "
+            "FROM billing_credit_ledger WHERE merchant_id = %s",
+            (merchant_id,),
+        )
+    ).fetchone()
+    return int(row["balance"] if row else 0)
+
+
+async def capture_referral(pool: AsyncConnectionPool, slug: str) -> uuid.UUID | None:
+    """Resolve a storefront slug for the 30-day HttpOnly referral cookie."""
+    async with auth_transaction(pool) as conn:
+        row = await (
+            await conn.execute(
+                "SELECT merchant_id FROM app.resolve_merchant_by_slug(%s)", (slug,)
+            )
+        ).fetchone()
+    return row["merchant_id"] if row else None
+
+
+async def _addon_prices(
+    conn: AsyncConnection, billing_interval: str
+) -> tuple[int, int]:
+    rows = await (
+        await conn.execute(
+            "SELECT plan_code, base_price_paise FROM billing_plans "
+            "WHERE billing_interval = %s AND kind = 'addon' AND is_active = true",
+            (billing_interval,),
+        )
+    ).fetchall()
+    prices = {row["plan_code"]: int(row["base_price_paise"]) for row in rows}
+    suffix = "qtr" if billing_interval == "quarterly" else "yr"
+    return (
+        prices.get(f"seat_{suffix}_v1", 0),
+        prices.get(f"storage_2gb_{suffix}_v1", 0),
+    )
+
+
+def prorate_addon(
+    paise: int, remaining_days: int, period_days: int, minimum_paise: int = 1000
+) -> int:
+    """Mid-cycle add-on price aligned to the base expiry (minimum Rs 10)."""
+    if paise <= 0 or remaining_days <= 0 or remaining_days >= period_days:
+        return paise
+    return max(minimum_paise, round(paise * remaining_days / period_days))
+
+
 async def checkout(
     ctx: WorkspaceContext, settings: Settings, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -231,138 +260,433 @@ async def checkout(
         )
     ).fetchone()
     buyer_state = finance["state_code"] if finance else None
+    config = await _billing_config(ctx.conn)
+    seat_rate, storage_rate = await _addon_prices(ctx.conn, plan["billing_interval"])
 
     purpose = payload["payment_purpose"]
-    delta = int(payload.get("extra_seats_delta") or 0)
-    if plan["extra_seat_price_paise"] is None and delta > 0:
-        raise AppError(
-            422,
-            "EXTRA_SEATS_UNAVAILABLE",
-            "Extra seats unavailable",
-            "This plan does not sell extra seats.",
-        )
-    if delta > 0 and plan["plan_code"] != "shop_pro":
-        raise AppError(
-            422,
-            "EXTRA_SEATS_UNAVAILABLE",
-            "Extra seats unavailable",
-            "Extra seats are only available on Shop Pro.",
-        )
-    if purpose == "extra_seat_topup":
-        if delta <= 0:
-            raise AppError(
-                422,
-                "SEAT_DELTA_REQUIRED",
-                "Choose seats",
-                "Add at least one extra staff seat.",
-            )
-        gross = delta * int(plan["extra_seat_price_paise"])
-    else:
-        existing_extra = (
-            int(subscription["extra_staff_seats"])
-            if plan["plan_code"] == "shop_pro"
-            else 0
-        )
-        total_extra = existing_extra + delta
-        if total_extra > 22:
-            raise AppError(
-                422, "SEAT_LIMIT_INVALID", "Too many seats", "At most 22 extra seats are allowed."
-            )
-        gross = int(plan["base_price_paise"]) + (
-            total_extra * int(plan["extra_seat_price_paise"] or 0)
-            if plan["plan_code"] == "shop_pro"
-            else 0
-        )
-        if purpose == "plan_renewal" and subscription["plan_code"] == plan["plan_code"]:
-            gross = int(plan["base_price_paise"]) + (
-                int(subscription["extra_staff_seats"]) * int(plan["extra_seat_price_paise"] or 0)
-                if plan["plan_code"] == "shop_pro"
-                else 0
-            )
-    if gross <= 0:
-        raise AppError(
-            422, "CHECKOUT_AMOUNT_INVALID", "Nothing to pay", "This plan has no checkout amount."
-        )
-
-    breakdown = split_gst(
-        gross,
-        platform_gst_enabled=settings.platform_gst_enabled,
-        platform_state_code=settings.platform_state_code,
-        buyer_state_code=buyer_state,
-    )
-    total_snapshot = (
-        int(subscription["extra_staff_seats"]) + delta
-        if purpose == "extra_seat_topup"
-        else (
-            int(subscription["extra_staff_seats"]) + delta
-            if plan["plan_code"] == "shop_pro"
-            else 0
-        )
-    )
-    if total_snapshot > 22:
+    seat_delta = int(payload.get("extra_seats_delta") or 0)
+    storage_delta = int(payload.get("storage_packs_delta") or 0)
+    if purpose == "plan_renewal":
+        seat_delta = 0
+        storage_delta = 0
+    current_seats = int(subscription["extra_staff_seats"])
+    current_storage = int(subscription["extra_storage_packs"])
+    seats_total = current_seats + seat_delta
+    storage_total = current_storage + storage_delta
+    if seats_total > 22:
         raise AppError(
             422, "SEAT_LIMIT_INVALID", "Too many seats", "At most 22 extra seats are allowed."
         )
+    if storage_total > 100:
+        raise AppError(
+            422, "STORAGE_LIMIT_INVALID", "Too much storage", "At most 100 extra packs are allowed."
+        )
+    if purpose != "plan_upgrade" and purpose != "plan_renewal" and seat_delta <= 0 and storage_delta <= 0:
+        raise AppError(
+            422, "ADDON_DELTA_REQUIRED", "Choose an add-on", "Add at least one seat or storage pack."
+        )
 
-    payment_id = new_uuid7()
+    now = datetime.now(UTC)
+    period_end = subscription["current_period_end"]
+    plan_days = max(1, int(plan["period_days"]))
+    remaining_days = 0
+    if period_end is not None and period_end > now:
+        remaining_days = max(1, math.ceil((period_end - now).total_seconds() / 86400))
+
+    addon_subtotal = (
+        prorate_addon(seat_delta * seat_rate, remaining_days, plan_days)
+        + prorate_addon(storage_delta * storage_rate, remaining_days, plan_days)
+    )
+    base_subtotal = 0
+    if purpose in ("plan_upgrade", "plan_renewal"):
+        base_subtotal = int(plan["base_price_paise"])
+    if purpose == "plan_renewal":
+        # A renewal covers the full next cycle, including current add-ons.
+        addon_subtotal = current_seats * seat_rate + current_storage * storage_rate
+    subtotal = base_subtotal + addon_subtotal
+    if subtotal <= 0:
+        raise AppError(
+            422, "CHECKOUT_AMOUNT_INVALID", "Nothing to pay", "This checkout has no amount."
+        )
+
+    credit_balance = await _credit_balance(ctx.conn, ctx.merchant_id)
+    credit_applied = min(credit_balance, subtotal)
+    net_payable = subtotal - credit_applied
+
+    if net_payable > 0:
+        breakdown = split_gst(
+            net_payable,
+            platform_gst_enabled=bool(config.get("is_gst_registered")),
+            platform_state_code=str(config.get("platform_state_code") or "07"),
+            buyer_state_code=buyer_state,
+        )
+    else:
+        breakdown = {
+            "gross_amount_paise": 0,
+            "taxable_amount_paise": 0,
+            "gst_rate_bps": 0,
+            "cgst_paise": 0,
+            "sgst_paise": 0,
+            "igst_paise": 0,
+        }
+
+    invoice_id = new_uuid7()
     notes = {
-        "billing_payment_id": str(payment_id),
+        "billing_payment_id": str(invoice_id),
+        "billing_invoice_id": str(invoice_id),
         "merchant_id": str(ctx.merchant_id),
         "plan_code": plan["plan_code"],
         "billing_interval": plan["billing_interval"],
     }
-    order = await _create_razorpay_order(
-        settings,
-        amount_paise=gross,
-        receipt=f"bp_{payment_id.hex[:20]}",
-        notes=notes,
-    )
+    order_id: str | None = None
+    provider = "credits"
+    if net_payable > 0:
+        order = await _create_razorpay_order(
+            settings,
+            amount_paise=net_payable,
+            receipt=f"bi_{invoice_id.hex[:20]}",
+            notes=notes,
+        )
+        order_id = order["id"]
+        provider = order.get("provider", "razorpay")
+
     await ctx.conn.execute(
         """
-        INSERT INTO billing_payments
+        INSERT INTO billing_invoices
             (id, merchant_id, payment_purpose, target_plan_code, target_interval,
-             extra_seats_delta, total_extra_seats_snapshot, status,
-             gross_amount_paise, taxable_amount_paise, gst_rate_bps,
+             extra_seats_delta, total_extra_seats_snapshot, total_storage_packs_snapshot,
+             status, gross_amount_paise, taxable_amount_paise, gst_rate_bps,
              cgst_paise, sgst_paise, igst_paise,
+             subtotal_paise, credit_applied_paise, net_payable_paise,
+             is_gst_invoice, base_plan_code, seats_purchased, storage_packs_purchased,
              buyer_legal_name_snapshot, buyer_gstin_snapshot, buyer_state_code_snapshot,
              razorpay_order_id, created_by)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, 'created',
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending',
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
-            payment_id,
+            invoice_id,
             ctx.merchant_id,
             purpose,
             plan["plan_code"],
             plan["billing_interval"],
-            delta,
-            total_snapshot,
+            seat_delta,
+            seats_total,
+            storage_total,
             breakdown["gross_amount_paise"],
             breakdown["taxable_amount_paise"],
             breakdown["gst_rate_bps"],
             breakdown["cgst_paise"],
             breakdown["sgst_paise"],
             breakdown["igst_paise"],
+            subtotal,
+            credit_applied,
+            net_payable,
+            bool(config.get("is_gst_registered")),
+            plan["plan_code"],
+            seat_delta,
+            storage_delta,
             finance["legal_name"] if finance else None,
             finance["gstin"] if finance else None,
             buyer_state,
-            order["id"],
+            order_id,
             ctx.user.user_id,
         ),
     )
+
+    settled = None
+    if net_payable == 0:
+        row = await (
+            await ctx.conn.execute(
+                "SELECT * FROM app.settle_billing_invoice(%s, NULL, 'credits')",
+                (invoice_id,),
+            )
+        ).fetchone()
+        settled = dict(row) if row else None
+
     return {
-        "payment_id": payment_id,
-        "razorpay_order_id": order["id"],
+        "payment_id": invoice_id,
+        "invoice_id": invoice_id,
+        "razorpay_order_id": order_id,
         "razorpay_key_id": settings.razorpay_key_id,
-        "provider": order.get("provider", "razorpay"),
-        "amount_paise": gross,
+        "provider": provider,
+        "amount_paise": net_payable,
+        "subtotal_paise": subtotal,
+        "credit_applied_paise": credit_applied,
+        "credit_balance_paise": credit_balance,
         "currency": "INR",
+        "status": "paid" if net_payable == 0 else "pending",
         **breakdown,
         "prefill": {
             "name": finance["legal_name"] if finance else None,
             "email": ctx.user.email,
         },
         "notes": notes,
+        "invoice": settled,
+    }
+
+
+async def verify_checkout(
+    ctx: WorkspaceContext, settings: Settings, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Verify the checkout signature and payment with Razorpay.
+
+    Entitlements are still settled by the signed webhook; this endpoint gives
+    the browser an immediate, trustworthy answer so it can poll the payment row
+    instead of guessing from the checkout callback.
+    """
+    ctx.require("subscription.manage")
+    row = await (
+        await ctx.conn.execute(
+            """
+            SELECT id, status, gross_amount_paise, razorpay_order_id, razorpay_payment_id
+            FROM billing_invoices
+            WHERE razorpay_order_id = %s AND merchant_id = %s
+            FOR UPDATE
+            """,
+            (payload["razorpay_order_id"], ctx.merchant_id),
+        )
+    ).fetchone()
+    if row is None:
+        raise AppError(
+            404,
+            "BILLING_PAYMENT_NOT_FOUND",
+            "Payment not found",
+            "This checkout does not belong to your shop.",
+        )
+    if row["status"] == "paid":
+        return {"payment_id": row["id"], "status": "paid"}
+
+    if not settings.razorpay_key_secret:
+        raise AppError(
+            503,
+            "PAYMENTS_NOT_CONFIGURED",
+            "Payments unavailable",
+            "Razorpay keys are not configured for this deployment.",
+        )
+    if not razorpay.verify_payment_signature(
+        order_id=payload["razorpay_order_id"],
+        payment_id=payload["razorpay_payment_id"],
+        signature=payload["razorpay_signature"],
+        key_secret=settings.razorpay_key_secret,
+    ):
+        raise AppError(
+            400,
+            "PAYMENT_SIGNATURE_INVALID",
+            "Payment could not be verified",
+            "The payment signature did not match. No money was recorded.",
+        )
+
+    payment = await razorpay.fetch_payment(settings, payload["razorpay_payment_id"])
+    if payment.get("order_id") != row["razorpay_order_id"]:
+        raise AppError(
+            422,
+            "PAYMENT_ORDER_MISMATCH",
+            "Payment mismatch",
+            "The payment does not belong to this checkout.",
+        )
+    if int(payment.get("amount") or 0) != int(row["gross_amount_paise"]):
+        raise AppError(
+            422,
+            "PAYMENT_AMOUNT_MISMATCH",
+            "Payment mismatch",
+            "The paid amount does not match this checkout.",
+        )
+    status = str(payment.get("status") or "created")
+    if status not in ("authorized", "captured"):
+        raise AppError(
+            409,
+            "PAYMENT_NOT_COMPLETED",
+            "Payment not completed",
+            "Razorpay has not confirmed this payment yet. Please retry if money was deducted.",
+        )
+    return {
+        "payment_id": row["id"],
+        "status": status,
+        "razorpay_payment_id": payment.get("id"),
+        "payment_method": payment.get("method"),
+    }
+
+
+async def start_autopay(ctx: WorkspaceContext, settings: Settings) -> dict[str, Any]:
+    """Create a UPI AutoPay mandate for the current paid plan.
+
+    The mandate is scheduled to start when the current paid period ends, so the
+    authorisation transaction never double-charges an already-paid period.
+    """
+    ctx.require("subscription.manage")
+    if not settings.razorpay_autopay_enabled:
+        raise AppError(
+            404,
+            "AUTOPAY_DISABLED",
+            "AutoPay unavailable",
+            "This deployment uses one-time payments.",
+        )
+    subscription = await _subscription(ctx.conn, ctx.merchant_id)
+    if subscription["billing_interval"] == "free":
+        raise AppError(
+            422,
+            "AUTOPAY_PLAN_REQUIRED",
+            "Choose a paid plan first",
+            "AutoPay renews a paid plan. Upgrade once, then enable AutoPay.",
+        )
+    if subscription["autopay_enabled"]:
+        raise AppError(
+            409,
+            "AUTOPAY_ALREADY_ACTIVE",
+            "AutoPay is already on",
+            "Your plan already renews automatically.",
+        )
+    plan_key = f"{subscription['plan_code']}:{subscription['billing_interval']}"
+    plan_id = settings.razorpay_plan_map.get(plan_key)
+    if not plan_id:
+        raise AppError(
+            503,
+            "AUTOPAY_NOT_CONFIGURED",
+            "AutoPay unavailable",
+            "Razorpay plan IDs are not configured for this deployment.",
+        )
+    if not razorpay.is_configured(settings):
+        raise AppError(
+            503,
+            "PAYMENTS_NOT_CONFIGURED",
+            "Payments unavailable",
+            "Razorpay keys are not configured for this deployment.",
+        )
+
+    # Replace a stale mandate: cancel it at Razorpay, then clear it locally.
+    if subscription["razorpay_subscription_id"]:
+        with contextlib.suppress(AppError):
+            # Already cancelled/expired: clearing locally is still correct.
+            await razorpay.cancel_subscription(
+                settings, subscription["razorpay_subscription_id"], at_cycle_end=False
+            )
+        await ctx.conn.execute(
+            "SELECT app.clear_autopay_mandate(%s)", (ctx.merchant_id,)
+        )
+
+    contact_row = await (
+        await ctx.conn.execute(
+            "SELECT m.display_name, s.whatsapp_number "
+            "FROM merchants m JOIN merchant_storefronts s ON s.merchant_id = m.id "
+            "WHERE m.id = %s",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
+    display_name = contact_row["display_name"] if contact_row else "My shop"
+    customer_id = subscription["razorpay_customer_id"]
+    if not customer_id:
+        customer = await razorpay.create_customer(
+            settings,
+            name=display_name,
+            email=ctx.user.email or "owner@example.invalid",
+            contact=contact_row["whatsapp_number"] if contact_row else None,
+        )
+        customer_id = str(customer["id"])
+
+    now = datetime.now(UTC)
+    period_end = subscription["current_period_end"]
+    start_at = (
+        int(period_end.timestamp()) + 60
+        if period_end is not None and period_end > now
+        else int(now.timestamp()) + 60
+    )
+    # Razorpay allows at most 100 years per subscription.
+    max_cycles = 400 if subscription["billing_interval"] == "quarterly" else 100
+    total_count = min(settings.razorpay_subscription_total_count, max_cycles)
+    mandate = await razorpay.create_subscription(
+        settings,
+        plan_id=plan_id,
+        total_count=total_count,
+        customer_id=customer_id,
+        start_at=start_at,
+        notes={
+            "merchant_id": str(ctx.merchant_id),
+            "plan_code": subscription["plan_code"],
+            "billing_interval": subscription["billing_interval"],
+        },
+    )
+    await ctx.conn.execute(
+        "SELECT app.record_autopay_mandate(%s, %s, %s)",
+        (ctx.merchant_id, customer_id, mandate["id"]),
+    )
+    return {
+        "razorpay_key_id": settings.razorpay_key_id,
+        "razorpay_subscription_id": mandate["id"],
+        "short_url": mandate.get("short_url"),
+        "status": mandate.get("status"),
+    }
+
+
+async def cancel_autopay(ctx: WorkspaceContext, settings: Settings) -> dict[str, Any]:
+    ctx.require("subscription.manage")
+    if not settings.razorpay_autopay_enabled:
+        raise AppError(
+            404,
+            "AUTOPAY_DISABLED",
+            "AutoPay unavailable",
+            "This deployment uses one-time payments.",
+        )
+    subscription = await _subscription(ctx.conn, ctx.merchant_id)
+    subscription_id = subscription["razorpay_subscription_id"]
+    if not subscription_id:
+        raise AppError(
+            409,
+            "AUTOPAY_NOT_ACTIVE",
+            "AutoPay is off",
+            "There is no active AutoPay mandate to cancel.",
+        )
+    await razorpay.cancel_subscription(settings, subscription_id, at_cycle_end=False)
+    await ctx.conn.execute("SELECT app.clear_autopay_mandate(%s)", (ctx.merchant_id,))
+    return {"status": "cancelled"}
+
+
+async def verify_autopay(
+    ctx: WorkspaceContext, settings: Settings, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Verify the mandate authorisation signature returned by Checkout."""
+    ctx.require("subscription.manage")
+    if not settings.razorpay_autopay_enabled:
+        raise AppError(
+            404,
+            "AUTOPAY_DISABLED",
+            "AutoPay unavailable",
+            "This deployment uses one-time payments.",
+        )
+    subscription = await _subscription(ctx.conn, ctx.merchant_id)
+    if subscription["razorpay_subscription_id"] != payload["razorpay_subscription_id"]:
+        raise AppError(
+            404,
+            "AUTOPAY_NOT_FOUND",
+            "AutoPay not found",
+            "This mandate does not belong to your shop.",
+        )
+    if not settings.razorpay_key_secret:
+        raise AppError(
+            503,
+            "PAYMENTS_NOT_CONFIGURED",
+            "Payments unavailable",
+            "Razorpay keys are not configured for this deployment.",
+        )
+    if not razorpay.verify_subscription_signature(
+        subscription_id=payload["razorpay_subscription_id"],
+        payment_id=payload["razorpay_payment_id"],
+        signature=payload["razorpay_signature"],
+        key_secret=settings.razorpay_key_secret,
+    ):
+        raise AppError(
+            400,
+            "PAYMENT_SIGNATURE_INVALID",
+            "Payment could not be verified",
+            "The mandate signature did not match.",
+        )
+    mandate = await razorpay.fetch_subscription(
+        settings, payload["razorpay_subscription_id"]
+    )
+    status = str(mandate.get("status") or "created")
+    return {
+        "status": status,
+        "autopay_enabled": status in ("authenticated", "active"),
     }
 
 
@@ -412,23 +736,14 @@ async def topup_seats(
 ) -> dict[str, Any]:
     ctx.require("subscription.manage")
     subscription = await _subscription(ctx.conn, ctx.merchant_id)
-    if subscription["plan_code"] != "shop_pro" or subscription["current_period_end"] is None:
+    if subscription["billing_interval"] == "free":
         raise AppError(
-            402, "PLAN_UPGRADE_REQUIRED", "Shop Pro required", "Extra seats are a Shop Pro feature."
+            422,
+            "AUTOPAY_PLAN_REQUIRED",
+            "Choose a paid plan first",
+            "Seats are an add-on to a paid plan.",
         )
-    remaining = (subscription["current_period_end"] - datetime.now(UTC)).days
     delta = int(payload["extra_seats_delta"])
-    if remaining <= 14:
-        try:
-            row = await (
-                await ctx.conn.execute(
-                    "SELECT * FROM app.apply_free_seat_increment(%s, %s)",
-                    (ctx.merchant_id, delta),
-                )
-            ).fetchone()
-        except pg_errors.RaiseException as exc:
-            raise _seat_error(exc) from exc
-        return {"mode": "free", "subscription": dict(row) if row else {}}
     checkout_result = await checkout(
         ctx,
         settings,
@@ -437,6 +752,7 @@ async def topup_seats(
             "billing_interval": subscription["billing_interval"],
             "payment_purpose": "extra_seat_topup",
             "extra_seats_delta": delta,
+            "storage_packs_delta": 0,
         },
     )
     return {"mode": "payment", "checkout": checkout_result}
@@ -456,7 +772,7 @@ async def list_payments(
                    igst_paise, platform_invoice_number, razorpay_order_id,
                    razorpay_payment_id, payment_method, period_granted_start,
                    period_granted_end, captured_at, created_at
-            FROM billing_payments
+            FROM billing_invoices
             WHERE merchant_id = %s
             ORDER BY created_at DESC, id DESC
             LIMIT %s OFFSET %s
@@ -466,7 +782,7 @@ async def list_payments(
     ).fetchall()
     total = await (
         await ctx.conn.execute(
-            "SELECT count(*) AS c FROM billing_payments WHERE merchant_id = %s",
+            "SELECT count(*) AS c FROM billing_invoices WHERE merchant_id = %s",
             (ctx.merchant_id,),
         )
     ).fetchone()

@@ -1,12 +1,19 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Link, Route, Routes } from "react-router-dom";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { RequirePermission } from "./components/RequirePermission";
 import { PageSpinner } from "./components/ui/PageSpinner";
 
 // Route-level code splitting isolates the 4 bundles:
-// storefront, order tracking, workspace and auth/join.
+// storefront, order tracking, workspace and auth/join. Marketing and legal
+// pages are public and lazy too, so the workspace never downloads them.
+const LandingPage = lazy(() =>
+  import("./features/landing/LandingPage").then((m) => ({ default: m.LandingPage })),
+);
+const LegalPage = lazy(() =>
+  import("./features/legal/LegalPage").then((m) => ({ default: m.LegalPage })),
+);
 const AuthLayout = lazy(() =>
   import("./auth/AuthLayout").then((m) => ({ default: m.AuthLayout })),
 );
@@ -33,7 +40,9 @@ const TasksPage = lazy(() => import("./features/workspace/TasksPage").then((m) =
 const SettingsPage = lazy(() =>
   import("./features/workspace/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
-const TeamPage = lazy(() => import("./features/workspace/TeamPage").then((m) => ({ default: m.TeamPage })));
+const TeamPage = lazy(() =>
+  import("./features/workspace/TeamPage").then((m) => ({ default: m.TeamPage })),
+);
 const BillingPage = lazy(() =>
   import("./features/workspace/BillingPage").then((m) => ({ default: m.BillingPage })),
 );
@@ -46,11 +55,47 @@ const TrackingPage = lazy(() =>
 const BillPage = lazy(() => import("./features/tracking/BillPage").then((m) => ({ default: m.BillPage })));
 const JoinPage = lazy(() => import("./features/invite/JoinPage").then((m) => ({ default: m.JoinPage })));
 
+function NotFoundPage() {
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-canvas px-6 text-center">
+      <p className="text-5xl font-semibold tracking-tight">404</p>
+      <p className="text-[15px] text-ink-secondary">
+        This page does not exist, or the link has changed.
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Link
+          to="/"
+          className="inline-flex min-h-11 items-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium hover:bg-surface-subtle"
+        >
+          Go home
+        </Link>
+        <Link
+          to="/app"
+          className="inline-flex min-h-11 items-center rounded-xl bg-brand-600 px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+        >
+          Open the app
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   return (
     <ErrorBoundary>
       <Suspense fallback={<PageSpinner />}>
         <Routes>
+          {/* Public marketing and legal pages. */}
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/start" element={<LandingPage />} />
+          <Route path="/pricing" element={<LandingPage />} />
+          <Route path="/faq" element={<LandingPage />} />
+          <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+          <Route path="/terms" element={<LegalPage kind="terms" />} />
+          <Route path="/refund-policy" element={<LegalPage kind="refund" />} />
+          <Route path="/shipping-policy" element={<LegalPage kind="shipping" />} />
+          <Route path="/contact" element={<LegalPage kind="contact" />} />
+
           {/* Lazily wrapped in <AuthProvider> only when these routes load. */}
           <Route element={<AuthLayout />}>
             <Route path="/login" element={<AuthPage />} />
@@ -90,7 +135,7 @@ export function App() {
           <Route path="/o/:token/bill" element={<BillPage />} />
           <Route path="/:slug/i/:itemSlug" element={<StorefrontPage />} />
           <Route path="/:slug" element={<StorefrontPage />} />
-          <Route path="*" element={<Navigate to="/app" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
     </ErrorBoundary>

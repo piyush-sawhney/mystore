@@ -139,6 +139,21 @@ async def test_addon_gst_split_and_stock_round_trip() -> None:
             assert order.status_code == 201, order.text
             order_id = order.json()["id"]
 
+            due = await client.get(
+                f"/api/v1/m/{merchant_id}/orders",
+                headers=headers,
+                params={"has_balance_due": "true"},
+            )
+            assert due.status_code == 200, due.text
+            assert order_id in {row["id"] for row in due.json()["items"]}
+            settled = await client.get(
+                f"/api/v1/m/{merchant_id}/orders",
+                headers=headers,
+                params={"has_balance_due": "false"},
+            )
+            assert settled.status_code == 200, settled.text
+            assert order_id not in {row["id"] for row in settled.json()["items"]}
+
             detail = await client.get(
                 f"/api/v1/m/{merchant_id}/orders/{order_id}", headers=headers
             )

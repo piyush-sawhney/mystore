@@ -44,6 +44,7 @@ async def list_orders(
         str | None, Query(pattern="^(storefront|workspace|recurring)$")
     ] = None,
     customer_id: uuid.UUID | None = None,
+    has_balance_due: bool | None = None,
     q: str | None = Query(default=None, max_length=120),
     date_from: datetime | None = None,
     date_to: datetime | None = None,
@@ -56,6 +57,7 @@ async def list_orders(
         payment_status=payment_status,
         source=source,
         customer_id=customer_id,
+        has_balance_due=has_balance_due,
         q=q,
         date_from=date_from,
         date_to=date_to,

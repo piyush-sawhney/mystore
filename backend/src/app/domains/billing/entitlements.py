@@ -6,64 +6,31 @@ from typing import Any
 
 from app.errors import AppError
 
-PLAN_DEFAULTS: dict[str, dict[str, Any]] = {
-    "trial_90d": {
-        "max_staff": 3,
+MB = 1024 * 1024
+
+TRIAL_PLAN = "trial_90_plus_90"
+MICRO_FREE_PLAN = "micro_free"
+BASE_PLANS = frozenset({"base_qtr_v1", "base_yr_v1"})
+
+# Every product feature is unlocked for every plan. The only three knobs are
+# monthly confirmed orders, media storage and team seats.
+FEATURE_KEYS: tuple[str, ...] = (
+    "gst_invoicing",
+    "cost_price",
+    "message_templates_edit",
+    "recurring_bills",
+    "money_tasks",
+)
+
+
+def _feature_limits() -> dict[str, Any]:
+    return {
         "max_items": None,
-        "max_images_per_item": 5,
-        "max_manual_orders_mo": None,
+        "max_images_per_item": None,
         "max_khata_debits_mo": None,
         "history_window_days": None,
-        "r2_storage_mb": 250,
-        "gst_invoicing": False,
-        "cost_price": False,
-        "message_templates_edit": True,
-        "recurring_bills": True,
-        "money_tasks": True,
-    },
-    "free_basic": {
-        "max_staff": 1,
-        "max_items": 10,
-        "max_images_per_item": 2,
-        "max_manual_orders_mo": 15,
-        "max_khata_debits_mo": 15,
-        "history_window_days": 90,
-        "r2_storage_mb": 0,
-        "gst_invoicing": False,
-        "cost_price": False,
-        "message_templates_edit": False,
-        "recurring_bills": False,
-        "money_tasks": False,
-    },
-    "solo": {
-        "max_staff": 1,
-        "max_items": None,
-        "max_images_per_item": 5,
-        "max_manual_orders_mo": None,
-        "max_khata_debits_mo": None,
-        "history_window_days": None,
-        "r2_storage_mb": 250,
-        "gst_invoicing": False,
-        "cost_price": False,
-        "message_templates_edit": True,
-        "recurring_bills": True,
-        "money_tasks": True,
-    },
-    "shop_pro": {
-        "max_staff": 3,
-        "max_items": None,
-        "max_images_per_item": 8,
-        "max_manual_orders_mo": None,
-        "max_khata_debits_mo": None,
-        "history_window_days": None,
-        "r2_storage_mb": 1024,
-        "gst_invoicing": True,
-        "cost_price": True,
-        "message_templates_edit": True,
-        "recurring_bills": True,
-        "money_tasks": True,
-    },
-}
+        **dict.fromkeys(FEATURE_KEYS, True),
+    }
 
 
 @dataclass(slots=True, frozen=True)
@@ -81,14 +48,35 @@ class Entitlements:
     scheduled_extra_staff_seats: int | None = None
     autopay_enabled: bool = False
     active_seats_count: int = 0
+    monthly_confirmed_orders: int = 0
+    storage_bytes_used: int = 0
 
     @property
     def is_free_basic(self) -> bool:
-        return self.effective_plan == "free_basic"
+        """Legacy name: true only on the post-trial free plan."""
+        return self.effective_plan == MICRO_FREE_PLAN
 
     @property
     def seats_paused(self) -> bool:
         return self.active_seats_count > self.max_active_seats
+
+    @property
+    def monthly_order_cap(self) -> int | None:
+        cap = self.limits.get("max_monthly_confirmed_orders")
+        return int(cap) if cap is not None else None
+
+    @property
+    def max_storage_bytes(self) -> int:
+        return int(self.limits.get("r2_storage_mb") or 0) * MB
+
+    @property
+    def monthly_order_limit_reached(self) -> bool:
+        cap = self.monthly_order_cap
+        return cap is not None and self.monthly_confirmed_orders >= cap
+
+    @property
+    def storage_quota_reached(self) -> bool:
+        return self.max_storage_bytes > 0 and self.storage_bytes_used >= self.max_storage_bytes
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -113,59 +101,79 @@ def resolve_effective_entitlements(
     now: datetime | None = None,
     *,
     active_seats_count: int = 0,
+    monthly_confirmed_orders: int = 0,
+    storage_bytes_used: int = 0,
+    micro_free_order_cap: int = 10,
+    micro_free_storage_mb: int = 25,
 ) -> Entitlements:
-    """Deterministic, cache-free entitlement resolution.
+    """Deterministic, cache-free 3-knob entitlement resolution.
 
-    Mirrors the spec's Day-98 grandfather & freeze ladder: comp grant, paid
-    period, trial, 7-day grace, then `free_basic`.
+    Ladder: comp grant, paid period, trial (with bonus days), 7-day grace,
+    then the post-trial free plan. Downgrades never mutate merchant data.
     """
-
     now = now or datetime.now(UTC)
-    plan_code = subscription.get("plan_code") or "trial_90d"
+    plan_code = subscription.get("plan_code") or TRIAL_PLAN
     status = subscription.get("status") or "trialing"
     comp_until = _as_aware(subscription.get("comp_until"))
     current_period_end = _as_aware(subscription.get("current_period_end"))
     trial_ends_at = _as_aware(subscription.get("trial_ends_at"))
     grace_until = _as_aware(subscription.get("grace_until"))
     extra_seats = int(subscription.get("extra_staff_seats") or 0)
+    extra_storage = int(subscription.get("extra_storage_packs") or 0)
     admin_limits = dict(subscription.get("plan_limits") or {})
 
     in_grace = False
-    effective = "free_basic"
-    end_for_days = current_period_end
+    paid = plan_code in BASE_PLANS and current_period_end is not None and current_period_end > now
+    trial = plan_code == TRIAL_PLAN and trial_ends_at is not None and trial_ends_at > now
 
     if comp_until is not None and comp_until > now:
-        effective = subscription.get("comp_plan_code") or (
-            plan_code if plan_code in ("solo", "shop_pro") else "solo"
-        )
+        effective = "base"
         end_for_days = comp_until
-    elif plan_code in ("solo", "shop_pro") and current_period_end and current_period_end > now:
-        effective = plan_code
-    elif plan_code == "trial_90d" and trial_ends_at and trial_ends_at > now:
-        effective = "trial_90d"
+    elif paid:
+        effective = "base"
+        end_for_days = current_period_end
+    elif trial:
+        effective = "trial"
         end_for_days = trial_ends_at
     elif grace_until is not None and grace_until > now:
         in_grace = True
-        effective = plan_code if plan_code in ("solo", "shop_pro", "trial_90d") else "solo"
+        effective = "trial" if plan_code == TRIAL_PLAN else "base"
         end_for_days = grace_until
-
-    limits = dict(PLAN_DEFAULTS.get(effective, PLAN_DEFAULTS["free_basic"]))
-    limits.update(admin_limits)
-
-    if effective == "shop_pro":
-        max_staff = 3 + extra_seats
-        override = admin_limits.get("max_staff")
-        limits["max_staff"] = int(override) if override is not None else max_staff
     else:
-        limits["max_staff"] = int(limits.get("max_staff", 1))
-        if effective != "trial_90d":
-            extra_seats = 0
+        effective = "micro_free"
+        end_for_days = None
 
-    if effective == "free_basic":
-        status = "downgraded" if status in ("downgraded", "expired", "canceled") else status
+    if effective == "base":
+        seats = 1 + extra_seats
+        storage_mb = 1024 + extra_storage * 2048
+        order_cap: int | None = None
+    elif effective == "trial":
+        seats = 1 + extra_seats
+        storage_mb = 1024 + extra_storage * 2048
+        order_cap = None
+    else:
+        seats = 1 + extra_seats
+        storage_mb = micro_free_storage_mb + extra_storage * 2048
+        order_cap = micro_free_order_cap
+
+    limits = {
+        **_feature_limits(),
+        "max_staff": seats,
+        "r2_storage_mb": storage_mb,
+        "max_monthly_confirmed_orders": order_cap,
+    }
+    # Founder-admin overrides may change the three knobs, never feature access.
+    limits.update(admin_limits)
+    limits.update(dict.fromkeys(FEATURE_KEYS, True))
+
+    effective_plan = {
+        "base": "base",
+        "trial": TRIAL_PLAN,
+        "micro_free": MICRO_FREE_PLAN,
+    }[effective]
 
     return Entitlements(
-        effective_plan=effective,
+        effective_plan=effective_plan,
         status=status,
         in_grace_period=in_grace,
         days_remaining=_remaining_days(end_for_days, now),
@@ -178,15 +186,38 @@ def resolve_effective_entitlements(
         scheduled_extra_staff_seats=subscription.get("scheduled_extra_staff_seats"),
         autopay_enabled=bool(subscription.get("autopay_enabled")),
         active_seats_count=active_seats_count,
+        monthly_confirmed_orders=monthly_confirmed_orders,
+        storage_bytes_used=storage_bytes_used,
     )
 
 
-def plan_upgrade_required(feature: str, required_plan: str = "solo") -> AppError:
+def monthly_order_limit_error() -> AppError:
+    return AppError(
+        402,
+        "MONTHLY_ORDER_LIMIT_REACHED",
+        "Monthly order limit reached",
+        "You have used this month's confirmed orders on the free plan. "
+        "Upgrade to keep taking orders - your shop page stays open.",
+        extra={"upgrade": "billing"},
+    )
+
+
+def storage_quota_error() -> AppError:
+    return AppError(
+        402,
+        "STORAGE_QUOTA_EXCEEDED",
+        "Media storage full",
+        "You have reached your media storage. Upgrade or delete old photos - existing photos stay live.",
+        extra={"upgrade": "billing"},
+    )
+
+
+def plan_upgrade_required(feature: str, required_plan: str = "base") -> AppError:
     return AppError(
         402,
         "PLAN_UPGRADE_REQUIRED",
         "Plan upgrade required",
-        f"{feature} needs the {required_plan} plan.",
+        f"{feature} needs a paid plan.",
         extra={"required_plan": required_plan},
     )
 
@@ -206,35 +237,36 @@ def seat_paused_error() -> AppError:
         403,
         "SEAT_PAUSED_PLAN_REQUIRED",
         "Team seat paused",
-        "Your shop's team plan needs renewal — ask the owner to reactivate Shop Pro.",
+        "Subscription paused - ask the shop owner to renew.",
     )
 
 
-def require_feature(entitlements: Entitlements, feature: str, *, required_plan: str = "solo") -> None:
-    limits = entitlements.limits
-    if feature == "message_templates_edit" and not limits.get("message_templates_edit"):
-        raise plan_upgrade_required("Editing message templates", required_plan)
-    if feature == "new_catalog_structure" and entitlements.effective_plan == "free_basic":
-        raise plan_upgrade_required("Adding categories, variants, modifiers or media", required_plan)
-    if feature == "new_media" and entitlements.effective_plan == "free_basic":
-        raise plan_upgrade_required("New image uploads", required_plan)
-    if feature == "recurring_bills" and not limits.get("recurring_bills"):
-        raise plan_upgrade_required("Recurring bills", required_plan)
-    if feature == "money_tasks" and not limits.get("money_tasks"):
-        raise plan_upgrade_required("Money & tasks", required_plan)
-    if feature == "gst_invoicing" and not limits.get("gst_invoicing"):
-        raise plan_upgrade_required("GST invoicing", "shop_pro")
-    if feature == "cost_price" and not limits.get("cost_price"):
-        raise plan_upgrade_required("Buying cost & profit", "shop_pro")
+def check_monthly_order_limit(entitlements: Entitlements) -> None:
+    if entitlements.monthly_order_limit_reached:
+        raise monthly_order_limit_error()
+
+
+def check_storage_cap(entitlements: Entitlements, *, reserved_bytes: int = 0) -> None:
+    cap = entitlements.max_storage_bytes
+    if cap > 0 and entitlements.storage_bytes_used + reserved_bytes >= cap:
+        raise storage_quota_error()
+
+
+def require_feature(
+    entitlements: Entitlements, feature: str, *, required_plan: str = "base"
+) -> None:
+    """All product features are unlocked in the 3-knob model."""
+    return None
 
 
 def check_monthly_cap(entitlements: Entitlements, key: str, used: int) -> None:
-    cap = entitlements.limits.get(key)
-    if cap is not None and used >= int(cap):
-        raise plan_limit_reached(key, cap)
+    """Only the monthly confirmed-orders knob is enforced now."""
+    if key == "max_monthly_confirmed_orders":
+        cap = entitlements.limits.get(key)
+        if cap is not None and used >= int(cap):
+            raise monthly_order_limit_error()
 
 
 def check_item_cap(entitlements: Entitlements, active_items: int) -> None:
-    cap = entitlements.limits.get("max_items")
-    if cap is not None and active_items >= int(cap):
-        raise plan_limit_reached("max_items", cap)
+    """Item counts are not a billing knob."""
+    return None

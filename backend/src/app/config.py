@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -56,6 +57,14 @@ class Settings(BaseSettings):
     razorpay_key_id: str | None = None
     razorpay_key_secret: str | None = None
     razorpay_webhook_secret: str | None = None
+    # JSON map of "<plan_code>:<billing_interval>" to Razorpay Plan IDs, e.g.
+    # {"solo:quarterly": "plan_...", "shop_pro:yearly": "plan_..."}.
+    # Test and live accounts have different Plan IDs, so this is per deployment.
+    razorpay_plan_ids: str | None = None
+    # Billing cycles for an AutoPay mandate (quarterly = 4/year).
+    razorpay_subscription_total_count: int = 120
+    # The 3-knob plan is one-time checkout; AutoPay code is kept dormant.
+    razorpay_autopay_enabled: bool = False
 
     platform_state_code: str = "07"
     platform_gst_enabled: bool = False
@@ -75,6 +84,23 @@ class Settings(BaseSettings):
     @property
     def admin_allowed_cidr_list(self) -> list[str]:
         return [entry.strip() for entry in self.admin_allowed_cidrs.split(",") if entry.strip()]
+
+    @property
+    def razorpay_plan_map(self) -> dict[str, str]:
+        """Parsed ``RAZORPAY_PLAN_IDS``; malformed input disables AutoPay."""
+        if not self.razorpay_plan_ids:
+            return {}
+        try:
+            raw = json.loads(self.razorpay_plan_ids)
+        except json.JSONDecodeError:
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            str(key): str(value)
+            for key, value in raw.items()
+            if isinstance(value, str) and value.startswith("plan_")
+        }
 
     @property
     def media_base_url(self) -> str:

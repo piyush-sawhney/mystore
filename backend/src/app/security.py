@@ -26,6 +26,7 @@ RESERVED_SLUGS: frozenset[str] = frozenset(
         "o", "order", "orders", "pay", "billing", "pricing", "support", "help",
         "terms", "privacy", "static", "assets", "www", "health", "status", "join",
         "public", "webhooks", "auth", "m", "i", "c", "u", "root",
+        "start", "contact", "refund-policy", "shipping-policy", "faq", "about",
     }
 )
 

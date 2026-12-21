@@ -20,6 +20,35 @@ from api_tests.contracts import (
 )
 
 
+def _settle_checkout(api: ApiClient, settings: Settings, checkout: dict) -> None:
+    """Deliver a capture webhook for a locally created checkout."""
+    import hashlib
+    import hmac
+    import json
+
+    payload = {
+        "event": "payment.captured",
+        "payload": {
+            "payment": {
+                "entity": {
+                    "id": f"pay_{uuid.uuid4().hex[:14]}",
+                    "order_id": checkout["razorpay_order_id"],
+                    "amount": checkout["amount_paise"],
+                    "method": "upi",
+                    "notes": {"billing_payment_id": checkout["payment_id"]},
+                }
+            }
+        },
+    }
+    body = json.dumps(payload).encode()
+    headers = {"x-razorpay-event-id": f"evt-{uuid.uuid4().hex}"}
+    if settings.webhook_test_secret:
+        headers["x-razorpay-signature"] = hmac.new(
+            settings.webhook_test_secret.encode(), body, hashlib.sha256
+        ).hexdigest()
+    api.post("/api/v1/webhooks/razorpay", content=body, headers=headers, expected=200)
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """TEST_ENV=prod runs only read-only sanity checks; every other env skips them."""
     is_prod = get_settings().is_prod
@@ -87,7 +116,7 @@ def make_account(api: ApiClient, run_id: str, cleanup: CleanupRegistry):
 
 
 @pytest.fixture
-def owner(make_account):
+def owner(make_account, api: ApiClient, settings: Settings):
     account = make_account("owner")
     slug = unique_slug()
     response = account.client.post(
@@ -103,6 +132,19 @@ def owner(make_account):
     account.merchant_id = merchant.merchant_id
     account.slug = merchant.slug
     account.display_name = merchant.display_name
+    # One extra seat so team/RBAC tests exercise invites under the 3-knob
+    # model (the trial includes the owner seat only).
+    checkout = account.client.post(
+        f"/api/v1/m/{account.merchant_id}/billing/checkout",
+        json={
+            "plan_code": "base_qtr_v1",
+            "billing_interval": "quarterly",
+            "payment_purpose": "extra_seat_topup",
+            "extra_seats_delta": 3,
+        },
+        expected=200,
+    ).json()
+    _settle_checkout(api, settings, checkout)
     return account
 
 

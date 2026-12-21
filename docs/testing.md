@@ -121,8 +121,8 @@ pytest -q
 pytest -q -n 4
 ```
 
-Expected locally: **41 passed, 6 skipped** when `WEBHOOK_TEST_SECRET` matches the
-server's `RAZORPAY_WEBHOOK_SECRET` (otherwise the signed-webhook test skips as
+Expected locally: **51 passed, 6 skipped** when `WEBHOOK_TEST_SECRET` matches the
+server's `RAZORPAY_WEBHOOK_SECRET` (otherwise the signed-webhook tests skip as
 well). The other skips are 5 production-sanity tests (they need
 `TEST_ENV=prod`) and the admin privacy check (needs `ADMIN_API_TOKEN`).
 
@@ -133,7 +133,7 @@ well). The other skips are 5 production-sanity tests (they need
 | `auth_team/` | Register/login/me, duplicate email, problem-document errors, refresh rotation and replay rejection, logout revocation, invite preview/accept/replay, email-locked invites, staff permission matrix, last-owner protection |
 | `public_surface/` | Storefront bootstrap firewall, slug 301 redirects, OG HTML with no PII, public order requests + tracking, blocked customers, concurrent double-booking (exactly one 201), Digital Parchi payment claim → verify → digital delivery unlock, claim cap, printable bill route |
 | `workspace_ops/` | Item variants, atomic stock, price updates, archive, presign validation, phone normalization, Khata math and reversal, merge, block, reminder URL, order stock/Khata/payment/invoice lock, cancel restore, GST CGST+SGST vs IGST, cashflow and profit, repeating-task rollover |
-| `platform_infra/` | Idempotency replay + payload mismatch + concurrency, plan ladder, checkout, Razorpay signature/replay, ZIP export, admin auth/privacy, prod write guard |
+| `platform_infra/` | Idempotency replay + payload mismatch + concurrency, plan ladder, checkout, Razorpay signature/replay + signed capture settlement, ZIP export, admin auth/privacy, prod write guard |
 | `security/` | Merchant A vs B across every workspace surface, and resource-id probing |
 | `sanity/` | Read-only production checks |
 

@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 
@@ -62,7 +63,7 @@ async def _resolve_merchant_id(
             continue
         row = await (
             await conn.execute(
-                f"SELECT merchant_id FROM billing_payments WHERE {column} = %s LIMIT 1",
+                f"SELECT merchant_id FROM billing_invoices WHERE {column} = %s LIMIT 1",
                 (value,),
             )
         ).fetchone()
@@ -104,7 +105,7 @@ async def _billing_payment(
         try:
             row = await (
                 await conn.execute(
-                    "SELECT * FROM billing_payments WHERE id = %s FOR UPDATE",
+                    "SELECT * FROM billing_invoices WHERE id = %s FOR UPDATE",
                     (uuid.UUID(str(payment_id)),),
                 )
             ).fetchone()
@@ -118,7 +119,7 @@ async def _billing_payment(
     if order_id:
         row = await (
             await conn.execute(
-                "SELECT * FROM billing_payments WHERE razorpay_order_id = %s FOR UPDATE",
+                "SELECT * FROM billing_invoices WHERE razorpay_order_id = %s FOR UPDATE",
                 (order_id,),
             )
         ).fetchone()
@@ -132,13 +133,11 @@ async def _settle_payment(
     billing: dict[str, Any],
     payment_entity: dict[str, Any],
 ) -> None:
-    if billing["status"] == "captured":
+    """Settle through the same definer function used by the Rs 0 credit path."""
+    if billing["status"] == "paid":
         return
-    # Reject tampered/replayed-for-a-different-order payloads before mutating
-    # any money or entitlement state.
-    paid_amount = payment_entity.get("amount")
     try:
-        paid_paise = int(paid_amount)
+        paid_paise = int(payment_entity.get("amount"))
     except (TypeError, ValueError) as exc:
         raise AppError(
             422, "WEBHOOK_AMOUNT_MISMATCH", "Payment amount invalid", "The amount is missing."
@@ -150,104 +149,10 @@ async def _settle_payment(
             "Payment amount mismatch",
             "The settled amount does not match the checkout order.",
         )
-    plan = await (
-        await conn.execute(
-            "SELECT period_days FROM billing_plans WHERE plan_code = %s AND billing_interval = %s",
-            (billing["target_plan_code"], billing["target_interval"]),
-        )
-    ).fetchone()
-    period_days = int(plan["period_days"]) if plan else 0
-    invoice_row = await (
-        await conn.execute("SELECT app.next_platform_invoice_number() AS n")
-    ).fetchone()
-    invoice_number = invoice_row["n"] if invoice_row else None
-    now = datetime.now(UTC)
-    payment_id = payment_entity.get("id")
-    method = payment_entity.get("method")
-
-    if billing["payment_purpose"] == "extra_seat_topup":
-        await conn.execute(
-            """
-            UPDATE billing_payments
-               SET status = 'captured', captured_at = now(),
-                   razorpay_payment_id = %s, payment_method = %s,
-                   platform_invoice_number = %s,
-                   period_granted_start = now(), period_granted_end = now()
-             WHERE id = %s
-            """,
-            (payment_id, method, invoice_number, billing["id"]),
-        )
-        await conn.execute(
-            """
-            UPDATE merchant_subscriptions
-               SET extra_staff_seats = LEAST(22, extra_staff_seats + %s)
-             WHERE merchant_id = %s
-            """,
-            (int(billing["extra_seats_delta"]), billing["merchant_id"]),
-        )
-        return
-
-    period_start = now
-    grace_until = period_start + timedelta(days=period_days + 7)
-    if billing["payment_purpose"] == "plan_renewal":
-        row = await (
-            await conn.execute(
-                "SELECT current_period_end FROM merchant_subscriptions WHERE merchant_id = %s",
-                (billing["merchant_id"],),
-            )
-        ).fetchone()
-        if row is not None and row["current_period_end"] is not None:
-            period_start = max(now, row["current_period_end"])
     await conn.execute(
-        """
-        UPDATE billing_payments
-           SET status = 'captured', captured_at = now(),
-               razorpay_payment_id = %s, payment_method = %s,
-               platform_invoice_number = %s,
-               period_granted_start = %s,
-               period_granted_end = %s + make_interval(days => %s)
-         WHERE id = %s
-        """,
-        (payment_id, method, invoice_number, period_start, period_start, period_days, billing["id"]),
+        "SELECT app.settle_billing_invoice(%s, %s, %s)",
+        (billing["id"], payment_entity.get("id"), payment_entity.get("method")),
     )
-    transition = await conn.execute(
-        """
-        UPDATE merchant_subscriptions
-           SET plan_code = %s, billing_interval = %s, status = 'active',
-               plan_price_paise = %s,
-               current_period_start = %s,
-               current_period_end = %s + make_interval(days => %s),
-               grace_until = %s,
-               extra_staff_seats = GREATEST(extra_staff_seats, %s),
-               scheduled_extra_staff_seats = NULL
-         WHERE merchant_id = %s
-         RETURNING old.status AS prev_status, new.status AS next_status,
-                   old.current_period_end AS prev_period_end,
-                   new.current_period_end AS next_period_end
-        """,
-        (
-            billing["target_plan_code"],
-            billing["target_interval"],
-            int(billing["gross_amount_paise"]),
-            period_start,
-            period_start,
-            period_days,
-            grace_until,
-            int(billing["total_extra_seats_snapshot"]),
-            billing["merchant_id"],
-        ),
-    ).fetchone()
-    if transition is not None:
-        logger.info(
-            "billing.subscription_settled",
-            extra={
-                "merchant_id": str(billing["merchant_id"]),
-                "prev_status": transition["prev_status"],
-                "next_status": transition["next_status"],
-                "prev_period_end": str(transition["prev_period_end"]),
-                "next_period_end": str(transition["next_period_end"]),
-            },
-        )
 
 
 async def _autopay_charge(
@@ -258,20 +163,28 @@ async def _autopay_charge(
 ) -> uuid.UUID | None:
     plan = await (
         await conn.execute(
-            "SELECT period_days, base_price_paise, extra_seat_price_paise "
-            "FROM billing_plans WHERE plan_code = %s AND billing_interval = %s",
+            "SELECT period_days FROM billing_plans "
+            "WHERE plan_code = %s AND billing_interval = %s",
             (subscription["plan_code"], subscription["billing_interval"]),
         )
     ).fetchone()
     if plan is None:
         return None
-    gross = int(plan["base_price_paise"])
-    if subscription["plan_code"] == "shop_pro":
-        gross += int(subscription["extra_staff_seats"]) * int(
-            plan["extra_seat_price_paise"] or 0
-        )
+    # Trust the amount Razorpay actually charged for the mandate; recomputing
+    # from the plan would drift whenever seats or prices changed.
+    gross = int(payment_entity.get("amount") or 0)
     if gross <= 0:
         return None
+    provider_payment_id = payment_entity.get("id")
+    if provider_payment_id:
+        existing = await (
+            await conn.execute(
+                "SELECT 1 FROM billing_invoices WHERE razorpay_payment_id = %s",
+                (provider_payment_id,),
+            )
+        ).fetchone()
+        if existing is not None:
+            return None
     finance = await (
         await conn.execute(
             "SELECT legal_name, gstin, state_code FROM merchant_finance_profiles "
@@ -292,22 +205,29 @@ async def _autopay_charge(
     invoice_number = invoice_row["n"] if invoice_row else None
     period_days = int(plan["period_days"])
     now = datetime.now(UTC)
+    period_start = now
+    if subscription["current_period_end"] is not None and subscription["current_period_end"] > now:
+        period_start = subscription["current_period_end"]
     billing_id = new_uuid7()
-    try:
+    inserted = await (
         await conn.execute(
             """
-            INSERT INTO billing_payments
+            INSERT INTO billing_invoices
                 (id, merchant_id, payment_purpose, target_plan_code, target_interval,
                  extra_seats_delta, total_extra_seats_snapshot, status,
                  gross_amount_paise, taxable_amount_paise, gst_rate_bps,
                  cgst_paise, sgst_paise, igst_paise,
+                 subtotal_paise, credit_applied_paise, net_payable_paise,
+                 is_gst_invoice, base_plan_code, total_storage_packs_snapshot,
                  platform_invoice_number, buyer_legal_name_snapshot,
                  buyer_gstin_snapshot, buyer_state_code_snapshot,
                  razorpay_payment_id, razorpay_subscription_id, payment_method,
                  period_granted_start, period_granted_end, captured_at)
-            VALUES (%s, %s, 'autopay_charge', %s, %s, 0, %s, 'captured',
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s + make_interval(days => %s), now())
+            VALUES (%s, %s, 'autopay_charge', %s, %s, 0, %s, 'paid',
+                    %s, %s, %s, %s, %s, %s, %s, 0, %s, false, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s + make_interval(days => %s), now())
+            ON CONFLICT DO NOTHING
+            RETURNING id
             """,
             (
                 billing_id,
@@ -321,51 +241,148 @@ async def _autopay_charge(
                 breakdown["cgst_paise"],
                 breakdown["sgst_paise"],
                 breakdown["igst_paise"],
+                breakdown["gross_amount_paise"],
+                breakdown["gross_amount_paise"],
+                subscription["plan_code"],
+                int(subscription["extra_storage_packs"]),
                 invoice_number,
                 finance["legal_name"] if finance else None,
                 finance["gstin"] if finance else None,
                 buyer_state,
-                payment_entity.get("id"),
+                provider_payment_id,
                 subscription["razorpay_subscription_id"],
                 payment_entity.get("method"),
-                now,
-                now,
+                period_start,
+                period_start,
                 period_days,
             ),
         )
-    except Exception:
-        # A retried event may already have created this charge; settlement below
-        # is still safe because it only moves the period forward once.
+    ).fetchone()
+    if inserted is None:
         return None
     await conn.execute(
         """
         UPDATE merchant_subscriptions
-           SET status = 'active', current_period_start = %s,
+           SET status = 'active', autopay_enabled = true,
+               current_period_start = %s,
                current_period_end = %s + make_interval(days => %s),
                grace_until = %s
          WHERE merchant_id = %s
          RETURNING old.status AS prev_status, new.status AS next_status
         """,
         (
-            now,
-            now,
+            period_start,
+            period_start,
             period_days,
-            now + timedelta(days=period_days + 7),
+            period_start + timedelta(days=period_days + 7),
             subscription["merchant_id"],
         ),
     ).fetchone()
     return billing_id
 
 
+async def _maybe_create_referral_reward(
+    conn: AsyncConnection,
+    settings: Settings,
+    invoice_id: uuid.UUID,
+    merchant_id: uuid.UUID,
+) -> None:
+    """First paid invoice >= Rs 301 starts a 7-day referral credit hold."""
+    config = await (
+        await conn.execute(
+            "SELECT referral_credit_paise, referral_hold_days "
+            "FROM platform_billing_config WHERE id"
+        )
+    ).fetchone()
+    if config is None or int(config["referral_credit_paise"]) <= 0:
+        return
+    merchant = await (
+        await conn.execute(
+            "SELECT referred_by_merchant_id FROM merchants WHERE id = %s",
+            (merchant_id,),
+        )
+    ).fetchone()
+    referrer_id = merchant["referred_by_merchant_id"] if merchant else None
+    if referrer_id is None or referrer_id == merchant_id:
+        return
+    exists = await (
+        await conn.execute(
+            "SELECT 1 FROM referral_rewards WHERE referred_merchant_id = %s",
+            (merchant_id,),
+        )
+    ).fetchone()
+    if exists is not None:
+        return
+
+    # Self-referral guardrails: shared owner, phone or email.
+    fraud = await (
+        await conn.execute(
+            """
+            SELECT 1
+            FROM merchant_members a
+            JOIN merchant_members b ON a.user_id = b.user_id
+            WHERE a.merchant_id = %s AND b.merchant_id = %s
+              AND a.role = 'owner' AND b.role = 'owner'
+            UNION ALL
+            SELECT 1
+            FROM merchant_storefronts a
+            JOIN merchant_storefronts b ON a.whatsapp_number = b.whatsapp_number
+            WHERE a.merchant_id = %s AND b.merchant_id = %s
+            UNION ALL
+            SELECT 1
+            FROM merchant_members a
+            JOIN users ua ON ua.id = a.user_id
+            JOIN merchant_members b ON b.role = 'owner'
+            JOIN users ub ON ub.id = b.user_id
+            WHERE a.merchant_id = %s AND b.merchant_id = %s
+              AND a.role = 'owner' AND ua.primary_email = ub.primary_email
+              AND ua.primary_email IS NOT NULL
+            LIMIT 1
+            """,
+            (referrer_id, merchant_id, referrer_id, merchant_id, referrer_id, merchant_id),
+        )
+    ).fetchone()
+    if fraud is not None:
+        logger.warning(
+            "billing.referral_blocked",
+            extra={"referrer": str(referrer_id), "referred": str(merchant_id)},
+        )
+        return
+
+    await conn.execute(
+        """
+        INSERT INTO referral_rewards
+            (referrer_merchant_id, referred_merchant_id, amount_paise,
+             status, unlocks_at, paid_invoice_id)
+        VALUES (%s, %s, %s, 'pending_hold', now() + make_interval(days => %s), %s)
+        ON CONFLICT (referred_merchant_id) DO NOTHING
+        """,
+        (
+            referrer_id,
+            merchant_id,
+            int(config["referral_credit_paise"]),
+            int(config["referral_hold_days"]),
+            invoice_id,
+        ),
+    )
+
+
 async def _process(conn: AsyncConnection, payload: dict[str, Any], settings: Settings) -> str:
     event = payload.get("event") or ""
     payment_entity = _entity(payload, "payment")
+
+    if event.startswith("subscription.") and not settings.razorpay_autopay_enabled:
+        return "ignored"
 
     if event in ("payment.captured", "order.paid"):
         billing = await _billing_payment(conn, payload)
         if billing is None:
             return "ignored"
         await _settle_payment(conn, billing, payment_entity)
+        if int(billing["gross_amount_paise"]) >= 30100:
+            await _maybe_create_referral_reward(
+                conn, settings, billing["id"], billing["merchant_id"]
+            )
         return "processed"
 
     if event == "payment.failed":
@@ -373,7 +390,7 @@ async def _process(conn: AsyncConnection, payload: dict[str, Any], settings: Set
         if billing is None:
             return "ignored"
         await conn.execute(
-            "UPDATE billing_payments SET status = 'failed' WHERE id = %s AND status = 'created'",
+            "UPDATE billing_invoices SET status = 'failed' WHERE id = %s AND status = 'pending'",
             (billing["id"],),
         )
         return "processed"
@@ -398,6 +415,17 @@ async def _process(conn: AsyncConnection, payload: dict[str, Any], settings: Set
         await _autopay_charge(conn, settings, dict(row), payment_entity)
         return "processed"
 
+    if event == "subscription.authenticated":
+        sub_id = _entity(payload, "subscription").get("id")
+        if not sub_id:
+            return "ignored"
+        await conn.execute(
+            "UPDATE merchant_subscriptions SET autopay_enabled = true "
+            "WHERE razorpay_subscription_id = %s",
+            (sub_id,),
+        )
+        return "processed"
+
     if event in ("subscription.halted", "subscription.paused"):
         sub_id = _entity(payload, "subscription").get("id")
         if not sub_id:
@@ -417,8 +445,10 @@ async def _process(conn: AsyncConnection, payload: dict[str, Any], settings: Set
         sub_id = _entity(payload, "subscription").get("id")
         if not sub_id:
             return "ignored"
+        # The paid period is kept: access follows current_period_end, and the
+        # next renewal simply stops being automatic.
         await conn.execute(
-            "UPDATE merchant_subscriptions SET autopay_enabled = false, status = 'canceled' "
+            "UPDATE merchant_subscriptions SET autopay_enabled = false "
             "WHERE razorpay_subscription_id = %s",
             (sub_id,),
         )
@@ -454,8 +484,8 @@ async def _notify_payment_owners(
         )
 
 
-@router.post("/razorpay")
-async def razorpay_webhook(request: Request) -> dict[str, Any]:
+@router.post("/razorpay", response_model=None)
+async def razorpay_webhook(request: Request) -> dict[str, Any] | JSONResponse:
     settings: Settings = request.app.state.settings
     raw = await request.body()
     _verify_signature(settings, raw, request.headers.get("x-razorpay-signature"))
@@ -480,8 +510,12 @@ async def razorpay_webhook(request: Request) -> dict[str, Any]:
     async with worker_transaction(request.app.state.pools.worker) as conn:
         merchant_id = await _resolve_merchant_id(conn, payload, notes)
         if merchant_id is not None:
-            # Canonical lock hierarchy: merchants are always locked first.
-            await conn.execute("SELECT id FROM merchants WHERE id = %s FOR UPDATE", (merchant_id,))
+            # Serialize webhook processing per tenant without needing write
+            # access to `merchants` (the worker role has none by design).
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (str(merchant_id),),
+            )
         inserted = await (
             await conn.execute(
                 """
@@ -515,25 +549,32 @@ async def razorpay_webhook(request: Request) -> dict[str, Any]:
 
         try:
             status = await _process(conn, payload, settings)
-        except Exception as exc:  # noqa: BLE001 - audited and retried via admin replay
+        except Exception as exc:  # noqa: BLE001 - audited, then retried by Razorpay
             await conn.execute(
                 "UPDATE billing_webhook_events SET processing_status = 'failed', "
                 "error_message = %s WHERE id = %s",
                 (str(exc)[:1000], event_row_id),
             )
-            return {"status": "failed"}
-        await conn.execute(
-            "UPDATE billing_webhook_events "
-            "SET processing_status = %s, processed_at = now() WHERE id = %s",
-            (status, event_row_id),
-        )
-        if merchant_id is None:
-            billing = await _billing_payment(conn, payload)
-            if billing is not None:
-                await conn.execute(
-                    "UPDATE billing_webhook_events SET merchant_id = %s WHERE id = %s",
-                    (billing["merchant_id"], event_row_id),
-                )
+            failed = True
+            status = "failed"
+        else:
+            failed = False
+            await conn.execute(
+                "UPDATE billing_webhook_events "
+                "SET processing_status = %s, processed_at = now() WHERE id = %s",
+                (status, event_row_id),
+            )
+            if merchant_id is None:
+                billing = await _billing_payment(conn, payload)
+                if billing is not None:
+                    await conn.execute(
+                        "UPDATE billing_webhook_events SET merchant_id = %s WHERE id = %s",
+                        (billing["merchant_id"], event_row_id),
+                    )
+    if failed:
+        # Non-2xx so Razorpay retries. The stored event id makes the retry safe:
+        # a retried event re-enters only when its row is marked failed.
+        return JSONResponse(status_code=500, content={"status": "failed"})
     if status == "processed" and merchant_id is not None:
         # Post-commit: notifications must never roll back a settled payment.
         await _notify_payment_owners(

@@ -145,10 +145,15 @@ async def _onboarding_core(
                     "SELECT app.create_merchant_onboarding(%s, %s, %s, %s, %s)",
                     (user_id, merchant_id, display_name.strip(), candidate, whatsapp_number),
                 )
-            if referred_by_slug:
-                async with tenant_transaction(
-                    pool, user_id=user_id, merchant_id=merchant_id
-                ) as conn:
+            async with tenant_transaction(
+                pool, user_id=user_id, merchant_id=merchant_id
+            ) as conn:
+                await conn.execute(
+                    "UPDATE merchant_legal_acceptances SET merchant_id = %s "
+                    "WHERE user_id = %s AND merchant_id IS NULL",
+                    (merchant_id, user_id),
+                )
+                if referred_by_slug:
                     referrer = await (
                         await conn.execute(
                             "SELECT merchant_id FROM app.resolve_merchant_by_slug(%s)",
@@ -405,12 +410,35 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
             "UPDATE merchants SET settings = %s WHERE id = %s",
             (Jsonb(merged_settings), ctx.merchant_id),
         )
+        # get_settings() echoes ctx.merchant; keep it in sync with the write.
+        ctx.merchant["settings"] = merged_settings
 
     return await get_settings(ctx)
 
 
-async def update_storefront_appearance(
-    ctx: WorkspaceContext, payload: dict[str, Any]
+async def request_account_deletion(ctx: WorkspaceContext) -> dict[str, Any]:
+    """Owner-initiated deletion with a 15-day cool-off before anonymisation."""
+    ctx.require("merchant.core.write")
+    row = await (
+        await ctx.conn.execute(
+            "SELECT * FROM app.request_account_deletion(%s)", (ctx.merchant_id,)
+        )
+    ).fetchone()
+    return {
+        "message": "Account deletion scheduled. Export your data before the 15-day cool-off ends.",
+        "deletion_scheduled_for": row["deletion_scheduled_for"] if row else None,
+    }
+
+
+async def cancel_account_deletion(ctx: WorkspaceContext) -> dict[str, Any]:
+    ctx.require("merchant.core.write")
+    await ctx.conn.execute(
+        "SELECT app.cancel_account_deletion(%s)", (ctx.merchant_id,)
+    )
+    return {"message": "Account deletion cancelled."}
+
+
+async def update_storefront_appearance(    ctx: WorkspaceContext, payload: dict[str, Any]
 ) -> dict[str, Any]:
     """Curated knobs only: layout, 5 accents, 1-line notice, banner/logo."""
     display_name = payload.get("display_name")

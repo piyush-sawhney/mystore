@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from app.domains.admin import service
 from app.domains.admin.schemas import (
     AdminAuditList,
+    AdminManualPayment,
     AdminMerchantList,
     AdminMerchantUpdate,
 )
@@ -58,7 +59,8 @@ async def list_merchants(
         str | None, Query(alias="status", pattern="^(active|suspended|deleted)$")
     ] = None,
     plan_code: Annotated[
-        str | None, Query(pattern="^(trial_90d|free_basic|solo|shop_pro)$")
+        str | None,
+        Query(pattern="^(trial_90_plus_90|micro_free|base_qtr_v1|base_yr_v1)$"),
     ] = None,
     sort: Annotated[str, Query(pattern="^(newest|oldest|gmv|name)$")] = "newest",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -93,6 +95,21 @@ async def update_entitlements(
     payload: AdminMerchantUpdate,
 ) -> dict:
     return await service.update_merchant_entitlements(
+        request.app.state.pools.admin,
+        user,
+        merchant_id,
+        payload.model_dump(exclude_none=True),
+    )
+
+
+@router.post("/merchants/{merchant_id}/manual-payment")
+async def record_manual_payment(
+    request: Request,
+    user: AdminDep,
+    merchant_id: uuid.UUID,
+    payload: AdminManualPayment,
+) -> dict:
+    return await service.record_manual_payment(
         request.app.state.pools.admin,
         user,
         merchant_id,

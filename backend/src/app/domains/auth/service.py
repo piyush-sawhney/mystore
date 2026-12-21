@@ -100,6 +100,10 @@ async def register_user(
     full_name: str,
     phone: str | None,
     device_label: str | None = None,
+    accepted_terms_version: str | None = None,
+    accepted_privacy_version: str | None = None,
+    client_ip: str | None = None,
+    user_agent: str | None = None,
 ) -> dict[str, Any]:
     normalized_email = email.strip().lower()
     password_hash = hash_password(password)
@@ -113,6 +117,26 @@ async def register_user(
             ).fetchone()
             user_id = row["user_id"]
             await apply_context(conn, mode="auth", user_id=user_id)
+            for doc_type, version in (
+                ("terms", accepted_terms_version),
+                ("privacy", accepted_privacy_version),
+            ):
+                if version:
+                    await conn.execute(
+                        """
+                        INSERT INTO merchant_legal_acceptances
+                            (user_id, doc_type, doc_version, ip_address, user_agent)
+                        VALUES (%s, %s, %s, %s, %s)
+                        ON CONFLICT DO NOTHING
+                        """,
+                        (
+                            user_id,
+                            doc_type,
+                            version,
+                            client_ip,
+                            (user_agent or "")[:300] or None,
+                        ),
+                    )
             session_id, refresh = await _start_session(
                 conn, user_id, settings, device_label or "Email signup"
             )

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import RedirectResponse
 
 from app.deps import WorkspaceDep
+from app.domains.billing.entitlements import check_storage_cap
 from app.domains.bookings import service as booking_service
 from app.domains.catalog import service
 from app.domains.catalog.schemas import (
@@ -248,11 +249,30 @@ async def presign(
     request: Request, ctx: WorkspaceDep, payload: PresignRequest
 ) -> dict:
     ctx.require("catalog.write")
-    return service.presign_upload(
+    pending = await (
+        await ctx.conn.execute(
+            "SELECT COALESCE(sum(size_bytes), 0) AS pending "
+            "FROM catalog_media_uploads WHERE merchant_id = %s",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
+    check_storage_cap(
+        ctx.entitlements, reserved_bytes=int(pending["pending"] if pending else 0)
+    )
+    target = service.presign_upload(
         request.app.state.settings,
         merchant_id=ctx.merchant_id,
         payload=payload.model_dump(exclude_none=True),
     )
+    await ctx.conn.execute(
+        """
+        INSERT INTO catalog_media_uploads (media_key, merchant_id, size_bytes)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (media_key) DO NOTHING
+        """,
+        (target["media_key"], ctx.merchant_id, payload.content_length),
+    )
+    return target
 
 
 @workspace_router.put("/media/{key:path}")

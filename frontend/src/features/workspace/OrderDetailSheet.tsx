@@ -9,12 +9,14 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { AddressFields } from "../../components/ui/AddressFields";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
@@ -26,11 +28,18 @@ import {
   type AddressValue,
 } from "../../lib/address";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
+import { hasPermission } from "../../lib/permissions";
 import { cn, formatDateTime, titleCase } from "../../lib/utils";
 import { copy } from "../../lib/copy";
 import { formatBookingLabel } from "../../lib/slots";
 import { OrderEditSheet } from "./OrderEditSheet";
-import { useItems, useWorkspace, type OrderDetailRow } from "./hooks";
+import {
+  useGstEnabled,
+  useItems,
+  useShopCapabilities,
+  useWorkspace,
+  type OrderDetailRow,
+} from "./hooks";
 
 /**
  * The full order view: status, timeline, customer note, items, payments and
@@ -53,8 +62,11 @@ export function OrderDetailSheet({
 }) {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
+  const { customerAddress } = useShopCapabilities(merchantId);
+  const gstEnabled = useGstEnabled(merchantId);
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [paymentBusy, setPaymentBusy] = useState<string | null>(null);
   const [customerEditing, setCustomerEditing] = useState(false);
   const [customerBaseline, setCustomerBaseline] = useState<{
     name: string;
@@ -243,7 +255,7 @@ export function OrderDetailSheet({
     setBusy(true);
     setError("");
     try {
-      const composedAddress = formatAddress(address) || null;
+      const composedAddress = customerAddress ? formatAddress(address) || null : null;
       const { error: apiError } = await api.PATCH(
         "/api/v1/m/{merchant_id}/orders/{order_id}",
         {
@@ -251,7 +263,7 @@ export function OrderDetailSheet({
           body: {
             buyer_name: buyer.name.trim() || null,
             buyer_phone: buyer.phone.trim() || null,
-            buyer_address: composedAddress,
+            ...(customerAddress ? { buyer_address: composedAddress } : {}),
           },
         },
       );
@@ -264,8 +276,9 @@ export function OrderDetailSheet({
             body: {
               name: buyer.name.trim() || row.customer.name,
               phone: buyer.phone.trim() || null,
-              address: composedAddress,
-              ...addressBody(address),
+              ...(customerAddress
+                ? { address: composedAddress, ...addressBody(address) }
+                : {}),
             },
           },
         );
@@ -341,6 +354,98 @@ export function OrderDetailSheet({
     }
   };
 
+  const openPayment = () => {
+    const balance = Math.max(
+      (row?.grand_total_paise ?? 0) - (row?.paid_paise ?? 0),
+      0,
+    );
+    setAmount(balance ? String(balance / 100) : "");
+    setMode("cash");
+    setPaymentOpen(true);
+  };
+
+  const createInvoice = async () => {
+    if (!orderId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/orders/{order_id}/invoice",
+        {
+          params: { path: { merchant_id: merchantId, order_id: orderId } },
+          body: { is_gst_invoice: gstEnabled },
+        },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const khataAvailable = Math.max(
+    (row?.grand_total_paise ?? 0) -
+      (row?.paid_paise ?? 0) -
+      (row?.billed_to_khata_paise ?? 0),
+    0,
+  );
+
+  const billToKhata = async () => {
+    if (!orderId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/orders/{order_id}/bill-to-khata",
+        {
+          params: { path: { merchant_id: merchantId, order_id: orderId } },
+          body: { amount_paise: khataAvailable },
+        },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decidePayment = async (
+    paymentId: string,
+    action: "verify" | "reject" | "void",
+  ) => {
+    if (!orderId) return;
+    setPaymentBusy(`${paymentId}:${action}`);
+    setError("");
+    try {
+      const path = { merchant_id: merchantId, order_id: orderId, payment_id: paymentId };
+      const { error: apiError } =
+        action === "verify"
+          ? await api.POST(
+              "/api/v1/m/{merchant_id}/orders/{order_id}/payments/{payment_id}/verify",
+              { params: { path }, body: {} },
+            )
+          : action === "reject"
+            ? await api.POST(
+                "/api/v1/m/{merchant_id}/orders/{order_id}/payments/{payment_id}/reject",
+                { params: { path }, body: { reason: "Could not find this payment" } },
+              )
+            : await api.POST(
+                "/api/v1/m/{merchant_id}/orders/{order_id}/payments/{payment_id}/void",
+                { params: { path } },
+              );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setPaymentBusy(null);
+    }
+  };
+
   const canProgress =
     membership?.role === "owner" || membership?.role === "manager" || membership?.role === "staff";
   const canEditOrder =
@@ -348,6 +453,18 @@ export function OrderDetailSheet({
     !row.invoice_number &&
     !["completed", "canceled", "declined"].includes(row.order_status) &&
     membership != null;
+  const canInvoice =
+    row != null &&
+    !row.invoice_number &&
+    !["declined", "canceled"].includes(row.order_status) &&
+    membership?.role === "owner";
+  const canBillToKhata =
+    row != null &&
+    Boolean(row.customer) &&
+    khataAvailable > 0 &&
+    hasPermission(membership, "orders.create_and_progress");
+  const canVerifyPayment = hasPermission(membership, "orders.payment.verify");
+  const canVoidPayment = hasPermission(membership, "orders.payment.refund_void");
 
   return (
     <AdaptiveSheet
@@ -400,12 +517,12 @@ export function OrderDetailSheet({
               </Button>
             ) : null}
             {["confirmed", "in_progress"].includes(row.order_status) ? (
-              <Button variant="secondary" className="flex-1" onClick={() => setPaymentOpen(true)}>
+              <Button variant="secondary" className="flex-1" onClick={openPayment}>
                 Log Payment
               </Button>
             ) : null}
             {row.order_status === "completed" && row.payment_status !== "paid" ? (
-              <Button variant="secondary" className="flex-1" onClick={() => setPaymentOpen(true)}>
+              <Button variant="secondary" className="flex-1" onClick={openPayment}>
                 Log Payment
               </Button>
             ) : null}
@@ -647,6 +764,32 @@ export function OrderDetailSheet({
               />
             </div>
           </div>
+          {canInvoice || canBillToKhata ? (
+            <div className="flex flex-wrap gap-2">
+              {canInvoice ? (
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  loading={busy}
+                  leading={<ReceiptText className="h-4 w-4" />}
+                  onClick={() => void createInvoice()}
+                >
+                  Create invoice
+                </Button>
+              ) : null}
+              {canBillToKhata ? (
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  loading={busy}
+                  leading={<Wallet className="h-4 w-4" />}
+                  onClick={() => void billToKhata()}
+                >
+                  Give {formatPaise(khataAvailable)} on credit
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {row.invoice_number && row.public_token ? (
             <a
               href={`/o/${row.public_token}/bill`}
@@ -719,15 +862,36 @@ export function OrderDetailSheet({
                     setBuyer((current) => ({ ...current, phone: event.target.value }))
                   }
                 />
-                <AddressFields value={address} onChange={setAddress} compact />
+                {customerAddress ? (
+                  <AddressFields value={address} onChange={setAddress} compact />
+                ) : null}
               </div>
             ) : (
               <div className="mt-0.5 space-y-0.5 text-[13px] leading-snug">
                 <p className="truncate font-medium">{buyer.name || "No name"}</p>
                 {buyer.phone ? <p className="text-ink-secondary">{buyer.phone}</p> : null}
-                <p className="line-clamp-2 text-ink-secondary">
-                  {formatAddress(address) || "No address"}
-                </p>
+                {customerAddress || row.buyer_address ? (
+                  <p className="line-clamp-2 text-ink-secondary">
+                    {(customerAddress ? formatAddress(address) : "") ||
+                      row.buyer_address ||
+                      "No address"}
+                  </p>
+                ) : null}
+                {row.customer ? (
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <Link
+                      to={`/app/customers?customer=${row.customer.id}`}
+                      className="text-brand-600 underline"
+                    >
+                      View customer
+                    </Link>
+                    {Number(row.customer.balance_paise ?? 0) !== 0 ? (
+                      <span className="text-ink-muted">
+                        Khata {formatPaise(Number(row.customer.balance_paise))}
+                      </span>
+                    ) : null}
+                  </p>
+                ) : null}
               </div>
             )}
           </section>
@@ -767,11 +931,48 @@ export function OrderDetailSheet({
                           {when ? ` · ${formatDateTime(String(when))}` : ""}
                         </span>
                       </span>
-                      <MoneyAmount
-                        paise={Number(payment.amount_paise)}
-                        size="sm"
-                        tone={inflow ? "positive" : "due"}
-                      />
+                      <span className="flex shrink-0 flex-col items-end gap-1">
+                        <MoneyAmount
+                          paise={Number(payment.amount_paise)}
+                          size="sm"
+                          tone={inflow ? "positive" : "due"}
+                        />
+                        {String(payment.status) === "claimed" && canVerifyPayment ? (
+                          <span className="flex gap-1">
+                            <button
+                              type="button"
+                              className="rounded-full border border-border-strong px-2 py-0.5 text-[11px] font-medium text-ink-secondary disabled:opacity-50"
+                              disabled={paymentBusy !== null}
+                              onClick={() =>
+                                void decidePayment(String(payment.id), "reject")
+                              }
+                            >
+                              Reject
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-50"
+                              disabled={paymentBusy !== null}
+                              onClick={() =>
+                                void decidePayment(String(payment.id), "verify")
+                              }
+                            >
+                              Verify
+                            </button>
+                          </span>
+                        ) : String(payment.status) === "verified" && canVoidPayment ? (
+                          <ConfirmButton
+                            variant="danger"
+                            className="h-7 min-h-7 px-2 text-[11px]"
+                            confirmLabel="Tap to void"
+                            onConfirm={() =>
+                              void decidePayment(String(payment.id), "void")
+                            }
+                          >
+                            Void
+                          </ConfirmButton>
+                        ) : null}
+                      </span>
                     </li>
                   );
                 })}

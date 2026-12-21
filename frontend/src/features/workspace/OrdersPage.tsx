@@ -18,11 +18,13 @@ import { cn, formatDateTime, titleCase } from "../../lib/utils";
 import { OrderDetailSheet } from "./OrderDetailSheet";
 import {
   useCustomerQuery,
+  useCustomers,
   useItemDetail,
   useItems,
   useOrders,
   useToday,
   useWorkspace,
+  type CustomerRow,
   type ModifierGroupRow,
 } from "./hooks";
 
@@ -32,13 +34,27 @@ const filters = [
   { key: "confirmed", label: "Active" },
   { key: "unpaid", label: "Unpaid" },
   { key: "completed", label: "Done" },
+  { key: "claims", label: "Claims" },
 ] as const;
+
+/** Start of the chosen quick range, as an ISO timestamp. */
+function rangeStart(range: string): string | undefined {
+  const now = new Date();
+  if (range === "today") {
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+  }
+  if (range === "7d") return new Date(now.getTime() - 7 * 86_400_000).toISOString();
+  if (range === "30d") return new Date(now.getTime() - 30 * 86_400_000).toISOString();
+  return undefined;
+}
 
 export function OrdersPage() {
   const { merchantId } = useWorkspace();
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<string>(params.get("filter") ?? "all");
   const [query, setQuery] = useState("");
+  const [range, setRange] = useState("all");
+  const [source, setSource] = useState("all");
   const selected = params.get("order");
   const setSelected = (id: string | null) => {
     const next = new URLSearchParams(params);
@@ -52,21 +68,24 @@ export function OrdersPage() {
     ? filter
     : undefined;
   const customerFilter = params.get("customer");
+  const { data: today } = useToday(merchantId);
   const { data, isLoading, hasNext, loadingMore, loadMore } = useOrders(
     merchantId,
     statusQuery ?? "all",
     query,
     customerFilter ?? undefined,
+    {
+      paymentDue: filter === "unpaid",
+      dateFrom: rangeStart(range),
+      source: source === "all" ? undefined : (source as "storefront" | "workspace"),
+    },
   );
   const { data: linkedCustomer } = useCustomerQuery(merchantId, customerFilter);
-  const rows = (data?.items ?? []).filter((order) => {
-    if (filter === "unpaid") return order.payment_status !== "paid";
-    if (filter === "all" || filter === "unpaid") return true;
-    return order.order_status === filter;
-  });
+  const rows = data?.items ?? [];
 
   const filterCount = (key: string): number | undefined => {
     const counts = data?.counts;
+    if (key === "claims") return today?.counts.unverified_claims;
     if (!counts) return undefined;
     if (key === "requested") return counts.requested;
     if (key === "confirmed") return counts.active;
@@ -142,6 +161,30 @@ export function OrdersPage() {
         ))}
       </div>
 
+      <div className="grid grid-cols-2 gap-2">
+        <Select
+          aria-label="Date range"
+          value={range}
+          onChange={(event) => setRange(event.target.value)}
+          className="h-9 text-[13px]"
+        >
+          <option value="all">Any time</option>
+          <option value="today">Today</option>
+          <option value="7d">Last 7 days</option>
+          <option value="30d">Last 30 days</option>
+        </Select>
+        <Select
+          aria-label="Order source"
+          value={source}
+          onChange={(event) => setSource(event.target.value)}
+          className="h-9 text-[13px]"
+        >
+          <option value="all">All sources</option>
+          <option value="storefront">Online</option>
+          <option value="workspace">Counter</option>
+        </Select>
+      </div>
+
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
       {rows.length === 0 && !isLoading && !hasNext && filter !== "claims" ? (
@@ -196,6 +239,7 @@ export function OrdersPage() {
                     </p>
                     <p className="mt-0.5 text-[13px] text-ink-secondary">
                       {formatDateTime(order.created_at)}
+                      {order.buyer_phone ? ` · ${order.buyer_phone}` : ""}
                     </p>
                   </div>
                   <MoneyAmount paise={order.grand_total_paise} />
@@ -248,6 +292,8 @@ interface BillLine {
   catalog_item_id: string;
   qty: string;
   variantId: string | null;
+  /** Effective unit price from the item/variant, before modifiers. */
+  unitPricePaise: number | null;
   modifiers: BillModifier[];
   startsAt: string | null;
   endsAt: string | null;
@@ -259,6 +305,7 @@ function emptyBillLine(): BillLine {
     catalog_item_id: "",
     qty: "1",
     variantId: null,
+    unitPricePaise: null,
     modifiers: [],
     startsAt: null,
     endsAt: null,
@@ -379,6 +426,11 @@ function NewBillSheet({
   const { data: items, isLoading: itemsLoading } = useItems(merchantId);
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
+  const [customer, setCustomer] = useState<CustomerRow | null>(null);
+  const [discountType, setDiscountType] = useState<"none" | "flat" | "percent">("none");
+  const [discountValue, setDiscountValue] = useState("");
+  const [discountLabel, setDiscountLabel] = useState("");
+  const [billNote, setBillNote] = useState("");
   const [lines, setLines] = useState<BillLine[]>([emptyBillLine()]);
   const [newItemOpen, setNewItemOpen] = useState(false);
   const [newItem, setNewItem] = useState({ name: "", price: "" });
@@ -388,6 +440,25 @@ function NewBillSheet({
 
   const activeItems = (items?.items ?? []).filter((item) => item.visibility !== "archived");
   const noItems = !itemsLoading && activeItems.length === 0;
+
+  const estimateLine = (line: BillLine): number => {
+    const qty = Number(line.qty) || 0;
+    const modifiers = line.modifiers.reduce(
+      (sum, modifier) => sum + modifier.price_delta_paise,
+      0,
+    );
+    return Math.round(qty * ((line.unitPricePaise ?? 0) + modifiers));
+  };
+  const estimateSubtotal = lines.reduce((sum, line) => sum + estimateLine(line), 0);
+  const estimateDiscount =
+    discountType === "flat"
+      ? Math.min(rupeesToPaise(discountValue), estimateSubtotal)
+      : discountType === "percent"
+        ? Math.round(
+            (estimateSubtotal * Math.min(Number(discountValue) || 0, 100)) / 100,
+          )
+        : 0;
+  const estimateTotal = Math.max(0, estimateSubtotal - estimateDiscount);
 
   const updateLine = (key: number, patch: Partial<BillLine>) =>
     setLines((current) =>
@@ -442,7 +513,13 @@ function NewBillSheet({
         if (empty) {
           return current.map((line) =>
             line.key === empty.key
-              ? { ...line, catalog_item_id: created.id, variantId: null, modifiers: [] }
+              ? {
+                  ...line,
+                  catalog_item_id: created.id,
+                  variantId: null,
+                  modifiers: [],
+                  unitPricePaise: newItem.price ? rupeesToPaise(newItem.price) : null,
+                }
               : line,
           );
         }
@@ -478,11 +555,19 @@ function NewBillSheet({
       const { data, error: apiError } = await api.POST("/api/v1/m/{merchant_id}/orders", {
         params: { path: { merchant_id: merchantId } },
         body: {
+          customer_id: customer?.id ?? null,
           buyer_name: buyerName || null,
           buyer_phone: buyerPhone || null,
+          customer_note: billNote.trim() || null,
+          discount_type: discountType,
+          discount_value:
+            discountType === "percent"
+              ? Math.min(Math.round((Number(discountValue) || 0) * 100), 10000)
+              : discountType === "flat"
+                ? rupeesToPaise(discountValue)
+                : 0,
+          discount_label: discountLabel.trim() || null,
           lines: payloadLines,
-          discount_type: "none",
-          discount_value: 0,
           confirmed: true,
         },
       });
@@ -491,6 +576,11 @@ function NewBillSheet({
       setLines([emptyBillLine()]);
       setBuyerName("");
       setBuyerPhone("");
+      setCustomer(null);
+      setDiscountType("none");
+      setDiscountValue("");
+      setDiscountLabel("");
+      setBillNote("");
       onOpenChange(false);
       onCreated(String((data as { id: string }).id));
     } catch (err) {
@@ -513,6 +603,17 @@ function NewBillSheet({
       }
     >
       <div className="space-y-3">
+        <CustomerPicker
+          merchantId={merchantId}
+          value={customer}
+          onPick={(picked) => {
+            setCustomer(picked);
+            if (picked) {
+              setBuyerName(picked.name);
+              setBuyerPhone(picked.phone ?? "");
+            }
+          }}
+        />
         <div className="grid grid-cols-2 gap-2">
           <TextInput
             label="Customer name"
@@ -530,6 +631,50 @@ function NewBillSheet({
           />
         </div>
 
+        <div className="grid grid-cols-2 gap-2">
+          <Select
+            label="Discount"
+            value={discountType}
+            onChange={(event) =>
+              setDiscountType(event.target.value as "none" | "flat" | "percent")
+            }
+          >
+            <option value="none">No discount</option>
+            <option value="flat">Flat ₹</option>
+            <option value="percent">Percent %</option>
+          </Select>
+          {discountType === "flat" ? (
+            <MoneyInput
+              label="Discount"
+              value={discountValue}
+              onChange={(event) => setDiscountValue(event.target.value)}
+            />
+          ) : discountType === "percent" ? (
+            <TextInput
+              label="Discount %"
+              inputMode="decimal"
+              value={discountValue}
+              onChange={(event) => setDiscountValue(event.target.value)}
+            />
+          ) : null}
+        </div>
+        {discountType !== "none" ? (
+          <TextInput
+            label="Discount label"
+            hint="optional"
+            placeholder="Festive offer"
+            value={discountLabel}
+            onChange={(event) => setDiscountLabel(event.target.value)}
+          />
+        ) : null}
+        <TextInput
+          label="Note for this bill"
+          hint="optional"
+          placeholder="Deliver by evening"
+          value={billNote}
+          onChange={(event) => setBillNote(event.target.value)}
+        />
+
         <div className="space-y-2">
           {lines.map((line) => (
             <div key={line.key} className="space-y-1.5">
@@ -538,17 +683,23 @@ function NewBillSheet({
                 <Select
                   label="Item"
                   value={line.catalog_item_id}
-                  onChange={(event) =>
-                    event.target.value === "__new"
-                      ? setNewItemOpen(true)
-                      : updateLine(line.key, {
-                          catalog_item_id: event.target.value,
-                          variantId: null,
-                          modifiers: [],
-                          startsAt: null,
-                          endsAt: null,
-                        })
-                  }
+                  onChange={(event) => {
+                    if (event.target.value === "__new") {
+                      setNewItemOpen(true);
+                      return;
+                    }
+                    const picked = activeItems.find(
+                      (item) => item.id === event.target.value,
+                    );
+                    updateLine(line.key, {
+                      catalog_item_id: event.target.value,
+                      variantId: null,
+                      unitPricePaise: picked?.base_price_paise ?? null,
+                      modifiers: [],
+                      startsAt: null,
+                      endsAt: null,
+                    });
+                  }}
                 >
                   <option value="">Choose item…</option>
                   {activeItems.map((item) => (
@@ -582,6 +733,11 @@ function NewBillSheet({
                 line={line}
                 onChange={(patch) => updateLine(line.key, patch)}
               />
+              {line.unitPricePaise != null ? (
+                <p className="text-right text-xs text-ink-muted">
+                  {formatPaise(estimateLine(line))}
+                </p>
+              ) : null}
             </div>
           ))}
         </div>
@@ -633,11 +789,128 @@ function NewBillSheet({
             </Button>
           </div>
         ) : null}
+        {estimateSubtotal > 0 ? (
+          <div className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px]">
+            <div className="flex justify-between">
+              <span className="text-ink-secondary">Items</span>
+              <span className="tabular-nums">{formatPaise(estimateSubtotal)}</span>
+            </div>
+            {estimateDiscount ? (
+              <div className="flex justify-between">
+                <span className="text-ink-secondary">Discount</span>
+                <span className="tabular-nums">-{formatPaise(estimateDiscount)}</span>
+              </div>
+            ) : null}
+            <div className="mt-1 flex justify-between border-t border-border-subtle pt-1 font-semibold">
+              <span>Estimated total</span>
+              <span className="tabular-nums">{formatPaise(estimateTotal)}</span>
+            </div>
+            <p className="mt-1 text-xs text-ink-muted">
+              Final total is calculated when you save.
+            </p>
+          </div>
+        ) : null}
         {error ? (
           <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
       </div>
     </AdaptiveSheet>
+  );
+}
+
+/** Type-to-search customer lookup for the bill; picking links the khata. */
+function CustomerPicker({
+  merchantId,
+  value,
+  onPick,
+}: {
+  merchantId: string;
+  value: CustomerRow | null;
+  onPick: (customer: CustomerRow | null) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+
+  if (value) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-xl bg-brand-50 px-3 py-2 text-[13px] text-brand-700">
+        <span className="min-w-0 truncate">
+          Linked to {value.name}
+          {value.phone ? ` · ${value.phone}` : ""}
+        </span>
+        <button
+          type="button"
+          className="shrink-0 font-medium underline"
+          onClick={() => onPick(null)}
+        >
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <TextInput
+        label="Find customer"
+        hint="optional · links khata"
+        placeholder="Type name or phone"
+        value={search}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+      />
+      {open && search.trim() ? (
+        <CustomerResults
+          merchantId={merchantId}
+          search={search}
+          onPick={(customer) => {
+            onPick(customer);
+            setSearch("");
+            setOpen(false);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function CustomerResults({
+  merchantId,
+  search,
+  onPick,
+}: {
+  merchantId: string;
+  search: string;
+  onPick: (customer: CustomerRow) => void;
+}) {
+  const { data } = useCustomers(merchantId, search);
+  const results = (data?.items ?? []).slice(0, 8);
+  return (
+    <ul className="mt-1 max-h-44 overflow-y-auto rounded-xl border border-border-subtle bg-surface py-1 shadow-card">
+      {results.length === 0 ? (
+        <li className="px-3 py-2 text-[13px] text-ink-muted">
+          No matches - this bill saves as a new customer.
+        </li>
+      ) : (
+        results.map((customer) => (
+          <li key={customer.id}>
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[14px] hover:bg-surface-subtle"
+              onClick={() => onPick(customer)}
+            >
+              <span className="min-w-0 truncate">{customer.name}</span>
+              <span className="shrink-0 text-xs text-ink-muted">
+                {customer.phone ?? ""}
+              </span>
+            </button>
+          </li>
+        ))
+      )}
+    </ul>
   );
 }
 
@@ -713,7 +986,12 @@ function BillLineOptions({
               key={entry.id}
               type="button"
               aria-pressed={line.variantId === entry.id}
-              onClick={() => onChange({ variantId: entry.id })}
+              onClick={() =>
+                onChange({
+                  variantId: entry.id,
+                  unitPricePaise: entry.price_paise ?? line.unitPricePaise,
+                })
+              }
               className={cn(
                 "rounded-full border px-2 py-0.5 text-[11px] font-medium",
                 line.variantId === entry.id

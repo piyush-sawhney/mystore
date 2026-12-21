@@ -59,7 +59,7 @@ async def workspace_context(
             await conn.execute(
                 """
                 SELECT id, slug, display_name, status, currency, timezone,
-                       feature_flags, settings, created_at, updated_at
+                       feature_flags, settings, storage_bytes_used, created_at, updated_at
                 FROM merchants
                 WHERE id = %s
                 """,
@@ -107,17 +107,40 @@ async def workspace_context(
                 (merchant_id,),
             )
         ).fetchone()
+        usage_row = await (
+            await conn.execute(
+                """
+                SELECT count(*) AS monthly_orders
+                FROM orders
+                WHERE merchant_id = %s
+                  AND confirmed_at IS NOT NULL
+                  AND order_status IN ('confirmed', 'in_progress', 'completed')
+                  AND confirmed_at >= date_trunc(
+                      'month', now() AT TIME ZONE 'Asia/Kolkata'
+                  ) AT TIME ZONE 'Asia/Kolkata'
+                """,
+                (merchant_id,),
+            )
+        ).fetchone()
+        config_row = await (
+            await conn.execute(
+                "SELECT micro_free_order_cap, micro_free_storage_mb "
+                "FROM platform_billing_config WHERE id"
+            )
+        ).fetchone()
         entitlements = resolve_effective_entitlements(
-            subscription or {}, active_seats_count=int(seats_row["active_seats"] if seats_row else 0)
+            subscription or {},
+            active_seats_count=int(seats_row["active_seats"] if seats_row else 0),
+            monthly_confirmed_orders=int(usage_row["monthly_orders"] if usage_row else 0),
+            storage_bytes_used=int(merchant["storage_bytes_used"] or 0),
+            micro_free_order_cap=int(config_row["micro_free_order_cap"]) if config_row else 10,
+            micro_free_storage_mb=int(config_row["micro_free_storage_mb"]) if config_row else 25,
         )
 
-        # Staff seats are paused on the free/solo tiers regardless of the live
-        # count (RLS may only expose a staff member's own row), and whenever the
-        # tenant is above its effective seat allowance. Never mutate membership
-        # rows to enforce this: downgrades must remain non-destructive.
-        if member["role"] != "owner" and (
-            entitlements.effective_plan in {"free_basic", "solo"} or entitlements.seats_paused
-        ):
+        # Staff seats pause when the tenant is above its effective allowance
+        # (or the subscription lapsed). Never mutate membership rows: a paused
+        # seat comes back with zero re-inviting.
+        if member["role"] != "owner" and entitlements.seats_paused:
             raise seat_paused_error()
 
         ctx = WorkspaceContext(

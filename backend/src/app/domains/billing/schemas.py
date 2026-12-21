@@ -10,10 +10,11 @@ PaymentPurpose = Literal["plan_upgrade", "plan_renewal", "extra_seat_topup"]
 
 
 class CheckoutRequest(BaseModel):
-    plan_code: Literal["solo", "shop_pro"]
+    plan_code: Literal["base_qtr_v1", "base_yr_v1"]
     billing_interval: Literal["quarterly", "yearly"]
     payment_purpose: PaymentPurpose = "plan_upgrade"
     extra_seats_delta: int = Field(default=0, ge=0, le=22)
+    storage_packs_delta: int = Field(default=0, ge=0, le=100)
 
 
 class SeatScheduleRequest(BaseModel):
@@ -22,6 +23,22 @@ class SeatScheduleRequest(BaseModel):
 
 class SeatTopupRequest(BaseModel):
     extra_seats_delta: int = Field(ge=1, le=22)
+
+
+class ReferralCookieRequest(BaseModel):
+    slug: str = Field(min_length=1, max_length=50)
+
+
+class CheckoutVerifyRequest(BaseModel):
+    razorpay_order_id: str = Field(min_length=3, max_length=64)
+    razorpay_payment_id: str = Field(min_length=3, max_length=64)
+    razorpay_signature: str = Field(min_length=16, max_length=256)
+
+
+class AutopayVerifyRequest(BaseModel):
+    razorpay_subscription_id: str = Field(min_length=3, max_length=64)
+    razorpay_payment_id: str = Field(min_length=3, max_length=64)
+    razorpay_signature: str = Field(min_length=16, max_length=256)
 
 
 class CheckoutResponse(BaseModel):

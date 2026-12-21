@@ -3,9 +3,9 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import errors as pg_errors
 
@@ -50,6 +50,21 @@ from app.middleware.idempotency import IdempotencyMiddleware
 from app.middleware.request_context import RequestContextMiddleware
 
 SPA_PREFIXES = ("app", "admin", "join")
+# First-party client routes outside the prefixed groups. Keep in sync with
+# frontend/src/App.tsx and security.RESERVED_SLUGS.
+SPA_PAGES = (
+    "login",
+    "signup",
+    "onboarding",
+    "start",
+    "pricing",
+    "privacy",
+    "terms",
+    "refund-policy",
+    "shipping-policy",
+    "contact",
+    "faq",
+)
 
 
 @asynccontextmanager
@@ -149,7 +164,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     dist = Path(settings.frontend_dist)
     if not dist.is_absolute():
-        dist = Path(__file__).resolve().parents[3] / settings.frontend_dist
+        # FRONTEND_DIST is documented relative to the backend/ directory.
+        dist = Path(__file__).resolve().parents[2] / dist
 
     def _spa() -> HTMLResponse:
         return HTMLResponse(
@@ -159,9 +175,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     async def root() -> HTMLResponse:
-        return _spa()
+        return og_injector.landing_index(settings)
+
+    for page in SPA_PAGES:
+        app.add_api_route(
+            f"/{page}",
+            lambda: _spa(),
+            methods=["GET"],
+            include_in_schema=False,
+        )
 
     for prefix in SPA_PREFIXES:
+        # Exact and nested paths: /app and /app/orders both boot the SPA.
+        app.add_api_route(
+            f"/{prefix}",
+            lambda: _spa(),
+            methods=["GET"],
+            include_in_schema=False,
+        )
         app.add_api_route(
             f"/{prefix}/{{path:path}}",
             lambda: _spa(),
@@ -178,6 +209,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     assets_dir = dist / "assets"
     if assets_dir.is_dir():
         app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    # PWA and brand files live at the dist root, not under /assets. Without
+    # these routes the service worker, manifest and icons 404 in production.
+    def _dist_file(name: str):
+        async def serve() -> FileResponse:
+            path = dist / name
+            if not path.is_file():
+                raise HTTPException(status_code=404)
+            return FileResponse(path)
+
+        return serve
+
+    for name in (
+        "sw.js",
+        "manifest.webmanifest",
+        "favicon.svg",
+        "favicon.ico",
+        "robots.txt",
+        "apple-touch-icon.png",
+    ):
+        app.add_api_route(
+            f"/{name}", _dist_file(name), methods=["GET"], include_in_schema=False
+        )
+
+    icons_dir = dist / "icons"
+    if icons_dir.is_dir():
+        app.mount("/icons", StaticFiles(directory=icons_dir), name="icons")
 
     # Local-first media: the same public URL shape R2 would serve, backed by
     # disk unless MEDIA_STORAGE=r2 is configured.

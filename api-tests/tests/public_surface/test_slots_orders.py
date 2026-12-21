@@ -132,4 +132,4 @@ def test_concurrent_double_booking_only_one_wins(
     statuses = sorted(response.status_code for response in responses)
     assert statuses == [201, 409], [response.text for response in responses]
     loser = next(response for response in responses if response.status_code == 409)
-    assert problem(loser).code == "SLOT_TAKEN"
+    assert problem(loser).code == "SLOT_UNAVAILABLE"

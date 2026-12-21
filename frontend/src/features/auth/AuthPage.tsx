@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 
 import { errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
 import { PasswordInput, TextInput } from "../../components/ui/Field";
 import { copy } from "../../lib/copy";
+import { LEGAL_DOC_VERSION } from "../../lib/legal";
 import { GoogleButton } from "./GoogleButton";
 
 export function AuthPage() {
@@ -15,6 +16,7 @@ export function AuthPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ full_name: "", email: "", password: "" });
+  const [accepted, setAccepted] = useState(false);
 
   if (user) return <Navigate to={merchantId ? "/app" : "/onboarding"} replace />;
 
@@ -27,12 +29,19 @@ export function AuthPage() {
     setError("");
     try {
       if (mode === "login") await signIn(form.email, form.password);
-      else
+      else {
+        if (!accepted) {
+          setError("Please accept the Terms and Privacy Policy.");
+          return;
+        }
         await register({
           email: form.email,
           password: form.password,
           full_name: form.full_name,
+          accepted_terms_version: LEGAL_DOC_VERSION,
+          accepted_privacy_version: LEGAL_DOC_VERSION,
         });
+      }
       navigate("/app", { replace: true });
     } catch (err) {
       setError(errorMessage(err));
@@ -93,9 +102,30 @@ export function AuthPage() {
             required
           />
           {mode === "register" && (
-            <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
-              You'll add your shop's WhatsApp number in the next step.
-            </p>
+            <>
+              <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+                You'll add your shop's WhatsApp number in the next step.
+              </p>
+              <label className="flex items-start gap-2 text-[13px] text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={accepted}
+                  onChange={(event) => setAccepted(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[var(--color-brand-600)]"
+                />
+                <span>
+                  I agree to the{" "}
+                  <Link to="/terms" className="text-brand-600 underline">
+                    Terms of Service
+                  </Link>{" "}
+                  and{" "}
+                  <Link to="/privacy" className="text-brand-600 underline">
+                    Privacy Policy
+                  </Link>
+                  .
+                </span>
+              </label>
+            </>
           )}
         </div>
 
@@ -138,6 +168,15 @@ export function AuthPage() {
         >
           Use it without an account
         </button>
+      </p>
+      <p className="mt-3 text-center text-xs text-ink-muted">
+        <Link to="/privacy" className="hover:text-ink-secondary">Privacy</Link>
+        {" · "}
+        <Link to="/terms" className="hover:text-ink-secondary">Terms</Link>
+        {" · "}
+        <Link to="/refund-policy" className="hover:text-ink-secondary">Refunds</Link>
+        {" · "}
+        <Link to="/contact" className="hover:text-ink-secondary">Contact</Link>
       </p>
     </div>
   );
