@@ -1,6 +1,15 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { Contact, MessageCircle, Plus, Search, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  Check,
+  Contact,
+  GitMerge,
+  MessageCircle,
+  Phone,
+  Plus,
+  Search,
+  UserRound,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
@@ -9,22 +18,26 @@ import { PostActionNotifySheet, type NotifyMessage } from "../../components/Post
 import { AddressFields } from "../../components/ui/AddressFields";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
-import { MoneyInput, Segmented, Select, TextInput } from "../../components/ui/Field";
+import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { LoadMore } from "../../components/ui/LoadMore";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { emptyAddress, addressBody, type AddressValue } from "../../lib/address";
 import { copy } from "../../lib/copy";
+import { telLink } from "../../lib/customerLinks";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
+import { hasPermission } from "../../lib/permissions";
 import { notifyMessage } from "../../lib/templates";
-import { formatDate, formatDateTime } from "../../lib/utils";
+import { cn, formatDate, formatDateTime } from "../../lib/utils";
 import {
   PAGE_SIZE,
   useCustomerOrders,
   useCustomerQuery,
   useCustomers,
+  useShopCapabilities,
   useStoreCity,
   useWorkspace,
   type CustomerRow,
@@ -32,17 +45,46 @@ import {
 
 const tabs = [
   { key: "all", label: "All" },
-  { key: "dues", label: "Pending Dues" },
+  { key: "dues", label: "Dues" },
   { key: "advance", label: "Advance" },
+  { key: "blocked", label: "Blocked" },
+  { key: "archived", label: "Archived" },
 ] as const;
+
+const detailTabs = [
+  { key: "ledger", label: "Ledger" },
+  { key: "orders", label: "Orders" },
+  { key: "notes", label: "Notes" },
+  { key: "profile", label: "Profile" },
+] as const;
+
+type DetailTab = (typeof detailTabs)[number]["key"];
+
+/** PATCH body that also clears fields: empty strings reach the service. */
+function addressPatch(value: AddressValue) {
+  const body = addressBody(value);
+  return {
+    address_line1: body.address_line1 ?? "",
+    address_line2: body.address_line2 ?? "",
+    locality: body.locality ?? "",
+    city: body.city ?? "",
+    state: body.state ?? "",
+    country: body.country,
+    pincode: body.pincode ?? "",
+  };
+}
 
 export function CustomersPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
+  const canMerge = hasPermission(membership, "customers.merge_and_block");
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<string>("all");
   const [sort, setSort] = useState<string>("recent");
   const [selected, setSelected] = useState<CustomerRow | null>(null);
+  const [mergeMode, setMergeMode] = useState(false);
+  const [mergePicked, setMergePicked] = useState<CustomerRow[]>([]);
+  const [mergeOpen, setMergeOpen] = useState(false);
   const [notify, setNotify] = useState<{
     title: string;
     message: NotifyMessage;
@@ -96,43 +138,105 @@ export function CustomersPage() {
     });
   };
 
+  const togglePicked = (customer: CustomerRow) => {
+    setMergePicked((current) => {
+      if (current.some((entry) => entry.id === customer.id)) {
+        return current.filter((entry) => entry.id !== customer.id);
+      }
+      if (current.length >= 2) return [current[1], customer];
+      return [...current, customer];
+    });
+  };
+
+  const exitMerge = () => {
+    setMergeMode(false);
+    setMergePicked([]);
+    setMergeOpen(false);
+  };
+
+  const summary = data?.summary;
+  const customersCount = Number(summary?.customers_count ?? 0);
+
   return (
     <div className="space-y-3">
       <PageHeader
         title={copy.customers}
         actions={
-          <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
-            Customer
-          </Button>
+          mergeMode ? (
+            <Button variant="secondary" onClick={exitMerge}>
+              Cancel
+            </Button>
+          ) : (
+            <div className="flex items-center gap-2">
+              {canMerge ? (
+                <Button
+                  variant="secondary"
+                  leading={<GitMerge className="h-4 w-4" />}
+                  onClick={() => {
+                    setSelected(null);
+                    setMergeMode(true);
+                  }}
+                >
+                  Merge
+                </Button>
+              ) : null}
+              <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+                Customer
+              </Button>
+            </div>
+          )
         }
       />
 
-      {data?.summary ? (
-        <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-xl border border-border-subtle bg-surface p-3">
+      {summary ? (
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            onClick={() => setTab("all")}
+            className={cn(
+              "rounded-xl border bg-surface p-2.5 text-left transition-colors",
+              tab === "all" ? "border-brand-600 ring-1 ring-brand-200" : "border-border-subtle",
+            )}
+          >
+            <p className="text-xs text-ink-secondary">Customers</p>
+            <p className="mt-0.5 text-lg font-semibold tabular-nums">{customersCount}</p>
+            <p className="text-xs text-ink-muted">total</p>
+          </button>
+          <button
+            onClick={() => setTab("dues")}
+            className={cn(
+              "rounded-xl border bg-surface p-2.5 text-left transition-colors",
+              tab === "dues" ? "border-brand-600 ring-1 ring-brand-200" : "border-border-subtle",
+            )}
+          >
             <p className="text-xs text-ink-secondary">Pending dues</p>
             <MoneyAmount
-              paise={Number(data.summary.total_receivable_paise ?? 0)}
+              paise={Number(summary.total_receivable_paise ?? 0)}
               tone="due"
-              size="lg"
-              className="mt-0.5 block"
+              size="sm"
+              className="mt-0.5 block truncate"
             />
             <p className="text-xs text-ink-muted">
-              {Number(data.summary.customers_with_dues_count ?? 0)} customers
+              {Number(summary.customers_with_dues_count ?? 0)} customers
             </p>
-          </div>
-          <div className="rounded-xl border border-border-subtle bg-surface p-3">
+          </button>
+          <button
+            onClick={() => setTab("advance")}
+            className={cn(
+              "rounded-xl border bg-surface p-2.5 text-left transition-colors",
+              tab === "advance" ? "border-brand-600 ring-1 ring-brand-200" : "border-border-subtle",
+            )}
+          >
             <p className="text-xs text-ink-secondary">Advance held</p>
             <MoneyAmount
-              paise={Number(data.summary.total_advances_held_paise ?? 0)}
+              paise={Number(summary.total_advances_held_paise ?? 0)}
               tone="positive"
-              size="lg"
-              className="mt-0.5 block"
+              size="sm"
+              className="mt-0.5 block truncate"
             />
             <p className="text-xs text-ink-muted">
-              {Number(data.summary.customers_with_advances_count ?? 0)} customers
+              {Number(summary.customers_with_advances_count ?? 0)} customers
             </p>
-          </div>
+          </button>
         </div>
       ) : null}
 
@@ -147,15 +251,15 @@ export function CustomersPage() {
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="flex flex-1 gap-2">
+        <div className="no-scrollbar flex flex-1 gap-2 overflow-x-auto">
           {tabs.map((entry) => (
             <button
               key={entry.key}
               onClick={() => setTab(entry.key)}
               className={
                 tab === entry.key
-                  ? "min-h-9 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                  : "min-h-9 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+                  ? "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+                  : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
               }
             >
               {entry.label}
@@ -209,51 +313,118 @@ export function CustomersPage() {
       ) : null}
 
       <ul className="space-y-2">
-        {data?.items.map((customer) => (
-          <li key={customer.id}>
-            <div className="flex items-center gap-2 rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
-              <button
-                className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                onClick={() => setSelected(customer)}
-              >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-subtle text-sm font-semibold text-ink-secondary">
-                  {customer.name.slice(0, 1).toUpperCase()}
-                </span>
-                <span className="min-w-0 flex-1">
+        {data?.items.map((customer) => {
+          const picked = mergePicked.some((entry) => entry.id === customer.id);
+          const identity = (
+            <>
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-subtle text-sm font-semibold text-ink-secondary">
+                {customer.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
                   <span className="block truncate text-[15px] font-medium">{customer.name}</span>
-                  <span className="block truncate text-[13px] text-ink-secondary">
-                    {customer.phone || "No phone"}
-                    {customer.last_activity_at
-                      ? ` · ${formatDate(customer.last_activity_at)}`
-                      : ""}
-                  </span>
+                  {customer.is_blocked ? (
+                    <StatusBadge status="blocked" tone="danger" label="Blocked" />
+                  ) : null}
                 </span>
-                <span className="shrink-0 text-right">
-                  <MoneyAmount
-                    paise={customer.balance_paise}
-                    tone={customer.balance_paise > 0 ? "due" : customer.balance_paise < 0 ? "positive" : "muted"}
-                  />
-                  <span className="block text-xs text-ink-muted">
-                    {customer.balance_paise > 0
-                      ? copy.pendingDue
-                      : customer.balance_paise < 0
-                        ? copy.advance
-                        : "Settled"}
-                  </span>
+                <span className="block truncate text-[13px] text-ink-secondary">
+                  {customer.phone || "No phone"}
+                  {customer.last_activity_at
+                    ? ` · ${formatDate(customer.last_activity_at)}`
+                    : ""}
                 </span>
-              </button>
-              {customer.phone && customer.balance_paise > 0 ? (
-                <button
-                  aria-label="Send reminder"
-                  onClick={() => void remind(customer)}
-                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
-                >
-                  <MessageCircle className="h-5 w-5" />
-                </button>
-              ) : null}
-            </div>
-          </li>
-        ))}
+                {customer.tags?.length ? (
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    {customer.tags.slice(0, 2).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-full bg-surface-subtle px-1.5 py-0.5 text-[10px] text-ink-secondary"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                    {customer.tags.length > 2 ? (
+                      <span className="text-[10px] text-ink-muted">
+                        +{customer.tags.length - 2}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
+              </span>
+              <span className="shrink-0 text-right">
+                <MoneyAmount
+                  paise={customer.balance_paise}
+                  tone={customer.balance_paise > 0 ? "due" : customer.balance_paise < 0 ? "positive" : "muted"}
+                />
+                <span className="block text-xs text-ink-muted">
+                  {customer.balance_paise > 0
+                    ? copy.pendingDue
+                    : customer.balance_paise < 0
+                      ? copy.advance
+                      : "Settled"}
+                </span>
+              </span>
+            </>
+          );
+          return (
+            <li key={customer.id}>
+              <div
+                className={cn(
+                  "flex items-center gap-2 rounded-2xl border bg-surface p-3 shadow-card",
+                  mergeMode && picked
+                    ? "border-brand-600 ring-1 ring-brand-200"
+                    : "border-border-subtle",
+                )}
+              >
+                {mergeMode ? (
+                  <button
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    onClick={() => togglePicked(customer)}
+                  >
+                    <span
+                      className={cn(
+                        "grid h-5 w-5 shrink-0 place-items-center rounded-md border",
+                        picked
+                          ? "border-brand-600 bg-brand-600 text-white"
+                          : "border-border-strong",
+                      )}
+                    >
+                      {picked ? <Check className="h-3.5 w-3.5" /> : null}
+                    </span>
+                    {identity}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      onClick={() => setSelected(customer)}
+                    >
+                      {identity}
+                    </button>
+                    {customer.phone && customer.balance_paise <= 0 ? (
+                      <a
+                        aria-label="Call customer"
+                        href={telLink(customer.phone)}
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+                      >
+                        <Phone className="h-5 w-5" />
+                      </a>
+                    ) : null}
+                    {customer.phone && customer.balance_paise > 0 ? (
+                      <button
+                        aria-label="Send reminder"
+                        onClick={() => void remind(customer)}
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
+                      >
+                        <MessageCircle className="h-5 w-5" />
+                      </button>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
 
       <LoadMore
@@ -264,8 +435,32 @@ export function CustomersPage() {
         onLoadMore={loadMore}
       />
 
+      {mergeMode ? (
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-2 rounded-2xl border border-border-subtle bg-surface/95 p-2 shadow-sheet backdrop-blur md:bottom-4">
+          <p className="flex-1 px-2 text-[13px] text-ink-secondary">
+            {mergePicked.length === 0
+              ? "Pick two customers to merge"
+              : mergePicked.length === 1
+                ? "Pick one more"
+                : "Ready to merge"}
+          </p>
+          <Button
+            disabled={mergePicked.length !== 2}
+            onClick={() => setMergeOpen(true)}
+          >
+            Merge
+          </Button>
+        </div>
+      ) : null}
+
       <CustomerSheet customer={selected} onClose={closeSelected} />
       <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} />
+      <MergeCustomerSheet
+        pair={mergePicked}
+        open={mergeOpen}
+        onOpenChange={setMergeOpen}
+        onMerged={exitMerge}
+      />
       <PostActionNotifySheet
         open={notify !== null}
         onOpenChange={(open) => {
@@ -287,6 +482,7 @@ function AddCustomerSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const { merchantId } = useWorkspace();
+  const { customerAddress } = useShopCapabilities(merchantId);
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: "", phone: "" });
   const [address, setAddress] = useState<AddressValue>(emptyAddress());
@@ -332,14 +528,15 @@ function AddCustomerSheet({
     setBusy(true);
     setError("");
     try {
+      const base = {
+        name: form.name.trim(),
+        phone: form.phone || null,
+        country: null,
+        lifecycle_status: "active" as const,
+      };
       const { error: apiError } = await api.POST("/api/v1/m/{merchant_id}/customers", {
         params: { path: { merchant_id: merchantId } },
-        body: {
-          name: form.name.trim(),
-          phone: form.phone || null,
-          ...addressBody(address),
-          lifecycle_status: "active",
-        },
+        body: customerAddress ? { ...base, ...addressBody(address) } : base,
       });
       if (apiError) throw apiError;
       setForm({ name: "", phone: "" });
@@ -389,7 +586,127 @@ function AddCustomerSheet({
           value={form.phone}
           onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
         />
-        <AddressFields value={address} onChange={setAddress} compact />
+        {customerAddress ? (
+          <AddressFields value={address} onChange={setAddress} compact />
+        ) : null}
+        {error ? (
+          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        ) : null}
+      </div>
+    </AdaptiveSheet>
+  );
+}
+
+function MergeCustomerSheet({
+  pair,
+  open,
+  onOpenChange,
+  onMerged,
+}: {
+  pair: CustomerRow[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onMerged: () => void;
+}) {
+  const { merchantId } = useWorkspace();
+  const queryClient = useQueryClient();
+  const [keepId, setKeepId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setKeepId(pair[0]?.id ?? null);
+    setError("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const keep = pair.find((entry) => entry.id === keepId) ?? null;
+  const other = pair.find((entry) => entry.id !== keepId) ?? null;
+
+  const merge = async () => {
+    if (!keep || !other) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/customers/merge",
+        {
+          params: { path: { merchant_id: merchantId } },
+          body: {
+            source_customer_id: other.id,
+            target_customer_id: keep.id,
+            override_blocked: other.is_blocked,
+          },
+        },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+      onMerged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AdaptiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Merge customers"
+      description="Keep one profile and move everything into it."
+      footer={
+        <Button
+          className="w-full"
+          size="lg"
+          loading={busy}
+          disabled={!keep || !other}
+          onClick={() => void merge()}
+        >
+          Merge into {keep?.name ?? "…"}
+        </Button>
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-[13px] text-ink-secondary">Which profile should stay?</p>
+        {pair.map((customer) => {
+          const active = keepId === customer.id;
+          return (
+            <button
+              key={customer.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setKeepId(customer.id)}
+              className={cn(
+                "flex w-full items-center gap-3 rounded-xl border p-3 text-left",
+                active
+                  ? "border-brand-600 bg-brand-50/40 ring-1 ring-brand-200"
+                  : "border-border-subtle",
+              )}
+            >
+              <span
+                className={cn(
+                  "grid h-4 w-4 shrink-0 place-items-center rounded-full border",
+                  active ? "border-brand-600" : "border-border-strong",
+                )}
+              >
+                {active ? <span className="h-2 w-2 rounded-full bg-brand-600" /> : null}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] font-medium">{customer.name}</span>
+                <span className="block truncate text-xs text-ink-muted">
+                  {customer.phone || "No phone"} · {formatPaise(customer.balance_paise)}
+                </span>
+              </span>
+              <span className="text-xs text-ink-muted">{active ? "Keep" : ""}</span>
+            </button>
+          );
+        })}
+        <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+          The other profile is archived. Its balance, orders and notes move into the one
+          you keep. This cannot be undone.
+        </p>
         {error ? (
           <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
@@ -406,16 +723,30 @@ function CustomerSheet({
   onClose: () => void;
 }) {
   const { merchantId } = useWorkspace();
+  const { customerAddress } = useShopCapabilities(merchantId);
+  const { membership } = useAuth();
+  const canBlock = hasPermission(membership, "customers.merge_and_block");
+  const canWrite = hasPermission(membership, "customers.write");
   const queryClient = useQueryClient();
+  const [tab, setTab] = useState<DetailTab>("ledger");
+  const [entryFilter, setEntryFilter] = useState<"all" | "charges" | "payments">("all");
   const [mode, setMode] = useState<"you_gave" | "you_got">("you_got");
   const [amount, setAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("cash");
   const [profile, setProfile] = useState({ name: "", phone: "" });
+  const [notes, setNotes] = useState("");
+  const [tags, setTags] = useState("");
+  const [snapshot, setSnapshot] = useState<CustomerRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     setProfile({ name: customer?.name ?? "", phone: customer?.phone ?? "" });
+    setNotes(customer?.notes ?? "");
+    setTags((customer?.tags ?? []).join(", "));
+    setSnapshot(null);
+    setTab("ledger");
+    setEntryFilter("all");
   }, [customer?.id]);
 
   const ledger = useInfiniteQuery({
@@ -448,6 +779,25 @@ function CustomerSheet({
   const ledgerEntries = (ledger.data?.pages ?? []).flatMap((page) => page.items);
 
   const customerOrders = useCustomerOrders(merchantId, customer?.id ?? null);
+
+  const current = snapshot ?? customer;
+  const addressSource = emptyAddress({
+    address_line1: current?.address_line1 ?? "",
+    address_line2: current?.address_line2 ?? "",
+    locality: current?.locality ?? "",
+    city: current?.city ?? "",
+    state: current?.state ?? "",
+    country: current?.country ?? "India",
+    pincode: current?.pincode ?? "",
+  });
+  const [address, setAddress] = useState<AddressValue>(addressSource);
+  useEffect(() => {
+    setAddress((previous) => ({
+      ...addressSource,
+      city: addressSource.city || previous.city,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer?.id, current?.pincode, current?.address_line1, current?.city]);
 
   const post = async () => {
     if (!customer) return;
@@ -505,7 +855,7 @@ function CustomerSheet({
     setBusy(true);
     setError("");
     try {
-      const { error: apiError } = await api.PATCH(
+      const { data, error: apiError } = await api.PATCH(
         "/api/v1/m/{merchant_id}/customers/{customer_id}",
         {
           params: { path: { merchant_id: merchantId, customer_id: customer.id } },
@@ -513,6 +863,7 @@ function CustomerSheet({
         },
       );
       if (apiError) throw apiError;
+      setSnapshot(data as unknown as CustomerRow);
       await queryClient.invalidateQueries();
       await ledger.refetch();
     } catch (err) {
@@ -527,14 +878,15 @@ function CustomerSheet({
     setBusy(true);
     setError("");
     try {
-      const { error: apiError } = await api.PATCH(
+      const { data, error: apiError } = await api.PATCH(
         "/api/v1/m/{merchant_id}/customers/{customer_id}",
         {
           params: { path: { merchant_id: merchantId, customer_id: customer.id } },
-          body: addressBody(address),
+          body: addressPatch(address),
         },
       );
       if (apiError) throw apiError;
+      setSnapshot(data as unknown as CustomerRow);
       await queryClient.invalidateQueries();
       await ledger.refetch();
     } catch (err) {
@@ -544,29 +896,89 @@ function CustomerSheet({
     }
   };
 
+  const saveNotes = async () => {
+    if (!customer) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: apiError } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/customers/{customer_id}",
+        {
+          params: { path: { merchant_id: merchantId, customer_id: customer.id } },
+          body: {
+            notes: notes.trim(),
+            tags: tags
+              .split(",")
+              .map((tag) => tag.trim())
+              .filter(Boolean),
+          },
+        },
+      );
+      if (apiError) throw apiError;
+      setSnapshot(data as unknown as CustomerRow);
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleBlock = async () => {
+    if (!customer || !current) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/customers/{customer_id}/block",
+        {
+          params: { path: { merchant_id: merchantId, customer_id: customer.id } },
+          body: { blocked: !current.is_blocked },
+        },
+      );
+      if (apiError) throw apiError;
+      setSnapshot(data as unknown as CustomerRow);
+      await queryClient.invalidateQueries();
+      await ledger.refetch();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const archive = async () => {
+    if (!customer) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.DELETE(
+        "/api/v1/m/{merchant_id}/customers/{customer_id}",
+        { params: { path: { merchant_id: merchantId, customer_id: customer.id } } },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const balance = Number(
-    ledger.data?.pages[0]?.customer.balance_paise ?? customer?.balance_paise ?? 0,
+    ledger.data?.pages[0]?.customer.balance_paise ?? current?.balance_paise ?? 0,
   );
-  const ledgerCustomer = ledger.data?.pages[0]?.customer as
-    | (CustomerRow & { country?: string | null })
-    | undefined;
-  const addressSource = emptyAddress({
-    address_line1: ledgerCustomer?.address_line1 ?? customer?.address_line1 ?? "",
-    address_line2: ledgerCustomer?.address_line2 ?? customer?.address_line2 ?? "",
-    locality: ledgerCustomer?.locality ?? customer?.locality ?? "",
-    city: ledgerCustomer?.city ?? customer?.city ?? "",
-    state: ledgerCustomer?.state ?? customer?.state ?? "",
-    country: ledgerCustomer?.country ?? customer?.country ?? "India",
-    pincode: ledgerCustomer?.pincode ?? customer?.pincode ?? "",
-  });
-  const [address, setAddress] = useState<AddressValue>(addressSource);
-  useEffect(() => {
-    setAddress((current) => ({
-      ...addressSource,
-      city: addressSource.city || current.city,
-    }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customer?.id, ledgerCustomer]);
+
+  const shownEntries = useMemo(() => {
+    if (entryFilter === "all") return ledgerEntries;
+    const charges = ["order_charge", "manual_debit", "opening_balance"];
+    const payments = ["payment_received", "refund_given", "manual_credit"];
+    const wanted = entryFilter === "charges" ? charges : payments;
+    return ledgerEntries.filter((entry) => wanted.includes(String(entry.entry_type)));
+  }, [ledgerEntries, entryFilter]);
+
+  const stats = customerOrders.data?.stats;
 
   return (
     <AdaptiveSheet
@@ -574,8 +986,8 @@ function CustomerSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={customer?.name ?? "Customer"}
-      description={customer?.phone ?? undefined}
+      title={current?.name ?? "Customer"}
+      description={current?.phone ?? undefined}
     >
       <div className="space-y-3 pb-2">
         <div className="rounded-xl bg-surface-subtle p-3 text-center">
@@ -587,193 +999,349 @@ function CustomerSheet({
             tone={balance > 0 ? "due" : balance < 0 ? "positive" : "muted"}
             size="hero"
           />
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+            {current?.is_blocked ? (
+              <StatusBadge status="blocked" tone="danger" label="Blocked" />
+            ) : null}
+            {current?.lifecycle_status && current.lifecycle_status !== "active" ? (
+              <StatusBadge status={current.lifecycle_status} />
+            ) : null}
+          </div>
         </div>
 
-        {customer?.phone ? (
-          <ContactActions phone={customer.phone} name={customer.name} />
+        {current?.phone ? (
+          <ContactActions phone={current.phone} name={current.name} />
         ) : null}
 
-        <div className="rounded-xl border border-border-subtle p-3">
-          <p className="mb-2 text-[13px] font-medium text-ink-secondary">Details</p>
+        <div className="flex gap-1 rounded-xl bg-surface-subtle p-1">
+          {detailTabs.map((entry) => (
+            <button
+              key={entry.key}
+              type="button"
+              onClick={() => setTab(entry.key)}
+              className={cn(
+                "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
+                tab === entry.key
+                  ? "bg-surface text-ink-primary shadow-card"
+                  : "text-ink-secondary hover:text-ink-primary",
+              )}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "ledger" ? (
+          <>
+            <div className="rounded-xl border border-border-subtle p-3">
+              <Segmented
+                label="New entry"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: "you_got", label: copy.youGot },
+                  { value: "you_gave", label: copy.youGave },
+                ]}
+              />
+              <div className="mt-2 space-y-2">
+                <MoneyInput
+                  label="Amount"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                />
+                {mode === "you_got" ? (
+                  <Select
+                    label="Received via"
+                    value={paymentMode}
+                    onChange={(event) => setPaymentMode(event.target.value)}
+                  >
+                    <option value="cash">Cash</option>
+                    <option value="upi">UPI</option>
+                    <option value="bank_transfer">Bank transfer</option>
+                    <option value="card">Card</option>
+                    <option value="other">Other</option>
+                  </Select>
+                ) : null}
+                <Button className="w-full" loading={busy} onClick={() => void post()}>
+                  Save entry
+                </Button>
+              </div>
+            </div>
+
+            {error ? (
+              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+            ) : null}
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <p className="text-[13px] font-medium text-ink-secondary">{copy.statement}</p>
+              </div>
+              <div className="mb-2 flex gap-1.5">
+                {(
+                  [
+                    { key: "all", label: "All" },
+                    { key: "charges", label: "Charges" },
+                    { key: "payments", label: "Payments" },
+                  ] as const
+                ).map((entry) => (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    onClick={() => setEntryFilter(entry.key)}
+                    className={
+                      entryFilter === entry.key
+                        ? "min-h-8 rounded-full bg-brand-50 px-3 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200"
+                        : "min-h-8 rounded-full border border-border-subtle px-3 text-[12px] text-ink-secondary"
+                    }
+                  >
+                    {entry.label}
+                  </button>
+                ))}
+              </div>
+              {ledger.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
+              {!ledger.isLoading && shownEntries.length === 0 ? (
+                <p className="text-[13px] text-ink-muted">No entries yet.</p>
+              ) : null}
+              <ul className="space-y-1">
+                {shownEntries.map((entry) => (
+                  <li
+                    key={String(entry.id)}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-medium capitalize">
+                        {String(entry.entry_type).replace(/_/g, " ")}
+                      </p>
+                      <p className="truncate text-xs text-ink-muted">
+                        {formatDateTime(String(entry.occurred_at ?? entry.created_at))}
+                        {entry.note ? ` · ${String(entry.note)}` : ""}
+                      </p>
+                      {entry.voided_by_entry_id ? (
+                        <StatusBadge status="voided" className="mt-1" />
+                      ) : null}
+                    </div>
+                    <div className="text-right">
+                      <MoneyAmount paise={Number(entry.signed_amount_paise)} signed size="sm" />
+                      {!entry.voided_by_entry_id &&
+                      !["void_reversal", "merge_transfer"].includes(String(entry.entry_type)) ? (
+                        <button
+                          className="block text-xs text-danger-700 underline disabled:opacity-50"
+                          disabled={busy}
+                          onClick={() => void reverse(String(entry.id))}
+                        >
+                          {copy.reverseEntry}
+                        </button>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {entryFilter === "all" ? (
+                <LoadMore
+                  shown={ledgerEntries.length}
+                  total={ledger.data?.pages[0]?.total ?? 0}
+                  hasNext={Boolean(ledger.hasNextPage)}
+                  loading={ledger.isFetchingNextPage}
+                  onLoadMore={() => void ledger.fetchNextPage()}
+                />
+              ) : null}
+            </div>
+          </>
+        ) : null}
+
+        {tab === "orders" ? (
           <div className="space-y-2">
-            <TextInput
-              label="Name"
-              value={profile.name}
-              onChange={(event) =>
-                setProfile((current) => ({ ...current, name: event.target.value }))
-              }
+            {stats ? (
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-xl border border-border-subtle p-2.5">
+                  <p className="text-xs text-ink-secondary">Orders</p>
+                  <p className="text-lg font-semibold tabular-nums">{stats.order_count}</p>
+                </div>
+                <div className="rounded-xl border border-border-subtle p-2.5">
+                  <p className="text-xs text-ink-secondary">Order value</p>
+                  <p className="text-[13px] font-semibold tabular-nums">
+                    {formatPaise(stats.total_value_paise)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border-subtle p-2.5">
+                  <p className="text-xs text-ink-secondary">Paid</p>
+                  <p className="text-[13px] font-semibold tabular-nums">
+                    {formatPaise(stats.paid_paise)}
+                  </p>
+                </div>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between">
+              <p className="text-[13px] font-medium text-ink-secondary">Orders</p>
+              {customerOrders.data &&
+              customerOrders.data.total > customerOrders.data.items.length ? (
+                <Link
+                  to={`/app/orders?customer=${customer?.id}`}
+                  onClick={onClose}
+                  className="text-xs text-brand-600 underline"
+                >
+                  View all {customerOrders.data.total}
+                </Link>
+              ) : null}
+            </div>
+            {customerOrders.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
+            {(customerOrders.data?.items ?? []).length === 0 && !customerOrders.isLoading ? (
+              <p className="text-[13px] text-ink-muted">No orders yet.</p>
+            ) : (
+              <ul className="space-y-1">
+                {(customerOrders.data?.items ?? []).map((order) => (
+                  <li key={order.id}>
+                    <Link
+                      to={`/app/orders?order=${order.id}`}
+                      onClick={onClose}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3 py-2 hover:bg-surface-subtle"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-medium">
+                          {order.order_number}
+                        </span>
+                        <span className="block text-xs text-ink-muted">
+                          {formatDateTime(order.created_at)}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <MoneyAmount paise={order.grand_total_paise} size="sm" />
+                        <StatusBadge status={order.order_status} />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <LoadMore
+              shown={customerOrders.data?.items.length ?? 0}
+              total={customerOrders.data?.total ?? 0}
+              hasNext={Boolean(customerOrders.hasNext)}
+              loading={customerOrders.loadingMore}
+              onLoadMore={customerOrders.loadMore}
+            />
+          </div>
+        ) : null}
+
+        {tab === "notes" ? (
+          <div className="space-y-2 rounded-xl border border-border-subtle p-3">
+            <TextArea
+              label="Customer note"
+              hint="team only"
+              rows={4}
+              placeholder="Prefers UPI. Delivers on Sundays. Asked for a bulk quote."
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
             />
             <TextInput
-              label="WhatsApp number"
-              hint="optional"
-              type="tel"
-              inputMode="tel"
-              value={profile.phone}
-              onChange={(event) =>
-                setProfile((current) => ({ ...current, phone: event.target.value }))
-              }
+              label="Tags"
+              hint="comma separated"
+              placeholder="vip, wholesale"
+              value={tags}
+              onChange={(event) => setTags(event.target.value)}
             />
             <Button
               variant="secondary"
               className="w-full"
               loading={busy}
-              disabled={!profile.name.trim()}
-              onClick={() => void saveProfile()}
+              onClick={() => void saveNotes()}
             >
-              Save details
+              Save note
             </Button>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border-subtle p-3">
-          <p className="mb-2 text-[13px] font-medium text-ink-secondary">Address</p>
-          <AddressFields value={address} onChange={setAddress} compact />
-          <Button
-            variant="secondary"
-            className="mt-2 w-full"
-            loading={busy}
-            onClick={() => void saveAddress()}
-          >
-            Save address
-          </Button>
-        </div>
-
-        <div className="rounded-xl border border-border-subtle p-3">
-          <Segmented
-            label="New entry"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: "you_got", label: copy.youGot },
-              { value: "you_gave", label: copy.youGave },
-            ]}
-          />
-          <div className="mt-2 space-y-2">
-            <MoneyInput
-              label="Amount"
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-            />
-            {mode === "you_got" ? (
-              <Select
-                label="Received via"
-                value={paymentMode}
-                onChange={(event) => setPaymentMode(event.target.value)}
-              >
-                <option value="cash">Cash</option>
-                <option value="upi">UPI</option>
-                <option value="bank_transfer">Bank transfer</option>
-                <option value="card">Card</option>
-                <option value="other">Other</option>
-              </Select>
+            {error ? (
+              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
             ) : null}
-            <Button className="w-full" loading={busy} onClick={() => void post()}>
-              Save entry
-            </Button>
           </div>
-        </div>
-
-        {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
 
-        <div>
-          <p className="mb-1 text-[13px] font-medium text-ink-secondary">{copy.statement}</p>
-          {ledger.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
-          <ul className="space-y-1">
-            {ledgerEntries.map((entry) => (
-              <li
-                key={String(entry.id)}
-                className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-medium capitalize">
-                    {String(entry.entry_type).replace(/_/g, " ")}
-                  </p>
-                  <p className="truncate text-xs text-ink-muted">
-                    {formatDateTime(String(entry.occurred_at ?? entry.created_at))}
-                    {entry.note ? ` · ${String(entry.note)}` : ""}
-                  </p>
-                  {entry.voided_by_entry_id ? (
-                    <StatusBadge status="voided" className="mt-1" />
-                  ) : null}
-                </div>
-                <div className="text-right">
-                  <MoneyAmount paise={Number(entry.signed_amount_paise)} signed size="sm" />
-                  {!entry.voided_by_entry_id &&
-                  !["void_reversal", "merge_transfer"].includes(String(entry.entry_type)) ? (
-                    <button
-                      className="block text-xs text-danger-700 underline disabled:opacity-50"
-                      disabled={busy}
-                      onClick={() => void reverse(String(entry.id))}
-                    >
-                      {copy.reverseEntry}
-                    </button>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-          <LoadMore
-            shown={ledgerEntries.length}
-            total={ledger.data?.pages[0]?.total ?? 0}
-            hasNext={Boolean(ledger.hasNextPage)}
-            loading={ledger.isFetchingNextPage}
-            onLoadMore={() => void ledger.fetchNextPage()}
-          />
-        </div>
+        {tab === "profile" ? (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-border-subtle p-3">
+              <p className="mb-2 text-[13px] font-medium text-ink-secondary">Details</p>
+              <div className="space-y-2">
+                <TextInput
+                  label="Name"
+                  value={profile.name}
+                  onChange={(event) =>
+                    setProfile((previous) => ({ ...previous, name: event.target.value }))
+                  }
+                />
+                <TextInput
+                  label="WhatsApp number"
+                  hint="optional"
+                  type="tel"
+                  inputMode="tel"
+                  value={profile.phone}
+                  onChange={(event) =>
+                    setProfile((previous) => ({ ...previous, phone: event.target.value }))
+                  }
+                />
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  loading={busy}
+                  disabled={!profile.name.trim()}
+                  onClick={() => void saveProfile()}
+                >
+                  Save details
+                </Button>
+              </div>
+            </div>
 
-        <div>
-          <div className="mb-1 flex items-center justify-between">
-            <p className="text-[13px] font-medium text-ink-secondary">Orders</p>
-            {customerOrders.data &&
-            customerOrders.data.total > customerOrders.data.items.length ? (
-              <Link
-                to={`/app/orders?customer=${customer?.id}`}
-                onClick={onClose}
-                className="text-xs text-brand-600 underline"
-              >
-                View all {customerOrders.data.total}
-              </Link>
+            {customerAddress ? (
+              <div className="rounded-xl border border-border-subtle p-3">
+                <p className="mb-2 text-[13px] font-medium text-ink-secondary">Address</p>
+                <AddressFields value={address} onChange={setAddress} compact />
+                <Button
+                  variant="secondary"
+                  className="mt-2 w-full"
+                  loading={busy}
+                  onClick={() => void saveAddress()}
+                >
+                  Save address
+                </Button>
+              </div>
+            ) : null}
+
+            <div className="rounded-xl border border-border-subtle p-3">
+              <p className="mb-2 text-[13px] font-medium text-ink-secondary">Manage</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {canBlock ? (
+                  <Button
+                    variant="secondary"
+                    loading={busy}
+                    disabled={!current?.phone}
+                    onClick={() => void toggleBlock()}
+                  >
+                    {current?.is_blocked ? "Unblock customer" : "Block customer"}
+                  </Button>
+                ) : null}
+                {canWrite ? (
+                  <ConfirmButton
+                    variant="danger"
+                    confirmLabel="Tap again to archive"
+                    onConfirm={() => void archive()}
+                  >
+                    Archive
+                  </ConfirmButton>
+                ) : null}
+              </div>
+              <p className="mt-1.5 text-xs text-ink-muted">
+                Blocking stops new khata charges. Archiving hides the customer from the
+                active list and keeps the history.
+              </p>
+              {!current?.phone ? (
+                <p className="mt-1 text-xs text-attention-700">
+                  Add a phone number to block this customer.
+                </p>
+              ) : null}
+            </div>
+
+            {error ? (
+              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
             ) : null}
           </div>
-          {customerOrders.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
-          {(customerOrders.data?.items ?? []).length === 0 && !customerOrders.isLoading ? (
-            <p className="text-[13px] text-ink-muted">No orders yet.</p>
-          ) : (
-            <ul className="space-y-1">
-              {(customerOrders.data?.items ?? []).map((order) => (
-                <li key={order.id}>
-                  <Link
-                    to={`/app/orders?order=${order.id}`}
-                    onClick={onClose}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3 py-2 hover:bg-surface-subtle"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium">
-                        {order.order_number}
-                      </span>
-                      <span className="block text-xs text-ink-muted">
-                        {formatDateTime(order.created_at)}
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <MoneyAmount paise={order.grand_total_paise} size="sm" />
-                      <StatusBadge status={order.order_status} />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          <LoadMore
-            shown={customerOrders.data?.items.length ?? 0}
-            total={customerOrders.data?.total ?? 0}
-            hasNext={Boolean(customerOrders.hasNext)}
-            loading={customerOrders.loadingMore}
-            onLoadMore={customerOrders.loadMore}
-          />
-        </div>
+        ) : null}
       </div>
     </AdaptiveSheet>
   );

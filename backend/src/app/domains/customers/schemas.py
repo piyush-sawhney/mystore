@@ -248,6 +248,14 @@ class CustomerOrderOut(BaseModel):
     created_at: datetime
 
 
+class CustomerOrderStats(BaseModel):
+    order_count: int
+    total_value_paise: int
+    paid_paise: int
+    last_order_at: datetime | None
+
+
 class CustomerOrdersResponse(BaseModel):
     items: list[CustomerOrderOut]
     total: int
+    stats: CustomerOrderStats

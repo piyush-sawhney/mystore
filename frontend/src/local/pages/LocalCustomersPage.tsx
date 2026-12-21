@@ -25,7 +25,7 @@ export function LocalCustomersPage({
   intent: string | null;
   onIntentDone: () => void;
 }) {
-  const { customers, addCustomer, updateCustomer, addLedgerEntry } = useLocal();
+  const { customers, addCustomer, updateCustomer, addLedgerEntry, shop } = useLocal();
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<string>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -195,15 +195,17 @@ export function LocalCustomersPage({
             value={form.phone}
             onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
           />
-          <TextInput
-            label="Address"
-            hint="optional"
-            placeholder="12, Gandhi Market, Pune"
-            value={form.address}
-            onChange={(event) =>
-              setForm((current) => ({ ...current, address: event.target.value }))
-            }
-          />
+          {shop.customerAddress !== false ? (
+            <TextInput
+              label="Address"
+              hint="optional"
+              placeholder="12, Gandhi Market, Pune"
+              value={form.address}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, address: event.target.value }))
+              }
+            />
+          ) : null}
           {error ? (
             <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
           ) : null}
@@ -212,6 +214,7 @@ export function LocalCustomersPage({
 
       <CustomerDetailSheet
         customer={selected}
+        showAddress={shop.customerAddress !== false}
         onClose={() => setSelectedId(null)}
         onSaveAddress={(address) =>
           selected ? updateCustomer(selected.id, { address }) : Promise.resolve()
@@ -228,11 +231,13 @@ export function LocalCustomersPage({
 
 function CustomerDetailSheet({
   customer,
+  showAddress,
   onClose,
   onSaveAddress,
   onAddEntry,
 }: {
   customer: LocalCustomer | null;
+  showAddress: boolean;
   onClose: () => void;
   onSaveAddress: (address: string) => Promise<void>;
   onAddEntry: (
@@ -324,20 +329,22 @@ function CustomerDetailSheet({
             </div>
           </div>
 
-          <div className="rounded-xl border border-border-subtle p-3">
-            <p className="mb-1 text-[13px] font-medium text-ink-secondary">Address</p>
-            <div className="flex gap-2">
-              <TextInput
-                className="flex-1"
-                placeholder="Add an address"
-                value={address}
-                onChange={(event) => setAddress(event.target.value)}
-              />
-              <Button variant="secondary" onClick={() => void onSaveAddress(address)}>
-                Save
-              </Button>
+          {showAddress ? (
+            <div className="rounded-xl border border-border-subtle p-3">
+              <p className="mb-1 text-[13px] font-medium text-ink-secondary">Address</p>
+              <div className="flex gap-2">
+                <TextInput
+                  className="flex-1"
+                  placeholder="Add an address"
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                />
+                <Button variant="secondary" onClick={() => void onSaveAddress(address)}>
+                  Save
+                </Button>
+              </div>
             </div>
-          </div>
+          ) : null}
 
           <div>
             <p className="mb-1 text-[13px] font-medium text-ink-secondary">Statement</p>

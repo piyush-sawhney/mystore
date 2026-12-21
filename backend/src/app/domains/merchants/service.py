@@ -186,6 +186,7 @@ async def create_onboarding(
     referred_by_slug: str | None,
     offers: str | None = None,
     service_modes: list[str] | None = None,
+    collect_customer_address: bool | None = None,
     accepts_bookings: bool | None = None,
     weekly_hours: dict[str, Any] | list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -212,6 +213,8 @@ async def create_onboarding(
             flags_update["services"] = sells_services
             flags_update["slots"] = sells_services and "slots" in modes
             flags_update["plans"] = sells_services and "plans" in modes
+        if collect_customer_address is not None:
+            flags_update["customer_address"] = bool(collect_customer_address)
         if accepts_bookings is not None:
             # Legacy single question still wins when both are sent.
             flags_update["slots"] = bool(accepts_bookings)

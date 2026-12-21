@@ -118,3 +118,42 @@ def test_repeating_task_requires_a_due_date(owner: Account) -> None:
         expected=422,
     )
     assert problem(invalid).code == "VALIDATION_ERROR"
+
+
+def test_new_shop_starts_with_only_the_universal_core(owner: Account) -> None:
+    rows = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/money/categories", expected=200
+    ).json()
+    assert {row["name"] for row in rows} == {
+        "Stock / Raw Materials Purchase",
+        "Rent",
+        "Staff & Salaries",
+        "Other Expense",
+    }
+
+
+def test_unused_category_can_be_deleted_but_a_used_one_must_be_hidden(
+    owner: Account,
+) -> None:
+    base = f"/api/v1/m/{owner.merchant_id}/money/categories"
+    categories = owner.client.get(base, expected=200).json()
+    rent = next(row for row in categories if row["name"] == "Rent")
+    other = next(row for row in categories if row["name"] == "Other Expense")
+
+    # A home-based shop has no rent: delete the unused bucket outright.
+    owner.client.request("DELETE", f"{base}/{rent['id']}", expected=204)
+
+    # Once expenses point at it, deletion is refused so old reports keep labels.
+    owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={
+            "entry_type": "expense",
+            "amount_paise": 900,
+            "payment_mode": "cash",
+            "category_id": other["id"],
+        },
+        expected=201,
+    )
+    denied = owner.client.request("DELETE", f"{base}/{other['id']}", expected=409)
+    assert problem(denied).code == "MONEY_CATEGORY_IN_USE"
+    owner.client.patch(f"{base}/{other['id']}", json={"is_active": False}, expected=200)

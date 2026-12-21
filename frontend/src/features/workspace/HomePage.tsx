@@ -25,6 +25,7 @@ import { UndoToast } from "../../components/ui/UndoToast";
 import { OrderDetailSheet } from "./OrderDetailSheet";
 import { copy } from "../../lib/copy";
 import { formatPaise } from "../../lib/money";
+import { hasPermission, moneyPermissions } from "../../lib/permissions";
 import { notifyMessage } from "../../lib/templates";
 import { formatDate, formatTime, timeAgo, titleCase } from "../../lib/utils";
 import { useCashflow, useCustomers, useOrders, useToday, useWorkspace, type OrderRow } from "./hooks";
@@ -44,8 +45,9 @@ export function HomePage() {
   const { merchantId } = useWorkspace();
   const { membership, user } = useAuth();
   const queryClient = useQueryClient();
+  const canCashflow = hasPermission(membership, moneyPermissions.cashflowRead);
   const { data: today } = useToday(merchantId);
-  const { data: cashflow } = useCashflow(merchantId);
+  const { data: cashflow } = useCashflow(merchantId, canCashflow);
   const { data: customers } = useCustomers(merchantId, "", "dues");
   const { data: orders } = useOrders(merchantId);
   const [notify, setNotify] = useState<NotifyState | null>(null);
@@ -280,24 +282,30 @@ export function HomePage() {
       </header>
 
       <div className="grid grid-cols-2 gap-3">
-        <Link
-          to="/app/money"
-          className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
-        >
-          <p className="text-[13px] text-ink-secondary">Net · this month</p>
-          <MoneyAmount
-            paise={cashflow?.net_cashflow_paise}
-            tone={(cashflow?.net_cashflow_paise ?? 0) < 0 ? "due" : "positive"}
-            size="hero"
-            className="mt-1 block"
-          />
-          <span className="mt-1 inline-flex items-center gap-1 text-xs text-brand-600">
-            Money <ArrowRight className="h-3 w-3" />
-          </span>
-        </Link>
+        {canCashflow ? (
+          <Link
+            to="/app/money"
+            className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
+          >
+            <p className="text-[13px] text-ink-secondary">Net · this month</p>
+            <MoneyAmount
+              paise={cashflow?.net_cashflow_paise}
+              tone={(cashflow?.net_cashflow_paise ?? 0) < 0 ? "due" : "positive"}
+              size="hero"
+              className="mt-1 block"
+            />
+            <span className="mt-1 inline-flex items-center gap-1 text-xs text-brand-600">
+              Money <ArrowRight className="h-3 w-3" />
+            </span>
+          </Link>
+        ) : null}
         <Link
           to="/app/customers"
-          className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
+          className={
+            canCashflow
+              ? "rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
+              : "col-span-2 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
+          }
         >
           <p className="text-[13px] text-ink-secondary">Pending Dues</p>
           <MoneyAmount
@@ -630,23 +638,25 @@ export function HomePage() {
         )}
       </section>
 
-      <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
-        <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
-          <Wallet className="h-4 w-4 text-ink-secondary" /> This month
-        </h2>
-        <div className="flex items-center justify-between py-1 text-[15px]">
-          <span className="text-ink-secondary">Cash in</span>
-          <MoneyAmount paise={cashflow?.total_cash_in_paise} tone="positive" />
-        </div>
-        <div className="flex items-center justify-between py-1 text-[15px]">
-          <span className="text-ink-secondary">Cash out</span>
-          <MoneyAmount paise={cashflow?.total_cash_out_paise} tone="due" />
-        </div>
-        <div className="mt-1 flex items-center justify-between border-t border-border-subtle pt-2 text-[15px] font-semibold">
-          <span>Net</span>
-          <MoneyAmount paise={cashflow?.net_cashflow_paise} />
-        </div>
-      </section>
+      {canCashflow ? (
+        <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+          <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
+            <Wallet className="h-4 w-4 text-ink-secondary" /> This month
+          </h2>
+          <div className="flex items-center justify-between py-1 text-[15px]">
+            <span className="text-ink-secondary">Cash in</span>
+            <MoneyAmount paise={cashflow?.total_cash_in_paise} tone="positive" />
+          </div>
+          <div className="flex items-center justify-between py-1 text-[15px]">
+            <span className="text-ink-secondary">Cash out</span>
+            <MoneyAmount paise={cashflow?.total_cash_out_paise} tone="due" />
+          </div>
+          <div className="mt-1 flex items-center justify-between border-t border-border-subtle pt-2 text-[15px] font-semibold">
+            <span>Net</span>
+            <MoneyAmount paise={cashflow?.net_cashflow_paise} />
+          </div>
+        </section>
+      ) : null}
 
       <PostActionNotifySheet
         open={notify !== null}

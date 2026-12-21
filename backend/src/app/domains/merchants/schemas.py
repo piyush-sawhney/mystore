@@ -18,6 +18,9 @@ class OnboardingRequest(BaseModel):
     # merchant feature flags that gate Schedule, booking and plan UI.
     offers: Literal["products", "products_services", "services"] | None = None
     service_modes: list[Literal["slots", "plans"]] | None = None
+    # Whether the business needs to store customer addresses. Off hides the
+    # address fields on customer forms and storefront checkout.
+    collect_customer_address: bool | None = None
     # Legacy single question: maps to the slots flag.
     accepts_bookings: bool | None = None
     weekly_hours: dict[str, Any] | list[dict[str, Any]] | None = None

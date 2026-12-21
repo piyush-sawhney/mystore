@@ -51,7 +51,7 @@ interface LocalContextValue {
   customers: LocalCustomer[];
   orders: LocalOrder[];
   hasData: boolean;
-  saveShop: (input: { name: string; whatsapp: string }) => Promise<void>;
+  saveShop: (input: { name: string; whatsapp: string; customerAddress?: boolean }) => Promise<void>;
   addItem: (input: ItemInput) => Promise<LocalItem>;
   updateItem: (id: string, input: ItemInput) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
@@ -99,13 +99,14 @@ export function LocalProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const saveShop = useCallback(
-    async (input: { name: string; whatsapp: string }) => {
+    async (input: { name: string; whatsapp: string; customerAddress?: boolean }) => {
       const current = snapshot?.shop;
       const now = Date.now();
       await store.saveShop({
         id: "shop",
         name: input.name.trim() || "My Shop",
         whatsapp: input.whatsapp.trim(),
+        customerAddress: input.customerAddress ?? current?.customerAddress ?? true,
         createdAt: current?.createdAt ?? now,
         updatedAt: now,
       });

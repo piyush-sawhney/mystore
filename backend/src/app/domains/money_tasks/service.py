@@ -48,9 +48,26 @@ def _month_bounds(ctx: WorkspaceContext) -> tuple[datetime, datetime]:
     return start_local.astimezone(UTC), end_local.astimezone(UTC)
 
 
+def _month_range(ctx: WorkspaceContext, month: str) -> tuple[datetime, datetime]:
+    """Bounds for a `YYYY-MM` month, interpreted in the shop's timezone."""
+    tz = ZoneInfo(ctx.merchant["timezone"])
+    year, month_number = (int(part) for part in month.split("-"))
+    start_local = datetime(year, month_number, 1, tzinfo=tz)
+    if month_number == 12:
+        end_local = datetime(year + 1, 1, 1, tzinfo=tz)
+    else:
+        end_local = datetime(year, month_number + 1, 1, tzinfo=tz)
+    return start_local.astimezone(UTC), end_local.astimezone(UTC)
+
+
 def _range(
-    ctx: WorkspaceContext, date_from: datetime | None, date_to: datetime | None
+    ctx: WorkspaceContext,
+    date_from: datetime | None,
+    date_to: datetime | None,
+    month: str | None = None,
 ) -> tuple[datetime, datetime]:
+    if month:
+        return _month_range(ctx, month)
     default_start, default_end = _month_bounds(ctx)
     return date_from or default_start, date_to or default_end
 
@@ -223,6 +240,34 @@ async def update_category(
     return dict(row) if row else {}
 
 
+async def delete_category(ctx: WorkspaceContext, category_id: uuid.UUID) -> None:
+    """Delete an unused bucket. Used ones must be hidden so old reports keep their labels."""
+    row = await (
+        await ctx.conn.execute(
+            "SELECT accounting_kind FROM money_categories WHERE id = %s", (category_id,)
+        )
+    ).fetchone()
+    if row is None:
+        raise AppError(
+            404, "MONEY_CATEGORY_NOT_FOUND", "Category not found", "It may have been removed."
+        )
+    ctx.require(_permission_for_kind(row["accounting_kind"], write=True))
+    used = await (
+        await ctx.conn.execute(
+            "SELECT count(*) AS c FROM money_entries WHERE category_id = %s",
+            (category_id,),
+        )
+    ).fetchone()
+    if used and int(used["c"]):
+        raise AppError(
+            409,
+            "MONEY_CATEGORY_IN_USE",
+            "Category is in use",
+            "Expenses already use it. Hide it instead so old reports keep their labels.",
+        )
+    await ctx.conn.execute("DELETE FROM money_categories WHERE id = %s", (category_id,))
+
+
 # ---------------------------------------------------------------------------
 # Money entries.
 # ---------------------------------------------------------------------------
@@ -387,9 +432,10 @@ async def cashflow_summary(
     *,
     date_from: datetime | None,
     date_to: datetime | None,
+    month: str | None = None,
 ) -> dict[str, Any]:
     ctx.require("money.cashflow.read")
-    start, end = _range(ctx, date_from, date_to)
+    start, end = _range(ctx, date_from, date_to, month)
     show_non_operating = "money.non_operating.manage" in ctx.permissions
     params = (ctx.merchant_id, start, end)
 
@@ -548,9 +594,10 @@ async def profit_summary(
     *,
     date_from: datetime | None,
     date_to: datetime | None,
+    month: str | None = None,
 ) -> dict[str, Any]:
     ctx.require("money.profit.read")
-    start, end = _range(ctx, date_from, date_to)
+    start, end = _range(ctx, date_from, date_to, month)
     params = (ctx.merchant_id, start, end)
     finance = await (
         await ctx.conn.execute(

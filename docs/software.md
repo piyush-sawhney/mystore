@@ -132,7 +132,7 @@ mindmap
 | `/app/orders` | Orders, requests, unpaid, claims | Team |
 | `/app/customers` | Khata: dues, advances, statements | Team |
 | `/app/items` | Catalog + "my business page" share card | Team |
-| `/app/money` | Cash in/out, expenses, profit | Team (profit owner-only) |
+| `/app/money` | Expenses and cash ledger, with an owner-only Finance tab (profit, GST, categories) | Team (Finance tab owner-only) |
 | `/app/tasks` | Reminders and repeating tasks | Team |
 | `/app/settings` | Shop details, UPI, GST, slug, export | Team |
 | `/app/team` | Helpers and invites | Owner/manager |
@@ -190,6 +190,9 @@ sequenceDiagram
 - **Estimated profit** = confirmed sales (without GST and deposits) − buying
   cost of items sold − operating expenses. Personal withdrawals are shown
   separately and never reduce profit.
+- **Expense categories** are just labels for grouping. Every shop starts with
+  four (Stock, Rent, Staff, Other Expense); the owner can rename, hide or
+  delete them, and an expense never needs one.
 
 ## Team roles, in plain words
 

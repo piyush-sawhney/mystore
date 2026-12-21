@@ -10,6 +10,7 @@ export interface Membership {
   display_name: string;
   role: string;
   status: string;
+  permissions: string[];
 }
 
 export interface AuthUser {

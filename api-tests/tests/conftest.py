@@ -182,3 +182,8 @@ def join_member(owner: Account, make_account, cleanup: CleanupRegistry):
 @pytest.fixture
 def staff(join_member) -> Account:
     return join_member("staff")
+
+
+@pytest.fixture
+def manager(join_member) -> Account:
+    return join_member("manager")

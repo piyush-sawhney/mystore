@@ -10,6 +10,7 @@ from psycopg import errors as pg_errors
 from app.config import Settings
 from app.db.context import apply_context, auth_transaction
 from app.errors import AppError
+from app.middleware.rbac import permissions_for
 from app.security import (
     create_access_token,
     hash_password,
@@ -301,5 +302,15 @@ async def load_me(pool: Any, *, user_id: uuid.UUID) -> dict[str, Any]:
                 "email": user["primary_email"],
                 "is_platform_admin": bool(user["is_platform_admin"]),
             },
-            "memberships": [dict(row) for row in memberships],
+            "memberships": [
+                {
+                    "merchant_id": row["merchant_id"],
+                    "slug": row["slug"],
+                    "display_name": row["display_name"],
+                    "role": row["role"],
+                    "status": row["status"],
+                    "permissions": sorted(permissions_for(row["role"])),
+                }
+                for row in memberships
+            ],
         }

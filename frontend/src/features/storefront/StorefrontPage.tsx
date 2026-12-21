@@ -78,6 +78,8 @@ interface StorefrontData {
     description?: string | null;
     address_display?: "full" | "locality" | "none";
     show_hours?: boolean;
+    /** False when the shop does not store customer addresses. */
+    customer_address?: boolean;
   };
   categories: Array<{
     id: string;
@@ -792,6 +794,7 @@ export function StorefrontPage() {
         onCartChange={setCart}
         merchant={merchant}
         defaultCity={cityFromLocationLabel(storefront.location_label)}
+        needAddress={storefront.customer_address !== false}
         orderingOpen={orderingOpen}
         onSent={(result) => {
           setCart([]);
@@ -1604,6 +1607,7 @@ function RequestSheet({
   onCartChange,
   merchant,
   defaultCity,
+  needAddress,
   orderingOpen,
   onSent,
 }: {
@@ -1614,6 +1618,7 @@ function RequestSheet({
   onCartChange: (cart: CartLine[]) => void;
   merchant: { display_name: string };
   defaultCity?: string;
+  needAddress: boolean;
   orderingOpen: boolean;
   onSent: (result: {
     tracking_url: string;
@@ -1668,7 +1673,7 @@ function RequestSheet({
         body: JSON.stringify({
           buyer_name: name.trim(),
           buyer_phone: phone.trim(),
-          buyer_address: formatAddress(address) || null,
+          buyer_address: needAddress ? formatAddress(address) || null : null,
           customer_note: note || null,
           lines: cart.map((line) => ({
             item_id: line.item.id,
@@ -1700,7 +1705,11 @@ function RequestSheet({
       try {
         localStorage.setItem(
           BUYER_KEY,
-          JSON.stringify({ name: name.trim(), phone: phone.trim(), address }),
+          JSON.stringify({
+            name: name.trim(),
+            phone: phone.trim(),
+            ...(needAddress ? { address } : {}),
+          }),
         );
       } catch {
         /* private mode: keep going without remembering */
@@ -1739,9 +1748,10 @@ function RequestSheet({
               !orderingOpen ||
               !name.trim() ||
               phone.trim().length < 6 ||
-              !address.address_line1.trim() ||
-              !address.city.trim() ||
-              !address.pincode.trim()
+              (needAddress &&
+                (!address.address_line1.trim() ||
+                  !address.city.trim() ||
+                  !address.pincode.trim()))
             }
             onClick={() => void submit()}
           >
@@ -1849,13 +1859,15 @@ function RequestSheet({
           value={phone}
           onChange={(event) => setPhone(event.target.value)}
         />
-        <AddressFields
-          value={address}
-          onChange={setAddress}
-          compact
-          required
-          inputClassName="h-12 rounded-sf-md bg-sf-surface-container-low focus:ring-sf-primary/20"
-        />
+        {needAddress ? (
+          <AddressFields
+            value={address}
+            onChange={setAddress}
+            compact
+            required
+            inputClassName="h-12 rounded-sf-md bg-sf-surface-container-low focus:ring-sf-primary/20"
+          />
+        ) : null}
         <SfTextArea
           label="Anything else?"
           hint="optional"

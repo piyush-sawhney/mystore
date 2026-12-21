@@ -3490,6 +3490,48 @@
             }
           },
           {
+            "name": "has_advance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Advance"
+            }
+          },
+          {
+            "name": "is_blocked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Blocked"
+            }
+          },
+          {
+            "name": "exclude_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Exclude Archived"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -5846,6 +5888,52 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "money-tasks"
+        ],
+        "summary": "Delete Category",
+        "operationId": "delete_category_api_v1_m__merchant_id__money_categories__category_id__delete",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Category Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/m/{merchant_id}/money/entries": {
@@ -6204,6 +6292,25 @@
               ],
               "title": "Date To"
             }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Whole month as YYYY-MM, in the shop's timezone",
+              "title": "Month"
+            },
+            "description": "Whole month as YYYY-MM, in the shop's timezone"
           }
         ],
         "responses": {
@@ -6285,6 +6392,25 @@
               ],
               "title": "Date To"
             }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Whole month as YYYY-MM, in the shop's timezone",
+              "title": "Month"
+            },
+            "description": "Whole month as YYYY-MM, in the shop's timezone"
           }
         ],
         "responses": {
@@ -8440,6 +8566,42 @@
         ],
         "title": "CustomerOrderOut"
       },
+      "CustomerOrderStats": {
+        "properties": {
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          },
+          "total_value_paise": {
+            "type": "integer",
+            "title": "Total Value Paise"
+          },
+          "paid_paise": {
+            "type": "integer",
+            "title": "Paid Paise"
+          },
+          "last_order_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Order At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_count",
+          "total_value_paise",
+          "paid_paise",
+          "last_order_at"
+        ],
+        "title": "CustomerOrderStats"
+      },
       "CustomerOrdersResponse": {
         "properties": {
           "items": {
@@ -8452,12 +8614,16 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/CustomerOrderStats"
           }
         },
         "type": "object",
         "required": [
           "items",
-          "total"
+          "total",
+          "stats"
         ],
         "title": "CustomerOrdersResponse"
       },
@@ -11387,6 +11553,13 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions"
           }
         },
         "type": "object",
@@ -11395,7 +11568,8 @@
           "slug",
           "display_name",
           "role",
-          "status"
+          "status",
+          "permissions"
         ],
         "title": "MembershipOut"
       },
@@ -12151,6 +12325,17 @@
               }
             ],
             "title": "Service Modes"
+          },
+          "collect_customer_address": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collect Customer Address"
           },
           "accepts_bookings": {
             "anyOf": [

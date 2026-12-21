@@ -54,6 +54,23 @@ _ADDRESS_FIELDS = (
     "country",
 )
 
+# Legacy free-text address column, hidden together with the structured fields.
+_ADDRESS_COLUMNS = (*_ADDRESS_FIELDS, "address")
+
+
+def customer_address_enabled(merchant: dict[str, Any]) -> bool:
+    """Address capture is opt-out: merchants created before the flag keep it."""
+    flags = merchant.get("feature_flags") or {}
+    return flags.get("customer_address", True) is not False
+
+
+def _gate_address(merchant: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Drop address input when the merchant said the business does not store it."""
+    if customer_address_enabled(merchant):
+        return payload
+    return {key: value for key, value in payload.items() if key not in _ADDRESS_COLUMNS}
+
+
 CUSTOMER_SELECT = """
     SELECT id, name, phone, email, address, notes, tags, lifecycle_status,
            company_name, gstin, state_code, address_line1, address_line2,
@@ -163,6 +180,9 @@ async def list_customers(
     q: str | None,
     lifecycle_status: str | None,
     has_dues: bool | None,
+    has_advance: bool | None,
+    is_blocked: bool | None,
+    exclude_archived: bool,
     sort: str,
     limit: int,
     offset: int,
@@ -180,6 +200,15 @@ async def list_customers(
         clauses.append("balance_paise > 0")
     elif has_dues is False:
         clauses.append("balance_paise = 0")
+    if has_advance is True:
+        clauses.append("balance_paise < 0")
+    elif has_advance is False:
+        clauses.append("balance_paise = 0")
+    if is_blocked is not None:
+        clauses.append("is_blocked = %s")
+        params.append(is_blocked)
+    if exclude_archived and lifecycle_status is None:
+        clauses.append("lifecycle_status <> 'archived'")
     where = " AND ".join(clauses)
     order = {
         "recent": "last_activity_at DESC, id DESC",
@@ -211,7 +240,7 @@ async def list_customers(
 
 async def create_customer(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
     ctx.require("customers.write")
-    values = _clean_values(_with_composed_address(payload))
+    values = _clean_values(_with_composed_address(_gate_address(ctx.merchant, payload)))
     values["merchant_id"] = ctx.merchant_id
     values["created_by"] = ctx.user.user_id
     values.setdefault("lifecycle_status", "active")
@@ -252,7 +281,9 @@ async def update_customer(
 ) -> dict[str, Any]:
     ctx.require("customers.write")
     existing = await _customer_row(ctx.conn, customer_id)
-    values = _clean_values(_with_composed_address(payload, existing))
+    values = _clean_values(
+        _with_composed_address(_gate_address(ctx.merchant, payload), existing)
+    )
     if values:
         from psycopg import sql
 
@@ -770,7 +801,29 @@ async def customer_orders(
             "SELECT count(*) AS c FROM orders WHERE customer_id = %s", (customer_id,)
         )
     ).fetchone()
-    return {"items": [dict(row) for row in rows], "total": int(total["c"] if total else 0)}
+    stats = await (
+        await ctx.conn.execute(
+            """
+            SELECT count(*) AS order_count,
+                   COALESCE(SUM(grand_total_paise), 0) AS total_value_paise,
+                   COALESCE(SUM(paid_paise), 0) AS paid_paise,
+                   MAX(created_at) AS last_order_at
+            FROM orders
+            WHERE customer_id = %s AND order_status <> 'canceled'
+            """,
+            (customer_id,),
+        )
+    ).fetchone()
+    return {
+        "items": [dict(row) for row in rows],
+        "total": int(total["c"] if total else 0),
+        "stats": {
+            "order_count": int(stats["order_count"]) if stats else 0,
+            "total_value_paise": int(stats["total_value_paise"]) if stats else 0,
+            "paid_paise": int(stats["paid_paise"]) if stats else 0,
+            "last_order_at": stats["last_order_at"] if stats else None,
+        },
+    }
 
 
 async def build_reminder(ctx: WorkspaceContext, customer_id: uuid.UUID) -> dict[str, Any]:

@@ -1310,7 +1310,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Category */
+        delete: operations["delete_category_api_v1_m__merchant_id__money_categories__category_id__delete"];
         options?: never;
         head?: never;
         /** Update Category */
@@ -2003,12 +2004,24 @@ export interface components {
              */
             created_at: string;
         };
+        /** CustomerOrderStats */
+        CustomerOrderStats: {
+            /** Order Count */
+            order_count: number;
+            /** Total Value Paise */
+            total_value_paise: number;
+            /** Paid Paise */
+            paid_paise: number;
+            /** Last Order At */
+            last_order_at: string | null;
+        };
         /** CustomerOrdersResponse */
         CustomerOrdersResponse: {
             /** Items */
             items: components["schemas"]["CustomerOrderOut"][];
             /** Total */
             total: number;
+            stats: components["schemas"]["CustomerOrderStats"];
         };
         /** CustomerOut */
         CustomerOut: {
@@ -2782,6 +2795,8 @@ export interface components {
             role: string;
             /** Status */
             status: string;
+            /** Permissions */
+            permissions: string[];
         };
         /** MerchantUpdate */
         MerchantUpdate: {
@@ -3024,6 +3039,8 @@ export interface components {
             offers?: ("products" | "products_services" | "services") | null;
             /** Service Modes */
             service_modes?: ("slots" | "plans")[] | null;
+            /** Collect Customer Address */
+            collect_customer_address?: boolean | null;
             /** Accepts Bookings */
             accepts_bookings?: boolean | null;
             /** Weekly Hours */
@@ -5953,6 +5970,9 @@ export interface operations {
                 q?: string | null;
                 lifecycle_status?: string | null;
                 has_dues?: boolean | null;
+                has_advance?: boolean | null;
+                is_blocked?: boolean | null;
+                exclude_archived?: boolean;
                 sort?: string;
                 limit?: number;
                 offset?: number;
@@ -7240,6 +7260,37 @@ export interface operations {
             };
         };
     };
+    delete_category_api_v1_m__merchant_id__money_categories__category_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_category_api_v1_m__merchant_id__money_categories__category_id__patch: {
         parameters: {
             query?: never;
@@ -7403,6 +7454,8 @@ export interface operations {
             query?: {
                 date_from?: string | null;
                 date_to?: string | null;
+                /** @description Whole month as YYYY-MM, in the shop's timezone */
+                month?: string | null;
             };
             header?: never;
             path: {
@@ -7440,6 +7493,8 @@ export interface operations {
             query?: {
                 date_from?: string | null;
                 date_to?: string | null;
+                /** @description Whole month as YYYY-MM, in the shop's timezone */
+                month?: string | null;
             };
             header?: never;
             path: {

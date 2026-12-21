@@ -159,6 +159,13 @@ export interface CustomerOrderRow {
   created_at: string;
 }
 
+export interface CustomerOrderStats {
+  order_count: number;
+  total_value_paise: number;
+  paid_paise: number;
+  last_order_at: string | null;
+}
+
 export interface CustomerRow {
   id: string;
   name: string;
@@ -176,6 +183,7 @@ export interface CustomerRow {
   company_name?: string | null;
   gstin?: string | null;
   state_code?: string | null;
+  lifecycle_status?: string;
   balance_paise: number;
   last_activity_at: string;
   is_blocked: boolean;
@@ -321,9 +329,10 @@ export function useToday(merchantId: string, enabled = true) {
   });
 }
 
-export function useCashflow(merchantId: string) {
+export function useCashflow(merchantId: string, enabled = true) {
   return useQuery({
     queryKey: ["cashflow", merchantId],
+    enabled: Boolean(merchantId) && enabled,
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/money/cashflow", {
         params: { path: { merchant_id: merchantId } },
@@ -393,14 +402,24 @@ export function useCustomerOrders(merchantId: string, customerId: string | null)
         },
       );
       if (error) throw error;
-      return data as unknown as { items: CustomerOrderRow[]; total: number };
+      return data as unknown as {
+        items: CustomerOrderRow[];
+        total: number;
+        stats: CustomerOrderStats;
+      };
     },
     getNextPageParam: nextOffset,
   });
   const items = useMemo(() => uniqueRows<CustomerOrderRow>(query.data?.pages), [query.data]);
   return {
     ...query,
-    data: query.data ? { items, total: query.data.pages[0]?.total ?? 0 } : undefined,
+    data: query.data
+      ? {
+          items,
+          total: query.data.pages[0]?.total ?? 0,
+          stats: query.data.pages[0]?.stats,
+        }
+      : undefined,
     hasNext: query.hasNextPage,
     loadingMore: query.isFetchingNextPage,
     loadMore: () => void query.fetchNextPage(),
@@ -433,8 +452,11 @@ export function useCustomers(merchantId: string, search = "", filter = "all", so
       };
       if (search) params.q = search;
       if (filter === "dues") params.has_dues = true;
-      if (filter === "advance") params.sort = "advances";
-      else if (sort !== "recent") params.sort = sort;
+      else if (filter === "advance") params.has_advance = true;
+      else if (filter === "blocked") params.is_blocked = true;
+      else if (filter === "archived") params.lifecycle_status = "archived";
+      if (filter !== "archived") params.exclude_archived = true;
+      if (sort !== "recent") params.sort = sort;
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/customers", {
         params: { path: { merchant_id: merchantId }, query: params },
       });
@@ -580,6 +602,8 @@ export interface ShopCapabilities {
   slots: boolean;
   /** Sells monthly/weekly plans. */
   plans: boolean;
+  /** Asks for and stores customer addresses (forms and checkout). */
+  customerAddress: boolean;
 }
 
 /**
@@ -595,6 +619,7 @@ export function useShopCapabilities(merchantId: string): ShopCapabilities {
     services,
     slots: services && flags.slots === true,
     plans: services && flags.plans !== false,
+    customerAddress: flags.customer_address !== false,
   };
 }
 

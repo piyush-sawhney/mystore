@@ -4,6 +4,8 @@ export interface LocalShop {
   id: "shop";
   name: string;
   whatsapp: string;
+  /** Whether customer addresses are asked for. Missing means yes. */
+  customerAddress?: boolean;
   createdAt: number;
   updatedAt: number;
 }

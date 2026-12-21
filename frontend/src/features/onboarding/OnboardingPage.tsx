@@ -86,6 +86,7 @@ export function OnboardingPage() {
   const [form, setForm] = useState({ display_name: "", whatsapp_number: "" });
   const [offers, setOffers] = useState<Offers | null>(null);
   const [serviceModes, setServiceModes] = useState<ServiceMode[]>([]);
+  const [collectAddress, setCollectAddress] = useState(true);
   const [openTime, setOpenTime] = useState("10:00");
   const [closeTime, setCloseTime] = useState("19:00");
   const [days, setDays] = useState<string[]>(WEEKDAYS.slice(0, 6).map((day) => day.key));
@@ -129,6 +130,7 @@ export function OnboardingPage() {
           whatsapp_number: form.whatsapp_number.trim(),
           offers,
           service_modes: takesServices ? serviceModes : undefined,
+          collect_customer_address: collectAddress,
           weekly_hours: takesSlots
             ? Object.fromEntries(
                 days.map((day) => [day, { open: openTime, close: closeTime }]),
@@ -227,6 +229,28 @@ export function OnboardingPage() {
               />
             </div>
           ) : null}
+
+          <div className="space-y-2 pt-1">
+            <p className="text-[15px] font-medium">Do you need customer addresses?</p>
+            <p className="text-[12px] text-ink-muted">
+              Used for delivery and billing. Turn it off and we will not ask for or
+              store addresses.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <ChoiceButton
+                active={collectAddress}
+                onClick={() => setCollectAddress(true)}
+              >
+                Yes, keep addresses
+              </ChoiceButton>
+              <ChoiceButton
+                active={!collectAddress}
+                onClick={() => setCollectAddress(false)}
+              >
+                No, skip them
+              </ChoiceButton>
+            </div>
+          </div>
 
           {takesSlots ? (
             <div className="space-y-3 rounded-xl bg-surface-subtle p-3">

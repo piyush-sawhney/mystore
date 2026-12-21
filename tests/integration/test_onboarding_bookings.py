@@ -215,7 +215,9 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
 
-            async def onboard(offers: str, modes: list[str] | None) -> dict:
+            async def onboard(
+                offers: str, modes: list[str] | None, collect_customer_address: bool | None = None
+            ) -> dict:
                 suffix = uuid.uuid4().hex[:10]
                 phone = _random_phone()
                 register = await client.post(
@@ -238,6 +240,7 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
                         "slug": f"offer-{suffix}",
                         "offers": offers,
                         "service_modes": modes,
+                        "collect_customer_address": collect_customer_address,
                     },
                 )
                 assert created.status_code == 201, created.text
@@ -249,21 +252,26 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
                 )
                 assert resources.status_code == 200, resources.text
                 return {
+                    "headers": headers,
+                    "merchant_id": merchant_id,
+                    "slug": f"offer-{suffix}",
                     "flags": setup.json()["merchant"]["feature_flags"],
                     "resources": resources.json(),
                 }
 
-            products = await onboard("products", None)
+            products = await onboard("products", None, collect_customer_address=True)
             assert products["flags"]["products"] is True
             assert products["flags"]["services"] is False
             assert products["flags"]["slots"] is False
             assert products["flags"]["plans"] is False
+            assert products["flags"]["customer_address"] is True
             assert products["resources"] == []
 
-            plans = await onboard("products_services", ["plans"])
+            plans = await onboard("products_services", ["plans"], collect_customer_address=True)
             assert plans["flags"]["services"] is True
             assert plans["flags"]["slots"] is False
             assert plans["flags"]["plans"] is True
+            assert plans["flags"]["customer_address"] is True
             assert plans["resources"] == []
 
             slots = await onboard("products_services", ["slots"])
@@ -271,9 +279,47 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
             assert slots["flags"]["plans"] is False
             assert len(slots["resources"]) == 1
 
-            services = await onboard("services", ["slots", "plans"])
+            services = await onboard("services", ["slots", "plans"], collect_customer_address=False)
             assert services["flags"]["products"] is False
             assert services["flags"]["services"] is True
             assert services["flags"]["slots"] is True
             assert services["flags"]["plans"] is True
+            assert services["flags"]["customer_address"] is False
             assert len(services["resources"]) == 1
+
+            public_shop = await client.get(f"/api/v1/public/s/{services['slug']}")
+            assert public_shop.status_code == 200, public_shop.text
+            assert public_shop.json()["storefront"]["customer_address"] is False
+
+            # Addresses are dropped on write while the flag is off ...
+            blocked = await client.post(
+                f"/api/v1/m/{services['merchant_id']}/customers",
+                headers=services["headers"],
+                json={
+                    "name": "No Address Buyer",
+                    "phone": _random_phone(),
+                    "address_line1": "12 Gandhi Road",
+                    "city": "Pune",
+                    "pincode": "411038",
+                },
+            )
+            assert blocked.status_code == 201, blocked.text
+            assert blocked.json()["address_line1"] is None
+            assert blocked.json()["city"] is None
+            customer_id = blocked.json()["id"]
+
+            # ... and the same PATCH starts storing them once it is back on.
+            enabled = await client.patch(
+                f"/api/v1/m/{services['merchant_id']}/settings",
+                headers=services["headers"],
+                json={"merchant": {"feature_flags": {"customer_address": True}}},
+            )
+            assert enabled.status_code == 200, enabled.text
+            patched = await client.patch(
+                f"/api/v1/m/{services['merchant_id']}/customers/{customer_id}",
+                headers=services["headers"],
+                json={"address_line1": "12 Gandhi Road", "city": "Pune", "pincode": "411038"},
+            )
+            assert patched.status_code == 200, patched.text
+            assert patched.json()["address_line1"] == "12 Gandhi Road"
+            assert patched.json()["city"] == "Pune"

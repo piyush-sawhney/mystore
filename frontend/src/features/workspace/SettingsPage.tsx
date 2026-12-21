@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { api, errorMessage, tokenStore } from "../../api/client";
+import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { AccordionSection } from "../../components/ui/AccordionSection";
 import { Button } from "../../components/ui/Button";
@@ -27,6 +27,8 @@ import { Select, TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
+import { downloadMerchantExport } from "../../lib/export";
+import { hasPermission } from "../../lib/permissions";
 import { cn } from "../../lib/utils";
 import { isIosSafari, isStandalone, useInstallPrompt } from "../../lib/install";
 import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
@@ -254,18 +256,7 @@ export function SettingsPage() {
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(
-        `${(import.meta.env.VITE_API_BASE as string | undefined) ?? ""}/api/v1/m/${merchantId}/billing/export`,
-        { headers: { Authorization: `Bearer ${tokenStore.access}` } },
-      );
-      if (!response.ok) throw new Error("Export failed. Try again in a few minutes.");
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `mystore-${membership?.slug ?? "export"}.zip`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      await downloadMerchantExport(merchantId, membership?.slug);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -274,10 +265,13 @@ export function SettingsPage() {
   };
 
   const financeVisible = (settings.data?.permissions ?? []).includes("finance_profile.read");
+  const canManageTeam = hasPermission(membership, "team.staff.manage");
+  const canManageBilling = hasPermission(membership, "subscription.manage");
   const productsEnabled = form.featureFlags.products !== false;
   const servicesEnabled = form.featureFlags.services !== false;
   const slotsEnabled = Boolean(form.featureFlags.slots);
   const plansEnabled = form.featureFlags.plans !== false;
+  const customerAddressEnabled = form.featureFlags.customer_address !== false;
   const customTemplates = Object.values(form.templates).filter(Boolean).length;
 
   return (
@@ -525,6 +519,19 @@ export function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
+        icon={<Users className="h-4 w-4" />}
+        title="Customers"
+        description="What you ask customers for"
+      >
+        <ToggleRow
+          label="Save customer addresses"
+          hint="Off hides address fields on customer forms and at checkout"
+          checked={customerAddressEnabled}
+          onChange={(value) => setFlag("customer_address", value)}
+        />
+      </SettingsSection>
+
+      <SettingsSection
         icon={<CalendarClock className="h-4 w-4" />}
         title="Opening hours"
         description="When customers can visit or book"
@@ -723,18 +730,22 @@ export function SettingsPage() {
       </SettingsSection>
 
       <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
-        <SettingsRow
-          to="/app/team"
-          icon={<Users className="h-4 w-4" />}
-          label="Helpers & Staff"
-          description="Invite and manage your team"
-        />
-        <SettingsRow
-          to="/app/billing"
-          icon={<Wallet className="h-4 w-4" />}
-          label="Plan & Billing"
-          description="Your plan, invoices and payments"
-        />
+        {canManageTeam ? (
+          <SettingsRow
+            to="/app/team"
+            icon={<Users className="h-4 w-4" />}
+            label="Helpers & Staff"
+            description="Invite and manage your team"
+          />
+        ) : null}
+        {canManageBilling ? (
+          <SettingsRow
+            to="/app/billing"
+            icon={<Wallet className="h-4 w-4" />}
+            label="Plan & Billing"
+            description="Your plan, invoices and payments"
+          />
+        ) : null}
         <SettingsRow
           icon={<Download className="h-4 w-4" />}
           label="Export all my data"

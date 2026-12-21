@@ -1316,7 +1316,7 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
     async with public_storefront_transaction(pool, merchant_id=merchant_id) as conn:
         merchant = await (
             await conn.execute(
-                "SELECT id, slug, display_name, currency, timezone FROM merchants WHERE id = %s",
+                "SELECT id, slug, display_name, currency, timezone, feature_flags FROM merchants WHERE id = %s",
                 (merchant_id,),
             )
         ).fetchone()
@@ -1534,6 +1534,9 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
         "weekly_hours": storefront["weekly_hours"],
         "away_until": storefront["away_until"],
         "away_note": storefront["away_note"],
+        # Off means the shop does not store addresses: checkout skips them.
+        "customer_address": (merchant["feature_flags"] or {}).get("customer_address", True)
+        is not False,
     }
     return {
         "merchant": {

@@ -150,7 +150,7 @@ erDiagram
 
 | Table | Holds |
 |---|---|
-| `merchants` | The shop itself: name, public link (`slug`), timezone, feature flags, referral link. |
+| `merchants` | The shop itself: name, public link (`slug`), timezone, feature flags, referral link. Feature flags (`stock`, `slots`, `khata`, `products`, `services`, `plans`, `customer_address`, …) turn optional product surfaces on and off; a missing flag means "on". |
 | `merchant_members` | Who works here and with which role. A shop always keeps at least one active owner (DB trigger). |
 | `merchant_storefronts` | The public page: live/closed, WhatsApp number, address, opening hours, notes, links. |
 | `merchant_finance_profiles` | UPI id, GST details and the invoice/order counters. |
@@ -272,6 +272,12 @@ erDiagram
 |---|---|
 | `customers` | One person/business per shop. Phone is normalized to E.164 and unique per shop. `balance_paise > 0` = they owe you; `< 0` = advance held. Structured address parts (line 1/2, locality, city, state, country, pincode) live next to the legacy composed `address`. |
 | `customer_ledger_entries` | The Khata book. Each row is a signed amount plus the balance right after it. |
+
+**Addresses are optional per business.** Onboarding asks whether the merchant
+stores customer addresses. When `merchants.feature_flags.customer_address` is
+`false`, address fields are hidden on customer forms and at storefront checkout,
+and the customers API drops address values on write. Merchants can flip it in
+Settings → Customers.
 
 **Why the ledger is special:** entries are immutable. Fixing a mistake
 inserts a mirror reversal that points back at the original
@@ -416,7 +422,7 @@ erDiagram
 
 | Table | Holds |
 |---|---|
-| `money_categories` | Expense/income buckets: Rent, Stock, Delivery, Utilities, Owner Drawings... |
+| `money_categories` | Expense/income buckets. Every shop starts with four (Stock, Rent, Staff, Other Expense); owners add, hide or delete more. |
 | `money_entries` | Cash out and other income. Voiding keeps the row (soft delete) with a reason. |
 | `tasks` | Simple reminders. Completing a repeating task creates the next occurrence, keeping the series id. |
 

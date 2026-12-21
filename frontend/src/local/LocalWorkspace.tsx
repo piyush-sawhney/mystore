@@ -37,7 +37,11 @@ function LocalShell() {
   const [tab, setTab] = useState<LocalTab>("home");
   const [intent, setIntent] = useState<string | null>(null);
   const [shopOpen, setShopOpen] = useState(false);
-  const [shopForm, setShopForm] = useState({ name: shop.name, whatsapp: shop.whatsapp });
+  const [shopForm, setShopForm] = useState({
+    name: shop.name,
+    whatsapp: shop.whatsapp,
+    customerAddress: shop.customerAddress !== false,
+  });
 
   const openOrders = orders.filter((order) =>
     ["requested", "confirmed"].includes(order.status),
@@ -55,7 +59,11 @@ function LocalShell() {
   };
 
   const openShop = () => {
-    setShopForm({ name: shop.name, whatsapp: shop.whatsapp });
+    setShopForm({
+      name: shop.name,
+      whatsapp: shop.whatsapp,
+      customerAddress: shop.customerAddress !== false,
+    });
     setShopOpen(true);
   };
 
@@ -212,6 +220,25 @@ function LocalShell() {
               setShopForm((current) => ({ ...current, whatsapp: event.target.value }))
             }
           />
+          <label className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border-subtle px-3">
+            <span>
+              <span className="block text-[15px]">Save customer addresses</span>
+              <span className="block text-[12px] text-ink-muted">
+                Off hides address fields for customers
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              className="h-5 w-5 shrink-0 accent-[var(--color-brand-600)]"
+              checked={shopForm.customerAddress}
+              onChange={(event) =>
+                setShopForm((current) => ({
+                  ...current,
+                  customerAddress: event.target.checked,
+                }))
+              }
+            />
+          </label>
           <div className="rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
             {items.length} items · {customers.length} customers · {orders.length} orders saved
             here.

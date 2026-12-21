@@ -23,6 +23,15 @@ from app.domains.money_tasks.schemas import (
 
 router = APIRouter(prefix="/m/{merchant_id}", tags=["money-tasks"])
 
+# `month=YYYY-MM`, interpreted in the shop's timezone by the service layer.
+MonthQuery = Annotated[
+    str | None,
+    Query(
+        pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+        description="Whole month as YYYY-MM, in the shop's timezone",
+    ),
+]
+
 
 # ---------------------------------------------------------------------------
 # Money.
@@ -49,6 +58,11 @@ async def update_category(
     return await service.update_category(
         ctx, category_id, payload.model_dump(exclude_none=True)
     )
+
+
+@router.delete("/money/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_category(ctx: WorkspaceDep, category_id: uuid.UUID) -> None:
+    await service.delete_category(ctx, category_id)
 
 
 @router.get("/money/entries", response_model=MoneyListResponse)
@@ -99,9 +113,10 @@ async def cashflow_summary(
     ctx: WorkspaceDep,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
+    month: MonthQuery = None,
 ) -> dict:
     return await service.cashflow_summary(
-        ctx, date_from=date_from, date_to=date_to
+        ctx, date_from=date_from, date_to=date_to, month=month
     )
 
 
@@ -110,8 +125,11 @@ async def profit_summary(
     ctx: WorkspaceDep,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
+    month: MonthQuery = None,
 ) -> dict:
-    return await service.profit_summary(ctx, date_from=date_from, date_to=date_to)
+    return await service.profit_summary(
+        ctx, date_from=date_from, date_to=date_to, month=month
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -66,6 +66,7 @@ class MembershipOut(BaseModel):
     display_name: str
     role: str
     status: str
+    permissions: list[str]
 
 
 class MeResponse(BaseModel):

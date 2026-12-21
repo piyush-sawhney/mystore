@@ -44,6 +44,7 @@ async def create_merchant(
         referred_by_slug=payload.referred_by_slug,
         offers=payload.offers,
         service_modes=payload.service_modes,
+        collect_customer_address=payload.collect_customer_address,
         accepts_bookings=payload.accepts_bookings,
         weekly_hours=payload.weekly_hours,
     )

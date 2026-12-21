@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { RequirePermission } from "./components/RequirePermission";
 import { PageSpinner } from "./components/ui/PageSpinner";
 
 // Route-level code splitting isolates the 4 bundles:
@@ -65,8 +66,22 @@ export function App() {
               <Route path="money" element={<MoneyPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="settings" element={<SettingsPage />} />
-              <Route path="team" element={<TeamPage />} />
-              <Route path="billing" element={<BillingPage />} />
+              <Route
+                path="team"
+                element={
+                  <RequirePermission permission="team.staff.manage">
+                    <TeamPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="billing"
+                element={
+                  <RequirePermission permission="subscription.manage">
+                    <BillingPage />
+                  </RequirePermission>
+                }
+              />
             </Route>
           </Route>
 
