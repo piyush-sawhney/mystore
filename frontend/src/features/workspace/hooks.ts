@@ -124,6 +124,7 @@ export interface OrderDetailRow extends OrderRow {
   discount_type?: string;
   discount_value?: number;
   discount_label?: string | null;
+  round_off_paise?: number | null;
   extra_charges?: Array<Record<string, unknown>>;
   items?: OrderItemDetail[];
   bookings?: OrderBookingDetail[];
@@ -182,6 +183,7 @@ export interface CustomerRow {
   pincode?: string | null;
   email?: string | null;
   notes?: string | null;
+  pinned_note?: string | null;
   company_name?: string | null;
   gstin?: string | null;
   state_code?: string | null;
@@ -291,6 +293,7 @@ export interface SubscriptionOverview {
   platform_state_code?: string | null;
   deletion_requested_at?: string | null;
   deletion_scheduled_for?: string | null;
+  confirmed_orders_total?: number;
 }
 
 /** Rows fetched per page by the workspace lists. */
@@ -494,6 +497,7 @@ export function useCustomers(merchantId: string, search = "", filter = "all", so
       if (filter === "dues") params.has_dues = true;
       else if (filter === "advance") params.has_advance = true;
       else if (filter === "blocked") params.is_blocked = true;
+      else if (filter === "winback") params.filter = "winback";
       else if (filter === "archived") params.lifecycle_status = "archived";
       if (filter !== "archived") params.exclude_archived = true;
       if (sort !== "recent") params.sort = sort;

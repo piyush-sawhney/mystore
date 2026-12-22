@@ -111,6 +111,7 @@ export function OrderEditSheet({
   const [discountType, setDiscountType] = useState("none");
   const [discountValue, setDiscountValue] = useState("");
   const [discountLabel, setDiscountLabel] = useState("");
+  const [roundOff, setRoundOff] = useState("");
   const [charges, setCharges] = useState<ExtraChargeRow[]>([]);
   /** Red inline hints only after a save attempt, not while typing. */
   const [chargeErrors, setChargeErrors] = useState(false);
@@ -162,6 +163,7 @@ export function OrderEditSheet({
         : paiseToRupees(Number(order.discount_value ?? 0)),
     );
     setDiscountLabel(order.discount_label ?? "");
+    setRoundOff(order.round_off_paise ? paiseToRupees(Number(order.round_off_paise)) : "");
     setCharges(
       (order.extra_charges ?? []).map((charge, index) => ({
         key: `charge-${index}`,
@@ -348,6 +350,8 @@ export function OrderEditSheet({
             ? Math.round(Number(discountValue || 0) * 100)
             : rupeesToPaise(discountValue);
         payload.discount_label = discountLabel.trim() || null;
+        payload.round_off_paise =
+          roundOff.trim() === "" ? null : rupeesToPaise(roundOff);
         payload.extra_charges = charges
           .filter((charge) => charge.label.trim())
           .map<ExtraChargeInput>((charge) => ({
@@ -560,6 +564,47 @@ export function OrderEditSheet({
                 />
               </div>
             ) : null}
+          </section>
+        ) : null}
+
+        {canPrice ? (
+          <section className="space-y-2">
+            <SectionTitle hint="cash adjustment">Round off</SectionTitle>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["Round to ₹10", 1000],
+                  ["Round to ₹1", 100],
+                ] as const
+              ).map(([label, step]) => (
+                <button
+                  key={label}
+                  onClick={() => {
+                    const base =
+                      Number(order?.grand_total_paise ?? 0) -
+                      Number(order?.round_off_paise ?? 0);
+                    const target = Math.round(base / step) * step;
+                    setRoundOff(paiseToRupees(target - base));
+                  }}
+                  className="min-h-9 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary hover:bg-surface-subtle"
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                onClick={() => setRoundOff("")}
+                className="min-h-9 rounded-full px-3 text-[13px] text-ink-muted underline"
+              >
+                Clear
+              </button>
+            </div>
+            <MoneyInput
+              label="Adjustment"
+              hint="negative gives change"
+              placeholder="0"
+              value={roundOff}
+              onChange={(event) => setRoundOff(event.target.value)}
+            />
           </section>
         ) : null}
 

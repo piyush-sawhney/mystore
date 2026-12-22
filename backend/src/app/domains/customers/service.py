@@ -72,7 +72,7 @@ def _gate_address(merchant: dict[str, Any], payload: dict[str, Any]) -> dict[str
 
 
 CUSTOMER_SELECT = """
-    SELECT id, name, phone, email, address, notes, tags, lifecycle_status,
+    SELECT id, name, phone, email, address, notes, pinned_note, tags, lifecycle_status,
            company_name, gstin, state_code, address_line1, address_line2,
            locality, city, state, country, pincode,
            balance_paise, last_activity_at, is_blocked, merged_into_customer_id,
@@ -186,9 +186,25 @@ async def list_customers(
     sort: str,
     limit: int,
     offset: int,
+    filter: str | None = None,
 ) -> dict[str, Any]:
     clauses = ["merged_into_customer_id IS NULL"]
     params: list[Any] = []
+    if filter == "winback":
+        clauses.append(
+            """
+            (SELECT count(*) FROM orders o
+              WHERE o.merchant_id = customers.merchant_id
+                AND o.customer_id = customers.id
+                AND o.order_status NOT IN ('canceled', 'declined')) >= 2
+            AND COALESCE(
+                (SELECT max(o.created_at) FROM orders o
+                  WHERE o.merchant_id = customers.merchant_id
+                    AND o.customer_id = customers.id),
+                last_activity_at
+            ) < now() - interval '30 days'
+            """
+        )
     if q:
         clauses.append("(name ILIKE %s OR phone ILIKE %s OR email ILIKE %s OR company_name ILIKE %s)")
         like = f"%{q.strip()}%"

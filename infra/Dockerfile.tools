@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1.7
+# One-shot tooling image for backend scripts that need dev extras (the demo
+# seeder uses httpx). Build context: repository root.
+#
+#   docker build -f infra/Dockerfile.tools -t mystore-tools .
+#   docker compose -f infra/compose.prod.yml run --rm seed
+
+FROM python:3.14-slim
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /build
+
+COPY backend/pyproject.toml README.md ./
+COPY backend/src ./src
+
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --upgrade pip \
+    && /opt/venv/bin/pip install ".[dev]"
+
+COPY backend/scripts/seed_demo.py /srv/scripts/seed_demo.py
+
+WORKDIR /srv
+
+CMD ["python", "/srv/scripts/seed_demo.py", "--only", "demo-superstore"]

@@ -1,0 +1,64 @@
+/* 58mm / 80mm thermal slip printing. Activated by ThermalPrintButton, which
+ * adds `thermal-print` + the width class to <body> only while printing. */
+@media print {
+  body.thermal-print {
+    width: 58mm;
+    margin: 0;
+    padding: 1mm;
+    font-size: 9px;
+    line-height: 1.35;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  body.thermal-print.thermal-80 {
+    width: 80mm;
+    font-size: 10.5px;
+  }
+
+  body.thermal-print * {
+    background: transparent !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    text-shadow: none !important;
+  }
+
+  body.thermal-print nav,
+  body.thermal-print button,
+  body.thermal-print .no-print,
+  body.thermal-print [data-print="hide"] {
+    display: none !important;
+  }
+
+  body.thermal-print .print-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+  }
+
+  body.thermal-print table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  body.thermal-print th,
+  body.thermal-print td {
+    padding: 1px 0;
+    border-bottom: 1px dashed #000;
+    font-size: inherit;
+    text-align: left;
+  }
+
+  body.thermal-print h1,
+  body.thermal-print h2 {
+    font-size: 1.2em;
+  }
+
+  body.thermal-print .thermal-divider {
+    border-top: 1px dashed #000;
+    margin: 2px 0;
+  }
+}

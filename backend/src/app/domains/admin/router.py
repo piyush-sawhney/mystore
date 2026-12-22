@@ -117,6 +117,11 @@ async def record_manual_payment(
     )
 
 
+@router.get("/growth-metrics")
+async def growth_metrics(request: Request, user: AdminDep) -> dict:
+    return await service.growth_metrics(request.app.state.pools.admin, user)
+
+
 @router.get("/audit", response_model=AdminAuditList)
 async def list_audit(
     request: Request,

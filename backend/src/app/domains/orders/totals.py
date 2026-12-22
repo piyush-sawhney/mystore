@@ -136,6 +136,7 @@ def calculate_order_totals(
     discount_value: int = 0,
     extra_charges: list[ExtraCharge] | None = None,
     round_to_rupee: bool = True,
+    round_off_paise: int | None = None,
 ) -> OrderTotals:
     """Deterministic integer-paise Indian GST engine.
 
@@ -320,11 +321,16 @@ def calculate_order_totals(
         )
 
     exact_total = exact_line_total
-    grand_total = (
-        round_half_up(Decimal(exact_total) / Decimal(100)) * 100
-        if round_to_rupee
-        else exact_total
-    )
+    if round_off_paise is not None:
+        # The merchant chose the cash adjustment explicitly (chip or manual).
+        adjustment = max(-9999, min(9999, int(round_off_paise)))
+        grand_total = max(0, exact_total + adjustment)
+    else:
+        grand_total = (
+            round_half_up(Decimal(exact_total) / Decimal(100)) * 100
+            if round_to_rupee
+            else exact_total
+        )
     round_off = grand_total - exact_total
 
     if is_inter_state:

@@ -36,6 +36,7 @@ async def list_customers(
     has_advance: bool | None = None,
     is_blocked: bool | None = None,
     exclude_archived: bool = False,
+    filter: Annotated[str | None, Query(pattern="^(winback)$")] = None,
     sort: Annotated[str, Query(pattern="^(recent|name|dues|advances)$")] = "recent",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -51,6 +52,7 @@ async def list_customers(
         sort=sort,
         limit=limit,
         offset=offset,
+        filter=filter,
     )
 
 

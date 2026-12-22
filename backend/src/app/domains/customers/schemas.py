@@ -46,6 +46,7 @@ class CustomerCreate(BaseModel):
     country: str | None = Field(default="India", max_length=80)
     pincode: str | None = Field(default=None, max_length=12)
     notes: str | None = None
+    pinned_note: str | None = Field(default=None, max_length=140)
     tags: list[str] = Field(default_factory=list)
     company_name: str | None = Field(default=None, max_length=160)
     gstin: str | None = None
@@ -91,6 +92,7 @@ class CustomerUpdate(BaseModel):
     country: str | None = Field(default=None, max_length=80)
     pincode: str | None = Field(default=None, max_length=12)
     notes: str | None = None
+    pinned_note: str | None = Field(default=None, max_length=140)
     tags: list[str] | None = Field(default=None, max_length=8)
     company_name: str | None = Field(default=None, max_length=160)
     gstin: str | None = None
@@ -137,6 +139,7 @@ class CustomerOut(BaseModel):
     country: str | None
     pincode: str | None
     notes: str | None
+    pinned_note: str | None = None
     tags: list[str]
     lifecycle_status: str
     company_name: str | None

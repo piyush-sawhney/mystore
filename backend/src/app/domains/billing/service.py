@@ -89,6 +89,7 @@ def _public_subscription(subscription: dict[str, Any]) -> dict[str, Any]:
         "comp_plan_code": subscription["comp_plan_code"],
         "autopay_enabled": subscription["autopay_enabled"],
         "razorpay_subscription_id": subscription["razorpay_subscription_id"],
+        "trial_bonus_granted_at": subscription["trial_bonus_granted_at"],
     }
 
 
@@ -118,6 +119,14 @@ async def subscription_overview(ctx: WorkspaceContext, settings: Settings) -> di
             (ctx.merchant_id,),
         )
     ).fetchone()
+    confirmed_orders = await (
+        await ctx.conn.execute(
+            "SELECT count(*) AS c FROM orders WHERE merchant_id = %s "
+            "AND confirmed_at IS NOT NULL "
+            "AND order_status IN ('confirmed', 'in_progress', 'completed')",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
     return {
         "subscription": _public_subscription(subscription),
         "entitlements": ctx.entitlements.as_dict(),
@@ -131,6 +140,7 @@ async def subscription_overview(ctx: WorkspaceContext, settings: Settings) -> di
         "platform_state_code": config.get("platform_state_code"),
         "deletion_requested_at": deletion["deletion_requested_at"] if deletion else None,
         "deletion_scheduled_for": deletion["deletion_scheduled_for"] if deletion else None,
+        "confirmed_orders_total": int(confirmed_orders["c"]) if confirmed_orders else 0,
     }
 
 
@@ -791,6 +801,31 @@ async def list_payments(
         "total": int(total["c"] if total else 0),
         "limit": limit,
         "offset": offset,
+    }
+
+
+async def referral_summary(ctx: WorkspaceContext) -> dict[str, Any]:
+    """Anonymous referral numbers - never shop names, phones or slugs."""
+    config = await _billing_config(ctx.conn)
+    referred = await (
+        await ctx.conn.execute(
+            "SELECT app.count_referred_merchants(%s) AS c", (ctx.merchant_id,)
+        )
+    ).fetchone()
+    hold = await (
+        await ctx.conn.execute(
+            "SELECT COALESCE(sum(amount_paise), 0) AS amount FROM referral_rewards "
+            "WHERE referrer_merchant_id = %s AND status = 'pending_hold'",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
+    trial_count = int(referred["c"]) if referred else 0
+    per_shop = int(config.get("referral_credit_paise") or 10100)
+    return {
+        "shops_referred_trial_count": trial_count,
+        "potential_credit_paise": trial_count * per_shop,
+        "pending_hold_paise": int(hold["amount"]) if hold else 0,
+        "unlocked_credit_balance_paise": await _credit_balance(ctx.conn, ctx.merchant_id),
     }
 
 

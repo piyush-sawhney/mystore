@@ -150,6 +150,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
   const online = useOnline();
   const queued = useOutboxCount();
   const { copied, copy } = useCopy();
+  const { copied: bioCopied, copy: copyBio } = useCopy();
   const [shareOpen, setShareOpen] = useState(false);
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
 
@@ -295,6 +296,17 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             onClick={() => void copy(shopUrl)}
           >
             {copied ? "Copied!" : "Copy link"}
+          </Button>
+          <p className="rounded-xl bg-surface-subtle p-3 text-[13px] break-all text-ink-secondary">
+            Order / Book directly: {shopUrl}
+          </p>
+          <Button
+            variant="secondary"
+            className="w-full"
+            leading={bioCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            onClick={() => void copyBio(`Order / Book directly: ${shopUrl}`)}
+          >
+            {bioCopied ? "Copied!" : "Copy bio link"}
           </Button>
           <a
             href={shopUrl}

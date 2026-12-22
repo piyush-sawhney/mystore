@@ -197,6 +197,7 @@ export function LandingPage() {
             <a href="#how-it-works" className="hover:text-ink-primary">How it works</a>
             <a href="#pricing" className="hover:text-ink-primary">Pricing</a>
             <a href="#faq" className="hover:text-ink-primary">FAQ</a>
+            <Link to="/tools" className="hover:text-ink-primary">Free tools</Link>
           </nav>
           <div className="flex items-center gap-2">
             {signedIn ? (
@@ -208,6 +209,12 @@ export function LandingPage() {
               </Link>
             ) : (
               <>
+                <Link
+                  to="/app"
+                  className="hidden min-h-11 items-center rounded-xl px-3 text-[15px] font-medium text-ink-secondary hover:bg-surface-subtle md:inline-flex"
+                >
+                  Try the app
+                </Link>
                 <Link
                   to="/login"
                   className="hidden min-h-11 items-center rounded-xl px-3 text-[15px] font-medium text-ink-secondary hover:bg-surface-subtle sm:inline-flex"
@@ -596,6 +603,7 @@ export function LandingPage() {
               <li><Link to="/app" className="hover:text-ink-primary">Open the app</Link></li>
               <li><Link to="/login" className="hover:text-ink-primary">Log in</Link></li>
               <li><Link to="/signup" className="hover:text-ink-primary">Create a shop</Link></li>
+              <li><Link to="/tools" className="hover:text-ink-primary">Free tools</Link></li>
               <li><a href="#pricing" className="hover:text-ink-primary">Pricing</a></li>
             </ul>
           </div>

@@ -217,6 +217,26 @@ def test_tenth_confirmed_order_unlocks_bonus_trial(owner: Account, create_item) 
 
 
 
+def test_account_deletion_request_and_cancel(owner: Account) -> None:
+    requested = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/account/deletion", expected=200
+    ).json()
+    assert requested["deletion_scheduled_for"]
+
+    overview = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/subscription", expected=200
+    ).json()
+    assert overview["deletion_scheduled_for"]
+
+    owner.client.delete(
+        f"/api/v1/m/{owner.merchant_id}/account/deletion", expected=200
+    )
+    after = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/subscription", expected=200
+    ).json()
+    assert after["deletion_scheduled_for"] is None
+
+
 def test_one_tap_zip_export_has_all_datasets(owner: Account) -> None:
     response = owner.client.get(
         f"/api/v1/m/{owner.merchant_id}/billing/export", expected=200

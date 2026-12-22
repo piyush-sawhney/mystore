@@ -70,7 +70,7 @@ pytest ../tests/integration
 ```
 
 The database must have all migrations applied (see
-[Development](development.md#start-local-development-in-6-steps)). The tests use random tenants and are
+[Development](../04-local-development.md#2-quick-start)). The tests use random tenants and are
 safe to re-run.
 
 ## RLS and PostgreSQL 18 verification
@@ -108,7 +108,7 @@ uv sync                      # or use the existing .venv
 cp .env.example .env
 ```
 
-Start the API first (see [Development](development.md)), then:
+Start the API first (see [Development](../04-local-development.md)), then:
 
 ```bash
 # local / dev / test: full suite
@@ -121,7 +121,7 @@ pytest -q
 pytest -q -n 4
 ```
 
-Expected locally: **51 passed, 6 skipped** when `WEBHOOK_TEST_SECRET` matches the
+Expected locally: **56 passed, 6 skipped** when `WEBHOOK_TEST_SECRET` matches the
 server's `RAZORPAY_WEBHOOK_SECRET` (otherwise the signed-webhook tests skip as
 well). The other skips are 5 production-sanity tests (they need
 `TEST_ENV=prod`) and the admin privacy check (needs `ADMIN_API_TOKEN`).

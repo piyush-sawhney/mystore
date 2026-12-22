@@ -1,0 +1,328 @@
+# Full container stack for a test server or production.
+#
+# Traefik is expected to already run on the host and own ports 80/443; this
+# stack publishes no ports itself. The frontend nginx container joins
+# Traefik's Docker network and is routed by host name.
+#
+#   ./infra/init-secrets.sh                    # once: generate infra/secrets/
+#   cp infra/.env.example infra/.env           # then edit host and URLs
+#   (cd frontend && npm ci && npm run build)   # SPA build shared by nginx + API
+#   docker compose --env-file infra/.env -f infra/compose.prod.yml up -d --build
+#
+# Optional one-shot jobs:
+#   docker compose ... run --rm seed           # demo superstore shop
+#   docker compose ... run --rm backup         # pg_dump into infra/backups/
+#
+# Full runbook: docs/05-deployment.md
+
+name: mystore
+
+x-backend-image: &backend-image
+  image: mystore-backend:local
+  build:
+    context: ..
+    dockerfile: infra/Dockerfile.backend
+
+x-backend-env: &backend-env
+  APP_ENV: production
+  APP_NAME: ${APP_NAME:-MyStore}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+  INVITE_BASE_URL: ${INVITE_BASE_URL:-http://localhost:8000/join}
+  FRONTEND_DIST: /srv/frontend/dist
+  LOCAL_MEDIA_DIR: /srv/src/media
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8000}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+  RAZORPAY_PLAN_IDS: ${RAZORPAY_PLAN_IDS:-}
+  RAZORPAY_SUBSCRIPTION_TOTAL_COUNT: ${RAZORPAY_SUBSCRIPTION_TOTAL_COUNT:-120}
+  R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+  R2_BUCKET: ${R2_BUCKET:-mystore-media}
+  R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL:-https://media.app.in}
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@app.in}
+  ADMIN_HOST: ${ADMIN_HOST:-}
+  ADMIN_ALLOWED_CIDRS: ${ADMIN_ALLOWED_CIDRS:-}
+  PLATFORM_STATE_CODE: ${PLATFORM_STATE_CODE:-07}
+  PLATFORM_GST_ENABLED: ${PLATFORM_GST_ENABLED:-false}
+  PLATFORM_LEGAL_NAME: ${PLATFORM_LEGAL_NAME:-}
+  PLATFORM_GSTIN: ${PLATFORM_GSTIN:-}
+  PLATFORM_BILLING_ADDRESS: ${PLATFORM_BILLING_ADDRESS:-}
+  # DATABASE_URL_*, JWT_SECRET and the Razorpay/R2/VAPID private values are
+  # exported by entrypoint.sh from /run/secrets.
+
+x-backend-secrets: &backend-secrets
+  - DATABASE_URL_RUNTIME
+  - DATABASE_URL_WORKER
+  - DATABASE_URL_ADMIN
+  - JWT_SECRET
+  - RAZORPAY_KEY_SECRET
+  - RAZORPAY_WEBHOOK_SECRET
+  - R2_ACCESS_KEY_ID
+  - R2_SECRET_ACCESS_KEY
+  - VAPID_PRIVATE_KEY
+
+x-app-hardening: &app-hardening
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mystore}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/POSTGRES_PASSWORD
+    secrets:
+      - POSTGRES_PASSWORD
+    volumes:
+      # PostgreSQL 18 keeps PGDATA under a versioned directory; the image
+      # declares its volume at /var/lib/postgresql.
+      - pgdata:/var/lib/postgresql
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-mystore}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # One-shot: applies pending migrations, then syncs the app role passwords
+  # with the values in infra/secrets/.
+  migrate:
+    image: postgres:18
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGDATABASE: ${POSTGRES_DB:-mystore}
+    secrets:
+      - POSTGRES_PASSWORD
+      - APP_MIGRATOR_PASSWORD
+      - APP_RUNTIME_PASSWORD
+      - APP_WORKER_PASSWORD
+      - APP_ADMIN_PASSWORD
+    volumes:
+      - ../backend/db/migrations:/migrations:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        for file in /run/secrets/*; do
+          [ -f "$$file" ] || continue
+          export "$$(basename "$$file")=$$(cat "$$file")"
+        done
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        until pg_isready -h db -U postgres -d "$$PGDATABASE"; do sleep 1; done
+        psql -v ON_ERROR_STOP=1 -h db -U postgres -d "$$PGDATABASE" \
+          -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
+        for migration in /migrations/*.sql; do
+          name=$$(basename "$$migration")
+          if [ "$$(psql -tAc "SELECT 1 FROM public.schema_migrations WHERE name = '$$name'" -h db -U postgres -d "$$PGDATABASE")" = "1" ]; then
+            echo "skipping $$name (already applied)"
+            continue
+          fi
+          echo "applying $$name"
+          psql -v ON_ERROR_STOP=1 -h db -U postgres -d "$$PGDATABASE" -f "$$migration"
+          psql -v ON_ERROR_STOP=1 -h db -U postgres -d "$$PGDATABASE" \
+            -c "INSERT INTO public.schema_migrations (name) VALUES ('$$name')"
+        done
+        psql -v ON_ERROR_STOP=1 -h db -U postgres -d "$$PGDATABASE" \
+          -v migrator_pw="$$APP_MIGRATOR_PASSWORD" \
+          -v runtime_pw="$$APP_RUNTIME_PASSWORD" \
+          -v worker_pw="$$APP_WORKER_PASSWORD" \
+          -v admin_pw="$$APP_ADMIN_PASSWORD" <<'SQL'
+        ALTER ROLE app_migrator PASSWORD :'migrator_pw';
+        ALTER ROLE app_runtime  PASSWORD :'runtime_pw';
+        ALTER ROLE app_worker   PASSWORD :'worker_pw';
+        ALTER ROLE app_admin    PASSWORD :'admin_pw';
+        SQL
+    restart: "no"
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+
+  backend:
+    <<: [*backend-image, *app-hardening]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    entrypoint: ["/usr/local/bin/entrypoint.sh"]
+    # Setting entrypoint clears the image CMD, so the server command is explicit.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    environment:
+      <<: *backend-env
+    secrets: *backend-secrets
+    volumes:
+      - ../frontend/dist:/srv/frontend/dist:ro
+      - media:/srv/src/media
+      - ./entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
+    networks:
+      - internal
+    # No ports: reachable only through the frontend proxy.
+
+  worker:
+    <<: [*backend-image, *app-hardening]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    entrypoint: ["/usr/local/bin/entrypoint.sh"]
+    command: ["python", "-m", "app.worker.runner"]
+    environment:
+      <<: *backend-env
+    secrets: *backend-secrets
+    volumes:
+      - media:/srv/src/media
+      - ./entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
+    networks:
+      - internal
+
+  # Public entry point. Serves static SPA assets and proxies everything else
+  # to the backend; Traefik terminates TLS in front of it.
+  frontend:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - ../frontend/dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - internal
+      - traefik
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:-traefik}
+      traefik.http.routers.mystore.rule: Host(`${TRAEFIK_HOST:-localhost}`)
+      traefik.http.routers.mystore.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.mystore.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.services.mystore.loadbalancer.server.port: "80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/sw.js || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional: fill the full-feature demo shop.
+  #   docker compose ... run --rm seed
+  seed:
+    profiles: ["seed"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.tools
+    image: mystore-tools:local
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    entrypoint: ["/usr/local/bin/entrypoint.sh"]
+    command: ["python", "/srv/scripts/seed_demo.py", "--only", "demo-superstore"]
+    environment:
+      <<: *backend-env
+    secrets:
+      - DATABASE_URL_RUNTIME
+      - DATABASE_URL_WORKER
+      - DATABASE_URL_ADMIN
+      - JWT_SECRET
+      - SEED_SUPERUSER_DSN
+    volumes:
+      - media:/srv/src/media
+      - ./entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
+    networks:
+      - internal
+
+  # Optional: one compressed database dump into infra/backups/.
+  #   docker compose ... run --rm backup
+  backup:
+    profiles: ["backup"]
+    image: postgres:18
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGDATABASE: ${POSTGRES_DB:-mystore}
+    secrets:
+      - POSTGRES_PASSWORD
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        export PGPASSWORD=$$(cat /run/secrets/POSTGRES_PASSWORD)
+        mkdir -p /backups
+        stamp=$$(date +%Y%m%d-%H%M%S)
+        pg_dump -h db -U postgres -d "$$PGDATABASE" -Fc -f "/backups/$${PGDATABASE}-$$stamp.dump"
+        echo "wrote /backups/$${PGDATABASE}-$$stamp.dump"
+    volumes:
+      - ./backups:/backups
+    networks:
+      - internal
+
+networks:
+  internal:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}
+
+volumes:
+  pgdata:
+  media:
+
+# File-based secrets: they work with plain `docker compose` (no Swarm), are
+# mounted at /run/secrets/<NAME> and never show up in `docker inspect` env.
+# Generate the files with infra/init-secrets.sh.
+secrets:
+  POSTGRES_PASSWORD:
+    file: ./secrets/POSTGRES_PASSWORD
+  APP_MIGRATOR_PASSWORD:
+    file: ./secrets/APP_MIGRATOR_PASSWORD
+  APP_RUNTIME_PASSWORD:
+    file: ./secrets/APP_RUNTIME_PASSWORD
+  APP_WORKER_PASSWORD:
+    file: ./secrets/APP_WORKER_PASSWORD
+  APP_ADMIN_PASSWORD:
+    file: ./secrets/APP_ADMIN_PASSWORD
+  DATABASE_URL_RUNTIME:
+    file: ./secrets/DATABASE_URL_RUNTIME
+  DATABASE_URL_WORKER:
+    file: ./secrets/DATABASE_URL_WORKER
+  DATABASE_URL_ADMIN:
+    file: ./secrets/DATABASE_URL_ADMIN
+  SEED_SUPERUSER_DSN:
+    file: ./secrets/SEED_SUPERUSER_DSN
+  JWT_SECRET:
+    file: ./secrets/JWT_SECRET
+  RAZORPAY_KEY_SECRET:
+    file: ./secrets/RAZORPAY_KEY_SECRET
+  RAZORPAY_WEBHOOK_SECRET:
+    file: ./secrets/RAZORPAY_WEBHOOK_SECRET
+  R2_ACCESS_KEY_ID:
+    file: ./secrets/R2_ACCESS_KEY_ID
+  R2_SECRET_ACCESS_KEY:
+    file: ./secrets/R2_SECRET_ACCESS_KEY
+  VAPID_PRIVATE_KEY:
+    file: ./secrets/VAPID_PRIVATE_KEY

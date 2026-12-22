@@ -7,7 +7,7 @@
  * the platform branding footer is appended here and can never be overridden.
  *
  * Keep `PUSH_TEMPLATES` / `EMAIL_TEMPLATES` in sync with
- * `backend/src/app/message_templates.py` (see docs/message-templates.md).
+ * `backend/src/app/message_templates.py` (see docs/reference/message-templates.md).
  */
 
 import { APP_DOMAIN, APP_NAME } from "./brand";

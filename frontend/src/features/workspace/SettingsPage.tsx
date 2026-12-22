@@ -57,6 +57,7 @@ export function SettingsPage() {
   const [form, setForm] = useState({
     display_name: "",
     slug: "",
+    google_review_url: "",
     tagline: "",
     description: "",
     whatsapp_number: "",
@@ -107,6 +108,7 @@ export function SettingsPage() {
     const loaded = {
       display_name: String(merchant.display_name ?? ""),
       slug: String(merchant.slug ?? ""),
+      google_review_url: String(merchant.google_review_url ?? ""),
       tagline: String(storefront.tagline ?? ""),
       description: String(storefront.description ?? ""),
       whatsapp_number: String(storefront.whatsapp_number ?? ""),
@@ -190,7 +192,11 @@ export function SettingsPage() {
       const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
         params: { path: { merchant_id: merchantId } },
         body: {
-          merchant: { display_name: form.display_name, feature_flags: form.featureFlags },
+          merchant: {
+            display_name: form.display_name,
+            feature_flags: form.featureFlags,
+            google_review_url: form.google_review_url.trim() || null,
+          },
           storefront: {
             tagline: form.tagline || null,
             description: form.description || null,
@@ -305,6 +311,13 @@ export function SettingsPage() {
           inputMode="tel"
           value={form.whatsapp_number}
           onChange={(event) => update("whatsapp_number", event.target.value)}
+        />
+        <TextInput
+          label="Google review link"
+          hint="shown on paid bills"
+          placeholder="https://g.page/r/..."
+          value={form.google_review_url}
+          onChange={(event) => update("google_review_url", event.target.value)}
         />
         <TextInput
           label="Tagline"

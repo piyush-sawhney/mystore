@@ -252,6 +252,61 @@ async def record_manual_payment(
     return dict(row) if row else {}
 
 
+async def growth_metrics(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+) -> dict[str, Any]:
+    """Activation and weekly-habit KPIs for the founder dashboard."""
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        row = await (
+            await conn.execute(
+                """
+                WITH cohort AS (
+                    SELECT m.id, m.created_at
+                    FROM merchants m
+                    WHERE m.created_at >= now() - interval '90 days'
+                ), scored AS (
+                    SELECT c.id,
+                           (SELECT count(*) FROM orders o
+                             WHERE o.merchant_id = c.id
+                               AND o.confirmed_at IS NOT NULL
+                               AND o.confirmed_at <= c.created_at + interval '30 days'
+                           ) AS orders_30d
+                    FROM cohort c
+                ), activated AS (
+                    SELECT id FROM scored WHERE orders_30d >= 10
+                )
+                SELECT (SELECT count(*) FROM cohort) AS cohort_size,
+                       (SELECT count(*) FROM activated) AS activated,
+                       (SELECT count(*) FROM activated a
+                         WHERE (
+                            (SELECT count(*) FROM orders o
+                              WHERE o.merchant_id = a.id
+                                AND o.confirmed_at >= now() - interval '7 days')
+                            + (SELECT count(*) FROM slot_bookings b
+                                WHERE b.merchant_id = a.id
+                                  AND b.created_at >= now() - interval '7 days')
+                         ) >= 3) AS weekly_habit
+                """
+            )
+        ).fetchone()
+    cohort_size = int(row["cohort_size"]) if row else 0
+    activated = int(row["activated"]) if row else 0
+    weekly = int(row["weekly_habit"]) if row else 0
+    return {
+        "window_days": 90,
+        "cohort_size": cohort_size,
+        "activated": activated,
+        "activation_rate_pct": round(activated * 100 / cohort_size, 1) if cohort_size else 0.0,
+        "weekly_active_habit_pct": round(weekly * 100 / activated, 1) if activated else 0.0,
+        "definition": {
+            "activated": "10 confirmed orders within 30 days of signup",
+            "weekly_habit": "activated merchants with 3+ orders/bookings in the last 7 days",
+        },
+    }
+
+
 async def list_audit(
     pool: AsyncConnectionPool,
     user: AuthUser,

@@ -82,6 +82,7 @@ class OrderCreate(BaseModel):
     discount_type: DiscountType = "none"
     discount_value: int = Field(default=0, ge=0)
     discount_label: str | None = Field(default=None, max_length=80)
+    round_off_paise: int | None = Field(default=None, ge=-9999, le=9999)
     extra_charges: list[ExtraChargeInput] = Field(default_factory=list, max_length=10)
     lines: list[LineInput] = Field(min_length=1, max_length=100)
     customer_note: str | None = Field(default=None, max_length=500)
@@ -122,6 +123,7 @@ class OrderUpdate(BaseModel):
     discount_type: DiscountType | None = None
     discount_value: int | None = Field(default=None, ge=0)
     discount_label: str | None = Field(default=None, max_length=80)
+    round_off_paise: int | None = Field(default=None, ge=-9999, le=9999)
     extra_charges: list[ExtraChargeInput] | None = Field(default=None, max_length=10)
     lines: list[LineInput] | None = Field(default=None, max_length=100)
     customer_note: str | None = Field(default=None, max_length=500)

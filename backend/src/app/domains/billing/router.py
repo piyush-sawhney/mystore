@@ -139,6 +139,11 @@ async def list_referrals(ctx: WorkspaceDep) -> dict:
     return await service.list_referrals(ctx)
 
 
+@workspace_router.get("/billing/referrals/summary")
+async def referral_summary(ctx: WorkspaceDep) -> dict:
+    return await service.referral_summary(ctx)
+
+
 @workspace_router.get("/billing/export")
 async def download_export(ctx: WorkspaceDep) -> Response:
     payload, filename = await export.build_export(ctx)

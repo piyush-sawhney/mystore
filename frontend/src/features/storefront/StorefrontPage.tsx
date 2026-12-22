@@ -18,6 +18,30 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 const LAST_ORDER_KEY = "mystore:last-order";
+
+const lastCartKey = (slug: string) => `mystore:last-cart:${slug}`;
+interface LastCartLine {
+  itemId: string;
+  qty: number;
+}
+
+function readLastCart(slug: string): LastCartLine[] {
+  try {
+    const raw = localStorage.getItem(lastCartKey(slug));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (line): line is LastCartLine =>
+        typeof line === "object" &&
+        line !== null &&
+        typeof (line as LastCartLine).itemId === "string" &&
+        typeof (line as LastCartLine).qty === "number",
+    );
+  } catch {
+    return [];
+  }
+}
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { AddressFields } from "../../components/ui/AddressFields";
@@ -128,6 +152,9 @@ export function StorefrontPage() {
       return null;
     }
   });
+  const [lastCart, setLastCart] = useState<LastCartLine[]>(() => readLastCart(slug));
+  const [orderAgainDismissed, setOrderAgainDismissed] = useState(false);
+  const [orderAgainNote, setOrderAgainNote] = useState("");
   const { shared, share: shareTracking } = useShare();
   const { shared: shopShared, share: shareShopLink } = useShare();
 
@@ -249,6 +276,38 @@ export function StorefrontPage() {
 
   const cartQtyFor = (item: StoreItem) =>
     cart.find((line) => line.key === `${item.id}|simple`)?.qty ?? 0;
+
+  /** Rebuild a past cart against live availability and prices. */
+  const orderAgain = () => {
+    const items = data?.items ?? [];
+    const restored: CartLine[] = [];
+    for (const line of lastCart) {
+      const item = items.find((entry) => entry.id === line.itemId);
+      if (
+        !item ||
+        item.availability_badge === "out_of_stock" ||
+        item.variants.length > 0
+      ) {
+        continue;
+      }
+      restored.push({
+        key: `${item.id}|simple`,
+        item,
+        variant: null,
+        modifiers: [],
+        qty: Math.max(1, Math.floor(line.qty)),
+        note: "",
+      });
+    }
+    if (restored.length) setCart(restored);
+    const skipped = lastCart.length - restored.length;
+    setOrderAgainNote(
+      skipped > 0
+        ? `${skipped} item${skipped === 1 ? "" : "s"} no longer available - skipped.`
+        : "",
+    );
+    setOrderAgainDismissed(true);
+  };
 
   const shareShop = (name: string) => {
     // Native sheet on phones, clipboard (with a legacy fallback) elsewhere.
@@ -601,6 +660,32 @@ export function StorefrontPage() {
           </a>
         ) : null}
 
+        {lastCart.length > 0 && !orderAgainDismissed && data ? (
+          <div className="mx-4 mt-4 rounded-xl border border-sf-outline-variant bg-sf-surface-container-low px-3 py-1.5">
+            <div className="flex items-center gap-1">
+              <button
+                onClick={orderAgain}
+                className="flex min-h-11 flex-1 items-center gap-1.5 text-left text-[13px] font-medium text-sf-primary"
+              >
+                <ArrowRight className="h-3.5 w-3.5" /> Order again
+                <span className="font-normal text-sf-on-surface-variant">
+                  · {lastCart.length} item{lastCart.length === 1 ? "" : "s"}
+                </span>
+              </button>
+              <button
+                aria-label="Dismiss order again"
+                onClick={() => setOrderAgainDismissed(true)}
+                className="grid h-11 w-11 place-items-center text-lg text-sf-on-surface-variant"
+              >
+                ×
+              </button>
+            </div>
+            {orderAgainNote ? (
+              <p className="pb-1 text-[12px] text-sf-on-surface-variant">{orderAgainNote}</p>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="px-4 pt-8">
           <PlatformBrandingFooter surface="storefront" merchantSlug={merchant.slug} />
         </div>
@@ -803,6 +888,11 @@ export function StorefrontPage() {
           setLastOrder(result.tracking_url);
           try {
             localStorage.setItem(LAST_ORDER_KEY, result.tracking_url);
+            const snapshot = cart
+              .filter((line) => line.variant === null && line.modifiers.length === 0)
+              .map((line) => ({ itemId: line.item.id, qty: line.qty }));
+            localStorage.setItem(lastCartKey(slug), JSON.stringify(snapshot));
+            setLastCart(snapshot);
           } catch {
             /* private mode: the link is still shown on the confirmation */
           }

@@ -54,6 +54,15 @@ const TrackingPage = lazy(() =>
 );
 const BillPage = lazy(() => import("./features/tracking/BillPage").then((m) => ({ default: m.BillPage })));
 const JoinPage = lazy(() => import("./features/invite/JoinPage").then((m) => ({ default: m.JoinPage })));
+const UpiBillMaker = lazy(() =>
+  import("./features/public_tools/UpiBillMaker").then((m) => ({ default: m.UpiBillMaker })),
+);
+const ShopQrPoster = lazy(() =>
+  import("./features/public_tools/ShopQrPoster").then((m) => ({ default: m.ShopQrPoster })),
+);
+const ToolsIndex = lazy(() =>
+  import("./features/public_tools/ToolsIndex").then((m) => ({ default: m.ToolsIndex })),
+);
 
 function NotFoundPage() {
   return (
@@ -95,6 +104,9 @@ export function App() {
           <Route path="/refund-policy" element={<LegalPage kind="refund" />} />
           <Route path="/shipping-policy" element={<LegalPage kind="shipping" />} />
           <Route path="/contact" element={<LegalPage kind="contact" />} />
+          <Route path="/tools" element={<ToolsIndex />} />
+          <Route path="/tools/upi-bill-maker" element={<UpiBillMaker />} />
+          <Route path="/tools/shop-qr-poster" element={<ShopQrPoster />} />
 
           {/* Lazily wrapped in <AuthProvider> only when these routes load. */}
           <Route element={<AuthLayout />}>

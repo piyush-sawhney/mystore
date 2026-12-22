@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import { errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
@@ -12,7 +12,14 @@ import { GoogleButton } from "./GoogleButton";
 export function AuthPage() {
   const { user, merchantId, signIn, register, reload } = useAuth();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const location = useLocation();
+  // /login and /signup are canonical: the toggle navigates instead of
+  // swapping a local mode, so a "Create a shop" link always lands on signup.
+  const mode: "login" | "register" = location.pathname.startsWith("/signup")
+    ? "register"
+    : "login";
+  const setMode = (next: "login" | "register") =>
+    navigate(next === "register" ? "/signup" : "/login");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ full_name: "", email: "", password: "" });

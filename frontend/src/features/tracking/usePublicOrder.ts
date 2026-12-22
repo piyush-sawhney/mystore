@@ -85,6 +85,7 @@ export interface PublicOrder {
     slug: string;
     display_name: string;
     timezone: string;
+    google_review_url: string | null;
     whatsapp_number: string | null;
     tagline: string | null;
     logo_url: string | null;

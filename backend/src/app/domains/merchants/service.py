@@ -35,7 +35,16 @@ from app.security import (
 from app.worker.jobs.push import dispatch_push
 
 _JSON_COLUMNS = frozenset({"feature_flags", "settings", "order_notes", "links", "weekly_hours"})
-_MERCHANT_FIELDS = frozenset({"display_name", "timezone", "feature_flags", "settings"})
+_MERCHANT_FIELDS = frozenset(
+    {
+        "display_name",
+        "timezone",
+        "feature_flags",
+        "settings",
+        "google_review_url",
+        "daily_summary_push_enabled",
+    }
+)
 _STOREFRONT_FIELDS = frozenset(
     {
         "is_live",

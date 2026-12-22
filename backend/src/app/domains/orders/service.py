@@ -537,7 +537,8 @@ def _compute_totals(
         discount_type=header.get("discount_type", "none"),
         discount_value=int(header.get("discount_value") or 0),
         extra_charges=extras,
-        round_to_rupee=True,
+        round_to_rupee=header.get("round_off_paise") is None,
+        round_off_paise=header.get("round_off_paise"),
     )
 
 
@@ -3048,6 +3049,11 @@ def _public_order_payload(
             "slug": merchant["slug"],
             "display_name": merchant["display_name"],
             "timezone": merchant["timezone"],
+            "google_review_url": (
+                merchant.get("google_review_url")
+                if order["payment_status"] in ("paid", "overpaid")
+                else None
+            ),
             "whatsapp_number": (storefront or {}).get("whatsapp_number"),
             "tagline": (storefront or {}).get("tagline"),
             "logo_url": (storefront or {}).get("logo_key") and
@@ -3091,7 +3097,9 @@ async def get_public_order(pool: Any, token: str) -> dict[str, Any]:
         ).fetchall()
         merchant = await (
             await conn.execute(
-                "SELECT id, slug, display_name, timezone FROM merchants WHERE id = %s", (merchant_id,)
+                "SELECT id, slug, display_name, timezone, google_review_url "
+                "FROM merchants WHERE id = %s",
+                (merchant_id,),
             )
         ).fetchone()
         storefront = await (

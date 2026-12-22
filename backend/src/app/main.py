@@ -49,7 +49,7 @@ from app.errors import configure_logging, register_exception_handlers
 from app.middleware.idempotency import IdempotencyMiddleware
 from app.middleware.request_context import RequestContextMiddleware
 
-SPA_PREFIXES = ("app", "admin", "join")
+SPA_PREFIXES = ("app", "admin", "join", "tools")
 # First-party client routes outside the prefixed groups. Keep in sync with
 # frontend/src/App.tsx and security.RESERVED_SLUGS.
 SPA_PAGES = (

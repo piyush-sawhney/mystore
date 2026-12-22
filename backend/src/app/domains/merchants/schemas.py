@@ -127,6 +127,8 @@ class MerchantUpdate(BaseModel):
     timezone: str | None = Field(default=None, max_length=64)
     feature_flags: dict[str, Any] | None = None
     settings: dict[str, Any] | None = None
+    google_review_url: str | None = Field(default=None, max_length=500)
+    daily_summary_push_enabled: bool | None = None
 
 
 class SettingsUpdate(BaseModel):

@@ -8,7 +8,7 @@ templates can ship without a data migration.
 The canonical catalog with en/hinglish/hi presets lives in
 ``frontend/src/lib/templates.ts``; this module only mirrors the templates the
 server itself renders (WhatsApp links built by the API). Keep the shared
-defaults in sync - see ``docs/message-templates.md``.
+defaults in sync - see ``docs/reference/message-templates.md``.
 """
 
 from __future__ import annotations

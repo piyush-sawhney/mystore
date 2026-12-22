@@ -25,7 +25,7 @@ Every admin write lands in `admin_audit_log`.
 ### 1. Make a user an admin
 
 Sign up normally in the app first, then flip the flag in PostgreSQL
-(see `docs/development.md` for the local connection details):
+(see `docs/04-local-development.md` for the local connection details):
 
 ```bash
 psql "postgresql://app_migrator:app_migrator@localhost:55432/mystore" \

@@ -213,6 +213,25 @@ export function TrackingPage() {
           </dl>
         </div>
 
+        {data.payment_status === "paid" && data.merchant.google_review_url ? (
+          <a
+            href={data.merchant.google_review_url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
+          >
+            <span>
+              <span className="block text-[15px] font-medium">Loved our service?</span>
+              <span className="block text-[13px] text-ink-secondary">
+                Leave a quick Google review for {data.merchant.display_name}.
+              </span>
+            </span>
+            <span className="shrink-0 text-[13px] font-medium text-brand-600">
+              Review →
+            </span>
+          </a>
+        ) : null}
+
         <div className="rounded-b-2xl border border-t-0 border-dashed border-border-strong bg-surface px-5 pb-5">
           {data.has_unfinalized_pricing && !closed ? (
             <section className="rounded-xl border border-attention-200 bg-attention-50 p-3">

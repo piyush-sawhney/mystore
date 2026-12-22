@@ -41,6 +41,10 @@ COPY --chown=app:app backend/src ./src
 # The SPA build is mounted (or copied) here; see FRONTEND_DIST.
 RUN mkdir -p /srv/frontend/dist && chown -R app:app /srv/frontend
 
+# Persisted uploads when MEDIA_STORAGE=local. A named volume is mounted here,
+# so the directory must exist with the runtime user's ownership.
+RUN mkdir -p /srv/src/media && chown -R app:app /srv/src/media
+
 USER app
 
 EXPOSE 8000

@@ -116,7 +116,7 @@ def test_admin_limit_override_beats_seat_math() -> None:
     assert ent.max_active_seats == 10
 
 
-def test_extra_seats_only_count_on_paid_plans() -> None:
+def test_purchased_extra_seats_persist_on_free_plan() -> None:
     ent = resolve_effective_entitlements(
         _sub(
             plan_code=MICRO_FREE_PLAN,
@@ -127,7 +127,8 @@ def test_extra_seats_only_count_on_paid_plans() -> None:
         NOW,
     )
     assert ent.effective_plan == MICRO_FREE_PLAN
-    assert ent.max_active_seats == 1
+    # Paid add-on seats survive a downgrade; the plan itself includes one seat.
+    assert ent.max_active_seats == 6
 
 
 def test_seats_paused_when_team_exceeds_plan() -> None:

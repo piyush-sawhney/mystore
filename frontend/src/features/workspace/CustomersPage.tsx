@@ -48,6 +48,7 @@ const tabs = [
   { key: "dues", label: "Dues" },
   { key: "advance", label: "Advance" },
   { key: "blocked", label: "Blocked" },
+  { key: "winback", label: "Win-back" },
   { key: "archived", label: "Archived" },
 ] as const;
 
@@ -333,6 +334,11 @@ export function CustomersPage() {
                     ? ` · ${formatDate(customer.last_activity_at)}`
                     : ""}
                 </span>
+                {customer.pinned_note ? (
+                  <span className="mt-0.5 block truncate text-[12px] text-attention-700">
+                    {customer.pinned_note}
+                  </span>
+                ) : null}
                 {customer.tags?.length ? (
                   <span className="mt-1 flex flex-wrap gap-1">
                     {customer.tags.slice(0, 2).map((tag) => (
@@ -735,6 +741,7 @@ function CustomerSheet({
   const [paymentMode, setPaymentMode] = useState("cash");
   const [profile, setProfile] = useState({ name: "", phone: "" });
   const [notes, setNotes] = useState("");
+  const [pinnedNote, setPinnedNote] = useState("");
   const [tags, setTags] = useState("");
   const [snapshot, setSnapshot] = useState<CustomerRow | null>(null);
   const [busy, setBusy] = useState(false);
@@ -743,6 +750,7 @@ function CustomerSheet({
   useEffect(() => {
     setProfile({ name: customer?.name ?? "", phone: customer?.phone ?? "" });
     setNotes(customer?.notes ?? "");
+    setPinnedNote(customer?.pinned_note ?? "");
     setTags((customer?.tags ?? []).join(", "));
     setSnapshot(null);
     setTab("ledger");
@@ -907,6 +915,7 @@ function CustomerSheet({
           params: { path: { merchant_id: merchantId, customer_id: customer.id } },
           body: {
             notes: notes.trim(),
+            pinned_note: pinnedNote.trim() || null,
             tags: tags
               .split(",")
               .map((tag) => tag.trim())
@@ -1232,6 +1241,14 @@ function CustomerSheet({
               placeholder="Prefers UPI. Delivers on Sundays. Asked for a bulk quote."
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
+            />
+            <TextInput
+              label="Pinned note"
+              hint="shows wherever this customer appears"
+              placeholder="No onion/garlic · Tower B-402 · Pays on 5th"
+              maxLength={140}
+              value={pinnedNote}
+              onChange={(event) => setPinnedNote(event.target.value)}
             />
             <TextInput
               label="Tags"

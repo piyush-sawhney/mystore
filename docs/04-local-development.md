@@ -1,4 +1,4 @@
-# Development
+# Local development
 
 > **In plain words:** the backend is a Python web server, the frontend is a
 > React web app, and PostgreSQL is the notebook they share. The easiest setup
@@ -332,7 +332,7 @@ Defined in `backend/src/app/config.py` and read from the environment or a
 | `ACCESS_TOKEN_TTL_SECONDS` | `900` | Access-token lifetime (15 min). |
 | `REFRESH_TOKEN_TTL_SECONDS` | `2592000` | Refresh-token lifetime (30 days). |
 | `GOOGLE_CLIENT_ID` | unset | Enables Google sign-in. |
-| `RAZORPAY_KEY_ID` / `_SECRET` / `_WEBHOOK_SECRET` | unset | Enables real checkout and signed webhooks. See [Payments](payments.md). |
+| `RAZORPAY_KEY_ID` / `_SECRET` / `_WEBHOOK_SECRET` | unset | Enables real checkout and signed webhooks. See [Payments](reference/payments.md). |
 | `RAZORPAY_AUTOPAY_ENABLED` | `false` | Dormant AutoPay mandate code; the product uses one-time payments. |
 | `RAZORPAY_PLAN_IDS` | unset | JSON map of plan:interval to Razorpay Plan IDs for AutoPay. |
 | `RAZORPAY_SUBSCRIPTION_TOTAL_COUNT` | `120` | Billing cycles in an AutoPay mandate. |
@@ -404,7 +404,7 @@ sequenceDiagram
 | Type-check frontend | `cd frontend && npm run typecheck` |
 | Build frontend | `cd frontend && npm run build` |
 | Run web dev server | `cd frontend && npm run dev` |
-| Black-box API tests | see [Testing](testing.md) |
+| Black-box API tests | see [Testing](reference/testing.md) |
 | Regenerate API types | `cd frontend && npm run gen:api` |
 | Seed demo shops | `cd backend && uv run python scripts/seed_demo.py` |
 
@@ -469,6 +469,9 @@ docker compose -f infra/compose.yml run --rm migrate
 ---
 
 ## 10. Demo data
+
+The full per-shop matrix (which shop exercises which feature) is regenerated
+into [Demo accounts](reference/demo-data.md).
 
 `backend/scripts/seed_demo.py` creates twenty realistic shops through the real
 HTTP API, then backdates their rows and assigns their plans with direct SQL.

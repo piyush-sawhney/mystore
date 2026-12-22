@@ -3,6 +3,7 @@ import { ArrowLeft, Printer } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
+import { ThermalPrintButton } from "../growth/ThermalPrintButton";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { formatBookingLabel } from "../../lib/slots";
@@ -36,6 +37,10 @@ export function BillPage() {
         >
           <Printer className="h-4 w-4" /> Print / Save PDF
         </button>
+      </div>
+
+      <div className="mx-auto mb-3 flex max-w-md justify-end">
+        <ThermalPrintButton />
       </div>
 
       <article className="print-sheet mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-5 text-[13px] shadow-card print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">

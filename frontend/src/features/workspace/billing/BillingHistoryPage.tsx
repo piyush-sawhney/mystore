@@ -51,6 +51,23 @@ export function BillingHistoryPage() {
     },
   });
 
+  const referrals = useQuery({
+    queryKey: ["referral-summary", merchantId],
+    queryFn: async () => {
+      const { data, error: apiError } = await api.GET(
+        "/api/v1/m/{merchant_id}/billing/referrals/summary",
+        { params: { path: { merchant_id: merchantId } } },
+      );
+      if (apiError) throw apiError;
+      return data as unknown as {
+        shops_referred_trial_count: number;
+        potential_credit_paise: number;
+        pending_hold_paise: number;
+        unlocked_credit_balance_paise: number;
+      };
+    },
+  });
+
   const entitlements = overview?.entitlements;
   const subscription = overview?.subscription as Record<string, unknown> | undefined;
   const limits = entitlements?.limits ?? {};
@@ -215,6 +232,14 @@ export function BillingHistoryPage() {
           <p className="text-[13px] text-ink-muted">
             ₹101 per referred shop, after their first paid invoice and a 7-day hold.
           </p>
+          {referrals.data && referrals.data.shops_referred_trial_count > 0 ? (
+            <p className="mt-1 text-[13px] text-ink-secondary">
+              {referrals.data.shops_referred_trial_count} shop
+              {referrals.data.shops_referred_trial_count === 1 ? "" : "s"} opened from
+              your page · Up to ₹{referrals.data.potential_credit_paise / 100} in
+              renewal credits pending
+            </p>
+          ) : null}
         </div>
         <CreditCard className="h-5 w-5 shrink-0 text-brand-600" />
       </section>

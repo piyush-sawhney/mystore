@@ -8,6 +8,7 @@ import {
   Plus,
   ReceiptText,
   Repeat,
+  Share2,
   UserRound,
   Wallet,
 } from "lucide-react";
@@ -17,16 +18,17 @@ import { Link } from "react-router-dom";
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { PostActionNotifySheet, type NotifyMessage } from "../../components/PostActionNotifySheet";
+import { PosterGeneratorModal } from "../growth/PosterGeneratorModal";
+import { TrialMilestoneBar } from "../growth/TrialMilestoneBar";
 import { Button } from "../../components/ui/Button";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { UndoToast } from "../../components/ui/UndoToast";
-import { OrderDetailSheet } from "./OrderDetailSheet";
-import { copy } from "../../lib/copy";
+import { OrderDetailSheet } from "./OrderDetailSheet";import { copy } from "../../lib/copy";
 import { formatPaise } from "../../lib/money";
 import { notifyMessage } from "../../lib/templates";
 import { cn, formatDate, formatTime, timeAgo, titleCase } from "../../lib/utils";
-import { useCustomers, useOrders, useShopCapabilities, useToday, useWorkspace, type OrderRow } from "./hooks";
+import { useCustomers, useOrders, useShopCapabilities, useSubscription, useToday, useWorkspace, type OrderRow } from "./hooks";
 import { toLocalIso } from "./schedule/DateStripBar";
 
 function timeLabel(ms: number): string {
@@ -80,6 +82,7 @@ function SummaryTile({
 export function HomePage() {
   const { merchantId } = useWorkspace();
   const { membership, user } = useAuth();
+  const { data: subscriptionOverview } = useSubscription(merchantId);
   const { slots: bookingsEnabled } = useShopCapabilities(merchantId);
   const queryClient = useQueryClient();
   const { data: today } = useToday(merchantId);
@@ -90,6 +93,7 @@ export function HomePage() {
   const [claimBusy, setClaimBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string } | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
+  const [posterOpen, setPosterOpen] = useState(false);
   const [error, setError] = useState("");
 
   const refresh = () => queryClient.invalidateQueries();
@@ -315,6 +319,26 @@ export function HomePage() {
         </p>
         <h1 className="text-xl font-semibold tracking-tight">Namaste, {firstName}</h1>
       </header>
+
+      {subscriptionOverview?.entitlements.effective_plan === "trial_90_plus_90" ? (
+        <TrialMilestoneBar
+          confirmedOrders={subscriptionOverview.confirmed_orders_total ?? 0}
+          bonusGranted={Boolean(
+            (subscriptionOverview.subscription as Record<string, unknown>)
+              .trial_bonus_granted_at,
+          )}
+        />
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          leading={<Share2 className="h-4 w-4" />}
+          onClick={() => setPosterOpen(true)}
+        >
+          Share Today's Card
+        </Button>
+      </div>
 
       <section className="space-y-2">
         <div className="flex items-center justify-between">
@@ -701,6 +725,13 @@ export function HomePage() {
       <OrderDetailSheet
         orderId={selectedOrder}
         onOpenChange={() => setSelectedOrder(null)}
+      />
+      <PosterGeneratorModal
+        open={posterOpen}
+        onOpenChange={setPosterOpen}
+        shopName={membership?.display_name ?? "My shop"}
+        shopSlug={membership?.slug ?? ""}
+        tagline="Open for orders today"
       />
     </div>
   );

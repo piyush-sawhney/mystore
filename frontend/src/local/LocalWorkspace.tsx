@@ -1,11 +1,12 @@
-import { Home, ListOrdered, Package, Settings, Users, WifiOff } from "lucide-react";
+import { Home, Info, ListOrdered, Package, Settings, Users, WifiOff } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { AdaptiveSheet } from "../components/ui/AdaptiveSheet";
 import { Button } from "../components/ui/Button";
 import { ConfirmButton } from "../components/ui/ConfirmButton";
 import { TextInput } from "../components/ui/Field";
+import { APP_NAME } from "../lib/brand";
 import { cn, initials } from "../lib/utils";
 import { LocalProvider, useLocal } from "./LocalProvider";
 import { LocalCustomersPage } from "./pages/LocalCustomersPage";
@@ -114,6 +115,13 @@ function LocalShell() {
               Sign in
             </Button>
             <button
+              aria-label="About the app and free tools"
+              className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+              onClick={() => navigate("/tools")}
+            >
+              <Info className="h-5 w-5" strokeWidth={1.75} />
+            </button>
+            <button
               aria-label="Shop settings"
               className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
               onClick={openShop}
@@ -154,6 +162,12 @@ function LocalShell() {
           >
             <Settings className="h-[18px] w-[18px]" strokeWidth={1.75} /> Shop settings
           </button>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 px-3 text-xs text-ink-muted">
+            <Link to="/" className="hover:text-ink-secondary">About</Link>
+            <Link to="/tools" className="hover:text-ink-secondary">Tools</Link>
+            <Link to="/privacy" className="hover:text-ink-secondary">Privacy</Link>
+            <Link to="/terms" className="hover:text-ink-secondary">Terms</Link>
+          </div>
         </div>
       </aside>
 
@@ -176,6 +190,32 @@ function LocalShell() {
           <LocalItemsPage intent={intent} onIntentDone={() => setIntent(null)} />
         ) : null}
       </main>
+
+      <footer className="mx-auto w-full max-w-2xl px-4 pb-24 pt-4 text-center text-[13px] text-ink-muted md:ml-60 md:max-w-5xl md:px-8 md:pb-8">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <Link to="/" className="hover:text-ink-secondary">
+            About {APP_NAME}
+          </Link>
+          <Link to="/tools" className="hover:text-ink-secondary">
+            Free tools
+          </Link>
+          <Link to="/privacy" className="hover:text-ink-secondary">
+            Privacy
+          </Link>
+          <Link to="/terms" className="hover:text-ink-secondary">
+            Terms
+          </Link>
+          <Link to="/contact" className="hover:text-ink-secondary">
+            Contact
+          </Link>
+        </div>
+        <button
+          onClick={() => navigate("/signup")}
+          className="mt-2 font-medium text-brand-600 underline"
+        >
+          Create a shop
+        </button>
+      </footer>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
         <div className="flex h-16 items-stretch justify-around px-2">

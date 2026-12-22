@@ -1,4 +1,4 @@
-# Software overview
+# How the app works
 
 ## In plain words
 
@@ -240,3 +240,10 @@ non-production) and described by `backend/openapi.json`. It is grouped by tag:
 Errors follow one shape everywhere (RFC 9457 "problem details"):
 `application/problem+json` with `type`, `title`, `status`, `detail`,
 `instance` and a stable machine-readable `code`.
+
+## Where to go next
+
+- The tables behind these features: [Data model and entities](01-data-model.md)
+- Using the app as a shopkeeper: [User guide](03-user-guide.md)
+- Running it on your machine: [Local development](04-local-development.md)
+- Putting it on a server: [Deployment](05-deployment.md)

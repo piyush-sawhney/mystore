@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import { captureInstallPrompt } from "./lib/install";
 import "./styles/tokens.css";
+import "./styles/thermal.css";
 
 // Keep an early `beforeinstallprompt` event for the Settings install card.
 captureInstallPrompt();

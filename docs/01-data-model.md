@@ -1,4 +1,4 @@
-# Data models
+# Data model and entities
 
 > **In plain words:** the database is a set of linked notebooks. One notebook
 > says who the people are, one says which shop they belong to, one lists the

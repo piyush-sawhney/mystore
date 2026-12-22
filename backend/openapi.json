@@ -3624,6 +3624,23 @@
             }
           },
           {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(winback)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Filter"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -7690,6 +7707,53 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/billing/referrals/summary": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Referral Summary",
+        "operationId": "referral_summary_api_v1_m__merchant_id__billing_referrals_summary_get",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Referral Summary Api V1 M  Merchant Id  Billing Referrals Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/billing/export": {
       "get": {
         "tags": [
@@ -8087,6 +8151,29 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/growth-metrics": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Growth Metrics",
+        "operationId": "growth_metrics_api_v1_admin_growth_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Growth Metrics Api V1 Admin Growth Metrics Get"
                 }
               }
             }
@@ -8946,6 +9033,18 @@
             ],
             "title": "Notes"
           },
+          "pinned_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 140
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Note"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -9284,6 +9383,17 @@
             ],
             "title": "Notes"
           },
+          "pinned_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Note"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -9536,6 +9646,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "pinned_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 140
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Note"
           },
           "tags": {
             "anyOf": [
@@ -12148,6 +12270,29 @@
               }
             ],
             "title": "Settings"
+          },
+          "google_review_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Review Url"
+          },
+          "daily_summary_push_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Summary Push Enabled"
           }
         },
         "type": "object",
@@ -13093,6 +13238,19 @@
             ],
             "title": "Discount Label"
           },
+          "round_off_paise": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9999.0,
+                "minimum": -9999.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Off Paise"
+          },
           "extra_charges": {
             "items": {
               "$ref": "#/components/schemas/ExtraChargeInput"
@@ -13270,6 +13428,19 @@
               }
             ],
             "title": "Discount Label"
+          },
+          "round_off_paise": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9999.0,
+                "minimum": -9999.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Off Paise"
           },
           "extra_charges": {
             "anyOf": [

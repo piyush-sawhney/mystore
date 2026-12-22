@@ -1680,6 +1680,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/billing/referrals/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Referral Summary */
+        get: operations["referral_summary_api_v1_m__merchant_id__billing_referrals_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/billing/export": {
         parameters: {
             query?: never;
@@ -1810,6 +1827,23 @@ export interface paths {
         put?: never;
         /** Record Manual Payment */
         post: operations["record_manual_payment_api_v1_admin_merchants__merchant_id__manual_payment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/growth-metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Growth Metrics */
+        get: operations["growth_metrics_api_v1_admin_growth_metrics_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2095,6 +2129,8 @@ export interface components {
             pincode?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Pinned Note */
+            pinned_note?: string | null;
             /** Tags */
             tags?: string[];
             /** Company Name */
@@ -2200,6 +2236,8 @@ export interface components {
             pincode: string | null;
             /** Notes */
             notes: string | null;
+            /** Pinned Note */
+            pinned_note?: string | null;
             /** Tags */
             tags: string[];
             /** Lifecycle Status */
@@ -2258,6 +2296,8 @@ export interface components {
             pincode?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Pinned Note */
+            pinned_note?: string | null;
             /** Tags */
             tags?: string[] | null;
             /** Company Name */
@@ -2958,6 +2998,10 @@ export interface components {
             settings?: {
                 [key: string]: unknown;
             } | null;
+            /** Google Review Url */
+            google_review_url?: string | null;
+            /** Daily Summary Push Enabled */
+            daily_summary_push_enabled?: boolean | null;
         };
         /** MergeRequest */
         MergeRequest: {
@@ -3259,6 +3303,8 @@ export interface components {
             discount_value: number;
             /** Discount Label */
             discount_label?: string | null;
+            /** Round Off Paise */
+            round_off_paise?: number | null;
             /** Extra Charges */
             extra_charges?: components["schemas"]["ExtraChargeInput"][];
             /** Lines */
@@ -3295,6 +3341,8 @@ export interface components {
             discount_value?: number | null;
             /** Discount Label */
             discount_label?: string | null;
+            /** Round Off Paise */
+            round_off_paise?: number | null;
             /** Extra Charges */
             extra_charges?: components["schemas"]["ExtraChargeInput"][] | null;
             /** Lines */
@@ -6196,6 +6244,7 @@ export interface operations {
                 has_advance?: boolean | null;
                 is_blocked?: boolean | null;
                 exclude_archived?: boolean;
+                filter?: string | null;
                 sort?: string;
                 limit?: number;
                 offset?: number;
@@ -8437,6 +8486,40 @@ export interface operations {
             };
         };
     };
+    referral_summary_api_v1_m__merchant_id__billing_referrals_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_export_api_v1_m__merchant_id__billing_export_get: {
         parameters: {
             query?: never;
@@ -8685,6 +8768,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    growth_metrics_api_v1_admin_growth_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

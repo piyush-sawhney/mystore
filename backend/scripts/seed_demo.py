@@ -2289,11 +2289,11 @@ async def seed_business(
     )
 
 
-DEMO_DOC_PATH = Path(__file__).resolve().parents[2] / "docs" / "demo-data.md"
+DEMO_DOC_PATH = Path(__file__).resolve().parents[2] / "docs" / "reference" / "demo-data.md"
 
 
 async def write_demo_doc() -> None:
-    """Render docs/demo-data.md from what is actually seeded."""
+    """Render docs/reference/demo-data.md from what is actually seeded."""
     async with await psycopg.AsyncConnection.connect(
         DSN, autocommit=True, row_factory=dict_row
     ) as db:
@@ -2844,7 +2844,7 @@ async def main() -> None:
     parser.add_argument(
         "--docs",
         action="store_true",
-        help="write docs/demo-data.md from the already-seeded database",
+        help="write docs/reference/demo-data.md from the already-seeded database",
     )
     args = parser.parse_args()
 
