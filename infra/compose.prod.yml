@@ -1,27 +1,26 @@
 # Full container stack for a test server or production.
 #
-# Traefik is expected to already run on the host and own ports 80/443; this
-# stack publishes no ports itself. The frontend nginx container joins
-# Traefik's Docker network and is routed by host name.
+# Images are built and pushed by CI (.github/workflows/release.yml), so the
+# server only pulls them - no source build, Node or Python needed there:
 #
-#   ./infra/init-secrets.sh                    # once: generate infra/secrets/
-#   cp infra/.env.example infra/.env           # then edit host and URLs
-#   (cd frontend && npm ci && npm run build)   # SPA build shared by nginx + API
-#   docker compose --env-file infra/.env -f infra/compose.prod.yml up -d --build
+#   cp infra/.env.example infra/.env        # set IMAGE_PREFIX + host/URLs
+#   ./infra/init-secrets.sh                 # once per environment
+#   docker compose --env-file infra/.env -f infra/compose.prod.yml pull
+#   docker compose --env-file infra/.env -f infra/compose.prod.yml up -d
+#
+# Traefik is expected to already run on the host and own ports 80/443; this
+# stack publishes no ports itself.
 #
 # Optional one-shot jobs:
-#   docker compose ... run --rm seed           # demo superstore shop
-#   docker compose ... run --rm backup         # pg_dump into infra/backups/
+#   docker compose ... run --rm seed       # demo superstore shop
+#   docker compose ... run --rm backup     # pg_dump into infra/backups/
 #
 # Full runbook: docs/05-deployment.md
 
 name: mystore
 
 x-backend-image: &backend-image
-  image: mystore-backend:local
-  build:
-    context: ..
-    dockerfile: infra/Dockerfile.backend
+  image: ${IMAGE_PREFIX:-mystore}-backend:${IMAGE_TAG:-latest}
 
 x-backend-env: &backend-env
   APP_ENV: production
@@ -49,7 +48,7 @@ x-backend-env: &backend-env
   PLATFORM_GSTIN: ${PLATFORM_GSTIN:-}
   PLATFORM_BILLING_ADDRESS: ${PLATFORM_BILLING_ADDRESS:-}
   # DATABASE_URL_*, JWT_SECRET and the Razorpay/R2/VAPID private values are
-  # exported by entrypoint.sh from /run/secrets.
+  # exported by the image's entrypoint from /run/secrets.
 
 x-backend-secrets: &backend-secrets
   - DATABASE_URL_RUNTIME
@@ -106,10 +105,10 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # One-shot: applies pending migrations, then syncs the app role passwords
-  # with the values in infra/secrets/.
+  # One-shot: applies pending migrations (baked into the migrate image), then
+  # syncs the app role passwords with the values in infra/secrets/.
   migrate:
-    image: postgres:18
+    image: ${IMAGE_PREFIX:-mystore}-migrate:${IMAGE_TAG:-latest}
     depends_on:
       db:
         condition: service_healthy
@@ -121,8 +120,6 @@ services:
       - APP_RUNTIME_PASSWORD
       - APP_WORKER_PASSWORD
       - APP_ADMIN_PASSWORD
-    volumes:
-      - ../backend/db/migrations:/migrations:ro
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
@@ -167,16 +164,11 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    entrypoint: ["/usr/local/bin/entrypoint.sh"]
-    # Setting entrypoint clears the image CMD, so the server command is explicit.
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
     environment:
       <<: *backend-env
     secrets: *backend-secrets
     volumes:
-      - ../frontend/dist:/srv/frontend/dist:ro
       - media:/srv/src/media
-      - ./entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
     networks:
       - internal
     # No ports: reachable only through the frontend proxy.
@@ -186,28 +178,23 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    entrypoint: ["/usr/local/bin/entrypoint.sh"]
     command: ["python", "-m", "app.worker.runner"]
     environment:
       <<: *backend-env
     secrets: *backend-secrets
     volumes:
       - media:/srv/src/media
-      - ./entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
     networks:
       - internal
 
-  # Public entry point. Serves static SPA assets and proxies everything else
-  # to the backend; Traefik terminates TLS in front of it.
+  # Public entry point: nginx serves the SPA from its image and proxies
+  # everything else to the backend; Traefik terminates TLS in front of it.
   frontend:
-    image: nginx:1.27-alpine
+    image: ${IMAGE_PREFIX:-mystore}-frontend:${IMAGE_TAG:-latest}
     restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
-    volumes:
-      - ../frontend/dist:/usr/share/nginx/html:ro
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     networks:
       - internal
       - traefik
@@ -217,9 +204,9 @@ services:
       traefik.http.routers.mystore.rule: Host(`${TRAEFIK_HOST:-localhost}`)
       traefik.http.routers.mystore.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
       traefik.http.routers.mystore.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
-      traefik.http.services.mystore.loadbalancer.server.port: "80"
+      traefik.http.services.mystore.loadbalancer.server.port: "8080"
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/sw.js || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/sw.js || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -233,14 +220,10 @@ services:
   #   docker compose ... run --rm seed
   seed:
     profiles: ["seed"]
-    build:
-      context: ..
-      dockerfile: infra/Dockerfile.tools
-    image: mystore-tools:local
+    image: ${IMAGE_PREFIX:-mystore}-tools:${IMAGE_TAG:-latest}
     depends_on:
       migrate:
         condition: service_completed_successfully
-    entrypoint: ["/usr/local/bin/entrypoint.sh"]
     command: ["python", "/srv/scripts/seed_demo.py", "--only", "demo-superstore"]
     environment:
       <<: *backend-env
@@ -252,7 +235,6 @@ services:
       - SEED_SUPERUSER_DSN
     volumes:
       - media:/srv/src/media
-      - ./entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
     networks:
       - internal
 

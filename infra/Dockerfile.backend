@@ -1,11 +1,25 @@
 # syntax=docker/dockerfile:1.7
-# Build context: repository root (see infra/compose.yml).
+# Build context: repository root.
 #   docker build -f infra/Dockerfile.backend -t mystore-backend .
 
 # ---------------------------------------------------------------------------
-# Build stage: resolve the Python deps once, in a throwaway layer.
+# SPA build: the API serves index.html (with OG tags) for SPA and Open Graph
+# pages, so the built frontend ships inside this image too.
 # ---------------------------------------------------------------------------
-FROM python:3.14-slim AS builder
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS frontend
+
+WORKDIR /app
+
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY frontend/ ./
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Python build stage: resolve the deps once, in a throwaway layer.
+# ---------------------------------------------------------------------------
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -23,7 +37,7 @@ RUN python -m venv /opt/venv \
 # ---------------------------------------------------------------------------
 # Runtime stage: slim, non-root, no build tooling.
 # ---------------------------------------------------------------------------
-FROM python:3.14-slim AS runtime
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS runtime
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
@@ -37,13 +51,18 @@ WORKDIR /srv
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=app:app backend/src ./src
+COPY --from=frontend --chown=app:app /app/dist /srv/frontend/dist
 
-# The SPA build is mounted (or copied) here; see FRONTEND_DIST.
-RUN mkdir -p /srv/frontend/dist && chown -R app:app /srv/frontend
+# pip is a build tool; it has no business in the runtime image.
+RUN /opt/venv/bin/pip uninstall -y pip
 
 # Persisted uploads when MEDIA_STORAGE=local. A named volume is mounted here,
 # so the directory must exist with the runtime user's ownership.
 RUN mkdir -p /srv/src/media && chown -R app:app /srv/src/media
+
+# File-based Docker secrets are exported as env vars before the app starts.
+COPY infra/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 755 /usr/local/bin/entrypoint.sh
 
 USER app
 
@@ -53,6 +72,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
 
 WORKDIR /srv/src
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 
 # One worker per small container; scale with replicas, not threads.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

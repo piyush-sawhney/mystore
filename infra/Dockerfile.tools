@@ -5,7 +5,7 @@
 #   docker build -f infra/Dockerfile.tools -t mystore-tools .
 #   docker compose -f infra/compose.prod.yml run --rm seed
 
-FROM python:3.14-slim
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -23,6 +23,12 @@ RUN python -m venv /opt/venv \
 
 COPY backend/scripts/seed_demo.py /srv/scripts/seed_demo.py
 
+# File-based Docker secrets are exported as env vars before the script starts.
+COPY infra/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 755 /usr/local/bin/entrypoint.sh
+
 WORKDIR /srv
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 
 CMD ["python", "/srv/scripts/seed_demo.py", "--only", "demo-superstore"]

@@ -1,0 +1,24 @@
+version: 2
+
+# Keeps base images, GitHub Actions and app dependencies patched.
+# Digests pinned in the Dockerfiles are updated here automatically.
+updates:
+  - package-ecosystem: docker
+    directory: /infra
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly

@@ -8,30 +8,29 @@ The stack lives in [`infra/compose.prod.yml`](../infra/compose.prod.yml).
 The local development setup is a different, lighter file -
 see [Local development](04-local-development.md).
 
-> **In plain words:** Postgres, the API, the background worker and the web
-> frontend each run in their own container. Only the web frontend is reachable
-> from outside, and only through the Traefik reverse proxy that already runs on
-> your server. Passwords are files (Docker secrets), not text in a compose file.
+> **In plain words:** GitHub Actions builds the containers once and stores them
+> in a registry. Your server keeps only a compose file, one `.env` file and a
+> secrets folder - then `docker compose up -d` downloads and runs everything.
+> Nothing is compiled on the server.
 
 ## Contents
 
 1. [What runs where](#1-what-runs-where)
 2. [Server prerequisites](#2-server-prerequisites)
-3. [The deployment files](#3-the-deployment-files)
-4. [Step 1 - get the code on the server](#4-step-1---get-the-code-on-the-server)
+3. [The deployment folder](#3-the-deployment-folder)
+4. [Step 1 - GitHub builds the images](#4-step-1---github-builds-the-images)
 5. [Step 2 - generate secrets](#5-step-2---generate-secrets)
 6. [Step 3 - configure .env](#6-step-3---configure-env)
-7. [Step 4 - build the SPA](#7-step-4---build-the-spa)
-8. [Step 5 - start the stack](#8-step-5---start-the-stack)
-9. [Step 6 - verify](#9-step-6---verify)
-10. [Step 7 - seed demo data (optional)](#10-step-7---seed-demo-data-optional)
-11. [How Traefik routes to the stack](#11-how-traefik-routes-to-the-stack)
-12. [Day-2 operations](#12-day-2-operations)
-13. [Backups and restore](#13-backups-and-restore)
-14. [Rotating secrets](#14-rotating-secrets)
-15. [Moving from test to production](#15-moving-from-test-to-production)
-16. [Troubleshooting](#16-troubleshooting)
-17. [Security notes](#17-security-notes)
+7. [Step 4 - pull and start](#7-step-4---pull-and-start)
+8. [Step 5 - verify](#8-step-5---verify)
+9. [Step 6 - seed demo data (optional)](#9-step-6---seed-demo-data-optional)
+10. [How Traefik routes to the stack](#10-how-traefik-routes-to-the-stack)
+11. [Day-2 operations](#11-day-2-operations)
+12. [Backups and restore](#12-backups-and-restore)
+13. [Rotating secrets](#13-rotating-secrets)
+14. [Moving from test to production](#14-moving-from-test-to-production)
+15. [Troubleshooting](#15-troubleshooting)
+16. [Security notes](#16-security-notes)
 
 ---
 
@@ -41,7 +40,7 @@ see [Local development](04-local-development.md).
 flowchart LR
     U["Browser / PWA"] -->|HTTPS| T["Traefik<br/>(already on the server)"]
     T -->|"Host(...)"| F["frontend<br/>nginx :80"]
-    F -->|"static assets"| F
+    F -->|"static SPA"| F
     F -->|"everything else"| B["backend<br/>FastAPI :8000"]
     B --> D[("db<br/>postgres:18")]
     W["worker"] --> D
@@ -54,11 +53,11 @@ flowchart LR
 | Service | Image | Exposed? | Job |
 |---|---|---|---|
 | `db` | `postgres:18` | no | The database, on an internal network only |
-| `migrate` | `postgres:18` | no | Applies migrations, syncs role passwords, exits |
-| `backend` | built | no | FastAPI API + SPA/OG pages |
-| `worker` | built | no | Reminders, billing lifecycle, sweeps |
-| `frontend` | `nginx:1.27-alpine` | via Traefik | Static assets + proxy to backend |
-| `seed` (profile) | built | no | One-shot demo data |
+| `migrate` | `mystore-migrate` | no | Applies migrations, syncs role passwords, exits |
+| `backend` | `mystore-backend` | no | FastAPI API + SPA/OG pages |
+| `worker` | `mystore-backend` | no | Reminders, billing lifecycle, sweeps |
+| `frontend` | `mystore-frontend` | via Traefik | nginx: serves the built SPA, proxies dynamic requests to backend |
+| `seed` (profile) | `mystore-tools` | no | One-shot demo data |
 | `backup` (profile) | `postgres:18` | no | One-shot `pg_dump` |
 
 Only `frontend` joins the Traefik network. `db`, `backend`, `worker` and the
@@ -72,50 +71,128 @@ one-shot jobs stay on a private compose network.
 | Traefik already running (it is on the test server) | `docker ps --format '{{.Names}} {{.Image}}' \| grep -i traefik` |
 | A DNS record for your domain pointing at the server | `dig +short test.example.com` |
 | Ports 80 and 443 open to Traefik only | `sudo ss -ltnp \| grep -E ':80\|:443'` |
-| git, and Node 24 *or* Docker for the SPA build | `git --version; node --version` |
-| ~2 GB RAM, a few GB of disk for images and data | `free -h; df -h` |
+| `openssl` (for the secrets script) | `openssl version` |
+| ~2 GB RAM and a few GB of disk | `free -h; df -h` |
 
-PostgreSQL inside Docker needs no host PostgreSQL, and the stack publishes no
-ports itself - Traefik owns 80/443.
+No Node.js, npm, Python or PostgreSQL is needed on the server - the images
+carry everything.
 
-## 3. The deployment files
+## 3. The deployment folder
+
+Everything for this service lives in one folder,
+`/home/user/app_server/mystore` (the `service_name` part is up to you):
 
 ```text
-infra/
-├── compose.yml            # local / small single-box stack (dev)
-├── compose.prod.yml       # full split stack - this page
-├── Dockerfile.backend     # FastAPI + worker image
-├── Dockerfile.tools       # seed image (backend + dev extras)
-├── nginx.conf             # frontend container config
-├── entrypoint.sh          # exports Docker secrets as env vars
-├── init-secrets.sh        # generates infra/secrets/ once
-├── .env.example           # non-secret configuration template
-├── secrets.example/       # documentation for the secrets layout
-└── secrets/               # REAL secrets - generated, gitignored
+/home/user/app_server/mystore/
+├── compose.prod.yml   # copied from infra/compose.prod.yml
+├── .env               # copied from infra/.env.example, then edited
+├── init-secrets.sh    # copied from infra/init-secrets.sh (run once)
+├── secrets/           # generated by init-secrets.sh - never committed
+└── backups/           # pg_dump output - never committed
 ```
 
-Everything is relative to the repository root.
-
-## 4. Step 1 - get the code on the server
+Copy the three files from the repository (or clone it and work inside
+`infra/` - all compose paths are relative to the compose file, so both work):
 
 ```bash
-git clone <your-repo-url> /srv/mystore
-cd /srv/mystore
+scp infra/compose.prod.yml infra/init-secrets.sh infra/.env.example \
+  user@server:/home/user/app_server/mystore/
 ```
 
-(Any directory works; this page uses `/srv/mystore`.)
+## 4. Step 1 - GitHub builds the images
+
+The server never builds anything.
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds
+four images and pushes them to Docker Hub:
+
+```text
+docker.io/<dockerhub-user>/mystore-backend
+docker.io/<dockerhub-user>/mystore-frontend
+docker.io/<dockerhub-user>/mystore-migrate
+docker.io/<dockerhub-user>/mystore-tools
+```
+
+The `backend` image contains the API **and** the built SPA (the API injects
+Open Graph tags for WhatsApp previews); `frontend` is nginx with the same SPA
+build; `migrate` carries the SQL migrations; `tools` is used only for seeding.
+
+### 4.1 Push the repository to GitHub
+
+```bash
+git add -A
+git commit -m "deployment setup"
+git remote add origin git@github.com:<owner>/mystore.git
+git push -u origin main
+```
+
+The workflow triggers on pushes to `main`, on `v*` tags and manually
+(`workflow_dispatch`). If your default branch has another name, update `on:`
+in the workflow file.
+
+### 4.2 Configure Docker Hub
+
+Images are pushed to Docker Hub (`docker.io`).
+
+1. Create a Docker Hub account or organisation, e.g. `acme`.
+2. Create an access token: Docker Hub → Account settings → Security → New
+   access token (read/write permissions).
+3. In GitHub, add (Settings → Secrets and variables → Actions):
+   - **Variable** `DOCKERHUB_USERNAME` = `acme`,
+   - **Secret** `DOCKERHUB_TOKEN` = the token you just created.
+
+The workflow then pushes `docker.io/<DOCKERHUB_USERNAME>/mystore-<service>`.
+
+### 4.3 Set the frontend build variables (optional)
+
+`VITE_*` values are baked into the SPA at build time. GitHub → Settings →
+Secrets and variables → Actions → **Variables** tab:
+
+| Variable | Example |
+|---|---|
+| `VITE_APP_NAME` | `MyStore` |
+| `VITE_APP_BASE_URL` | `https://test.example.com` |
+| `VITE_LEGAL_ENTITY_NAME` | `...` |
+| `VITE_LEGAL_ADDRESS` | `...` |
+| `VITE_SUPPORT_EMAIL` / `VITE_SUPPORT_PHONE` | `help@example.com` |
+| `VITE_GRIEVANCE_OFFICER` / `VITE_GRIEVANCE_EMAIL` | `...` |
+| `VITE_LEGAL_JURISDICTION` | `Pune, Maharashtra` |
+
+Unset variables simply fall back to the app defaults.
+
+### 4.4 Watch the release run
+
+- GitHub → **Actions** → *Release images* (or Run workflow manually).
+- Each image is built, scanned with Trivy (the job fails on fixable CRITICAL
+  CVEs) and only pushed after it passes.
+- Every push publishes `:latest` plus an immutable `:<commit-sha>` tag; a
+  `v*` tag push also publishes `:<tag-name>`.
+- The images appear on Docker Hub under your namespace.
+
+### 4.5 Give the server access
+
+Docker Hub repositories can be public or private. Public images need no login;
+for private ones log in once on the server:
+
+```bash
+echo "<token>" | docker login -u <dockerhub-user> --password-stdin
+```
+
+The login is stored in the server user's `~/.docker/config.json`.
+
+Then set `IMAGE_PREFIX=<dockerhub-user>/mystore` in `.env`.
 
 ## 5. Step 2 - generate secrets
 
 Docker Compose mounts secrets as files at `/run/secrets/<NAME>` - no Swarm
-needed - and `infra/entrypoint.sh` exports them as environment variables at
+needed - and the image entrypoint exports them as environment variables at
 startup. They never appear in `docker inspect` output or in the compose file.
 
 ```bash
-./infra/init-secrets.sh
+cd /home/user/app_server/mystore
+./init-secrets.sh
 ```
 
-This writes 15 files into `infra/secrets/` (directory `700`, files `644` so the
+This writes 15 files into `secrets/` (directory `700`, files `644` so the
 non-root API user can read them inside the container):
 
 - superuser and app role passwords (`POSTGRES_PASSWORD`, `APP_*_PASSWORD`),
@@ -129,27 +206,28 @@ non-root API user can read them inside the container):
 Fill in the optional ones only when you enable that integration, for example:
 
 ```bash
-printf '%s' 'rzp_test_xxxxxxxx' > infra/secrets/RAZORPAY_KEY_SECRET
-printf '%s' 'whsec_xxxxxxxx'    > infra/secrets/RAZORPAY_WEBHOOK_SECRET
-chmod 600 infra/secrets/*
+printf '%s' 'rzp_test_xxxxxxxx' > secrets/RAZORPAY_KEY_SECRET
+printf '%s' 'whsec_xxxxxxxx'    > secrets/RAZORPAY_WEBHOOK_SECRET
+chmod 644 secrets/*
 ```
 
-> The script refuses to overwrite an existing `infra/secrets/`. If you change
-> `POSTGRES_DB`, generate the secrets first: `POSTGRES_DB=mystore ./infra/init-secrets.sh`.
+> The script refuses to overwrite an existing `secrets/`. Run it once per
+> environment; use `POSTGRES_DB=mystore ./init-secrets.sh` if you changed the
+> database name.
 
 ## 6. Step 3 - configure .env
 
 `.env` holds configuration that is *not* secret.
 
 ```bash
-cp infra/.env.example infra/.env
-$EDITOR infra/.env
+cp .env.example .env
+$EDITOR .env
 ```
-
-The values you must change:
 
 | Variable | Example | Meaning |
 |---|---|---|
+| `IMAGE_PREFIX` | `<dockerhub-user>/mystore` | Where CI pushed the images |
+| `IMAGE_TAG` | `latest` or a commit sha | Pin a sha for reproducible deploys |
 | `PUBLIC_BASE_URL` | `https://test.example.com` | Public origin used in links and OG tags |
 | `INVITE_BASE_URL` | `https://test.example.com/join` | Staff invite prefix |
 | `CORS_ORIGINS` | `https://test.example.com` | Browser origins allowed to call the API |
@@ -169,39 +247,18 @@ docker inspect <traefik-container> \
 docker inspect <traefik-container> | grep -iE 'certresolver|entrypoint'
 ```
 
-Keep `.env` at mode `600` too: it contains your domain and integration
-identifiers, not passwords.
+Keep `.env` at mode `600`: it contains your domain and integration identifiers.
 
-## 7. Step 4 - build the SPA
-
-Two containers read `frontend/dist`: nginx serves it, and the backend injects
-Open Graph tags into `index.html` for WhatsApp previews. Build it once per
-release:
+## 7. Step 4 - pull and start
 
 ```bash
-cd frontend
-npm ci
-npm run build          # typecheck + Vite build + PWA service worker
-cd ..
+cd /home/user/app_server/mystore
+docker compose -f compose.prod.yml pull
+docker compose -f compose.prod.yml up -d
 ```
 
-No Node on the server? Use Docker:
-
-```bash
-docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
-  -v "$PWD/frontend:/app" -w /app node:24-alpine \
-  sh -c "npm ci && npm run build"
-```
-
-`VITE_*` values (app name, legal entity, support contacts) are baked in at
-build time - copy `frontend/.env.example` to `frontend/.env` before building if
-you want to override them.
-
-## 8. Step 5 - start the stack
-
-```bash
-docker compose --env-file infra/.env -f infra/compose.prod.yml up -d --build
-```
+(Docker Compose reads `.env` from the current directory automatically; add
+`--env-file .env` if you run it from elsewhere.)
 
 What happens, in order:
 
@@ -211,14 +268,13 @@ What happens, in order:
 3. `backend` and `worker` start.
 4. `frontend` starts once the backend is healthy.
 
-The first start takes a few minutes (backend image build). Migrations are
-idempotent: running this command again only applies new files.
+Migrations are idempotent: running the command again only applies new files.
 
-## 9. Step 6 - verify
+## 8. Step 5 - verify
 
 ```bash
-docker compose --env-file infra/.env -f infra/compose.prod.yml ps
-docker compose --env-file infra/.env -f infra/compose.prod.yml logs migrate
+docker compose -f compose.prod.yml ps
+docker compose -f compose.prod.yml logs migrate
 
 curl -fsS https://test.example.com/healthz   # {"status":"ok"}
 curl -fsS https://test.example.com/readyz    # {"status":"ready","database":"up"}
@@ -227,14 +283,14 @@ curl -fsS https://test.example.com/readyz    # {"status":"ready","database":"up"
 Then open `https://test.example.com` in a browser: the landing page, the app at
 `/app`, and `/api/v1/docs` (hidden in production) are the quick checks.
 
-## 10. Step 7 - seed demo data (optional)
+## 9. Step 6 - seed demo data (optional)
 
 The full-feature demo shop (`demo-superstore`) exercises the whole product:
 add-ons, digital delivery, stock, a finalized invoice, recurring plans, a
 verified UPI claim and a staff helper.
 
 ```bash
-docker compose --env-file infra/.env -f infra/compose.prod.yml run --rm seed
+docker compose -f compose.prod.yml run --rm seed
 ```
 
 Sign in at `/login` as `superstore@demo.mystore.dev` with password
@@ -244,7 +300,7 @@ Sign in at `/login` as `superstore@demo.mystore.dev` with password
 > `--only` and `--reset` options are documented in
 > [Demo accounts](reference/demo-data.md).
 
-## 11. How Traefik routes to the stack
+## 10. How Traefik routes to the stack
 
 The `frontend` service carries these labels (values from `.env`):
 
@@ -259,14 +315,14 @@ The `frontend` service carries these labels (values from `.env`):
 
 If you run **two stacks on one server** (test and production), give each its
 own compose project name (`-p mystore-test` / `-p mystore-prod`), its own
-`infra/.env`, its own host, and rename the Traefik router/service labels in one
-of the compose files (Traefik router names must be unique per provider).
+`.env`, its own host, and rename the Traefik router/service labels in one of
+the compose files (Traefik router names must be unique per provider).
 
-## 12. Day-2 operations
+## 11. Day-2 operations
 
 ```bash
-# always the same prefix
-alias msc='docker compose --env-file infra/.env -f infra/compose.prod.yml'
+cd /home/user/app_server/mystore
+alias msc='docker compose -f compose.prod.yml'
 
 msc ps                     # status + health
 msc logs -f backend        # follow API logs
@@ -281,56 +337,76 @@ msc down -v                # DELETE containers AND database/media volumes
 
 ### Deploying a new version
 
+CI pushes new images on every `main` build. On the server:
+
 ```bash
-git pull
-(cd frontend && npm ci && npm run build)
-docker compose --env-file infra/.env -f infra/compose.prod.yml up -d --build
+msc pull
+msc up -d
 ```
 
-### Rollback
+Migrations run automatically from the new `migrate` image.
 
-Application code: check out the previous commit/tag, rebuild, `up -d`.
-Database migrations are forward-only - if a release ran a destructive
-migration, restore the matching backup (next section) instead of rolling the
-code back alone.
+### Pinning and rollback
 
-## 13. Backups and restore
-
-A one-shot compressed dump into `infra/backups/`:
+`IMAGE_TAG` in `.env` can be a commit sha instead of `latest`:
 
 ```bash
-docker compose --env-file infra/.env -f infra/compose.prod.yml run --rm backup
+IMAGE_TAG=<previous-sha>
+msc pull && msc up -d
+```
+
+Application rollback is that easy. Database migrations are forward-only - if
+a release ran a destructive migration, restore the matching backup instead
+(see below).
+
+### Building images locally (optional)
+
+For testing the production stack without the registry, build them with the
+default `mystore` prefix:
+
+```bash
+docker build -f infra/Dockerfile.backend  -t mystore-backend:latest  .
+docker build -f infra/Dockerfile.frontend -t mystore-frontend:latest .
+docker build -f infra/Dockerfile.migrate  -t mystore-migrate:latest  .
+docker build -f infra/Dockerfile.tools    -t mystore-tools:latest    .
+```
+
+## 12. Backups and restore
+
+A one-shot compressed dump into `backups/`:
+
+```bash
+msc run --rm backup
 ```
 
 Schedule it (crontab example, 02:00 daily):
 
 ```cron
-0 2 * * * cd /srv/mystore && docker compose --env-file infra/.env -f infra/compose.prod.yml run --rm backup >> /var/log/mystore-backup.log 2>&1
+0 2 * * * cd /home/user/app_server/mystore && docker compose -f compose.prod.yml run --rm backup >> /var/log/mystore-backup.log 2>&1
 ```
 
-Copy dumps off the server (encrypted) and prune old ones - a backup on the same
-disk as the database is not a backup.
+Copy dumps off the server (encrypted) and prune old ones - a backup on the
+same disk as the database is not a backup.
 
 **Restore** (stop writers first):
 
 ```bash
 msc stop backend worker frontend
 msc exec -T db pg_restore -U postgres -d mystore --clean --if-exists \
-  < infra/backups/mystore-YYYYMMDD-HHMMSS.dump
+  < backups/mystore-YYYYMMDD-HHMMSS.dump
 msc start backend worker frontend
 ```
 
 Practice the restore on a scratch database before you need it for real.
 
-## 14. Rotating secrets
+## 13. Rotating secrets
 
 App role passwords (runtime/worker/admin) are applied by `migrate`:
 
 1. Edit `APP_*_PASSWORD` **and** the matching `DATABASE_URL_*` files together -
    they must agree.
-2. `docker compose --env-file infra/.env -f infra/compose.prod.yml run --rm migrate`
-   (a plain `up -d` may not re-run the one-shot service).
-3. `docker compose ... restart backend worker`.
+2. `msc run --rm migrate` (a plain `up -d` may not re-run the one-shot service).
+3. `msc restart backend worker`.
 
 `POSTGRES_PASSWORD` also lives in the `db` container's environment:
 
@@ -342,7 +418,7 @@ msc up -d --force-recreate db
 
 `JWT_SECRET` rotation signs everyone out (all refresh sessions become invalid).
 
-## 15. Moving from test to production
+## 14. Moving from test to production
 
 Run through this list before real merchants use the stack:
 
@@ -350,8 +426,9 @@ Run through this list before real merchants use the stack:
 - [ ] Fresh secrets on the production host - never copy the test `secrets/`
 - [ ] `.env`: `PUBLIC_BASE_URL`, `INVITE_BASE_URL`, `CORS_ORIGINS` use the real domain
 - [ ] `TRAEFIK_HOST`, entrypoint and certresolver are the production ones
+- [ ] `IMAGE_PREFIX` / `IMAGE_TAG` point at the release you intend to run
 - [ ] Razorpay **live** keys + webhook URL (`https://<domain>/api/v1/webhooks/razorpay`) + webhook secret
-- [ ] R2 bucket and public media URL configured; `MEDIA_STORAGE=r2` recommended in production
+- [ ] R2 bucket and public media URL configured
 - [ ] VAPID keys for web push; `VAPID_SUBJECT` is a real contact
 - [ ] `GOOGLE_CLIENT_ID` allows the production origin
 - [ ] Platform GST details set (`PLATFORM_GST_ENABLED`, `PLATFORM_GSTIN`, `PLATFORM_LEGAL_NAME`, `PLATFORM_STATE_CODE`, `PLATFORM_BILLING_ADDRESS`)
@@ -361,29 +438,58 @@ Run through this list before real merchants use the stack:
 - [ ] Firewall: only 80/443 public; Docker's internal networks are not routed
 - [ ] Uptime monitoring on `/healthz` (external) and `/readyz`
 - [ ] Log retention (compose rotates at 10 MB × 3 per container)
-- [ ] Legal/branding `VITE_*` values set before the final SPA build
+- [ ] Legal/branding `VITE_*` repository variables set before the release build
 - [ ] `docker compose ps` shows every service healthy
 
-## 16. Troubleshooting
+## 15. Troubleshooting
 
 | Symptom | Likely cause / fix |
 |---|---|
+| `pull access denied` / `unauthorized` | Not logged in to Docker Hub (private repos), or wrong `IMAGE_PREFIX` |
 | Traefik returns 404 for the domain | `TRAEFIK_HOST` mismatch, or `frontend` is not on the same network as Traefik (`docker inspect` it), or labels missing |
 | Traefik returns 502/504 | `backend` is not healthy; check `msc logs backend` and `/readyz` |
 | Certificate not issued | DNS not pointing at the server, port 80/443 blocked, or `TRAEFIK_CERTRESOLVER` name wrong |
-| `frontend` unhealthy | `frontend/dist` missing - run the SPA build |
+| `frontend` unhealthy | The SPA build inside the image failed at release time; inspect `msc logs frontend` |
 | `migrate` exits non-zero | Read `msc logs migrate`; a database created before `schema_migrations` existed needs a reset or manual apply |
 | `/readyz` returns 503 | API cannot reach the db: check `msc ps` and `DATABASE_URL_*` secrets |
-| `permission denied` writing media | Named volume ownership; rebuild the backend image (it creates `/srv/src/media` as the app user) |
+| `permission denied` writing media | Named volume ownership; make sure the release uses the current backend image (it creates `/srv/src/media` as the app user) |
 | `seed` fails to connect | `SEED_SUPERUSER_DSN` must match `POSTGRES_PASSWORD` and the db name; regenerate secrets after changing the db name |
 | Everyone logged out after a deploy | `JWT_SECRET` changed |
 | A row is visible in psql but the API says 404 | RLS: the request context (merchant/user) does not match the row |
 
-## 17. Security notes
+## 16. Security notes
+
+### Base images
+
+| Image | Used by | Why |
+|---|---|---|
+| `python:3.14-slim` | backend, tools | Official Python image, Debian slim |
+| `node:24-alpine` | SPA build stage only | Build-time only, never shipped |
+| `nginxinc/nginx-unprivileged:1.27-alpine` | frontend | Official NGINX image that runs as uid 101 on port 8080 |
+| `postgres:18` | db, migrate, backup | Official PostgreSQL image |
+| `aquasec/trivy:0.77.0` | release scan | Official Trivy scanner image |
+
+All are pinned **by digest** in the Dockerfiles, so a build always uses exactly
+the reviewed image. Dependabot (`.github/dependabot.yml`) opens a PR when a tag
+moves, which is how security patches arrive.
+
+### The build pipeline
+
+- The release workflow builds, **scans with Trivy** and only then pushes; a
+  fixable CRITICAL CVE fails the job.
+- Pushed images carry **SBOM and provenance attestations**
+  (`--sbom=true --provenance=mode=max`).
+- `.dockerignore` keeps `infra/secrets/`, host `node_modules`, `.venv` and
+  `.git` out of every build context.
+- The workflow has `contents: read` only and the checkout action is pinned to a
+  commit SHA.
+
+### The running stack
 
 - No database or API port is published; only Traefik faces the internet.
+- The frontend nginx runs unprivileged (uid 101).
 - Secrets are file-based Docker secrets, not environment values in the compose
-  file, and are excluded from git by `infra/secrets/`.
+  file, and are excluded from git.
 - The app connects as three least-privilege roles (`app_runtime`,
   `app_worker`, `app_admin`) - never as the postgres superuser.
 - `APP_ENV=production` hides the interactive API docs.

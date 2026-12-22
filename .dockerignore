@@ -1,0 +1,28 @@
+# Build context hygiene for the Dockerfiles in infra/.
+# Keeps the context small and stops host-only files from leaking into images.
+
+.git
+.github
+docs
+mockups
+tests
+api-tests
+skills-lock.json
+
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+
+.venv
+**/.venv
+node_modules
+**/node_modules
+frontend/dist
+
+*.log
+
+# Never bake deployment secrets or backups into an image.
+infra/secrets
+infra/backups

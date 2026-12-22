@@ -1,0 +1,125 @@
+name: Release images
+
+# Builds, scans and pushes the deployable images to Docker Hub. The server
+# never compiles anything: it pulls these tags (see infra/compose.prod.yml and
+# docs/05-deployment.md).
+#
+# Required repository configuration:
+#   variable DOCKERHUB_USERNAME   Docker Hub account or organisation
+#   secret   DOCKERHUB_TOKEN      Docker Hub access token (read/write)
+#
+# Pushes to main -> :latest and :<sha>; tags v* -> :<tag-name> and :<sha>.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # docker.io/<user>/mystore-<service>:<tag> - keep in sync with IMAGE_PREFIX
+  # in infra/.env on the server.
+  IMAGE_PREFIX: docker.io/${{ vars.DOCKERHUB_USERNAME }}/mystore
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  images:
+    name: Build, scan & push ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            dockerfile: infra/Dockerfile.backend
+          - name: frontend
+            dockerfile: infra/Dockerfile.frontend
+          - name: migrate
+            dockerfile: infra/Dockerfile.migrate
+          - name: tools
+            dockerfile: infra/Dockerfile.tools
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # VITE_* values are baked in at build time. Set them as repository
+      # variables (Settings -> Variables) or leave them empty for defaults.
+      - name: Frontend build variables
+        if: matrix.name == 'backend' || matrix.name == 'frontend'
+        env:
+          VITE_APP_NAME: ${{ vars.VITE_APP_NAME }}
+          VITE_APP_BASE_URL: ${{ vars.VITE_APP_BASE_URL }}
+          VITE_LEGAL_ENTITY_NAME: ${{ vars.VITE_LEGAL_ENTITY_NAME }}
+          VITE_LEGAL_ADDRESS: ${{ vars.VITE_LEGAL_ADDRESS }}
+          VITE_SUPPORT_EMAIL: ${{ vars.VITE_SUPPORT_EMAIL }}
+          VITE_SUPPORT_PHONE: ${{ vars.VITE_SUPPORT_PHONE }}
+          VITE_GRIEVANCE_OFFICER: ${{ vars.VITE_GRIEVANCE_OFFICER }}
+          VITE_GRIEVANCE_EMAIL: ${{ vars.VITE_GRIEVANCE_EMAIL }}
+          VITE_LEGAL_JURISDICTION: ${{ vars.VITE_LEGAL_JURISDICTION }}
+        run: |
+          : > frontend/.env
+          for name in $(compgen -e | grep '^VITE_'); do
+            [ -n "${!name}" ] && echo "$name=${!name}" >> frontend/.env
+          done
+          cat frontend/.env
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Set up buildx
+        run: docker buildx create --driver docker-container --name mystore --use 2>/dev/null || docker buildx use mystore
+
+      # Build into the local daemon first so the image can be scanned before
+      # anything is published.
+      - name: Build
+        run: |
+          docker buildx build \
+            --load \
+            --pull \
+            --file "${{ matrix.dockerfile }}" \
+            --tag "$IMAGE_PREFIX-${{ matrix.name }}:${GITHUB_SHA}" \
+            --cache-from type=gha,scope=${{ matrix.name }} \
+            --cache-to type=gha,mode=max,scope=${{ matrix.name }} \
+            .
+
+      # Fails the job on fixable CRITICAL CVEs. Update the pinned base image
+      # digests (or dependencies) when this fires.
+      - name: Scan for vulnerabilities
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            "$TRIVY_IMAGE" image \
+            --exit-code 1 \
+            --severity CRITICAL \
+            --ignore-unfixed \
+            "$IMAGE_PREFIX-${{ matrix.name }}:${GITHUB_SHA}"
+
+      # Only publish what passed the scan. The second invocation reuses the
+      # build cache and adds SBOM + provenance attestations.
+      - name: Push
+        run: |
+          set -euo pipefail
+          image="$IMAGE_PREFIX-${{ matrix.name }}"
+          tags=(--tag "$image:${GITHUB_SHA}")
+          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            tags+=(--tag "$image:latest")
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            tags+=(--tag "$image:${GITHUB_REF_NAME}")
+          fi
+          docker buildx build \
+            --push \
+            --provenance=mode=max \
+            --sbom=true \
+            --file "${{ matrix.dockerfile }}" \
+            "${tags[@]}" \
+            --cache-from type=gha,scope=${{ matrix.name }} \
+            .
