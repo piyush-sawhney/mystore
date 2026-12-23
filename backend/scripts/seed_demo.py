@@ -1431,7 +1431,7 @@ async def seed_business(
     headers: dict[str, str],
     merchant_id: str,
 ) -> str:
-    # Shop Pro shops switch plan up front so GST invoices and cost prices are
+    # Base-plan shops switch plan up front so GST invoices and cost prices are
     # exercised while seeding; other plans switch after the data is built so
     # free-basic limits never block the demo history.
     if business["plan"][0].startswith("base_"):
@@ -2056,7 +2056,7 @@ async def seed_business(
                     lambda oid=order_id, gst=(
                         business["gst"]
                         and plan == "gst_invoiced"
-                        and business["plan"][0] == "shop_pro"
+                        and business["plan"][0].startswith("base_")
                     ): send(
                         client.post(
                             f"{API}/m/{merchant_id}/orders/{oid}/invoice",

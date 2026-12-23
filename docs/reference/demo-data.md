@@ -14,32 +14,32 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 | Demo shop | Login | Plan | GST | Bookings | Date windows | Plans | Variants | Add-ons | Stock | Digital | Team |
 | --- | --- | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| Jyotish Kendra | `demo-astrologer` | shop_pro (yearly) | – | ✓ | – | – | ✓ | ✓ | ✓ | – | – |
-| Sweet Crumb Bakery | `demo-bakery` | solo (quarterly) | – | – | ✓ | – | ✓ | ✓ | ✓ | – | – |
-| Kulhad Chai Corner | `demo-chai` | solo (quarterly) | – | – | – | – | – | ✓ | ✓ | – | – |
-| Arogya Family Clinic | `demo-clinic` | trial_90d (free) | – | ✓ | – | ✓ | – | ✓ | ✓ | – | – |
-| Trend Threads | `demo-garments` | solo (yearly) | ✓ | – | – | – | ✓ | ✓ | ✓ | – | – |
-| Kumar Hardware & Electricals | `demo-hardware` | free_basic (free) | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | – | – |
-| Peace Within Healing | `demo-healer` | free_basic (free) | – | ✓ | – | ✓ | ✓ | ✓ | ✓ | – | – |
-| Sharma Kirana Store | `demo-kirana` | shop_pro (yearly) | ✓ | – | – | – | ✓ | ✓ | ✓ | – | – |
-| Fresh Fold Laundry | `demo-laundry` | trial_90d (free) | – | – | – | ✓ | ✓ | ✓ | ✓ | – | – |
-| QuickFix Mobile Repair | `demo-mobile` | free_basic (free) | – | – | – | – | ✓ | ✓ | ✓ | – | – |
-| Glow by Aarohi | `demo-nails` | trial_90d (free) | – | ✓ | – | – | ✓ | ✓ | ✓ | – | – |
-| Shree Medicals | `demo-pharmacy` | shop_pro (yearly) | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | – | – |
-| Boost Social Studio | `demo-promoter` | solo (quarterly) | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ | – | – |
-| Style Zone Salon | `demo-salon` | solo (yearly) | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ | – | – |
-| Jain Stationery Mart | `demo-stationery` | free_basic (free) | – | – | – | – | ✓ | ✓ | ✓ | – | – |
-| Chawla Supermart | `demo-superstore` | shop_pro (yearly) | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Perfect Fit Tailors | `demo-tailor` | trial_90d (free) | – | – | – | – | ✓ | ✓ | ✓ | – | – |
-| Ghar Ka Tiffin | `demo-tiffin` | shop_pro (quarterly) | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | – | – |
-| Bright Minds Coaching | `demo-tuition` | solo (yearly) | – | ✓ | – | ✓ | ✓ | ✓ | – | – | – |
-| Yadav Fruit & Vegetable Cart | `demo-vegetables` | free_basic (free) | – | – | – | – | ✓ | ✓ | ✓ | – | – |
+| Jyotish Kendra | `demo-astrologer` | base_yr_v1 (yearly) | – | ✓ | – | – | ✓ | ✓ | ✓ | – | – |
+| Sweet Crumb Bakery | `demo-bakery` | base_qtr_v1 (quarterly) | – | – | ✓ | – | ✓ | ✓ | ✓ | – | – |
+| Kulhad Chai Corner | `demo-chai` | base_qtr_v1 (quarterly) | – | – | – | – | – | ✓ | ✓ | – | – |
+| Arogya Family Clinic | `demo-clinic` | trial_90_plus_90 (free) | – | ✓ | – | ✓ | – | ✓ | ✓ | – | – |
+| Trend Threads | `demo-garments` | base_yr_v1 (yearly) | ✓ | – | – | – | ✓ | ✓ | ✓ | – | – |
+| Kumar Hardware & Electricals | `demo-hardware` | micro_free (free) | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | – | – |
+| Peace Within Healing | `demo-healer` | micro_free (free) | – | ✓ | – | ✓ | ✓ | ✓ | ✓ | – | – |
+| Sharma Kirana Store | `demo-kirana` | base_yr_v1 (yearly) | ✓ | – | – | – | ✓ | ✓ | ✓ | – | – |
+| Fresh Fold Laundry | `demo-laundry` | trial_90_plus_90 (free) | – | – | – | ✓ | ✓ | ✓ | ✓ | – | – |
+| QuickFix Mobile Repair | `demo-mobile` | micro_free (free) | – | – | – | – | ✓ | ✓ | ✓ | – | – |
+| Glow by Aarohi | `demo-nails` | trial_90_plus_90 (free) | – | ✓ | – | – | ✓ | ✓ | ✓ | – | – |
+| Shree Medicals | `demo-pharmacy` | base_yr_v1 (yearly) | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | – | – |
+| Boost Social Studio | `demo-promoter` | base_qtr_v1 (quarterly) | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ | – | – |
+| Style Zone Salon | `demo-salon` | base_yr_v1 (yearly) | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ | – | – |
+| Jain Stationery Mart | `demo-stationery` | micro_free (free) | – | – | – | – | ✓ | ✓ | ✓ | – | – |
+| Chawla Supermart | `demo-superstore` | base_yr_v1 (yearly) | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Perfect Fit Tailors | `demo-tailor` | trial_90_plus_90 (free) | – | – | – | – | ✓ | ✓ | ✓ | – | – |
+| Ghar Ka Tiffin | `demo-tiffin` | base_qtr_v1 (quarterly) | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | – | – |
+| Bright Minds Coaching | `demo-tuition` | base_yr_v1 (yearly) | – | ✓ | – | ✓ | ✓ | ✓ | – | – | – |
+| Yadav Fruit & Vegetable Cart | `demo-vegetables` | micro_free (free) | – | – | – | – | ✓ | ✓ | ✓ | – | – |
 
 ## Shop details
 
 ### Jyotish Kendra
 
-`demo-astrologer` · astrologer@demo.mystore.dev · **shop_pro** (yearly, active) · GST off
+`demo-astrologer` · astrologer@demo.mystore.dev · **base_yr_v1** (yearly, active) · GST off
 
 - **One-time items**: 5
 - **Variants**: Gemstone Ring (Stone)
@@ -50,7 +50,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Sweet Crumb Bakery
 
-`demo-bakery` · bakery@demo.mystore.dev · **solo** (quarterly, active) · GST off
+`demo-bakery` · bakery@demo.mystore.dev · **base_qtr_v1** (quarterly, active) · GST off
 
 - **One-time items**: 11
 - **Variants**: Black Forest Cake (Weight) · Chocolate Truffle (Weight) · Fresh Cream Vanilla (Weight) · Red Velvet Cake (Weight)
@@ -61,7 +61,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Kulhad Chai Corner
 
-`demo-chai` · chai@demo.mystore.dev · **solo** (quarterly, active) · GST off
+`demo-chai` · chai@demo.mystore.dev · **base_qtr_v1** (quarterly, active) · GST off
 
 - **One-time items**: 9
 - **Add-ons**: Masala Chai (Add-ons, Sugar) · Samosa (Snack add-ons)
@@ -70,7 +70,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Arogya Family Clinic
 
-`demo-clinic` · clinic@demo.mystore.dev · **trial_90d** (free, trialing) · GST off
+`demo-clinic` · clinic@demo.mystore.dev · **trial_90_plus_90** (free, trialing) · GST off
 
 - **One-time items**: 5
 - **Time slots**: General Consultation (20 min) · Home Visit (60 min) · Follow-up Visit (10 min)
@@ -81,7 +81,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Trend Threads
 
-`demo-garments` · garments@demo.mystore.dev · **solo** (yearly, active) · GST on
+`demo-garments` · garments@demo.mystore.dev · **base_yr_v1** (yearly, active) · GST on
 
 - **One-time items**: 6
 - **Variants**: Silk Kurta (Size) · Cotton Kurta (Size × Colour) · Graphic Tee (Size × Colour)
@@ -91,7 +91,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Kumar Hardware & Electricals
 
-`demo-hardware` · hardware@demo.mystore.dev · **free_basic** (free, active) · GST on
+`demo-hardware` · hardware@demo.mystore.dev · **micro_free** (free, downgraded) · GST on
 
 - **One-time items**: 9
 - **Variants**: Switch Socket (Pack) · PVC Pipe 1 inch (Length) · Door Hinge (Pack)
@@ -102,7 +102,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Peace Within Healing
 
-`demo-healer` · healer@demo.mystore.dev · **free_basic** (free, active) · GST off
+`demo-healer` · healer@demo.mystore.dev · **micro_free** (free, downgraded) · GST off
 
 - **One-time items**: 4
 - **Variants**: Crystal Set (Set)
@@ -114,7 +114,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Sharma Kirana Store
 
-`demo-kirana` · kirana@demo.mystore.dev · **shop_pro** (yearly, active) · GST on
+`demo-kirana` · kirana@demo.mystore.dev · **base_yr_v1** (yearly, active) · GST on
 
 - **One-time items**: 22
 - **Variants**: Sugar (Weight) · Basmati Rice (Weight) · Dove Soap (Pack) · Toor Dal (Weight) · Namkeen Mixture (Weight) · Sunflower Oil (Pack) · Atta (Weight)
@@ -124,7 +124,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Fresh Fold Laundry
 
-`demo-laundry` · laundry@demo.mystore.dev · **trial_90d** (free, trialing) · GST off
+`demo-laundry` · laundry@demo.mystore.dev · **trial_90_plus_90** (free, trialing) · GST off
 
 - **One-time items**: 6
 - **Variants**: Wash & Fold (Weight) · Curtain Dry Clean (Size)
@@ -135,7 +135,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### QuickFix Mobile Repair
 
-`demo-mobile` · mobile@demo.mystore.dev · **free_basic** (free, active) · GST off
+`demo-mobile` · mobile@demo.mystore.dev · **micro_free** (free, downgraded) · GST off
 
 - **One-time items**: 9
 - **Variants**: Screen Replacement (Model)
@@ -145,7 +145,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Glow by Aarohi
 
-`demo-nails` · nails@demo.mystore.dev · **trial_90d** (free, trialing) · GST off
+`demo-nails` · nails@demo.mystore.dev · **trial_90_plus_90** (free, trialing) · GST off
 
 - **One-time items**: 2
 - **Variants**: Nail Extensions (Style) · Bridal Mehendi (Coverage) · Gel Polish (Shade)
@@ -156,7 +156,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Shree Medicals
 
-`demo-pharmacy` · pharmacy@demo.mystore.dev · **shop_pro** (yearly, active) · GST on
+`demo-pharmacy` · pharmacy@demo.mystore.dev · **base_yr_v1** (yearly, active) · GST on
 
 - **One-time items**: 10
 - **Variants**: Paracetamol 500 mg (Pack) · Cough Syrup (Size)
@@ -167,7 +167,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Boost Social Studio
 
-`demo-promoter` · promoter@demo.mystore.dev · **solo** (quarterly, active) · GST on
+`demo-promoter` · promoter@demo.mystore.dev · **base_qtr_v1** (quarterly, active) · GST on
 
 - **One-time items**: 2
 - **Variants**: Monthly Growth Pack (Months) · Reel Promotion (Reach Pack)
@@ -179,7 +179,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Style Zone Salon
 
-`demo-salon` · salon@demo.mystore.dev · **solo** (yearly, active) · GST on
+`demo-salon` · salon@demo.mystore.dev · **base_yr_v1** (yearly, active) · GST on
 
 - **One-time items**: 3
 - **Variants**: Haircut (Style)
@@ -191,7 +191,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Jain Stationery Mart
 
-`demo-stationery` · stationery@demo.mystore.dev · **free_basic** (free, active) · GST off
+`demo-stationery` · stationery@demo.mystore.dev · **micro_free** (free, downgraded) · GST off
 
 - **One-time items**: 10
 - **Variants**: Gel Pen (Pack)
@@ -201,7 +201,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Chawla Supermart
 
-`demo-superstore` · superstore@demo.mystore.dev · **shop_pro** (yearly, active) · GST on
+`demo-superstore` · superstore@demo.mystore.dev · **base_yr_v1** (yearly, active) · GST on
 
 - **One-time items**: 18
 - **Variants**: Sunflower Oil (Pack) · Soap (Pack)
@@ -212,7 +212,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Perfect Fit Tailors
 
-`demo-tailor` · tailor@demo.mystore.dev · **trial_90d** (free, trialing) · GST off
+`demo-tailor` · tailor@demo.mystore.dev · **trial_90_plus_90** (free, trialing) · GST off
 
 - **One-time items**: 9
 - **Variants**: Blouse Stitching (Size)
@@ -222,7 +222,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Ghar Ka Tiffin
 
-`demo-tiffin` · tiffin@demo.mystore.dev · **shop_pro** (quarterly, active) · GST on
+`demo-tiffin` · tiffin@demo.mystore.dev · **base_qtr_v1** (quarterly, active) · GST on
 
 - **One-time items**: 8
 - **Variants**: Extra Roti (Count)
@@ -233,7 +233,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Bright Minds Coaching
 
-`demo-tuition` · tuition@demo.mystore.dev · **solo** (yearly, active) · GST off
+`demo-tuition` · tuition@demo.mystore.dev · **base_yr_v1** (yearly, active) · GST off
 
 - **One-time items**: 2
 - **Variants**: Maths - Class 10 (Batch) · Spoken English (Batch)
@@ -244,7 +244,7 @@ uv run python scripts/seed_demo.py --docs    # regenerate this file
 
 ### Yadav Fruit & Vegetable Cart
 
-`demo-vegetables` · vegetables@demo.mystore.dev · **free_basic** (free, active) · GST off
+`demo-vegetables` · vegetables@demo.mystore.dev · **micro_free** (free, downgraded) · GST off
 
 - **One-time items**: 13
 - **Variants**: Tomato (Weight) · Potato (Weight) · Brinjal (Weight) · Onion (Weight) · Alphonso Mango (Weight) · Shimla Apple (Weight)

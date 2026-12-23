@@ -49,18 +49,17 @@ desktop simply do not render those affordances.
 
 ## Loose ends worth closing
 
-1. **Password reset**: there is no email infrastructure. Short-term: keep
-   Google sign-in prominent. Long-term: one transactional email provider used
-   only for forgot-password and platform GST invoices.
-2. **DPDP compliance**: customers' phones, addresses and balances are personal
-   data. Needed before scale: `/privacy`, `/terms`, `/refunds` pages and a
-   self-serve "Export & delete my account" flow (export exists; deletion is a
-   backend cascade + R2 purge, keeping anonymized GST billing records for the
-   statutory period).
-3. **Shop QR poster**: a client-side canvas poster (shop name + QR of the shop
-   link + a permanent footer) would help the offline viral loop.
+1. **Password reset**: done - `/auth/password/forgot` + `/auth/password/reset`
+   with SMTP delivery (also used for platform GST receipts). Google sign-in
+   stays prominent for one-tap access.
+2. **DPDP compliance**: legal pages and a self-serve "Export & delete my
+   account" flow are in place (anonymises PII, keeps anonymised GST billing
+   records for the statutory period). Still open: purging the merchant's
+   media objects from R2/local storage as part of that cascade.
+3. **Shop QR poster**: done - `/tools/shop-qr-poster`, the UPI bill maker and
+   the in-app canvas poster/status generator.
 4. **Niche starter pages**: `/for-bakers`, `/for-tiffins`, `/for-tutors`,
-   `/for-services` that prefill sample draft items at signup.
+   `/for-services` that prefill sample draft items at signup - still open.
 
 ## Phase 3 (when variants roll out): option photos from the shared gallery
 

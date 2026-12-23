@@ -39,6 +39,18 @@ class Settings(BaseSettings):
     refresh_token_ttl_seconds: int = 30 * 24 * 60 * 60
     google_client_id: str | None = None
 
+    # Auth throttling. nginx adds a shared per-IP layer; the app adds the
+    # per-email limit and keeps enforcing when the API is exposed directly.
+    auth_rate_limit_enabled: bool = True
+    auth_login_ip_per_minute: int = 20
+    auth_login_email_per_minute: int = 5
+    auth_register_ip_per_hour: int = 10
+    auth_refresh_ip_per_minute: int = 60
+    auth_google_ip_per_minute: int = 20
+    auth_password_reset_ip_per_hour: int = 5
+    auth_password_reset_email_per_hour: int = 3
+    auth_verify_resend_ip_per_hour: int = 10
+
     r2_account_id: str | None = None
     r2_access_key_id: str | None = None
     r2_secret_access_key: str | None = None
@@ -77,9 +89,38 @@ class Settings(BaseSettings):
     admin_host: str | None = None
     admin_allowed_cidrs: str = ""
 
+    # Transactional email (password reset + platform GST receipt). Any SMTP
+    # provider works; ZeptoMail/SES just need their host and credentials.
+    # Left empty, messages are logged in development and skipped in production.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from_email: str = "no-reply@app.in"
+    smtp_from_name: str = "MyStore"
+    smtp_starttls: bool = True
+    smtp_ssl: bool = False
+    smtp_timeout_seconds: float = 15.0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def ensure_production_safe(self) -> None:
+        """Crash at startup instead of running production with dev defaults."""
+        if self.app_env != "production":
+            return
+        weak_secrets = {
+            "",
+            "secret",
+            "change-me",
+            "dev-only-change-me-use-at-least-32-bytes",
+        }
+        if self.jwt_secret.strip() in weak_secrets or len(self.jwt_secret.encode()) < 32:
+            raise RuntimeError(
+                "JWT_SECRET must be a random value of at least 32 bytes in production "
+                "(the development default is not allowed)."
+            )
 
     @property
     def admin_allowed_cidr_list(self) -> list[str]:

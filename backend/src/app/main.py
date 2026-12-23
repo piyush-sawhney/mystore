@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import errors as pg_errors
 
@@ -55,6 +55,9 @@ SPA_PREFIXES = ("app", "admin", "join", "tools")
 SPA_PAGES = (
     "login",
     "signup",
+    "forgot-password",
+    "reset-password",
+    "verify-email",
     "onboarding",
     "start",
     "pricing",
@@ -87,6 +90,7 @@ async def lifespan(app: FastAPI):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    settings.ensure_production_safe()
     app = FastAPI(
         title=f"{settings.app_name} API",
         version="1.0.0",
@@ -177,6 +181,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def root() -> HTMLResponse:
         return og_injector.landing_index(settings)
 
+    # Indexable public pages. The workspace, parchis (/o/*) and admin are
+    # deliberately excluded; per-shop storefront URLs are user-generated and
+    # are added here once they can be resolved safely without a tenant context.
+    public_pages = (
+        "",
+        "pricing",
+        "faq",
+        "tools",
+        "tools/upi-bill-maker",
+        "tools/shop-qr-poster",
+        "privacy",
+        "terms",
+        "refund-policy",
+        "shipping-policy",
+        "contact",
+    )
+
+    @app.get("/robots.txt", include_in_schema=False)
+    async def robots_txt() -> PlainTextResponse:
+        base = settings.public_base_url.rstrip("/")
+        return PlainTextResponse(
+            "User-agent: *\n"
+            "Allow: /\n"
+            "Disallow: /app\n"
+            "Disallow: /admin\n"
+            "Disallow: /api\n"
+            "Disallow: /join\n"
+            "Disallow: /o/\n"
+            f"Sitemap: {base}/sitemap.xml\n"
+        )
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    async def sitemap_xml() -> PlainTextResponse:
+        base = settings.public_base_url.rstrip("/")
+        entries = "".join(
+            f"  <url><loc>{base}/{page}</loc></url>\n" for page in public_pages
+        )
+        return PlainTextResponse(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            f"{entries}"
+            "</urlset>\n",
+            media_type="application/xml",
+        )
+
     for page in SPA_PAGES:
         app.add_api_route(
             f"/{page}",
@@ -226,7 +275,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "manifest.webmanifest",
         "favicon.svg",
         "favicon.ico",
-        "robots.txt",
         "apple-touch-icon.png",
     ):
         app.add_api_route(

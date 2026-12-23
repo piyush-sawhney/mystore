@@ -462,7 +462,7 @@ async def post_ledger_entry(
             "Payment mode required",
             "Choose UPI, cash, bank transfer, card or other.",
         )
-    if entry_type == "manual_debit" and ctx.entitlements.is_free_basic:
+    if entry_type == "manual_debit" and ctx.entitlements.is_micro_free:
         check_monthly_cap(
             ctx.entitlements, "max_khata_debits_mo", await _monthly_manual_debits(ctx)
         )

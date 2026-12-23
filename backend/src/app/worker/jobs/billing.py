@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from psycopg import AsyncConnection
 
 from app.config import Settings
+from app.email import invoice_email, send_email, smtp_configured
 from app.worker.jobs.push import dispatch_push
 
 
@@ -196,15 +197,93 @@ async def account_deletions(conn: AsyncConnection, settings: Settings) -> dict[s
 
 
 async def invoice_deliveries(conn: AsyncConnection, settings: Settings) -> dict[str, Any]:
-    """Email/PDF delivery outbox.
+    """Drain the platform-invoice email outbox through SMTP.
 
-    Rows are queued when an invoice is paid. There is no email provider in this
-    deployment yet, so queued rows are left untouched for the provider worker
-    that will replace this stub.
+    Without SMTP configuration the rows stay queued (the current behaviour),
+    so a deployment can turn email on later without losing receipts.
     """
-    row = await (
-        await conn.execute(
-            "SELECT count(*) AS queued FROM billing_invoice_deliveries WHERE status = 'queued'"
-        )
-    ).fetchone()
-    return {"queued": int(row["queued"] if row else 0), "sent": 0}
+    queued_row = cast(
+        dict[str, Any] | None,
+        await (
+            await conn.execute(
+                "SELECT count(*) AS queued FROM billing_invoice_deliveries WHERE status = 'queued'"
+            )
+        ).fetchone(),
+    )
+    queued = int(queued_row["queued"] if queued_row else 0)
+    if not smtp_configured(settings):
+        return {"queued": queued, "sent": 0, "skipped": "smtp_not_configured"}
+
+    rows = cast(
+        list[dict[str, Any]],
+        await (
+            await conn.execute(
+                """
+                SELECT d.id AS delivery_id, d.recipient_email,
+                       i.merchant_id, i.platform_invoice_number,
+                       i.gross_amount_paise, i.taxable_amount_paise,
+                       i.cgst_paise, i.sgst_paise, i.igst_paise
+                FROM billing_invoice_deliveries d
+                JOIN billing_invoices i ON i.id = d.invoice_id
+                WHERE d.status = 'queued'
+                  AND d.attempts < 5
+                ORDER BY d.created_at
+                LIMIT 10
+                FOR UPDATE OF d SKIP LOCKED
+                """
+            )
+        ).fetchall(),
+    )
+
+    sent = 0
+    failed = 0
+    for row in rows:
+        recipient = row["recipient_email"]
+        if not recipient:
+            owner = cast(
+                dict[str, Any] | None,
+                await (
+                    await conn.execute(
+                        """
+                        SELECT u.primary_email AS email
+                        FROM merchant_members mm
+                        JOIN users u ON u.id = mm.user_id
+                        WHERE mm.merchant_id = %s
+                          AND mm.role = 'owner' AND mm.is_active = true
+                          AND u.primary_email IS NOT NULL
+                        ORDER BY mm.id
+                        LIMIT 1
+                        """,
+                        (row["merchant_id"],),
+                    )
+                ).fetchone(),
+            )
+            recipient = owner["email"] if owner else None
+        if not recipient:
+            await conn.execute(
+                "UPDATE billing_invoice_deliveries "
+                "SET status = 'skipped', last_error = 'no recipient email' "
+                "WHERE id = %s",
+                (row["delivery_id"],),
+            )
+            continue
+
+        subject, text = invoice_email(settings, dict(row))
+        if await send_email(settings, to=recipient, subject=subject, text=text):
+            await conn.execute(
+                "UPDATE billing_invoice_deliveries "
+                "SET status = 'sent', sent_at = now(), attempts = attempts + 1, "
+                "    last_error = NULL WHERE id = %s",
+                (row["delivery_id"],),
+            )
+            sent += 1
+        else:
+            await conn.execute(
+                "UPDATE billing_invoice_deliveries "
+                "SET attempts = attempts + 1, last_error = 'send failed', "
+                "    status = CASE WHEN attempts + 1 >= 5 THEN 'failed' ELSE 'queued' END "
+                "WHERE id = %s",
+                (row["delivery_id"],),
+            )
+            failed += 1
+    return {"queued": queued, "attempted": len(rows), "sent": sent, "failed": failed}

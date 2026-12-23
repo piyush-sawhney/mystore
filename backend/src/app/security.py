@@ -27,7 +27,7 @@ RESERVED_SLUGS: frozenset[str] = frozenset(
         "terms", "privacy", "static", "assets", "www", "health", "status", "join",
         "public", "webhooks", "auth", "m", "i", "c", "u", "root",
         "start", "contact", "refund-policy", "shipping-policy", "faq", "about",
-        "tools",
+        "tools", "forgot-password", "reset-password", "verify-email",
     }
 )
 

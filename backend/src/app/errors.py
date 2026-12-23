@@ -24,6 +24,7 @@ class AppError(Exception):
         detail: str,
         *,
         extra: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(detail)
         self.status_code = status_code
@@ -31,6 +32,7 @@ class AppError(Exception):
         self.title = title
         self.detail = detail
         self.extra = extra or {}
+        self.headers = headers or {}
 
 
 def problem_response(
@@ -41,6 +43,7 @@ def problem_response(
     title: str,
     detail: str,
     extra: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     settings = getattr(request.app.state, "settings", None) or get_settings()
     payload: dict[str, Any] = {
@@ -53,11 +56,14 @@ def problem_response(
     }
     if extra:
         payload.update(extra)
+    response_headers = {"X-Request-ID": getattr(request.state, "request_id", "")}
+    if headers:
+        response_headers.update(headers)
     return JSONResponse(
         status_code=status_code,
         content=payload,
         media_type="application/problem+json",
-        headers={"X-Request-ID": getattr(request.state, "request_id", "")},
+        headers=response_headers,
     )
 
 
@@ -88,6 +94,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             title=exc.title,
             detail=exc.detail,
             extra=exc.extra,
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)

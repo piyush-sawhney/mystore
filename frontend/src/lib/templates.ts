@@ -341,15 +341,15 @@ export const PUSH_TEMPLATES = {
   },
   push_trial_day75: {
     label: "Day 75 trial recap",
-    body: "15 days left! You handled {orders} orders & {gmv} — continue for ₹111/qtr",
+    body: "15 days left! You handled {orders} orders & {gmv} — continue to keep unlimited orders and tools",
   },
   push_renewal_nudge: {
     label: "Renewal / grace nudge",
-    body: "Your shop page stays live — renew in 1 tap (₹111) to keep unlimited tools",
+    body: "Your shop page stays live — renew in 1 tap to keep unlimited tools",
   },
   push_referral_earned: {
     label: "Referral reward unlocked",
-    body: "30 free days added! A shop you referred completed their first 3 orders",
+    body: "Referral credit unlocked! A shop you referred made its first payment",
   },
 } as const;
 

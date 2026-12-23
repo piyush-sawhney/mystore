@@ -52,8 +52,8 @@ class Entitlements:
     storage_bytes_used: int = 0
 
     @property
-    def is_free_basic(self) -> bool:
-        """Legacy name: true only on the post-trial free plan."""
+    def is_micro_free(self) -> bool:
+        """True only on the post-trial free plan."""
         return self.effective_plan == MICRO_FREE_PLAN
 
     @property

@@ -143,7 +143,7 @@ const FAQS = [
   },
   {
     q: "What happens after the free trial?",
-    a: "You can stay on the free plan with basic limits, or pick Solo or Shop Pro for unlimited items and orders. Your data is never deleted when a plan ends.",
+    a: "You can stay on the free plan with basic limits (10 orders a month), or pick Base for unlimited orders - ₹301 a quarter or ₹1,100 a year. Your data is never deleted when a plan ends.",
   },
   {
     q: "Can my staff use it too?",

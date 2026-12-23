@@ -505,26 +505,26 @@ Every demo account uses the password **`DemoPass123!`**:
 
 | Email | Shop | Plan |
 |---|---|---|
-| `kirana@demo.mystore.dev` | Sharma Kirana Store (Pune) | Shop Pro, yearly |
-| `bakery@demo.mystore.dev` | Sweet Crumb Bakery (Mumbai) | Solo, quarterly |
+| `kirana@demo.mystore.dev` | Sharma Kirana Store (Pune) | Base, yearly |
+| `bakery@demo.mystore.dev` | Sweet Crumb Bakery (Mumbai) | Base, quarterly |
 | `tailor@demo.mystore.dev` | Perfect Fit Tailors (Delhi) | Trial |
-| `mobile@demo.mystore.dev` | QuickFix Mobile Repair (Jaipur) | Free Basic |
-| `tiffin@demo.mystore.dev` | Ghar Ka Tiffin (Nashik) | Shop Pro, quarterly |
-| `salon@demo.mystore.dev` | Style Zone Salon (Bengaluru) | Solo, yearly |
-| `stationery@demo.mystore.dev` | Jain Stationery Mart (Indore) | Free Basic |
+| `mobile@demo.mystore.dev` | QuickFix Mobile Repair (Jaipur) | Micro Free |
+| `tiffin@demo.mystore.dev` | Ghar Ka Tiffin (Nashik) | Base, quarterly |
+| `salon@demo.mystore.dev` | Style Zone Salon (Bengaluru) | Base, yearly |
+| `stationery@demo.mystore.dev` | Jain Stationery Mart (Indore) | Micro Free |
 | `clinic@demo.mystore.dev` | Arogya Family Clinic (Nagpur) | Trial |
-| `astrologer@demo.mystore.dev` | Jyotish Kendra (Udaipur) - sessions + remedies | Shop Pro, yearly |
-| `promoter@demo.mystore.dev` | Boost Social Studio (Bengaluru) - paid promotions | Solo, quarterly |
+| `astrologer@demo.mystore.dev` | Jyotish Kendra (Udaipur) - sessions + remedies | Base, yearly |
+| `promoter@demo.mystore.dev` | Boost Social Studio (Bengaluru) - paid promotions | Base, quarterly |
 | `nails@demo.mystore.dev` | Glow by Aarohi (Ahmedabad) - nail art + mehendi | Trial |
-| `healer@demo.mystore.dev` | Peace Within Healing (Delhi) - sessions + remedies | Free Basic |
-| `superstore@demo.mystore.dev` | Chawla Supermart (Noida) - **full feature tour** | Shop Pro, yearly |
-| `vegetables@demo.mystore.dev` | Yadav Fruit & Vegetable Cart (Navi Mumbai) | Free Basic |
-| `chai@demo.mystore.dev` | Kulhad Chai Corner (Lucknow) - required add-ons | Solo, quarterly |
-| `pharmacy@demo.mystore.dev` | Shree Medicals (Ahmedabad) | Shop Pro, yearly |
-| `garments@demo.mystore.dev` | Trend Threads (Hyderabad) - multi-axis variants | Solo, yearly |
-| `hardware@demo.mystore.dev` | Kumar Hardware & Electricals (Kanpur) | Free Basic |
+| `healer@demo.mystore.dev` | Peace Within Healing (Delhi) - sessions + remedies | Micro Free |
+| `superstore@demo.mystore.dev` | Chawla Supermart (Noida) - **full feature tour** | Base, yearly |
+| `vegetables@demo.mystore.dev` | Yadav Fruit & Vegetable Cart (Navi Mumbai) | Micro Free |
+| `chai@demo.mystore.dev` | Kulhad Chai Corner (Lucknow) - required add-ons | Base, quarterly |
+| `pharmacy@demo.mystore.dev` | Shree Medicals (Ahmedabad) | Base, yearly |
+| `garments@demo.mystore.dev` | Trend Threads (Hyderabad) - multi-axis variants | Base, yearly |
+| `hardware@demo.mystore.dev` | Kumar Hardware & Electricals (Kanpur) | Micro Free |
 | `laundry@demo.mystore.dev` | Fresh Fold Laundry (Bengaluru) - weighed service | Trial |
-| `tuition@demo.mystore.dev` | Bright Minds Coaching (Pune) - booked classes | Solo, yearly |
+| `tuition@demo.mystore.dev` | Bright Minds Coaching (Pune) - booked classes | Base, yearly |
 
 `demo-superstore` exercises the whole product: add-on modifier groups, a
 digital-delivery item, stock adjustments, a finalized invoice, a recurring bill

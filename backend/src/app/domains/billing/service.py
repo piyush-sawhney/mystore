@@ -15,6 +15,7 @@ from app.config import Settings
 from app.db.context import auth_transaction
 from app.deps import WorkspaceContext
 from app.domains.billing import razorpay
+from app.email_verification import require_verified_email
 from app.errors import AppError
 from app.security import new_uuid7
 
@@ -260,6 +261,7 @@ async def checkout(
     ctx: WorkspaceContext, settings: Settings, payload: dict[str, Any]
 ) -> dict[str, Any]:
     ctx.require("subscription.manage")
+    await require_verified_email(ctx.conn, ctx.user.user_id)
     subscription = await _subscription(ctx.conn, ctx.merchant_id)
     plan = await _plan(ctx.conn, payload["plan_code"], payload["billing_interval"])
     finance = await (
@@ -705,7 +707,12 @@ async def verify_autopay(
 # ---------------------------------------------------------------------------
 _SEAT_ERRORS: dict[str, tuple[int, str, str, str]] = {
     "NOT_WORKSPACE_OWNER": (403, "PERMISSION_DENIED", "Permission denied", "Only the owner can change seats."),
-    "SHOP_PRO_REQUIRED": (402, "PLAN_UPGRADE_REQUIRED", "Shop Pro required", "Extra seats are a Shop Pro feature."),
+    "SHOP_PRO_REQUIRED": (
+        402,
+        "PLAN_UPGRADE_REQUIRED",
+        "Base plan required",
+        "Extra seats are available on the Base plan.",
+    ),
     "SEATS_IN_USE": (409, "SEATS_IN_USE", "Seats in use", "Deactivate team members before reducing seats."),
     "SEAT_LIMIT_INVALID": (422, "SEAT_LIMIT_INVALID", "Invalid seat count", "Use between 0 and 22 extra seats."),
     "SEAT_TOPUP_PAYMENT_REQUIRED": (

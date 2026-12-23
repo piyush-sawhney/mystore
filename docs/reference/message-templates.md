@@ -12,7 +12,7 @@ ourselves - the merchant (or customer) taps a pre-filled link.
 | WhatsApp / SMS deep links | `frontend/src/lib/templates.ts` (+ `customerLinks.ts` for the URL builders) |
 | Merchant body overrides | `merchants.settings.message_templates` (flat `{key: text}`, body only) |
 | Server-rendered WhatsApp links | `backend/src/app/message_templates.py` |
-| Settings UI | Settings → Message templates (Solo+ entitlement, owner/manager) |
+| Settings UI | Settings → Message templates (owner/manager) |
 
 Every customer-facing template ships with **English (`en`)**, **Hinglish
 (`hinglish`)** and **Hindi (`hi`)** presets. A merchant override replaces the
@@ -75,11 +75,11 @@ context.
 |---|---|---|---|
 | New storefront request | `push_new_order` | Always on | New order from {customer_name} ({total}) — tap to review |
 | Customer marked paid | `push_payment_claim` | Always on | {customer_name} marked {amount} paid on #{order_no} — verify UPI |
-| 8:30 PM daily summary | `push_daily_summary` | Solo+ | Today: {cash_in} collected · {pending_orders} orders pending |
-| Task / follow-up due | `push_task_due` | Solo+ | Reminder: {task_title} |
-| Day 75 trial recap | `push_trial_day75` | Trial | 15 days left! You handled {orders} orders & {gmv} — continue for ₹111/qtr |
-| Renewal / grace nudge | `push_renewal_nudge` | Active / grace | Your shop page stays live — renew in 1 tap (₹111) to keep unlimited tools |
-| Referral reward unlocked | `push_referral_earned` | Always on | 30 free days added! A shop you referred completed their first 3 orders |
+| 8:30 PM daily summary | `push_daily_summary` | Always on | Today: {cash_in} collected · {pending_orders} orders pending |
+| Task / follow-up due | `push_task_due` | Always on | Reminder: {task_title} |
+| Day 75 trial recap | `push_trial_day75` | Trial | 15 days left! You handled {orders} orders & {gmv} — continue to keep unlimited orders and tools |
+| Renewal / grace nudge | `push_renewal_nudge` | Active / grace | Your shop page stays live — renew in 1 tap to keep unlimited tools |
+| Referral reward unlocked | `push_referral_earned` | Always on | Referral credit unlocked! A shop you referred made its first payment |
 
 ### Transactional email - strictly 2
 
@@ -102,8 +102,7 @@ context.
    does not already contain an app.in URL. Devanagari is kept (Hindi SMS is
    UCS-2 by nature).
 4. **Programmatic footer lock.** Overrides are body-only. The footer is always
-   appended by `buildCustomerMessage()`; on `free_basic` existing overrides
-   keep rendering, only new PATCH edits are locked until Solo.
+   appended by `buildCustomerMessage()`; template overrides never change it.
 5. **Graceful missing-data collapse.** Empty optional tokens never leave double
    spaces, empty parentheses or dangling punctuation before URL encoding.
 

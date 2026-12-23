@@ -273,7 +273,7 @@ async def list_categories(ctx: WorkspaceContext) -> list[dict[str, Any]]:
 
 async def create_category(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
     ctx.require("catalog.write")
-    if ctx.entitlements.is_free_basic:
+    if ctx.entitlements.is_micro_free:
         require_feature(ctx.entitlements, "new_catalog_structure")
     name = payload["name"].strip()
     slug = slugify(name, max_len=60) or "category"
@@ -547,7 +547,7 @@ async def create_item(
         )
     ).fetchone()
     check_item_cap(ctx.entitlements, int(active_count["c"] if active_count else 0))
-    if ctx.entitlements.is_free_basic and (
+    if ctx.entitlements.is_micro_free and (
         payload.get("variant_options") or payload.get("modifier_group_ids")
     ):
         require_feature(ctx.entitlements, "new_catalog_structure")
@@ -743,7 +743,7 @@ async def _replace_media(
     ctx: WorkspaceContext, item_id: uuid.UUID, media: list[dict[str, Any]]
 ) -> None:
     await _item_row(ctx.conn, item_id, for_update=True)
-    if ctx.entitlements.is_free_basic and media:
+    if ctx.entitlements.is_micro_free and media:
         require_feature(ctx.entitlements, "new_media")
     _check_image_cap(ctx, len(media))
     # Variant media references are ON DELETE SET NULL (media_id), so variants
@@ -773,7 +773,7 @@ async def _replace_modifier_groups(
     ctx: WorkspaceContext, item_id: uuid.UUID, group_ids: list[uuid.UUID]
 ) -> None:
     await _item_row(ctx.conn, item_id, for_update=True)
-    if ctx.entitlements.is_free_basic and group_ids:
+    if ctx.entitlements.is_micro_free and group_ids:
         require_feature(ctx.entitlements, "new_catalog_structure")
     await ctx.conn.execute(
         "DELETE FROM catalog_item_modifier_groups WHERE item_id = %s", (item_id,)
@@ -892,7 +892,7 @@ async def replace_variants(
         (variant.get("option1"), variant.get("option2"), variant.get("option3"))
         for variant in variants
     }
-    if ctx.entitlements.is_free_basic and (new_keys - set(existing_keys)):
+    if ctx.entitlements.is_micro_free and (new_keys - set(existing_keys)):
         require_feature(ctx.entitlements, "new_catalog_structure")
 
     kept_ids: list[uuid.UUID] = []
@@ -946,7 +946,7 @@ async def add_media(
 ) -> dict[str, Any]:
     ctx.require("catalog.write")
     await _item_row(ctx.conn, item_id)
-    if ctx.entitlements.is_free_basic:
+    if ctx.entitlements.is_micro_free:
         require_feature(ctx.entitlements, "new_media")
     count = await (
         await ctx.conn.execute(
@@ -1180,7 +1180,7 @@ async def create_modifier_group(
     ctx: WorkspaceContext, payload: dict[str, Any]
 ) -> dict[str, Any]:
     ctx.require("catalog.write")
-    if ctx.entitlements.is_free_basic:
+    if ctx.entitlements.is_micro_free:
         require_feature(ctx.entitlements, "new_catalog_structure")
     options = payload.pop("options", []) or []
     row = await (

@@ -18,6 +18,15 @@ const AuthLayout = lazy(() =>
   import("./auth/AuthLayout").then((m) => ({ default: m.AuthLayout })),
 );
 const AuthPage = lazy(() => import("./features/auth/AuthPage").then((m) => ({ default: m.AuthPage })));
+const ForgotPasswordPage = lazy(() =>
+  import("./features/auth/ForgotPasswordPage").then((m) => ({ default: m.ForgotPasswordPage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import("./features/auth/ResetPasswordPage").then((m) => ({ default: m.ResetPasswordPage })),
+);
+const VerifyEmailPage = lazy(() =>
+  import("./features/auth/VerifyEmailPage").then((m) => ({ default: m.VerifyEmailPage })),
+);
 const OnboardingPage = lazy(() =>
   import("./features/onboarding/OnboardingPage").then((m) => ({ default: m.OnboardingPage })),
 );
@@ -107,11 +116,14 @@ export function App() {
           <Route path="/tools" element={<ToolsIndex />} />
           <Route path="/tools/upi-bill-maker" element={<UpiBillMaker />} />
           <Route path="/tools/shop-qr-poster" element={<ShopQrPoster />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
 
           {/* Lazily wrapped in <AuthProvider> only when these routes load. */}
           <Route element={<AuthLayout />}>
             <Route path="/login" element={<AuthPage />} />
             <Route path="/signup" element={<AuthPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/join/:token" element={<JoinPage />} />
             <Route path="/app" element={<WorkspaceShell />}>

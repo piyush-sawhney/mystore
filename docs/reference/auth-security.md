@@ -12,6 +12,10 @@ Written for developers, in plain language.
 | Refresh tokens | 48 random bytes (`secrets.token_urlsafe`), stored **only as SHA-256 hashes**, rotated on every refresh, expiring after 30 days. |
 | Access tokens | Short-lived JWTs (15 min) holding only `sub`, `sid`, `exp`, `iat`. Algorithm is pinned on decode - no `alg: none` tricks. |
 | Session revocation | Every request re-checks the session in PostgreSQL (`app.get_active_session_user`), so logout/revocation takes effect immediately, not after 15 minutes. |
+| Rate limiting | nginx throttles login/register per IP (`limit_req`); the app adds per-email login limits and per-route windows (refresh, Google, reset) in `app/rate_limit.py`. |
+| Email verification | Soft-enforced: unverified accounts still use the workspace, but paid checkout and team invites return `EMAIL_NOT_VERIFIED`. Links are single-use, hashed and expire in 24 hours; Google accounts arrive verified. |
+| Refresh-token reuse | Rotated hashes are kept in `user_session_refresh_tokens`; replaying an old token revokes the whole session (migration 0041). |
+| Production guard | Startup fails in production when `JWT_SECRET` is the development default or shorter than 32 bytes. |
 | Login errors | One generic "Invalid credentials" message for unknown email and wrong password. |
 | SQL safety | Parameterized queries and `SECURITY DEFINER` helpers with a fixed `search_path`. |
 | Google sign-in | ID token verified against the configured client id, and only verified Google emails are accepted. |
@@ -21,23 +25,33 @@ Written for developers, in plain language.
 
 | Risk | Why it matters | Recommended fix |
 |---|---|---|
-| **No rate limiting or lockout on `/auth/login`, `/auth/register`, `/auth/refresh`** | Passwords can be brute-forced or credential-stuffed, and Argon2 verification (64 MiB each) can be used to exhaust memory. | Throttle per IP + per email at the reverse proxy (nginx `limit_req`) and/or add an attempt counter table with exponential backoff. |
-| **Refresh-token reuse is not detected** | Only the current hash is stored, so if an attacker rotates a stolen token first, the victim's session just fails - the attacker keeps access. | Keep a short chain of rotated hashes per session; on reuse of an old token, revoke the whole session and alert. |
 | **Tokens live in `localStorage`** | Any XSS can read the 30-day refresh token. | Prefer `HttpOnly; Secure; SameSite` cookies for the refresh token, or at least keep the app free of `dangerouslySetInnerHTML`. |
-| **Email addresses are not verified** | Anyone can register with someone else's email (no takeover, but spam and confusion). | Send a verification link before first workspace use (the `email_verified_at` column already exists). |
 | **Password policy is only "8+ characters"** | Weak passwords like `password1` are allowed. | Check against a breached-password list (k-anonymity HIBP API) and reject the top 10k passwords. |
-| **JWT secret has a weak development default** | If deployed without `JWT_SECRET`, anyone can mint tokens. | Fail startup in production when the secret is the default or shorter than 32 bytes. |
 
 ## What changed in this review
 
 - Login now performs the same Argon2 work when the email does not exist
   (`_burn_password_check`), removing a timing side channel that revealed which
   emails have accounts.
+- Login, register, refresh and Google sign-in are rate limited per IP; login is
+  also limited per email. nginx adds a shared layer in front.
+- Refresh tokens are rotated with reuse detection: a replayed old token revokes
+  the session.
+- Production startup refuses the development `JWT_SECRET` or any secret shorter
+  than 32 bytes.
+- Password reset is implemented (`/auth/password/forgot` and
+  `/auth/password/reset`): single-use hashed tokens, 15-minute expiry, and every
+  session is revoked after the change. Email delivery uses SMTP
+  (`app/email.py`); without SMTP configuration the reset link is logged in
+  development only.
+- Email verification is soft-enforced (`/auth/email/verify` and
+  `/auth/email/verify/resend`): checkout and team invites require a verified
+  address, everything else keeps working.
 
 ## Operational checklist
 
 - Serve the app over HTTPS only; keep `CORS_ORIGINS` limited to real origins.
 - Set `JWT_SECRET` to 64 random bytes, rotate refresh tokens server-side on
   suspected compromise.
-- Watch for repeated 401s from one IP in the logs; that is the signal the
-  missing rate limiter would otherwise act on.
+- Watch for repeated 401/429 responses from one IP in the logs; that is the
+  signal to block it at the firewall or tighten the nginx zone.

@@ -1,6 +1,7 @@
 # Hardened local / small-production stack for MyStore.
 #
 #   cp .env.example .env        # (create one from the variables below)
+#   export JWT_SECRET=$(openssl rand -base64 48)   # required in production mode
 #   (cd frontend && npm ci && npm run build)
 #   docker compose -f infra/compose.yml up --build
 #
@@ -23,7 +24,8 @@ x-backend-env: &backend-env
   FRONTEND_DIST: /srv/frontend/dist
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8000}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
-  JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-use-at-least-32-bytes}
+  # Required: production startup refuses the development default or a short secret.
+  JWT_SECRET: ${JWT_SECRET:-}
   DATABASE_URL_RUNTIME: postgresql://app_runtime:${APP_RUNTIME_PASSWORD:-app_runtime}@db:5432/${POSTGRES_DB:-mystore}
   DATABASE_URL_WORKER: postgresql://app_worker:${APP_WORKER_PASSWORD:-app_worker}@db:5432/${POSTGRES_DB:-mystore}
   DATABASE_URL_ADMIN: postgresql://app_admin:${APP_ADMIN_PASSWORD:-app_admin}@db:5432/${POSTGRES_DB:-mystore}
@@ -41,6 +43,14 @@ x-backend-env: &backend-env
   VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
   VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
   VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@app.in}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-no-reply@example.com}
+  SMTP_FROM_NAME: ${SMTP_FROM_NAME:-MyStore}
+  SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+  SMTP_SSL: ${SMTP_SSL:-false}
 
 x-app-hardening: &app-hardening
   restart: unless-stopped

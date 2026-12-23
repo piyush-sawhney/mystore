@@ -17,6 +17,7 @@ from app.domains.billing.entitlements import (
     resolve_effective_entitlements,
 )
 from app.domains.bookings.service import ensure_default_resource
+from app.email_verification import require_verified_email
 from app.errors import AppError
 from app.message_templates import (
     merge_template_overrides,
@@ -619,6 +620,7 @@ async def create_invite(
     restricted_email: str | None,
 ) -> dict[str, Any]:
     ctx.require(_invite_permission(ctx.role, role))
+    await require_verified_email(ctx.conn, ctx.user.user_id)
     if role == "owner" and not restricted_email:
         raise AppError(
             422,

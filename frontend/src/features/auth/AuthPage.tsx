@@ -7,7 +7,7 @@ import { Button } from "../../components/ui/Button";
 import { PasswordInput, TextInput } from "../../components/ui/Field";
 import { copy } from "../../lib/copy";
 import { LEGAL_DOC_VERSION } from "../../lib/legal";
-import { GoogleButton } from "./GoogleButton";
+import { GoogleButton, GOOGLE_LOGIN_ENABLED } from "./GoogleButton";
 
 export function AuthPage() {
   const { user, merchantId, signIn, register, reload } = useAuth();
@@ -74,6 +74,22 @@ export function AuthPage() {
         <h2 className="mb-4 text-base font-semibold">
           {mode === "login" ? "Welcome back" : "Create your shop"}
         </h2>
+
+        {/* On phones Google is the one-tap path; email is the fallback. */}
+        {mode === "login" && GOOGLE_LOGIN_ENABLED && (
+          <>
+            <GoogleButton
+              onDone={() => {
+                void reload().then(() => navigate("/app", { replace: true }));
+              }}
+            />
+            <div className="my-4 flex items-center gap-3 text-xs text-ink-muted">
+              <span className="h-px flex-1 bg-border-subtle" /> or use email{" "}
+              <span className="h-px flex-1 bg-border-subtle" />
+            </div>
+          </>
+        )}
+
         <div className="space-y-3">
           {mode === "register" && (
             <TextInput
@@ -94,7 +110,7 @@ export function AuthPage() {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            autoFocus
+            autoFocus={mode === "register"}
             value={form.email}
             onChange={update("email")}
             required
@@ -149,14 +165,27 @@ export function AuthPage() {
           {mode === "login" ? "Sign in" : "Create shop"}
         </Button>
 
-        <div className="my-4 flex items-center gap-3 text-xs text-ink-muted">
-          <span className="h-px flex-1 bg-border-subtle" /> or <span className="h-px flex-1 bg-border-subtle" />
-        </div>
-        <GoogleButton
-          onDone={() => {
-            void reload().then(() => navigate("/app", { replace: true }));
-          }}
-        />
+        {mode === "login" ? (
+          <p className="mt-3 text-right text-[13px]">
+            <Link to="/forgot-password" className="font-medium text-brand-600 underline">
+              Forgot password?
+            </Link>
+          </p>
+        ) : null}
+
+        {mode === "register" && GOOGLE_LOGIN_ENABLED && (
+          <>
+            <div className="my-4 flex items-center gap-3 text-xs text-ink-muted">
+              <span className="h-px flex-1 bg-border-subtle" /> or{" "}
+              <span className="h-px flex-1 bg-border-subtle" />
+            </div>
+            <GoogleButton
+              onDone={() => {
+                void reload().then(() => navigate("/app", { replace: true }));
+              }}
+            />
+          </>
+        )}
         <Button
           type="button"
           variant="ghost"

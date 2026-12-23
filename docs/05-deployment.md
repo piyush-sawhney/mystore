@@ -235,6 +235,11 @@ $EDITOR .env
 | `TRAEFIK_NETWORK` | `traefik` | Docker network Traefik watches |
 | `TRAEFIK_ENTRYPOINT` | `websecure` | Traefik entry point for HTTPS |
 | `TRAEFIK_CERTRESOLVER` | `letsencrypt` | Certificate resolver name |
+| `SMTP_HOST` | `smtp.zeptomail.in` | Transactional email host (password reset + GST receipt) |
+| `SMTP_PORT` | `587` | SMTP port (`465` with `SMTP_SSL=true`) |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | provider values | SMTP credentials - keep `.env` at mode `600` |
+| `SMTP_FROM_EMAIL` | `no-reply@yourdomain.in` | Verified sender address |
+| `SMTP_FROM_NAME` | `MyStore` | Sender display name |
 
 Discover the Traefik values on the server:
 
@@ -428,6 +433,8 @@ Run through this list before real merchants use the stack:
 - [ ] `TRAEFIK_HOST`, entrypoint and certresolver are the production ones
 - [ ] `IMAGE_PREFIX` / `IMAGE_TAG` point at the release you intend to run
 - [ ] Razorpay **live** keys + webhook URL (`https://<domain>/api/v1/webhooks/razorpay`) + webhook secret
+- [ ] `JWT_SECRET` is 32+ random bytes (the app refuses to start in production otherwise)
+- [ ] SMTP configured and a test password reset + receipt email received
 - [ ] R2 bucket and public media URL configured
 - [ ] VAPID keys for web push; `VAPID_SUBJECT` is a real contact
 - [ ] `GOOGLE_CLIENT_ID` allows the production origin

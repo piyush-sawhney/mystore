@@ -481,7 +481,7 @@ erDiagram
 
 | Table | Holds |
 |---|---|
-| `billing_plans` | The plan catalog (trial, free, Solo, Shop Pro) by interval. |
+| `billing_plans` | The plan catalog (trial, Micro Free, Base quarterly/yearly, seat and storage add-ons) by interval. |
 | `billing_payments` | One row per MyStore subscription payment, including the GST breakup and platform invoice number. |
 | `billing_webhook_events` | Every Razorpay webhook, deduplicated by event id, with its processing status. |
 | `platform_invoice_sequences` | Gap-free platform invoice numbers per financial year. |

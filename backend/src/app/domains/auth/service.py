@@ -3,12 +3,14 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 from psycopg import AsyncConnection
 from psycopg import errors as pg_errors
 
 from app.config import Settings
 from app.db.context import apply_context, auth_transaction
+from app.email import password_reset_email
 from app.errors import AppError
 from app.middleware.rbac import permissions_for
 from app.security import (
@@ -50,6 +52,7 @@ def _tokens(
             "id": user_row["id"],
             "full_name": user_row["full_name"],
             "email": user_row.get("primary_email"),
+            "email_verified": user_row.get("email_verified_at") is not None,
             "is_platform_admin": bool(user_row.get("is_platform_admin")),
         },
     }
@@ -59,7 +62,8 @@ async def _load_user(conn: AsyncConnection, user_id: uuid.UUID) -> dict[str, Any
     row = await (
         await conn.execute(
             """
-            SELECT id, full_name, primary_email, primary_phone, is_platform_admin, status
+            SELECT id, full_name, primary_email, primary_phone, is_platform_admin,
+                   status, email_verified_at
             FROM users
             WHERE id = %s
             """,
@@ -299,6 +303,52 @@ async def refresh_session(
         )
 
 
+async def prepare_password_reset(
+    pool: Any,
+    settings: Settings,
+    *,
+    email: str,
+) -> tuple[str, str, str] | None:
+    """Create a 15-minute reset token and return (to, subject, text).
+
+    Returns None when the email has no active email/password account; the
+    caller always shows the same generic message, so this is not observable.
+    """
+    token = new_refresh_token()
+    expires_at = datetime.now(UTC) + timedelta(minutes=15)
+    async with auth_transaction(pool) as conn:
+        row = await (
+            await conn.execute(
+                "SELECT app.create_password_reset_token(%s, %s, %s) AS created",
+                (email.strip().lower(), sha256_hex(token), expires_at),
+            )
+        ).fetchone()
+    if row is None or not row["created"]:
+        return None
+    reset_url = f"{settings.public_base_url.rstrip('/')}/reset-password?token={quote(token)}"
+    subject, text = password_reset_email(settings, reset_url=reset_url)
+    return email.strip().lower(), subject, text
+
+
+async def reset_password(pool: Any, *, token: str, new_password: str) -> None:
+    """Consume a reset token, set the new password and revoke all sessions."""
+    credential_hash = hash_password(new_password)
+    async with auth_transaction(pool) as conn:
+        row = await (
+            await conn.execute(
+                "SELECT app.consume_password_reset_token(%s, %s) AS user_id",
+                (sha256_hex(token), credential_hash),
+            )
+        ).fetchone()
+    if row is None or row["user_id"] is None:
+        raise AppError(
+            400,
+            "RESET_TOKEN_INVALID",
+            "Reset link expired",
+            "This link is invalid or has expired. Request a new one.",
+        )
+
+
 async def logout_session(pool: Any, *, session_id: uuid.UUID, user_id: uuid.UUID) -> None:
     async with auth_transaction(pool, user_id=user_id) as conn:
         await conn.execute("SELECT app.revoke_user_session(%s)", (session_id,))
@@ -324,6 +374,7 @@ async def load_me(pool: Any, *, user_id: uuid.UUID) -> dict[str, Any]:
                 "id": user["id"],
                 "full_name": user["full_name"],
                 "email": user["primary_email"],
+                "email_verified": user["email_verified_at"] is not None,
                 "is_platform_admin": bool(user["is_platform_admin"]),
             },
             "memberships": [

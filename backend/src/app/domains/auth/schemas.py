@@ -38,10 +38,24 @@ class RefreshRequest(BaseModel):
     device_label: str | None = Field(default=None, max_length=120)
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+
+
 class UserOut(BaseModel):
     id: uuid.UUID
     full_name: str
     email: str | None
+    email_verified: bool = False
     is_platform_admin: bool
 
     @classmethod
@@ -50,6 +64,7 @@ class UserOut(BaseModel):
             id=row["id"],
             full_name=row["full_name"],
             email=row.get("primary_email"),
+            email_verified=row.get("email_verified_at") is not None,
             is_platform_admin=bool(row.get("is_platform_admin")),
         )
 

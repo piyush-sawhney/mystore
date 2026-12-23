@@ -212,8 +212,9 @@ bill every month.
 
 ## 12. Your plan and billing
 
-- Every shop starts with a free trial, then a free basic plan or a paid plan
-  (Solo, Shop Pro - monthly/quarterly/yearly).
+- Every shop starts with a 90-day free trial (plus 90 bonus days once, at your
+  10th confirmed order), then the free Micro plan or Base
+  (₹301/quarter or ₹1,100/year). Extra seats and storage are optional add-ons.
 - **Billing** shows your plan, payments and GST invoices for the app itself.
 - Your shop data is yours: **Settings → Export** downloads a full copy at any
   time, on every plan.

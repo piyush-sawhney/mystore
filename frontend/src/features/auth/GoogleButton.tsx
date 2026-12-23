@@ -20,6 +20,9 @@ declare global {
 
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 
+/** True when a Google client id is configured for this deployment. */
+export const GOOGLE_LOGIN_ENABLED = Boolean(CLIENT_ID);
+
 /** Google Identity Services button. Hidden entirely when unconfigured. */
 export function GoogleButton({ onDone }: { onDone: () => void }) {
   const ref = useRef<HTMLDivElement>(null);

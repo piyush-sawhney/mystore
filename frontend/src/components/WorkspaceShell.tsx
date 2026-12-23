@@ -6,6 +6,7 @@ import {
   Copy,
   Home,
   ListOrdered,
+  MailWarning,
   Package,
   Share2,
   Users,
@@ -19,6 +20,7 @@ import { useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
+import { api } from "../api/client";
 import { ImportLocalData } from "../local/ImportLocalData";
 import { LocalWorkspace } from "../local/LocalWorkspace";
 import { useShopCapabilities, useStoreStatus, useToday } from "../features/workspace/hooks";
@@ -145,7 +147,7 @@ export function WorkspaceShell({ title }: { title?: string }) {
 }
 
 function ServerWorkspaceShell({ title }: { title?: string }) {
-  const { membership, merchantId } = useAuth();
+  const { membership, merchantId, user } = useAuth();
   const navigate = useNavigate();
   const online = useOnline();
   const queued = useOutboxCount();
@@ -252,6 +254,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       </aside>
 
       <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-60 md:max-w-5xl md:px-8 md:pb-10">
+        {user && !user.email_verified ? <EmailVerificationBanner /> : null}
         <Outlet context={{ merchantId }} />
       </main>
 
@@ -320,6 +323,42 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       </AdaptiveSheet>
     </div>
     </QueryClientProvider>
+  );
+}
+
+/**
+ * Soft verification nudge: the workspace stays usable, but checkout and team
+ * invites return EMAIL_NOT_VERIFIED until the link is confirmed.
+ */
+function EmailVerificationBanner() {
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const resend = async () => {
+    setBusy(true);
+    try {
+      await api.POST("/api/v1/auth/email/verify/resend");
+      setSent(true);
+    } catch {
+      /* keep the banner; the user can retry */
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mb-3 flex items-start gap-2 rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+      <MailWarning className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="flex-1">
+        Verify your email to take payments or invite team members.
+        <button
+          type="button"
+          onClick={() => void resend()}
+          disabled={busy || sent}
+          className="ml-1 font-medium underline disabled:opacity-60"
+        >
+          {sent ? "Link sent" : busy ? "Sending…" : "Resend link"}
+        </button>
+      </div>
+    </div>
   );
 }
 
