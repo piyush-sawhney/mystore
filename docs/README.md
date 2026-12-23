@@ -4,9 +4,10 @@ Welcome! These guides explain the codebase in plain language, with diagrams
 where a picture is clearer than a paragraph.
 
 > The product name and public domain are **not final**. They come from
-> environment variables - `APP_NAME` / `PUBLIC_BASE_URL` on the backend and
-> `VITE_APP_NAME` / `VITE_APP_BASE_URL` on the frontend. "MyStore" and
-> `app.in` are only the current placeholders.
+> runtime environment variables - `APP_NAME` / `PUBLIC_BASE_URL` and the
+> branding/legal values on the backend, which inject them into the SPA and the
+> PWA manifest. `VITE_APP_NAME` / `VITE_APP_BASE_URL` are only build-time
+> fallbacks. "MyStore" and `app.in` are the current placeholders.
 
 ## Where to start
 
@@ -26,6 +27,7 @@ where a picture is clearer than a paragraph.
 | [03 - User guide](03-user-guide.md) | How do I actually use the shop, step by step? |
 | [04 - Local development](04-local-development.md) | How do I set it up, seed demo data, run it, test it and change it? |
 | [05 - Deployment](05-deployment.md) | How do I run this on a test server or in production with Docker Compose? |
+| [06 - Admin](06-admin.md) | How do I set up and use the founder console, and how is it secured? |
 
 ## Reference details
 
@@ -33,7 +35,6 @@ where a picture is clearer than a paragraph.
 |---|---|
 | [Payments](reference/payments.md) | How does Razorpay billing work, and how do I test it in sandbox? |
 | [Testing](reference/testing.md) | How do I know it still works? |
-| [Founder admin](reference/admin.md) | How do I reach the admin API? |
 | [Login security](reference/auth-security.md) | Is signup/login secure? What is still missing? |
 | [Design system](reference/design-system.md) | What do the colours and type sizes mean? |
 | [PWA roadmap](reference/pwa-roadmap.md) | Which native-feeling features exist, and what comes next? |

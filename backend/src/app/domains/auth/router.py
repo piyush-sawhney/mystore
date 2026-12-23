@@ -12,6 +12,12 @@ from app.domains.auth.schemas import (
     LoginRequest,
     MeResponse,
     MessageResponse,
+    MfaChallengeResponse,
+    MfaDisableRequest,
+    MfaEnableRequest,
+    MfaEnableResponse,
+    MfaSetupResponse,
+    MfaVerifyRequest,
     PushSubscriptionRequest,
     RefreshRequest,
     RegisterRequest,
@@ -22,7 +28,7 @@ from app.domains.auth.schemas import (
 from app.email import send_email
 from app.email_verification import deliver_verification, verify_email
 from app.middleware.auth import AuthUser, require_user
-from app.rate_limit import enforce_auth_rate_limit
+from app.rate_limit import enforce_auth_rate_limit, enforce_mfa_rate_limit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -56,7 +62,7 @@ async def register(
     return result
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse | MfaChallengeResponse)
 async def login(request: Request, payload: LoginRequest) -> dict:
     await enforce_auth_rate_limit(request, "login", email=payload.email)
     return await service.login_user(
@@ -68,7 +74,7 @@ async def login(request: Request, payload: LoginRequest) -> dict:
     )
 
 
-@router.post("/google", response_model=TokenResponse)
+@router.post("/google", response_model=TokenResponse | MfaChallengeResponse)
 async def google(request: Request, payload: GoogleLoginRequest) -> dict:
     await enforce_auth_rate_limit(request, "google")
     return await service.google_login(
@@ -88,6 +94,66 @@ async def refresh(request: Request, payload: RefreshRequest) -> dict:
         refresh_token=payload.refresh_token,
         device_label=payload.device_label,
     )
+
+
+@router.post("/mfa/verify", response_model=TokenResponse)
+async def mfa_verify(request: Request, payload: MfaVerifyRequest) -> dict:
+    """Second login step when the account has an authenticator enrolled."""
+    await enforce_mfa_rate_limit(request)
+    return await service.verify_mfa_login(
+        request.app.state.pools.runtime,
+        request.app.state.settings,
+        challenge_token=payload.challenge_token,
+        code=payload.code,
+        device_label=payload.device_label,
+    )
+
+
+@router.post("/mfa/setup", response_model=MfaSetupResponse)
+async def mfa_setup(
+    request: Request,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    await enforce_mfa_rate_limit(request, str(user.user_id))
+    return await service.start_mfa_setup(
+        request.app.state.pools.runtime,
+        request.app.state.settings,
+        user_id=user.user_id,
+    )
+
+
+@router.post("/mfa/enable", response_model=MfaEnableResponse)
+async def mfa_enable(
+    request: Request,
+    payload: MfaEnableRequest,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    await enforce_mfa_rate_limit(request, str(user.user_id))
+    return await service.enable_mfa(
+        request.app.state.pools.runtime,
+        request.app.state.settings,
+        user_id=user.user_id,
+        session_id=user.session_id,
+        code=payload.code,
+        password=payload.password,
+    )
+
+
+@router.post("/mfa/disable", response_model=MessageResponse)
+async def mfa_disable(
+    request: Request,
+    payload: MfaDisableRequest,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    await enforce_mfa_rate_limit(request, str(user.user_id))
+    await service.disable_mfa(
+        request.app.state.pools.runtime,
+        request.app.state.settings,
+        user_id=user.user_id,
+        code=payload.code,
+        password=payload.password,
+    )
+    return {"message": "Two-factor authentication disabled."}
 
 
 @router.post(
@@ -158,7 +224,11 @@ async def logout(
 
 @router.get("/me", response_model=MeResponse)
 async def me(request: Request, user: Annotated[AuthUser, Depends(require_user)]) -> dict:
-    return await service.load_me(request.app.state.pools.runtime, user_id=user.user_id)
+    return await service.load_me(
+        request.app.state.pools.runtime,
+        user_id=user.user_id,
+        session_mfa_verified=user.session_mfa_verified,
+    )
 
 
 @router.post(

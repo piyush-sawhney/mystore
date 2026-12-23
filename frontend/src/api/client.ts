@@ -1,5 +1,6 @@
 import createClient, { type Middleware } from "openapi-fetch";
 
+import { configValue } from "../lib/runtime-config";
 import type { paths } from "./schema";
 
 const ACCESS_KEY = "mystore.access_token";
@@ -39,7 +40,11 @@ export const tokenStore = {
   },
 };
 
-const baseUrl = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
+const baseUrl = configValue(
+  "apiBase",
+  import.meta.env.VITE_API_BASE as string | undefined,
+  "",
+);
 
 export const api = createClient<paths>({ baseUrl });
 

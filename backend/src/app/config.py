@@ -26,6 +26,19 @@ class Settings(BaseSettings):
     storefront_media_base_url: str = "https://media.app.in"
     frontend_dist: str = "../frontend/dist"
 
+    # Public branding and legal identity, injected into the SPA at runtime so
+    # one image serves every stage. These values are visible to every visitor:
+    # never put a secret here.
+    legal_entity_name: str | None = None
+    legal_address: str | None = None
+    support_email: str | None = None
+    support_phone: str | None = None
+    grievance_officer: str | None = None
+    grievance_email: str | None = None
+    legal_jurisdiction: str | None = None
+    # Optional absolute API origin for the SPA; empty means same origin.
+    frontend_api_base: str | None = None
+
     database_url_runtime: str = "postgresql://app_runtime:app_runtime@localhost:6432/mystore"
     database_url_admin: str = "postgresql://app_admin:app_admin@localhost:6432/mystore"
     database_url_worker: str = "postgresql://app_worker:app_worker@localhost:6432/mystore"
@@ -38,6 +51,9 @@ class Settings(BaseSettings):
     access_token_ttl_seconds: int = 15 * 60
     refresh_token_ttl_seconds: int = 30 * 24 * 60 * 60
     google_client_id: str | None = None
+    # Key material for encrypting TOTP secrets at rest. Unset = derive from
+    # JWT_SECRET; set it explicitly if you ever rotate the JWT secret.
+    mfa_secret_key: str | None = None
 
     # Auth throttling. nginx adds a shared per-IP layer; the app adds the
     # per-email limit and keeps enforcing when the API is exposed directly.
@@ -50,6 +66,8 @@ class Settings(BaseSettings):
     auth_password_reset_ip_per_hour: int = 5
     auth_password_reset_email_per_hour: int = 3
     auth_verify_resend_ip_per_hour: int = 10
+    auth_mfa_ip_per_minute: int = 10
+    auth_mfa_user_per_minute: int = 5
 
     # Soft email verification. Keep true in production; test deployments that
     # cannot read the mailbox can disable it.
@@ -92,6 +110,8 @@ class Settings(BaseSettings):
     idempotency_ttl_hours: int = 24
     admin_host: str | None = None
     admin_allowed_cidrs: str = ""
+    # Founder admin API throttle, per admin user.
+    admin_rate_limit_per_minute: int = 120
 
     # Transactional email (password reset + platform GST receipt). Any SMTP
     # provider works; ZeptoMail/SES just need their host and credentials.
@@ -129,6 +149,11 @@ class Settings(BaseSettings):
     @property
     def admin_allowed_cidr_list(self) -> list[str]:
         return [entry.strip() for entry in self.admin_allowed_cidrs.split(",") if entry.strip()]
+
+    @property
+    def mfa_key_material(self) -> str:
+        """Key used to encrypt TOTP secrets; MFA_SECRET_KEY wins over JWT_SECRET."""
+        return self.mfa_secret_key or self.jwt_secret
 
     @property
     def razorpay_plan_map(self) -> dict[str, str]:

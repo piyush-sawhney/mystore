@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
+from starlette.requests import Request
 
 from app.config import Settings
-from app.rate_limit import SlidingWindowLimiter
+from app.errors import AppError
+from app.rate_limit import SlidingWindowLimiter, enforce_admin_rate_limit
 
 
 def _retry_after(
@@ -51,6 +54,41 @@ def test_key_flood_is_bounded() -> None:
     for index in range(100):
         _retry_after(limiter, f"k{index}", limit=5, window_seconds=60, now=float(index))
     assert len(limiter._hits) <= 10  # noqa: SLF001 - the bound is the behaviour under test
+
+
+def _admin_request(*, app_env: str = "development", limit: int = 2) -> Request:
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=Settings(app_env=app_env, admin_rate_limit_per_minute=limit)
+        )
+    )
+    return Request({"type": "http", "app": app, "client": ("127.0.0.1", 4321), "headers": []})
+
+
+def test_admin_rate_limit_caps_each_user_separately() -> None:
+    request = _admin_request(limit=2)
+
+    async def run() -> None:
+        await enforce_admin_rate_limit(request, "unit-admin-a")
+        await enforce_admin_rate_limit(request, "unit-admin-a")
+        with pytest.raises(AppError) as caught:
+            await enforce_admin_rate_limit(request, "unit-admin-a")
+        assert caught.value.status_code == 429
+        assert caught.value.code == "RATE_LIMITED"
+        # Another admin user has an independent counter.
+        await enforce_admin_rate_limit(request, "unit-admin-b")
+
+    asyncio.run(run())
+
+
+def test_admin_rate_limit_is_skipped_in_the_test_environment() -> None:
+    request = _admin_request(app_env="test", limit=1)
+
+    async def run() -> None:
+        await enforce_admin_rate_limit(request, "unit-admin-env")
+        await enforce_admin_rate_limit(request, "unit-admin-env")
+
+    asyncio.run(run())
 
 
 def test_production_rejects_the_development_jwt_secret() -> None:

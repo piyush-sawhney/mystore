@@ -114,7 +114,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MfaChallengeResponse"
+                    }
+                  ],
+                  "title": "Response Login Api V1 Auth Login Post"
                 }
               }
             }
@@ -155,7 +163,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MfaChallengeResponse"
+                    }
+                  ],
+                  "title": "Response Google Api V1 Auth Google Post"
                 }
               }
             }
@@ -197,6 +213,151 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/verify": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Mfa Verify",
+        "description": "Second login step when the account has an authenticator enrolled.",
+        "operationId": "mfa_verify_api_v1_auth_mfa_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/setup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Mfa Setup",
+        "operationId": "mfa_setup_api_v1_auth_mfa_setup_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaSetupResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/enable": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Mfa Enable",
+        "operationId": "mfa_enable_api_v1_auth_mfa_enable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaEnableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaEnableResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/disable": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Mfa Disable",
+        "operationId": "mfa_disable_api_v1_auth_mfa_disable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaDisableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
                 }
               }
             }
@@ -8089,6 +8250,23 @@
             }
           },
           {
+            "name": "attention",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(trial_ending|grace|paying|suspended)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attention"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -8302,6 +8480,276 @@
         }
       }
     },
+    "/api/v1/admin/merchants/{merchant_id}/extend": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Extend Subscription",
+        "description": "Add days to the running trial or paid period (support gesture).",
+        "operationId": "extend_subscription_api_v1_admin_merchants__merchant_id__extend_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Merchant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminExtendSubscription"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Extend Subscription Api V1 Admin Merchants  Merchant Id  Extend Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/merchants/{merchant_id}/seats": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set Extra Seats",
+        "description": "Allocate extra staff seats to one shop.",
+        "operationId": "set_extra_seats_api_v1_admin_merchants__merchant_id__seats_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Merchant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSetSeats"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Set Extra Seats Api V1 Admin Merchants  Merchant Id  Seats Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/merchants/{merchant_id}/storage": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set Storage Packs",
+        "description": "Allocate extra storage packs to one shop.",
+        "operationId": "set_storage_packs_api_v1_admin_merchants__merchant_id__storage_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Merchant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSetStorage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Set Storage Packs Api V1 Admin Merchants  Merchant Id  Storage Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/merchants/{merchant_id}/status": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set Merchant Status",
+        "description": "Suspend or reactivate a shop.",
+        "operationId": "set_merchant_status_api_v1_admin_merchants__merchant_id__status_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Merchant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSetStatus"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Set Merchant Status Api V1 Admin Merchants  Merchant Id  Status Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/platform-stats": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Platform Stats",
+        "operationId": "platform_stats_api_v1_admin_platform_stats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPlatformStats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/daily-series": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Daily Series",
+        "operationId": "daily_series_api_v1_admin_daily_series_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminDailyPoint"
+                  },
+                  "type": "array",
+                  "title": "Response Daily Series Api V1 Admin Daily Series Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/growth-metrics": {
       "get": {
         "tags": [
@@ -8450,6 +8898,50 @@
         ],
         "title": "AdminAuditList"
       },
+      "AdminDailyPoint": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "new_shops": {
+            "type": "integer",
+            "title": "New Shops"
+          },
+          "revenue_paise": {
+            "type": "integer",
+            "title": "Revenue Paise"
+          },
+          "orders": {
+            "type": "integer",
+            "title": "Orders"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "new_shops",
+          "revenue_paise",
+          "orders"
+        ],
+        "title": "AdminDailyPoint"
+      },
+      "AdminExtendSubscription": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days"
+        ],
+        "title": "AdminExtendSubscription"
+      },
       "AdminManualPayment": {
         "properties": {
           "amount_paise": {
@@ -8587,6 +9079,158 @@
         },
         "type": "object",
         "title": "AdminMerchantUpdate"
+      },
+      "AdminPlatformStats": {
+        "properties": {
+          "shops_total": {
+            "type": "integer",
+            "title": "Shops Total"
+          },
+          "shops_active": {
+            "type": "integer",
+            "title": "Shops Active"
+          },
+          "shops_suspended": {
+            "type": "integer",
+            "title": "Shops Suspended"
+          },
+          "shops_new_30d": {
+            "type": "integer",
+            "title": "Shops New 30D"
+          },
+          "trial_shops": {
+            "type": "integer",
+            "title": "Trial Shops"
+          },
+          "micro_shops": {
+            "type": "integer",
+            "title": "Micro Shops"
+          },
+          "base_qtr_shops": {
+            "type": "integer",
+            "title": "Base Qtr Shops"
+          },
+          "base_yr_shops": {
+            "type": "integer",
+            "title": "Base Yr Shops"
+          },
+          "paying_shops": {
+            "type": "integer",
+            "title": "Paying Shops"
+          },
+          "trialing_shops": {
+            "type": "integer",
+            "title": "Trialing Shops"
+          },
+          "grace_period_shops": {
+            "type": "integer",
+            "title": "Grace Period Shops"
+          },
+          "trials_ending_7d": {
+            "type": "integer",
+            "title": "Trials Ending 7D"
+          },
+          "orders_total": {
+            "type": "integer",
+            "title": "Orders Total"
+          },
+          "gmv_total_paise": {
+            "type": "integer",
+            "title": "Gmv Total Paise"
+          },
+          "active_items": {
+            "type": "integer",
+            "title": "Active Items"
+          },
+          "revenue_30d_paise": {
+            "type": "integer",
+            "title": "Revenue 30D Paise"
+          },
+          "revenue_total_paise": {
+            "type": "integer",
+            "title": "Revenue Total Paise"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shops_total",
+          "shops_active",
+          "shops_suspended",
+          "shops_new_30d",
+          "trial_shops",
+          "micro_shops",
+          "base_qtr_shops",
+          "base_yr_shops",
+          "paying_shops",
+          "trialing_shops",
+          "grace_period_shops",
+          "trials_ending_7d",
+          "orders_total",
+          "gmv_total_paise",
+          "active_items",
+          "revenue_30d_paise",
+          "revenue_total_paise"
+        ],
+        "title": "AdminPlatformStats"
+      },
+      "AdminSetSeats": {
+        "properties": {
+          "seats": {
+            "type": "integer",
+            "maximum": 22.0,
+            "minimum": 0.0,
+            "title": "Seats"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seats"
+        ],
+        "title": "AdminSetSeats"
+      },
+      "AdminSetStatus": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "suspended"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "AdminSetStatus"
+      },
+      "AdminSetStorage": {
+        "properties": {
+          "packs": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Packs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "packs"
+        ],
+        "title": "AdminSetStorage"
       },
       "AutopayVerifyRequest": {
         "properties": {
@@ -12173,6 +12817,11 @@
             },
             "type": "array",
             "title": "Memberships"
+          },
+          "session_mfa_verified": {
+            "type": "boolean",
+            "title": "Session Mfa Verified",
+            "default": false
           }
         },
         "type": "object",
@@ -12522,6 +13171,152 @@
           "message"
         ],
         "title": "MessageResponse"
+      },
+      "MfaChallengeResponse": {
+        "properties": {
+          "mfa_required": {
+            "type": "boolean",
+            "title": "Mfa Required",
+            "default": true
+          },
+          "challenge_token": {
+            "type": "string",
+            "title": "Challenge Token"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "challenge_token",
+          "expires_in"
+        ],
+        "title": "MfaChallengeResponse",
+        "description": "Returned by /login and /google instead of tokens when MFA is on."
+      },
+      "MfaDisableRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 6,
+            "title": "Code"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "MfaDisableRequest"
+      },
+      "MfaEnableRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 6,
+            "title": "Code"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "MfaEnableRequest"
+      },
+      "MfaEnableResponse": {
+        "properties": {
+          "recovery_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recovery Codes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recovery_codes"
+        ],
+        "title": "MfaEnableResponse"
+      },
+      "MfaSetupResponse": {
+        "properties": {
+          "secret": {
+            "type": "string",
+            "title": "Secret"
+          },
+          "otpauth_uri": {
+            "type": "string",
+            "title": "Otpauth Uri"
+          }
+        },
+        "type": "object",
+        "required": [
+          "secret",
+          "otpauth_uri"
+        ],
+        "title": "MfaSetupResponse"
+      },
+      "MfaVerifyRequest": {
+        "properties": {
+          "challenge_token": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 10,
+            "title": "Challenge Token"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 6,
+            "title": "Code"
+          },
+          "device_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "challenge_token",
+          "code"
+        ],
+        "title": "MfaVerifyRequest"
       },
       "ModifierGroupCreate": {
         "properties": {
@@ -15989,6 +16784,11 @@
           "is_platform_admin": {
             "type": "boolean",
             "title": "Is Platform Admin"
+          },
+          "mfa_enabled": {
+            "type": "boolean",
+            "title": "Mfa Enabled",
+            "default": false
           }
         },
         "type": "object",

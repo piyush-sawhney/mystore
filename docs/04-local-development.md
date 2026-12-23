@@ -341,11 +341,21 @@ Defined in `backend/src/app/config.py` and read from the environment or a
 | `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` / `VAPID_SUBJECT` | unset | Web Push notifications. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed browser origins. |
 | `ADMIN_HOST` / `ADMIN_ALLOWED_CIDRS` | unset | Extra network gate in front of `/admin`. |
+| `MFA_SECRET_KEY` | falls back to `JWT_SECRET` | Key that encrypts authenticator secrets at rest. Set it explicitly before rotating `JWT_SECRET`. |
+| `AUTH_MFA_IP_PER_MINUTE` / `AUTH_MFA_USER_PER_MINUTE` | `10` / `5` | Throttle for authenticator-code attempts. |
 
 ### 5.2 Frontend
 
-Vite variables, read in `frontend/src/lib/brand.ts`. Both are optional in
-development: the app falls back to `MyStore` and the current browser origin.
+The SPA reads branding from `window.__APP_CONFIG__`, which the API injects into
+index.html at runtime (see `frontend/src/lib/runtime-config.ts`). The values
+come from backend env vars: `APP_NAME`, `PUBLIC_BASE_URL`,
+`LEGAL_ENTITY_NAME`, `LEGAL_ADDRESS`, `SUPPORT_EMAIL`, `SUPPORT_PHONE`,
+`GRIEVANCE_OFFICER`, `GRIEVANCE_EMAIL`, `LEGAL_JURISDICTION`,
+`FRONTEND_API_BASE` and `GOOGLE_CLIENT_ID`.
+
+The `VITE_*` variables below are optional **build-time fallbacks** - useful when
+running the Vite dev server without the API, or for a one-off static build. A
+runtime value always wins.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -357,7 +367,7 @@ development: the app falls back to `MyStore` and the current browser origin.
 | `VITE_GRIEVANCE_OFFICER` / `VITE_GRIEVANCE_EMAIL` | placeholder | Privacy grievance contact (DPDP Act). |
 | `VITE_LEGAL_JURISDICTION` | placeholder | Courts with jurisdiction, e.g. `Pune, Maharashtra`. |
 
-Copy `frontend/.env.example` to `frontend/.env` to set them.
+Copy `frontend/.env.example` to `frontend/.env` to set the fallbacks.
 
 ---
 
@@ -465,6 +475,23 @@ docker compose -f infra/compose.yml down -v   # removes the pgdata volume
 docker compose -f infra/compose.yml up -d db
 docker compose -f infra/compose.yml run --rm migrate
 ```
+
+### 9.4 Use the founder admin console
+
+The console is at `/admin` and talks to `/api/v1/admin/*`. Sign up, mark your
+account as a platform admin, and enroll Google Authenticator:
+
+```bash
+psql "postgresql://postgres:postgres@localhost:55432/mystore" \
+  -c "UPDATE users SET is_platform_admin = true WHERE primary_email = 'you@example.com';"
+```
+
+Then open <http://localhost:5173/admin>, scan the QR with Google
+Authenticator and save the recovery codes. Two-factor is enforced for the
+whole admin surface.
+
+The complete guide - screens, security model, API, recovery from a lost
+phone - is [Admin console](06-admin.md).
 
 ---
 

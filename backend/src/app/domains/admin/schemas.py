@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -18,6 +18,21 @@ class AdminMerchantUpdate(BaseModel):
     def _known_limits(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
         if value is None:
             return None
+        # entitlements.py forces every product feature on after overrides, so
+        # accepting these would silently do nothing.
+        forced = {
+            "gst_invoicing",
+            "cost_price",
+            "message_templates_edit",
+            "recurring_bills",
+            "money_tasks",
+        }
+        blocked = set(value) & forced
+        if blocked:
+            raise ValueError(
+                "these features are included on every plan and cannot be overridden: "
+                + ", ".join(sorted(blocked))
+            )
         allowed = {
             "max_staff",
             "max_items",
@@ -45,6 +60,50 @@ class AdminManualPayment(BaseModel):
     billing_interval: Literal["quarterly", "yearly"]
     utr: str = Field(min_length=4, max_length=40)
     note: str | None = Field(default=None, max_length=240)
+
+
+class AdminExtendSubscription(BaseModel):
+    days: int = Field(ge=1, le=3650)
+
+
+class AdminSetSeats(BaseModel):
+    seats: int = Field(ge=0, le=22)
+
+
+class AdminSetStorage(BaseModel):
+    packs: int = Field(ge=0, le=100)
+
+
+class AdminSetStatus(BaseModel):
+    status: Literal["active", "suspended"]
+    reason: str | None = Field(default=None, max_length=240)
+
+
+class AdminPlatformStats(BaseModel):
+    shops_total: int
+    shops_active: int
+    shops_suspended: int
+    shops_new_30d: int
+    trial_shops: int
+    micro_shops: int
+    base_qtr_shops: int
+    base_yr_shops: int
+    paying_shops: int
+    trialing_shops: int
+    grace_period_shops: int
+    trials_ending_7d: int
+    orders_total: int
+    gmv_total_paise: int
+    active_items: int
+    revenue_30d_paise: int
+    revenue_total_paise: int
+
+
+class AdminDailyPoint(BaseModel):
+    day: date
+    new_shops: int
+    revenue_paise: int
+    orders: int
 
 
 class AdminMerchantSummary(BaseModel):

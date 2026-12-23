@@ -105,6 +105,39 @@ def decode_access_token(token: str, settings: Settings) -> dict[str, Any]:
     )
 
 
+MFA_CHALLENGE_TTL_SECONDS = 5 * 60
+
+
+def create_mfa_challenge_token(
+    user_id: uuid.UUID,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Short-lived proof that the password step passed; exchanged for tokens."""
+    issued = now or utcnow()
+    payload = {
+        "sub": str(user_id),
+        "scope": "mfa",
+        "iat": int(issued.timestamp()),
+        "exp": int(issued.timestamp()) + MFA_CHALLENGE_TTL_SECONDS,
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def decode_mfa_challenge_token(token: str, settings: Settings) -> uuid.UUID:
+    """Raises jwt.PyJWTError / ValueError on anything that is not a valid one."""
+    claims = jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["sub", "scope", "exp"]},
+    )
+    if claims.get("scope") != "mfa":
+        raise jwt.InvalidTokenError("not an MFA challenge token")
+    return uuid.UUID(str(claims["sub"]))
+
+
 def normalize_phone(raw: str, default_country_code: str = "91") -> str:
     value = re.sub(r"[^\d+]", "", (raw or "").strip())
     if not value:

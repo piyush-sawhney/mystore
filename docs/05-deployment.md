@@ -142,22 +142,36 @@ Images are pushed to Docker Hub (`docker.io`).
 
 The workflow then pushes `docker.io/<DOCKERHUB_USERNAME>/mystore-<service>`.
 
-### 4.3 Set the frontend build variables (optional)
+### 4.3 Set the frontend variables (runtime)
 
-`VITE_*` values are baked into the SPA at build time. GitHub → Settings →
-Secrets and variables → Actions → **Variables** tab:
+The frontend image is built once and deployed to many stages (production,
+staging on the same server, ...), so the per-deployment values are **not**
+baked in. The API injects `window.__APP_CONFIG__` into `index.html` and builds
+the PWA manifest at request time from its environment. Set these in
+`infra/.env` (or as container environment variables):
 
-| Variable | Example |
-|---|---|
-| `VITE_APP_NAME` | `MyStore` |
-| `VITE_APP_BASE_URL` | `https://test.example.com` |
-| `VITE_LEGAL_ENTITY_NAME` | `...` |
-| `VITE_LEGAL_ADDRESS` | `...` |
-| `VITE_SUPPORT_EMAIL` / `VITE_SUPPORT_PHONE` | `help@example.com` |
-| `VITE_GRIEVANCE_OFFICER` / `VITE_GRIEVANCE_EMAIL` | `...` |
-| `VITE_LEGAL_JURISDICTION` | `Pune, Maharashtra` |
+| Variable | Example | Used for |
+|---|---|---|
+| `APP_NAME` | `MyStore` | UI, PWA manifest, messages |
+| `PUBLIC_BASE_URL` | `https://test.example.com` | Share links, canonical URLs |
+| `LEGAL_ENTITY_NAME` | `Acme Private Limited` | Legal pages, footer |
+| `LEGAL_ADDRESS` | `Street, City, State, PIN` | Legal pages |
+| `SUPPORT_EMAIL` / `SUPPORT_PHONE` | `help@example.com` | Contact page, footer |
+| `GRIEVANCE_OFFICER` / `GRIEVANCE_EMAIL` | `...` | Grievance details |
+| `LEGAL_JURISDICTION` | `Pune, Maharashtra` | Terms, privacy |
+| `FRONTEND_API_BASE` | `https://api.example.com` | Cross-origin API (empty = same origin) |
+| `GOOGLE_CLIENT_ID` | `...apps.googleusercontent.com` | Google sign-in |
 
-Unset variables simply fall back to the app defaults.
+Unset values fall back to the app defaults. These values are **public** (every
+visitor receives them) - never put a secret in this list. Docker secrets work
+too: the backend entrypoint exports `/run/secrets/<NAME>` files as environment
+variables, so a secret file named `SUPPORT_EMAIL` is picked up like any other
+variable.
+
+The `VITE_*` build variables still exist as optional build-time defaults
+(GitHub → Settings → Secrets and variables → Actions → **Variables**), but a
+runtime value always wins. Rebuilding the image is never needed to change
+branding.
 
 ### 4.4 Watch the release run
 
@@ -357,6 +371,55 @@ msc up -d
 
 Migrations run automatically from the new `migrate` image.
 
+### Running a migration on the server
+
+Use this whenever a release adds a migration (each `backend/db/migrations/00NN_*.sql`
+file) - for example `0045_mfa_totp.sql` for Google Authenticator support. On a
+fresh install `msc up -d` handles it; on a running server do it deliberately:
+
+1. **Back up first.** A failed migration can leave the database half-changed.
+
+   ```bash
+   msc run --rm backup        # backups/mystore-YYYYMMDD-HHMMSS.dump
+   ```
+
+2. **Pull the new images** (the migrations are baked into the `migrate` image).
+
+   ```bash
+   msc pull
+   ```
+
+3. **Run the migrate service once.** `up -d` may not re-run a one-shot
+   container that already exited successfully, so force a fresh run:
+
+   ```bash
+   msc run --rm migrate
+   ```
+
+   The output lists each file: `skipping 0001_... (already applied)` or
+   `applying 0045_mfa_totp.sql`. It also re-syncs the four app role passwords
+   from `secrets/` as part of the same run.
+
+4. **Confirm what was applied.**
+
+   ```bash
+   msc exec db psql -U postgres -d mystore \
+     -c "SELECT name, applied_at FROM schema_migrations ORDER BY name DESC LIMIT 5;"
+   ```
+
+5. **Start the new code** (backend/worker wait for migrate to finish):
+
+   ```bash
+   msc up -d
+   msc ps
+   ```
+
+6. **If a migration fails**, the file is not recorded in `schema_migrations`
+   and part of it may have been applied. Do not blindly re-run it: read the
+   error (`msc logs migrate`), fix the cause, then either finish the remaining
+   statements by hand or restore the backup from step 1 and roll back
+   `IMAGE_TAG` (see below).
+
 ### Pinning and rollback
 
 `IMAGE_TAG` in `.env` can be a commit sha instead of `latest`:
@@ -445,7 +508,7 @@ Run through this list before real merchants use the stack:
 - [ ] VAPID keys for web push; `VAPID_SUBJECT` is a real contact
 - [ ] `GOOGLE_CLIENT_ID` allows the production origin
 - [ ] Platform GST details set (`PLATFORM_GST_ENABLED`, `PLATFORM_GSTIN`, `PLATFORM_LEGAL_NAME`, `PLATFORM_STATE_CODE`, `PLATFORM_BILLING_ADDRESS`)
-- [ ] Admin surface restricted (`ADMIN_HOST`, `ADMIN_ALLOWED_CIDRS`)
+- [ ] Admin subdomain DNS points at the server; `ADMIN_HOST` set; `ADMIN_ALLOWED_CIDRS` set if you have a static IP/VPN
 - [ ] No demo shops seeded; database starts empty
 - [ ] Backups scheduled, off-site copies, and a restore tested
 - [ ] Firewall: only 80/443 public; Docker's internal networks are not routed

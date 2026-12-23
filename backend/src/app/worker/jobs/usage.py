@@ -60,6 +60,7 @@ async def refresh_usage_snapshots(
                    o.last_order_at,
                    now()
             FROM merchant_subscriptions s
+            JOIN merchants m ON m.id = s.merchant_id
             LEFT JOIN order_stats o ON o.merchant_id = s.merchant_id
             LEFT JOIN item_stats i ON i.merchant_id = s.merchant_id
             LEFT JOIN khata_stats k ON k.merchant_id = s.merchant_id

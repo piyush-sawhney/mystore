@@ -10,7 +10,7 @@ import { LEGAL_DOC_VERSION } from "../../lib/legal";
 import { GoogleButton, GOOGLE_LOGIN_ENABLED } from "./GoogleButton";
 
 export function AuthPage() {
-  const { user, merchantId, signIn, register, reload } = useAuth();
+  const { user, merchantId, signIn, verifyMfa, register, reload } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   // /login and /signup are canonical: the toggle navigates instead of
@@ -24,6 +24,9 @@ export function AuthPage() {
   const [error, setError] = useState("");
   const [form, setForm] = useState({ full_name: "", email: "", password: "" });
   const [accepted, setAccepted] = useState(false);
+  // Set after a correct password when the account has an authenticator.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   if (user) return <Navigate to={merchantId ? "/app" : "/onboarding"} replace />;
 
@@ -35,8 +38,13 @@ export function AuthPage() {
     setBusy(true);
     setError("");
     try {
-      if (mode === "login") await signIn(form.email, form.password);
-      else {
+      if (mode === "login") {
+        const result = await signIn(form.email, form.password);
+        if (result.mfaRequired && result.challengeToken) {
+          setChallenge(result.challengeToken);
+          return;
+        }
+      } else {
         if (!accepted) {
           setError("Please accept the Terms and Privacy Policy.");
           return;
@@ -57,6 +65,21 @@ export function AuthPage() {
     }
   };
 
+  const submitCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!challenge) return;
+    setBusy(true);
+    setError("");
+    try {
+      await verifyMfa(challenge, code.trim());
+      navigate("/app", { replace: true });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-10">
       <div className="mb-6 text-center">
@@ -67,6 +90,52 @@ export function AuthPage() {
         <p className="mt-1 text-[15px] text-ink-secondary">{copy.tagline}</p>
       </div>
 
+      {challenge ? (
+        <form
+          onSubmit={submitCode}
+          className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-5 shadow-card"
+        >
+          <h2 className="mb-1 text-base font-semibold">Two-factor check</h2>
+          <p className="mb-4 text-[13px] text-ink-secondary">
+            Enter the 6-digit code from Google Authenticator, or one of your recovery
+            codes.
+          </p>
+          <TextInput
+            label="Code"
+            name="mfa_code"
+            autoFocus
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            placeholder="123 456"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            required
+          />
+          {error ? (
+            <p
+              role="alert"
+              className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+            >
+              {error}
+            </p>
+          ) : null}
+          <Button type="submit" size="lg" className="mt-4 w-full" loading={busy}>
+            Verify
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="mt-2 w-full"
+            onClick={() => {
+              setChallenge(null);
+              setCode("");
+              setError("");
+            }}
+          >
+            Back to sign in
+          </Button>
+        </form>
+      ) : (
       <form
         onSubmit={submit}
         className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-5 shadow-card"
@@ -82,7 +151,8 @@ export function AuthPage() {
               onDone={() => {
                 void reload().then(() => navigate("/app", { replace: true }));
               }}
-            />
+              onMfaChallenge={setChallenge}
+              />
             <div className="my-4 flex items-center gap-3 text-xs text-ink-muted">
               <span className="h-px flex-1 bg-border-subtle" /> or use email{" "}
               <span className="h-px flex-1 bg-border-subtle" />
@@ -183,7 +253,8 @@ export function AuthPage() {
               onDone={() => {
                 void reload().then(() => navigate("/app", { replace: true }));
               }}
-            />
+              onMfaChallenge={setChallenge}
+              />
           </>
         )}
         <Button
@@ -195,6 +266,7 @@ export function AuthPage() {
           {mode === "login" ? "New here? Create your shop" : "Already have an account? Sign in"}
         </Button>
       </form>
+      )}
 
       <p className="mt-5 text-center text-[13px] text-ink-secondary">
         Just exploring?{" "}

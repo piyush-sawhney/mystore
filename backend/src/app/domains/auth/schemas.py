@@ -57,6 +57,7 @@ class UserOut(BaseModel):
     email: str | None
     email_verified: bool = False
     is_platform_admin: bool
+    mfa_enabled: bool = False
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> UserOut:
@@ -66,6 +67,7 @@ class UserOut(BaseModel):
             email=row.get("primary_email"),
             email_verified=row.get("email_verified_at") is not None,
             is_platform_admin=bool(row.get("is_platform_admin")),
+            mfa_enabled=row.get("totp_enabled_at") is not None,
         )
 
 
@@ -89,6 +91,40 @@ class MembershipOut(BaseModel):
 class MeResponse(BaseModel):
     user: UserOut
     memberships: list[MembershipOut]
+    session_mfa_verified: bool = False
+
+
+class MfaVerifyRequest(BaseModel):
+    challenge_token: str = Field(min_length=10, max_length=4000)
+    code: str = Field(min_length=6, max_length=20)
+    device_label: str | None = Field(default=None, max_length=120)
+
+
+class MfaChallengeResponse(BaseModel):
+    """Returned by /login and /google instead of tokens when MFA is on."""
+
+    mfa_required: bool = True
+    challenge_token: str
+    expires_in: int
+
+
+class MfaSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+
+
+class MfaEnableRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
+    password: str | None = Field(default=None, max_length=128)
+
+
+class MfaEnableResponse(BaseModel):
+    recovery_codes: list[str]
+
+
+class MfaDisableRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
+    password: str | None = Field(default=None, max_length=128)
 
 
 class PushKeys(BaseModel):

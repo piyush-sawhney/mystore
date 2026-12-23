@@ -9,12 +9,19 @@ from fastapi import APIRouter, Depends, Query, Request
 from app.domains.admin import service
 from app.domains.admin.schemas import (
     AdminAuditList,
+    AdminDailyPoint,
+    AdminExtendSubscription,
     AdminManualPayment,
     AdminMerchantList,
     AdminMerchantUpdate,
+    AdminPlatformStats,
+    AdminSetSeats,
+    AdminSetStatus,
+    AdminSetStorage,
 )
 from app.errors import AppError
 from app.middleware.auth import AuthUser, require_user
+from app.rate_limit import enforce_admin_rate_limit
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -43,7 +50,9 @@ def _check_network(settings, request: Request) -> None:
 async def admin_user(request: Request) -> AuthUser:
     user = await require_user(request)
     service.ensure_platform_admin(user)
+    service.ensure_admin_mfa(user)
     _check_network(request.app.state.settings, request)
+    await enforce_admin_rate_limit(request, str(user.user_id))
     return user
 
 
@@ -62,6 +71,9 @@ async def list_merchants(
         str | None,
         Query(pattern="^(trial_90_plus_90|micro_free|base_qtr_v1|base_yr_v1)$"),
     ] = None,
+    attention: Annotated[
+        str | None, Query(pattern="^(trial_ending|grace|paying|suspended)$")
+    ] = None,
     sort: Annotated[str, Query(pattern="^(newest|oldest|gmv|name)$")] = "newest",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -72,6 +84,7 @@ async def list_merchants(
         q=q,
         status=merchant_status,
         plan_code=plan_code,
+        attention=attention,
         sort=sort,
         limit=limit,
         offset=offset,
@@ -115,6 +128,72 @@ async def record_manual_payment(
         merchant_id,
         payload.model_dump(exclude_none=True),
     )
+
+
+@router.post("/merchants/{merchant_id}/extend")
+async def extend_subscription(
+    request: Request,
+    user: AdminDep,
+    merchant_id: uuid.UUID,
+    payload: AdminExtendSubscription,
+) -> dict:
+    """Add days to the running trial or paid period (support gesture)."""
+    return await service.extend_subscription(
+        request.app.state.pools.admin, user, merchant_id, days=payload.days
+    )
+
+
+@router.post("/merchants/{merchant_id}/seats")
+async def set_extra_seats(
+    request: Request,
+    user: AdminDep,
+    merchant_id: uuid.UUID,
+    payload: AdminSetSeats,
+) -> dict:
+    """Allocate extra staff seats to one shop."""
+    return await service.set_extra_seats(
+        request.app.state.pools.admin, user, merchant_id, seats=payload.seats
+    )
+
+
+@router.post("/merchants/{merchant_id}/storage")
+async def set_storage_packs(
+    request: Request,
+    user: AdminDep,
+    merchant_id: uuid.UUID,
+    payload: AdminSetStorage,
+) -> dict:
+    """Allocate extra storage packs to one shop."""
+    return await service.set_storage_packs(
+        request.app.state.pools.admin, user, merchant_id, packs=payload.packs
+    )
+
+
+@router.post("/merchants/{merchant_id}/status")
+async def set_merchant_status(
+    request: Request,
+    user: AdminDep,
+    merchant_id: uuid.UUID,
+    payload: AdminSetStatus,
+) -> dict:
+    """Suspend or reactivate a shop."""
+    return await service.set_merchant_status(
+        request.app.state.pools.admin,
+        user,
+        merchant_id,
+        status=payload.status,
+        reason=payload.reason,
+    )
+
+
+@router.get("/platform-stats", response_model=AdminPlatformStats)
+async def platform_stats(request: Request, user: AdminDep) -> dict:
+    return await service.platform_stats(request.app.state.pools.admin, user)
+
+
+@router.get("/daily-series", response_model=list[AdminDailyPoint])
+async def daily_series(request: Request, user: AdminDep) -> list[dict]:
+    return await service.daily_series(request.app.state.pools.admin, user)
 
 
 @router.get("/growth-metrics")

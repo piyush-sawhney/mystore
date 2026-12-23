@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from app import branding
 from app.config import Settings
 from app.db.context import public_order_transaction
 from app.domains.catalog import service as catalog_service
@@ -45,6 +46,41 @@ def _read_index(path: str, app_name: str) -> str:
         )
 
 
+def _with_runtime_head(page: str, settings: Settings) -> str:
+    """Inject runtime branding before the SPA's head closes.
+
+    The frontend image is built once and deployed to many environments, so the
+    product name, legal identity and admin host cannot be Vite build-time
+    variables. ``window.__APP_CONFIG__`` carries the public values to the SPA;
+    the admin console origin stays a meta tag because navigation needs it early.
+    """
+    script = branding.config_script(settings)
+    if "<head>" in page:
+        # First in the head: the SPA bundle must never run before the config.
+        page = page.replace("<head>", f"<head>\n  {script}", 1)
+    elif "</head>" in page:
+        page = page.replace("</head>", f"  {script}\n</head>", 1)
+    else:
+        return page
+    if settings.admin_host:
+        meta = (
+            '<meta name="mystore-admin-host" '
+            f'content="{html.escape(settings.admin_host, quote=True)}">'
+        )
+        page = page.replace("</head>", f"  {meta}\n</head>", 1)
+    return page
+
+
+def _with_title(page: str, title: str) -> str:
+    """Replace the shell's build-time title with this deployment's name."""
+    tag = f"<title>{html.escape(title)}</title>"
+    if _TITLE_RE.search(page):
+        return _TITLE_RE.sub(tag, page, count=1)
+    if "</head>" not in page:
+        return page
+    return page.replace("</head>", f"  {tag}\n</head>", 1)
+
+
 def _index_html(settings: Settings) -> str:
     # FRONTEND_DIST is the built SPA directory; the shell is its index.html.
     candidates = [Path(settings.frontend_dist) / "index.html"]
@@ -55,8 +91,10 @@ def _index_html(settings: Settings) -> str:
         )
     for candidate in candidates:
         if candidate.is_file():
-            return _read_index(str(candidate), settings.app_name)
-    return _read_index("__missing__", settings.app_name)
+            page = _read_index(str(candidate), settings.app_name)
+            return _with_title(_with_runtime_head(page, settings), settings.app_name)
+    page = _read_index("__missing__", settings.app_name)
+    return _with_title(_with_runtime_head(page, settings), settings.app_name)
 
 
 def spa_index(settings: Settings) -> str:

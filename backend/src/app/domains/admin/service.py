@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 
+from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
@@ -18,6 +20,19 @@ _SORTS = {
 }
 
 
+def _audit_json(value: Any) -> Jsonb:
+    """JSONB that tolerates datetimes coming back from Postgres rows."""
+    return Jsonb(value, dumps=lambda item: json.dumps(item, default=str))
+
+
+async def _require_merchant(conn: AsyncConnection, merchant_id: uuid.UUID) -> None:
+    row = await (
+        await conn.execute("SELECT 1 FROM merchants WHERE id = %s", (merchant_id,))
+    ).fetchone()
+    if row is None:
+        raise AppError(404, "MERCHANT_NOT_FOUND", "Merchant not found", "Check the id.")
+
+
 def ensure_platform_admin(user: AuthUser) -> None:
     if not user.is_platform_admin:
         raise AppError(
@@ -28,6 +43,25 @@ def ensure_platform_admin(user: AuthUser) -> None:
         )
 
 
+def ensure_admin_mfa(user: AuthUser) -> None:
+    """The admin surface needs an enrolled authenticator AND a session that
+    actually passed it - a session stolen before MFA was enabled stays out."""
+    if not user.mfa_enabled:
+        raise AppError(
+            403,
+            "ADMIN_MFA_REQUIRED",
+            "Two-factor authentication required",
+            "Set up Google Authenticator for this account first.",
+        )
+    if not user.session_mfa_verified:
+        raise AppError(
+            403,
+            "ADMIN_MFA_REQUIRED",
+            "Two-factor authentication required",
+            "Sign in again with your authenticator code.",
+        )
+
+
 async def list_merchants(
     pool: AsyncConnectionPool,
     user: AuthUser,
@@ -35,6 +69,7 @@ async def list_merchants(
     q: str | None,
     status: str | None,
     plan_code: str | None,
+    attention: str | None,
     sort: str,
     limit: int,
     offset: int,
@@ -52,8 +87,23 @@ async def list_merchants(
     if plan_code:
         clauses.append("s.plan_code = %s")
         params.append(plan_code)
+    if attention == "trial_ending":
+        clauses.append(
+            "s.status = 'trialing' AND s.trial_ends_at BETWEEN now() AND now() + interval '7 days'"
+        )
+    elif attention == "grace":
+        clauses.append("s.status = 'grace_period'")
+    elif attention == "paying":
+        clauses.append("s.plan_code IN ('base_qtr_v1', 'base_yr_v1') AND s.status = 'active'")
+    elif attention == "suspended":
+        clauses.append("m.status = 'suspended'")
     where = " AND ".join(clauses)
-    order = _SORTS.get(sort, _SORTS["newest"])
+    # Trial endings are the most urgent queue, whatever the requested sort.
+    order = (
+        "s.trial_ends_at ASC, m.id ASC"
+        if attention == "trial_ending"
+        else _SORTS.get(sort, _SORTS["newest"])
+    )
     async with admin_transaction(pool, user_id=user.user_id) as conn:
         rows = await (
             await conn.execute(
@@ -63,6 +113,7 @@ async def list_merchants(
                        s.plan_code, s.billing_interval,
                        s.status AS subscription_status, s.trial_ends_at,
                        s.current_period_end, s.comp_until, s.comp_plan_code,
+                       s.extra_staff_seats,
                        COALESCE(u.orders_confirmed_total, 0) AS orders_confirmed_total,
                        COALESCE(u.gmv_paise_total, 0) AS gmv_paise_total,
                        COALESCE(u.active_items, 0) AS active_items,
@@ -191,7 +242,11 @@ async def update_merchant_entitlements(
             INSERT INTO admin_audit_log (actor_user_id, action, target_merchant_id, details)
             VALUES (%s, 'update_entitlements', %s, %s)
             """,
-            (user.user_id, merchant_id, Jsonb(values)),
+            (
+                user.user_id,
+                merchant_id,
+                _audit_json(values),
+            ),
         )
     return dict(row) if row else {}
 
@@ -238,7 +293,7 @@ async def record_manual_payment(
             (
                 user.user_id,
                 merchant_id,
-                Jsonb(
+                _audit_json(
                     {
                         "amount_paise": int(payload["amount_paise"]),
                         "plan_code": payload["plan_code"],
@@ -252,6 +307,151 @@ async def record_manual_payment(
     return dict(row) if row else {}
 
 
+async def extend_subscription(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    merchant_id: uuid.UUID,
+    *,
+    days: int,
+) -> dict[str, Any]:
+    """Add days to the running trial or paid period (support gesture)."""
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        await _require_merchant(conn, merchant_id)
+        row = await (
+            await conn.execute(
+                "SELECT * FROM app.admin_extend_subscription(%s, %s)",
+                (merchant_id, days),
+            )
+        ).fetchone()
+        await conn.execute(
+            """
+            INSERT INTO admin_audit_log (actor_user_id, action, target_merchant_id, details)
+            VALUES (%s, 'extend_subscription', %s, %s)
+            """,
+            (
+                user.user_id,
+                merchant_id,
+                _audit_json(
+                    {
+                        "days": days,
+                        "plan_code": row["plan_code"],
+                        "status": row["status"],
+                        "trial_ends_at": row["trial_ends_at"],
+                        "current_period_end": row["current_period_end"],
+                    }
+                ),
+            ),
+        )
+    return dict(row)
+
+
+async def set_extra_seats(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    merchant_id: uuid.UUID,
+    *,
+    seats: int,
+) -> dict[str, Any]:
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        await _require_merchant(conn, merchant_id)
+        row = await (
+            await conn.execute(
+                "SELECT * FROM app.admin_set_extra_seats(%s, %s)",
+                (merchant_id, seats),
+            )
+        ).fetchone()
+        await conn.execute(
+            """
+            INSERT INTO admin_audit_log (actor_user_id, action, target_merchant_id, details)
+            VALUES (%s, 'set_extra_seats', %s, %s)
+            """,
+            (
+                user.user_id,
+                merchant_id,
+                _audit_json({"seats": seats, "plan_code": row["plan_code"]}),
+            ),
+        )
+    return dict(row)
+
+
+async def set_storage_packs(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    merchant_id: uuid.UUID,
+    *,
+    packs: int,
+) -> dict[str, Any]:
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        await _require_merchant(conn, merchant_id)
+        row = await (
+            await conn.execute(
+                "SELECT * FROM app.admin_set_storage_packs(%s, %s)",
+                (merchant_id, packs),
+            )
+        ).fetchone()
+        await conn.execute(
+            """
+            INSERT INTO admin_audit_log (actor_user_id, action, target_merchant_id, details)
+            VALUES (%s, 'set_storage_packs', %s, %s)
+            """,
+            (
+                user.user_id,
+                merchant_id,
+                _audit_json({"packs": packs, "plan_code": row["plan_code"]}),
+            ),
+        )
+    return dict(row)
+
+
+async def set_merchant_status(    pool: AsyncConnectionPool,
+    user: AuthUser,
+    merchant_id: uuid.UUID,
+    *,
+    status: str,
+    reason: str | None,
+) -> dict[str, Any]:
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        await _require_merchant(conn, merchant_id)
+        row = await (
+            await conn.execute(
+                "SELECT app.admin_set_merchant_status(%s, %s) AS status",
+                (merchant_id, status),
+            )
+        ).fetchone()
+        await conn.execute(
+            """
+            INSERT INTO admin_audit_log (actor_user_id, action, target_merchant_id, details)
+            VALUES (%s, 'set_merchant_status', %s, %s)
+            """,
+            (user.user_id, merchant_id, _audit_json({"status": status, "reason": reason})),
+        )
+    return {"status": row["status"]}
+
+
+async def platform_stats(pool: AsyncConnectionPool, user: AuthUser) -> dict[str, Any]:
+    """Platform-wide counts and sums for the overview (no tenant rows)."""
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        row = await (
+            await conn.execute("SELECT * FROM app.admin_platform_stats()")
+        ).fetchone()
+    return dict(row) if row else {}
+
+
+async def daily_series(pool: AsyncConnectionPool, user: AuthUser) -> list[dict[str, Any]]:
+    """30 days of new shops / revenue / confirmed orders per day."""
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        rows = await (
+            await conn.execute("SELECT * FROM app.admin_daily_series()")
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 async def growth_metrics(
     pool: AsyncConnectionPool,
     user: AuthUser,
@@ -259,37 +459,10 @@ async def growth_metrics(
     """Activation and weekly-habit KPIs for the founder dashboard."""
     ensure_platform_admin(user)
     async with admin_transaction(pool, user_id=user.user_id) as conn:
+        # Aggregates over tenant tables live in a SECURITY DEFINER resolver:
+        # app_admin has no grants on orders/slot_bookings by design.
         row = await (
-            await conn.execute(
-                """
-                WITH cohort AS (
-                    SELECT m.id, m.created_at
-                    FROM merchants m
-                    WHERE m.created_at >= now() - interval '90 days'
-                ), scored AS (
-                    SELECT c.id,
-                           (SELECT count(*) FROM orders o
-                             WHERE o.merchant_id = c.id
-                               AND o.confirmed_at IS NOT NULL
-                               AND o.confirmed_at <= c.created_at + interval '30 days'
-                           ) AS orders_30d
-                    FROM cohort c
-                ), activated AS (
-                    SELECT id FROM scored WHERE orders_30d >= 10
-                )
-                SELECT (SELECT count(*) FROM cohort) AS cohort_size,
-                       (SELECT count(*) FROM activated) AS activated,
-                       (SELECT count(*) FROM activated a
-                         WHERE (
-                            (SELECT count(*) FROM orders o
-                              WHERE o.merchant_id = a.id
-                                AND o.confirmed_at >= now() - interval '7 days')
-                            + (SELECT count(*) FROM slot_bookings b
-                                WHERE b.merchant_id = a.id
-                                  AND b.created_at >= now() - interval '7 days')
-                         ) >= 3) AS weekly_habit
-                """
-            )
+            await conn.execute("SELECT * FROM app.admin_growth_metrics()")
         ).fetchone()
     cohort_size = int(row["cohort_size"]) if row else 0
     activated = int(row["activated"]) if row else 0

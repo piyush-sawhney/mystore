@@ -3,6 +3,7 @@ import { Link, Route, Routes } from "react-router-dom";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { RequirePermission } from "./components/RequirePermission";
+import { RequirePlatformAdmin } from "./components/RequirePlatformAdmin";
 import { PageSpinner } from "./components/ui/PageSpinner";
 
 // Route-level code splitting isolates the 4 bundles:
@@ -71,6 +72,25 @@ const ShopQrPoster = lazy(() =>
 );
 const ToolsIndex = lazy(() =>
   import("./features/public_tools/ToolsIndex").then((m) => ({ default: m.ToolsIndex })),
+);
+
+// Founder console: founder-only, and the API only answers on the admin host.
+const AdminLayout = lazy(() =>
+  import("./features/admin/AdminLayout").then((m) => ({ default: m.AdminLayout })),
+);
+const AdminOverviewPage = lazy(() =>
+  import("./features/admin/AdminOverviewPage").then((m) => ({ default: m.AdminOverviewPage })),
+);
+const AdminMerchantsPage = lazy(() =>
+  import("./features/admin/AdminMerchantsPage").then((m) => ({ default: m.AdminMerchantsPage })),
+);
+const AdminMerchantDetailPage = lazy(() =>
+  import("./features/admin/AdminMerchantDetailPage").then((m) => ({
+    default: m.AdminMerchantDetailPage,
+  })),
+);
+const AdminAuditPage = lazy(() =>
+  import("./features/admin/AdminAuditPage").then((m) => ({ default: m.AdminAuditPage })),
 );
 
 function NotFoundPage() {
@@ -151,6 +171,22 @@ export function App() {
                   </RequirePermission>
                 }
               />
+            </Route>
+
+            {/* Founder admin console. The backend re-checks the admin flag and
+                only answers admin API calls on the configured admin host. */}
+            <Route
+              path="/admin"
+              element={
+                <RequirePlatformAdmin>
+                  <AdminLayout />
+                </RequirePlatformAdmin>
+              }
+            >
+              <Route index element={<AdminOverviewPage />} />
+              <Route path="merchants" element={<AdminMerchantsPage />} />
+              <Route path="merchants/:merchantId" element={<AdminMerchantDetailPage />} />
+              <Route path="audit" element={<AdminAuditPage />} />
             </Route>
           </Route>
 

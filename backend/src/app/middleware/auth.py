@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from typing import Any, cast
 
 import jwt
 from fastapi import Request
@@ -19,6 +20,8 @@ class AuthUser:
     full_name: str
     email: str | None
     is_platform_admin: bool
+    mfa_enabled: bool = False
+    session_mfa_verified: bool = False
 
 
 def _bearer_token(request: Request) -> str:
@@ -73,7 +76,7 @@ async def resolve_auth_user(request: Request) -> AuthUser:
         profile = await (
             await conn.execute(
                 """
-                SELECT id, full_name, primary_email, is_platform_admin
+                SELECT id, full_name, primary_email, is_platform_admin, totp_enabled_at
                 FROM users
                 WHERE id = %s AND status = 'active'
                 """,
@@ -82,6 +85,11 @@ async def resolve_auth_user(request: Request) -> AuthUser:
         ).fetchone()
         if profile is None:
             raise AppError(401, "ACCOUNT_INACTIVE", "Account inactive", "Contact support.")
+        session_row = await (
+            await conn.execute(
+                "SELECT mfa_verified FROM user_sessions WHERE id = %s", (session_id,)
+            )
+        ).fetchone()
 
     return AuthUser(
         user_id=profile["id"],
@@ -89,6 +97,12 @@ async def resolve_auth_user(request: Request) -> AuthUser:
         full_name=profile["full_name"],
         email=profile["primary_email"],
         is_platform_admin=bool(profile["is_platform_admin"]),
+        mfa_enabled=profile["totp_enabled_at"] is not None,
+        session_mfa_verified=bool(
+            cast("dict[str, Any]", session_row)["mfa_verified"]
+        )
+        if session_row
+        else False,
     )
 
 

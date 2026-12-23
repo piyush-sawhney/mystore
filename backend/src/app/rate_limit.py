@@ -92,6 +92,43 @@ def rate_limited(retry_after: int) -> AppError:
     )
 
 
+async def enforce_admin_rate_limit(request: Request, user_id: str) -> None:
+    """Cap founder-admin API traffic per admin user.
+
+    The admin surface is powerful and low-volume; a generous per-minute cap
+    still blunts a runaway script or a stolen token being hammered.
+    """
+    settings = request.app.state.settings
+    if settings.app_env == "test":
+        return
+    retry_after = await _limiter.retry_after(
+        f"admin:{user_id}",
+        limit=settings.admin_rate_limit_per_minute,
+        window_seconds=60,
+    )
+    if retry_after:
+        raise rate_limited(retry_after)
+
+
+async def enforce_mfa_rate_limit(request: Request, user_id: str | None = None) -> None:
+    """Throttle authenticator-code attempts by IP (and by user when known)."""
+    settings = request.app.state.settings
+    if not settings.auth_rate_limit_enabled or settings.app_env == "test":
+        return
+    ip = client_ip(request)
+    checks = [(f"mfa:ip:{ip}", settings.auth_mfa_ip_per_minute, 60)]
+    if user_id:
+        checks.append((f"mfa:user:{user_id}", settings.auth_mfa_user_per_minute, 60))
+    retry_after = 0
+    for key, limit, window in checks:
+        retry_after = max(
+            retry_after,
+            await _limiter.retry_after(key, limit=limit, window_seconds=window),
+        )
+    if retry_after:
+        raise rate_limited(retry_after)
+
+
 async def enforce_auth_rate_limit(
     request: Request,
     scope: str,

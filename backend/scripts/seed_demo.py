@@ -28,10 +28,12 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 
 from app.config import get_settings
 from app.main import app
+from app.worker.jobs.usage import refresh_usage_snapshots
 
 PASSWORD = "DemoPass123!"  # noqa: S105 - demo accounts only
 DSN = os.environ.get(
@@ -2874,6 +2876,37 @@ async def main() -> None:
             await db.execute(
                 "DELETE FROM user_sessions WHERE user_id NOT IN (SELECT id FROM users)"
             )
+
+            # Cascades are suppressed in replica mode, so rows that belong to
+            # the deleted shops are still around. Prune every single-column FK
+            # to merchants now, or the worker's usage rollup trips over them.
+            fk_rows = await (
+                await db.execute(
+                    """
+                    SELECT n.nspname AS schema_name, rel.relname AS table_name,
+                           a.attname AS column_name
+                    FROM pg_constraint c
+                    JOIN pg_class rel ON rel.oid = c.conrelid
+                    JOIN pg_namespace n ON n.oid = rel.relnamespace
+                    JOIN unnest(c.conkey) AS k(attnum) ON true
+                    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+                    WHERE c.contype = 'f'
+                      AND c.confrelid = 'merchants'::regclass
+                      AND array_length(c.conkey, 1) = 1
+                    """
+                )
+            ).fetchall()
+            for schema_name, table_name, column_name in fk_rows:
+                await db.execute(
+                    sql.SQL(
+                        "DELETE FROM {} WHERE {} IS NOT NULL "
+                        "AND {} NOT IN (SELECT id FROM merchants)"
+                    ).format(
+                        sql.Identifier(schema_name, table_name),
+                        sql.Identifier(column_name),
+                        sql.Identifier(column_name),
+                    )
+                )
             await db.execute("SET session_replication_role = origin")
 
             # Prune media folders of merchants that no longer exist.
@@ -2909,6 +2942,13 @@ async def main() -> None:
                         continue
                     headers, merchant_id = account
                     print(await seed_business(client, db, business, headers, merchant_id))
+
+        # The founder dashboard reads merchant_usage_snapshots, which normally
+        # only the worker refreshes - a freshly seeded database would show zero
+        # sales until the worker ran. Refresh them so demo data and dashboard
+        # agree immediately.
+        result = await refresh_usage_snapshots(db, get_settings())
+        print(f"usage snapshots refreshed ({result['merchants']} merchants)")
 
     print("\nDemo logins (password: DemoPass123!):")
     for business in BUSINESSES:

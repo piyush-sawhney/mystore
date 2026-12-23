@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
+import jwt
 from psycopg import AsyncConnection
 from psycopg import errors as pg_errors
 
@@ -14,12 +15,25 @@ from app.email import password_reset_email
 from app.errors import AppError
 from app.middleware.rbac import permissions_for
 from app.security import (
+    MFA_CHALLENGE_TTL_SECONDS,
     create_access_token,
+    create_mfa_challenge_token,
+    decode_mfa_challenge_token,
     hash_password,
     new_refresh_token,
     password_needs_rehash,
     sha256_hex,
     verify_password,
+)
+from app.totp import (
+    build_otpauth_uri,
+    decrypt_totp_secret,
+    encrypt_totp_secret,
+    generate_recovery_codes,
+    generate_totp_secret,
+    hash_recovery_code,
+    match_recovery_code,
+    verify_totp,
 )
 
 # Verified against when the email is unknown, so a missing account costs the
@@ -54,6 +68,7 @@ def _tokens(
             "email": user_row.get("primary_email"),
             "email_verified": user_row.get("email_verified_at") is not None,
             "is_platform_admin": bool(user_row.get("is_platform_admin")),
+            "mfa_enabled": user_row.get("totp_enabled_at") is not None,
         },
     }
 
@@ -63,7 +78,7 @@ async def _load_user(conn: AsyncConnection, user_id: uuid.UUID) -> dict[str, Any
         await conn.execute(
             """
             SELECT id, full_name, primary_email, primary_phone, is_platform_admin,
-                   status, email_verified_at
+                   status, email_verified_at, totp_enabled_at
             FROM users
             WHERE id = %s
             """,
@@ -75,11 +90,30 @@ async def _load_user(conn: AsyncConnection, user_id: uuid.UUID) -> dict[str, Any
     return row
 
 
+async def _load_mfa_row(conn: AsyncConnection, user_id: uuid.UUID) -> dict[str, Any]:
+    row = await (
+        await conn.execute(
+            """
+            SELECT totp_secret, totp_enabled_at, totp_last_used_step,
+                   totp_recovery_hashes
+            FROM users
+            WHERE id = %s
+            """,
+            (user_id,),
+        )
+    ).fetchone()
+    if row is None:
+        raise AppError(401, "ACCOUNT_INACTIVE", "Account inactive", "Contact support.")
+    return row
+
+
 async def _start_session(
     conn: AsyncConnection,
     user_id: uuid.UUID,
     settings: Settings,
     device_label: str | None,
+    *,
+    mfa_verified: bool = False,
 ) -> tuple[uuid.UUID, str]:
     refresh_token = new_refresh_token()
     refresh_hash = sha256_hex(refresh_token)
@@ -92,7 +126,96 @@ async def _start_session(
     ).fetchone()
     if row is None or row["session_id"] is None:
         raise AppError(500, "SESSION_CREATE_FAILED", "Session error", "Please retry.")
+    if mfa_verified:
+        # Column-level grant + the users_self_update-style policy on sessions.
+        await conn.execute(
+            "UPDATE user_sessions SET mfa_verified = true WHERE id = %s",
+            (row["session_id"],),
+        )
     return row["session_id"], refresh_token
+
+
+def _mfa_challenge(user_row: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    """The second-factor prompt: no session is created until the code checks out."""
+    return {
+        "mfa_required": True,
+        "challenge_token": create_mfa_challenge_token(user_row["id"], settings),
+        "expires_in": MFA_CHALLENGE_TTL_SECONDS,
+    }
+
+
+async def _verify_account_password(
+    conn: AsyncConnection, user_id: uuid.UUID, password: str | None
+) -> None:
+    """Re-authentication for security changes; passwordless accounts skip it."""
+    row = await (
+        await conn.execute(
+            "SELECT credential_hash FROM user_identities "
+            "WHERE user_id = %s AND provider = 'email_password'",
+            (user_id,),
+        )
+    ).fetchone()
+    if row is None or row["credential_hash"] is None:
+        return
+    if not password or not verify_password(password, row["credential_hash"]):
+        raise AppError(
+            401, "INVALID_CREDENTIALS", "Wrong password", "Enter your current password."
+        )
+
+
+async def _consume_code(
+    conn: AsyncConnection,
+    user_id: uuid.UUID,
+    mfa_row: dict[str, Any],
+    code: str,
+    settings: Settings,
+) -> None:
+    """Accept one TOTP code or recovery code, and burn it.
+
+    Both updates are conditional in SQL, so two concurrent logins with the
+    same code cannot both succeed.
+    """
+    secret = decrypt_totp_secret(mfa_row["totp_secret"], settings)
+    step = verify_totp(secret, code, last_used_step=mfa_row["totp_last_used_step"])
+    if step is not None:
+        row = await (
+            await conn.execute(
+                """
+                UPDATE users
+                   SET totp_last_used_step = %s
+                 WHERE id = %s
+                   AND (totp_last_used_step IS NULL OR totp_last_used_step < %s)
+                RETURNING totp_last_used_step
+                """,
+                (step, user_id, step),
+            )
+        ).fetchone()
+        if row is not None:
+            return
+    else:
+        hashes = list(mfa_row["totp_recovery_hashes"] or [])
+        matched = match_recovery_code(code, hashes)
+        if matched is not None:
+            row = await (
+                await conn.execute(
+                    """
+                    UPDATE users
+                       SET totp_recovery_hashes = array_remove(totp_recovery_hashes, %s)
+                     WHERE id = %s
+                       AND %s = ANY(totp_recovery_hashes)
+                    RETURNING totp_recovery_hashes
+                    """,
+                    (matched, user_id, matched),
+                )
+            ).fetchone()
+            if row is not None:
+                return
+    raise AppError(
+        401,
+        "MFA_CODE_INVALID",
+        "Invalid code",
+        "Check the authenticator code (or use a recovery code) and retry.",
+    )
 
 
 async def register_user(
@@ -199,10 +322,12 @@ async def login_user(
                 "WHERE user_id = %s AND provider = 'email_password'",
                 (hash_password(password), user_id),
             )
+        user = await _load_user(conn, user_id)
+        if user["totp_enabled_at"] is not None:
+            return _mfa_challenge(user, settings)
         session_id, refresh = await _start_session(
             conn, user_id, settings, device_label or "Email login"
         )
-        user = await _load_user(conn, user_id)
         return _tokens(
             conn,
             user_row=user,
@@ -255,16 +380,157 @@ async def google_login(
         ).fetchone()
         user_id = row["user_id"]
         await apply_context(conn, mode="auth", user_id=user_id)
+        user = await _load_user(conn, user_id)
+        if user["totp_enabled_at"] is not None:
+            return _mfa_challenge(user, settings)
         session_id, refresh = await _start_session(
             conn, user_id, settings, device_label or "Google login"
         )
-        user = await _load_user(conn, user_id)
         return _tokens(
             conn,
             user_row=user,
             session_id=session_id,
             refresh_token=refresh,
             settings=settings,
+        )
+
+
+async def verify_mfa_login(
+    pool: Any,
+    settings: Settings,
+    *,
+    challenge_token: str,
+    code: str,
+    device_label: str | None = None,
+) -> dict[str, Any]:
+    """Second step of login: exchange the challenge + code for real tokens."""
+    try:
+        user_id = decode_mfa_challenge_token(challenge_token, settings)
+    except (jwt.PyJWTError, ValueError) as exc:
+        raise AppError(
+            401, "MFA_CHALLENGE_INVALID", "Sign-in expired", "Sign in again."
+        ) from exc
+    async with auth_transaction(pool, user_id=user_id) as conn:
+        user = await _load_user(conn, user_id)
+        mfa_row = await _load_mfa_row(conn, user_id)
+        if mfa_row["totp_enabled_at"] is None or not mfa_row["totp_secret"]:
+            raise AppError(
+                409, "MFA_NOT_ENABLED", "Two-factor is off", "Sign in normally."
+            )
+        await _consume_code(conn, user_id, mfa_row, code, settings)
+        session_id, refresh = await _start_session(
+            conn, user_id, settings, device_label or "MFA login", mfa_verified=True
+        )
+        return _tokens(
+            conn,
+            user_row=user,
+            session_id=session_id,
+            refresh_token=refresh,
+            settings=settings,
+        )
+
+
+async def start_mfa_setup(
+    pool: Any, settings: Settings, *, user_id: uuid.UUID
+) -> dict[str, Any]:
+    """Generate a pending secret and the otpauth URI for the QR code."""
+    async with auth_transaction(pool, user_id=user_id) as conn:
+        user = await _load_user(conn, user_id)
+        mfa_row = await _load_mfa_row(conn, user_id)
+        if mfa_row["totp_enabled_at"] is not None:
+            raise AppError(
+                409,
+                "MFA_ALREADY_ENABLED",
+                "Two-factor is already on",
+                "Disable it first to enroll a new device.",
+            )
+        secret = generate_totp_secret()
+        await conn.execute(
+            "UPDATE users SET totp_secret = %s WHERE id = %s",
+            (encrypt_totp_secret(secret, settings), user_id),
+        )
+        return {
+            "secret": secret,
+            "otpauth_uri": build_otpauth_uri(
+                secret,
+                issuer=settings.app_name,
+                account=user["primary_email"] or user["full_name"],
+            ),
+        }
+
+
+async def enable_mfa(
+    pool: Any,
+    settings: Settings,
+    *,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    code: str,
+    password: str | None,
+) -> dict[str, Any]:
+    """Confirm the pending secret with one code; return recovery codes once."""
+    async with auth_transaction(pool, user_id=user_id) as conn:
+        mfa_row = await _load_mfa_row(conn, user_id)
+        if mfa_row["totp_enabled_at"] is not None:
+            raise AppError(
+                409, "MFA_ALREADY_ENABLED", "Two-factor is already on", "Nothing to do."
+            )
+        if not mfa_row["totp_secret"]:
+            raise AppError(
+                409,
+                "MFA_SETUP_REQUIRED",
+                "Start setup first",
+                "Request the QR code, then enter a code from it.",
+            )
+        await _verify_account_password(conn, user_id, password)
+        secret = decrypt_totp_secret(mfa_row["totp_secret"], settings)
+        step = verify_totp(secret, code)
+        if step is None:
+            raise AppError(
+                401, "MFA_CODE_INVALID", "Invalid code", "Check the code in your authenticator."
+            )
+        recovery_codes = generate_recovery_codes()
+        await conn.execute(
+            """
+            UPDATE users
+               SET totp_enabled_at = now(),
+                   totp_last_used_step = %s,
+                   totp_recovery_hashes = %s
+             WHERE id = %s
+            """,
+            (step, [hash_recovery_code(c) for c in recovery_codes], user_id),
+        )
+        # The person who just proved password + authenticator keeps this session.
+        await conn.execute(
+            "UPDATE user_sessions SET mfa_verified = true WHERE id = %s", (session_id,)
+        )
+        return {"recovery_codes": recovery_codes}
+
+
+async def disable_mfa(
+    pool: Any,
+    settings: Settings,
+    *,
+    user_id: uuid.UUID,
+    code: str,
+    password: str | None,
+) -> None:
+    async with auth_transaction(pool, user_id=user_id) as conn:
+        mfa_row = await _load_mfa_row(conn, user_id)
+        if mfa_row["totp_enabled_at"] is None:
+            raise AppError(409, "MFA_NOT_ENABLED", "Two-factor is off", "Nothing to do.")
+        await _verify_account_password(conn, user_id, password)
+        await _consume_code(conn, user_id, mfa_row, code, settings)
+        await conn.execute(
+            """
+            UPDATE users
+               SET totp_secret = NULL,
+                   totp_enabled_at = NULL,
+                   totp_last_used_step = NULL,
+                   totp_recovery_hashes = '{}'
+             WHERE id = %s
+            """,
+            (user_id,),
         )
 
 
@@ -354,7 +620,9 @@ async def logout_session(pool: Any, *, session_id: uuid.UUID, user_id: uuid.UUID
         await conn.execute("SELECT app.revoke_user_session(%s)", (session_id,))
 
 
-async def load_me(pool: Any, *, user_id: uuid.UUID) -> dict[str, Any]:
+async def load_me(
+    pool: Any, *, user_id: uuid.UUID, session_mfa_verified: bool = False
+) -> dict[str, Any]:
     async with auth_transaction(pool, user_id=user_id) as conn:
         user = await _load_user(conn, user_id)
         memberships = await (
@@ -376,7 +644,9 @@ async def load_me(pool: Any, *, user_id: uuid.UUID) -> dict[str, Any]:
                 "email": user["primary_email"],
                 "email_verified": user["email_verified_at"] is not None,
                 "is_platform_admin": bool(user["is_platform_admin"]),
+                "mfa_enabled": user["totp_enabled_at"] is not None,
             },
+            "session_mfa_verified": session_mfa_verified,
             "memberships": [
                 {
                     "merchant_id": row["merchant_id"],

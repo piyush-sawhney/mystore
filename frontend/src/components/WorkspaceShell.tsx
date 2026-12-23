@@ -9,6 +9,7 @@ import {
   MailWarning,
   Package,
   Share2,
+  ShieldCheck,
   Users,
   Wallet,
   CheckSquare,
@@ -52,6 +53,17 @@ const primaryNav = [
 ] as const;
 
 const secondaryNav = [{ to: "/app/tasks", label: "Tasks", icon: CheckSquare }] as const;
+
+// The backend injects <meta name="mystore-admin-host"> from ADMIN_HOST, so
+// the founder-console link is right in every deployment without a rebuild.
+// Locally the meta tag is absent and the console is simply /admin.
+const ADMIN_CONSOLE_URL = (() => {
+  const host = document
+    .querySelector('meta[name="mystore-admin-host"]')
+    ?.getAttribute("content");
+  if (!host || host === window.location.hostname) return "/admin";
+  return `${window.location.protocol}//${host}/admin`;
+})();
 
 function navItem(
   {
@@ -195,6 +207,16 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             >
               <Settings className="h-5 w-5" strokeWidth={1.75} />
             </button>
+            {user?.is_platform_admin ? (
+              <a
+                aria-label="Founder console"
+                title="Founder console"
+                href={ADMIN_CONSOLE_URL}
+                className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+              >
+                <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
+              </a>
+            ) : null}
           </div>
         </div>
         {(!online || queued > 0) && (
@@ -249,6 +271,15 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
           {secondaryNav.map((entry) => navItem(entry))}
         </nav>
         <div className="px-3 pb-4">
+          {user?.is_platform_admin ? (
+            <a
+              href={ADMIN_CONSOLE_URL}
+              className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
+            >
+              <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.75} />
+              Founder console
+            </a>
+          ) : null}
           {navItem({ to: "/app/settings", label: "Settings", icon: Settings })}
         </div>
       </aside>

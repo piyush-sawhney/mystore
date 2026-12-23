@@ -1,11 +1,16 @@
 import { tokenStore } from "../api/client";
+import { configValue } from "./runtime-config";
 
 /** Download the full merchant data export (zip) using the current session. */
 export async function downloadMerchantExport(
   merchantId: string,
   slug?: string | null,
 ): Promise<void> {
-  const base = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
+  const base = configValue(
+    "apiBase",
+    import.meta.env.VITE_API_BASE as string | undefined,
+    "",
+  );
   const response = await fetch(`${base}/api/v1/m/${merchantId}/billing/export`, {
     headers: { Authorization: `Bearer ${tokenStore.access}` },
   });

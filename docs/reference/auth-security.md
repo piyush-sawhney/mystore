@@ -20,6 +20,7 @@ Written for developers, in plain language.
 | SQL safety | Parameterized queries and `SECURITY DEFINER` helpers with a fixed `search_path`. |
 | Google sign-in | ID token verified against the configured client id, and only verified Google emails are accepted. |
 | CSRF | Not applicable: the API uses `Authorization: Bearer`, not cookies. |
+| Two-factor (TOTP) | Google Authenticator / any RFC 6238 app. Enforced on the admin surface. Details: [Admin console](../06-admin.md). |
 
 ## Open risks (most important first)
 
@@ -47,6 +48,13 @@ Written for developers, in plain language.
 - Email verification is soft-enforced (`/auth/email/verify` and
   `/auth/email/verify/resend`): checkout and team invites require a verified
   address, everything else keeps working.
+- Two-factor authentication (Google Authenticator, migration 0045): `/login`
+  and `/google` return a short-lived challenge instead of tokens when the
+  account has an authenticator, exchanged at `/auth/mfa/verify`. Codes are
+  replay-protected, recovery codes are one-time, and `user_sessions.mfa_verified`
+  means a session stolen before enrollment cannot reach the admin console.
+  Enrollment, recovery and the admin requirement are in
+  [Admin console](../06-admin.md).
 
 ## Operational checklist
 

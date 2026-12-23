@@ -5,11 +5,17 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from psycopg import errors as pg_errors
 
-from app import og_injector
+from app import branding, og_injector
 from app.config import Settings, get_settings
 from app.db.pools import DatabasePools, build_pools
 from app.domains.admin.router import router as admin_router
@@ -255,12 +261,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         include_in_schema=False,
     )
 
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    async def manifest_webmanifest() -> Response:
+        # Served from settings, not from dist: one image, many stages. The
+        # built manifest supplies icons/shortcuts; the name is per deployment.
+        return Response(
+            content=branding.manifest_json(settings, dist),
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "no-cache"},
+        )
+
     assets_dir = dist / "assets"
     if assets_dir.is_dir():
         app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
-    # PWA and brand files live at the dist root, not under /assets. Without
-    # these routes the service worker, manifest and icons 404 in production.
+    # Static PWA and brand files live at the dist root, not under /assets.
+    # Without these routes the service worker and icons 404 in production.
     def _dist_file(name: str):
         async def serve() -> FileResponse:
             path = dist / name
@@ -270,9 +286,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         return serve
 
+    # manifest.webmanifest is a dynamic route above (runtime branding).
     for name in (
         "sw.js",
-        "manifest.webmanifest",
         "favicon.svg",
         "favicon.ico",
         "apple-touch-icon.png",

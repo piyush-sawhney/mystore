@@ -27,6 +27,16 @@ x-backend-env: &backend-env
   APP_NAME: ${APP_NAME:-MyStore}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
   INVITE_BASE_URL: ${INVITE_BASE_URL:-http://localhost:8000/join}
+  # Public branding/legal identity served to the SPA at runtime.
+  LEGAL_ENTITY_NAME: ${LEGAL_ENTITY_NAME:-}
+  LEGAL_ADDRESS: ${LEGAL_ADDRESS:-}
+  SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+  SUPPORT_PHONE: ${SUPPORT_PHONE:-}
+  GRIEVANCE_OFFICER: ${GRIEVANCE_OFFICER:-}
+  GRIEVANCE_EMAIL: ${GRIEVANCE_EMAIL:-}
+  LEGAL_JURISDICTION: ${LEGAL_JURISDICTION:-}
+  # Optional absolute API origin for the SPA; empty = same origin.
+  FRONTEND_API_BASE: ${FRONTEND_API_BASE:-}
   FRONTEND_DIST: /srv/frontend/dist
   LOCAL_MEDIA_DIR: /srv/src/media
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8000}
@@ -213,6 +223,13 @@ services:
       traefik.http.routers.mystore.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
       traefik.http.routers.mystore.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
       traefik.http.services.mystore.loadbalancer.server.port: "8080"
+      # Founder console on its own host (same SPA and API, different Host).
+      # The API refuses /admin requests whose Host != ADMIN_HOST, so the
+      # console only works here. DNS for the admin host must point here too.
+      traefik.http.routers.mystore-admin.rule: Host(`${ADMIN_HOST:-admin.localhost}`)
+      traefik.http.routers.mystore-admin.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.mystore-admin.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.routers.mystore-admin.service: mystore
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/sw.js || exit 1"]
       interval: 30s

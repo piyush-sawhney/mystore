@@ -19,6 +19,13 @@ export interface AuthUser {
   email: string | null;
   email_verified: boolean;
   is_platform_admin: boolean;
+  mfa_enabled: boolean;
+  session_mfa_verified: boolean;
+}
+
+export interface SignInResult {
+  mfaRequired: boolean;
+  challengeToken: string | null;
 }
 
 interface AuthContextValue {
@@ -27,7 +34,8 @@ interface AuthContextValue {
   merchantId: string | null;
   membership: Membership | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<SignInResult>;
+  verifyMfa: (challengeToken: string, code: string) => Promise<void>;
   register: (input: {
     email: string;
     password: string;
@@ -66,7 +74,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       setMemberships([]);
     } else {
-      setUser(data.user as AuthUser);
+      setUser({
+        ...(data.user as Omit<AuthUser, "session_mfa_verified">),
+        session_mfa_verified: Boolean(data.session_mfa_verified),
+      });
       const list = data.memberships as Membership[];
       setMemberships(list);
       setMerchantId((current) => {
@@ -84,11 +95,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [reload]);
 
   const signIn = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string): Promise<SignInResult> => {
       const { data, error } = await api.POST("/api/v1/auth/login", {
         body: { email, password, device_label: "PWA" },
       });
       if (error || !data) throw error ?? new Error("Sign in failed");
+      if ("mfa_required" in data && data.mfa_required) {
+        return { mfaRequired: true, challengeToken: data.challenge_token };
+      }
+      if (!("access_token" in data)) throw new Error("Sign in failed");
+      tokenStore.set(data.access_token, data.refresh_token);
+      await reload();
+      return { mfaRequired: false, challengeToken: null };
+    },
+    [reload],
+  );
+
+  const verifyMfa = useCallback(
+    async (challengeToken: string, code: string) => {
+      const { data, error } = await api.POST("/api/v1/auth/mfa/verify", {
+        body: { challenge_token: challengeToken, code, device_label: "PWA" },
+      });
+      if (error || !data) throw error ?? new Error("Invalid code");
       tokenStore.set(data.access_token, data.refresh_token);
       await reload();
     },
@@ -146,12 +174,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       membership,
       loading,
       signIn,
+      verifyMfa,
       register,
       signOut,
       switchMerchant,
       reload,
     }),
-    [user, memberships, merchantId, membership, loading, signIn, register, signOut, switchMerchant, reload],
+    [user, memberships, merchantId, membership, loading, signIn, verifyMfa, register, signOut, switchMerchant, reload],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
