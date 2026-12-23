@@ -48,10 +48,25 @@ jobs:
       contents: read
       actions: read
     steps:
+      - name: Check Docker Hub configuration
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "Docker Hub is not configured for this repository." >&2
+            echo "Set the repository variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN." >&2
+            exit 1
+          fi
+          echo "Docker Hub credentials are present for ${DOCKERHUB_USERNAME}."
+
       - name: Check the latest CI run
         if: ${{ !inputs.skip_ci_check }}
         env:
           GH_TOKEN: ${{ github.token }}
+          # No checkout in this job: tell gh which repository to query.
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           conclusion=$(gh run list \
