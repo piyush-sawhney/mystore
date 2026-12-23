@@ -31,7 +31,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.9.0",
+    "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0",
     "workbox-precaching": "^7.4.1",
