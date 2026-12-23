@@ -7,6 +7,13 @@ updates:
     directory: /infra
     schedule:
       interval: weekly
+    ignore:
+      # PostgreSQL majors are a deployment decision: the schema, RLS suite and
+      # backup/restore runbook are verified against 18. Patch/digest bumps are
+      # still picked up; a major upgrade needs a pg_upgrade plan and a full
+      # verification run, not a dependabot PR.
+      - dependency-name: "postgres"
+        versions: [">=19"]
 
   - package-ecosystem: github-actions
     directory: /

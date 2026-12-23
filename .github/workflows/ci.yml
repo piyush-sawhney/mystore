@@ -33,7 +33,8 @@ jobs:
         run: pip install -e "./backend[dev]"
 
       - name: Ruff
-        run: ruff check backend/src tests
+        working-directory: backend
+        run: ruff check src ../tests
 
       - name: Pytest (unit)
         working-directory: backend
