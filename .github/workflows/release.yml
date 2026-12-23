@@ -8,13 +8,24 @@ name: Release images
 #   variable DOCKERHUB_USERNAME   Docker Hub account or organisation
 #   secret   DOCKERHUB_TOKEN      Docker Hub access token (read/write)
 #
-# Pushes to main -> :latest and :<sha>; tags v* -> :<tag-name> and :<sha>.
+# This workflow is manual on purpose: push to main runs CI first, and a human
+# dispatches this release from the Actions tab once CI is green. A dispatch on
+# main publishes :latest and :<sha>; a dispatch on a v* tag also publishes
+# :<tag-name>.
+#
+# Two gates before anything is pushed:
+#   1. a preflight job refuses to continue unless CI succeeded for this commit
+#      (override with the skip_ci_check dispatch input in an emergency);
+#   2. the dockerhub-release GitHub Environment can require a human approval
+#      (Settings -> Environments -> dockerhub-release -> Required reviewers).
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      skip_ci_check:
+        description: Publish even if CI is not green for this commit
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,8 +41,43 @@ env:
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
+  preflight:
+    name: Require green CI for this commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check the latest CI run
+        if: ${{ !inputs.skip_ci_check }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          conclusion=$(gh run list \
+            --workflow ci.yml \
+            --commit "$GITHUB_SHA" \
+            --limit 1 \
+            --json conclusion \
+            --jq '.[0].conclusion // ""')
+          if [ "$conclusion" != "success" ]; then
+            echo "CI for ${GITHUB_SHA} is '${conclusion:-running}', not 'success'." >&2
+            echo "Wait for CI to finish green, or re-run with skip_ci_check=true." >&2
+            exit 1
+          fi
+          echo "CI is green for ${GITHUB_SHA}."
+
+  approve:
+    name: Await release approval
+    needs: preflight
+    runs-on: ubuntu-latest
+    environment: dockerhub-release
+    steps:
+      - run: echo "Release approved for ${GITHUB_SHA}."
+
   images:
     name: Build, scan & push ${{ matrix.name }}
+    needs: approve
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

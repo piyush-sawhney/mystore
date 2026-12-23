@@ -125,9 +125,9 @@ git remote add origin git@github.com:<owner>/mystore.git
 git push -u origin main
 ```
 
-The workflow triggers on pushes to `main`, on `v*` tags and manually
-(`workflow_dispatch`). If your default branch has another name, update `on:`
-in the workflow file.
+The workflow is **manual**: pushing to `main` runs CI, and you dispatch
+*Release images* from the Actions tab once CI is green (`workflow_dispatch`).
+If your default branch has another name, choose it in the dispatch dialog.
 
 ### 4.2 Configure Docker Hub
 
@@ -161,11 +161,17 @@ Unset variables simply fall back to the app defaults.
 
 ### 4.4 Watch the release run
 
-- GitHub → **Actions** → *Release images* (or Run workflow manually).
+- Wait for the **CI** workflow to pass on `main`.
+- GitHub → **Actions** → *Release images* → **Run workflow** (pick `main`).
+- The preflight job refuses to build unless CI succeeded for that commit.
+  In an emergency, dispatch with `skip_ci_check` enabled.
+- The `dockerhub-release` environment can require a reviewer: Settings →
+  Environments → `dockerhub-release` → **Required reviewers**. The run pauses
+  there until someone approves it.
 - Each image is built, scanned with Trivy (the job fails on fixable CRITICAL
   CVEs) and only pushed after it passes.
-- Every push publishes `:latest` plus an immutable `:<commit-sha>` tag; a
-  `v*` tag push also publishes `:<tag-name>`.
+- Every run publishes `:latest` plus an immutable `:<commit-sha>` tag; running
+  the workflow on a `v*` tag also publishes `:<tag-name>`.
 - The images appear on Docker Hub under your namespace.
 
 ### 4.5 Give the server access
