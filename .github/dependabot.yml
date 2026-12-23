@@ -24,6 +24,11 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    ignore:
+      # openapi-typescript (latest 7.x) peers on typescript ^5.x. Revisit when
+      # its peer range widens; a TS major is not a drop-in bump.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: pip
     directory: /backend
