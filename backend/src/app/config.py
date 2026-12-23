@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     auth_password_reset_email_per_hour: int = 3
     auth_verify_resend_ip_per_hour: int = 10
 
+    # Soft email verification. Keep true in production; test deployments that
+    # cannot read the mailbox can disable it.
+    email_verification_required: bool = True
+
     r2_account_id: str | None = None
     r2_access_key_id: str | None = None
     r2_secret_access_key: str | None = None

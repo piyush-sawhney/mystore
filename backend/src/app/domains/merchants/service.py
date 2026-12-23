@@ -620,7 +620,7 @@ async def create_invite(
     restricted_email: str | None,
 ) -> dict[str, Any]:
     ctx.require(_invite_permission(ctx.role, role))
-    await require_verified_email(ctx.conn, ctx.user.user_id)
+    await require_verified_email(ctx.conn, ctx.user.user_id, settings)
     if role == "owner" and not restricted_email:
         raise AppError(
             422,

@@ -184,6 +184,12 @@ jobs:
         working-directory: backend
         env:
           APP_ENV: development
+          # The black-box suite registers dozens of shops from one loopback IP;
+          # the limiter is covered by unit tests instead.
+          AUTH_RATE_LIMIT_ENABLED: "false"
+          # The suite cannot read the mailbox, so the soft verification gate is
+          # off for this server; the gate itself is covered by unit/integration tests.
+          EMAIL_VERIFICATION_REQUIRED: "false"
           DATABASE_URL_RUNTIME: postgresql://app_runtime:app_runtime@localhost:5432/mystore
           DATABASE_URL_WORKER: postgresql://app_worker:app_worker@localhost:5432/mystore
           DATABASE_URL_ADMIN: postgresql://app_admin:app_admin@localhost:5432/mystore

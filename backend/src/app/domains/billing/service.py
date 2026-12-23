@@ -261,7 +261,7 @@ async def checkout(
     ctx: WorkspaceContext, settings: Settings, payload: dict[str, Any]
 ) -> dict[str, Any]:
     ctx.require("subscription.manage")
-    await require_verified_email(ctx.conn, ctx.user.user_id)
+    await require_verified_email(ctx.conn, ctx.user.user_id, settings)
     subscription = await _subscription(ctx.conn, ctx.merchant_id)
     plan = await _plan(ctx.conn, payload["plan_code"], payload["billing_interval"])
     finance = await (

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
@@ -52,7 +51,7 @@ async def register(
         deliver_verification,
         request.app.state.pools.runtime,
         request.app.state.settings,
-        uuid.UUID(result["user"]["id"]),
+        result["user"]["id"],
     )
     return result
 

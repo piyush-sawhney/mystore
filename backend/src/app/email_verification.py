@@ -23,7 +23,11 @@ from app.security import new_refresh_token, sha256_hex
 TOKEN_TTL = timedelta(hours=24)
 
 
-async def require_verified_email(conn: AsyncConnection, user_id: uuid.UUID) -> None:
+async def require_verified_email(
+    conn: AsyncConnection, user_id: uuid.UUID, settings: Settings
+) -> None:
+    if not settings.email_verification_required:
+        return
     row = await (
         await conn.execute(
             "SELECT primary_email, email_verified_at FROM users WHERE id = %s",
