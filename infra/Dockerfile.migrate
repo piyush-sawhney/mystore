@@ -6,4 +6,10 @@
 
 FROM postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
 
+# gosu is only used by the postgres entrypoint to drop privileges, and the
+# migrate service overrides that entrypoint with bash (see compose*.yml). It is
+# also a Go binary whose bundled stdlib trips the CRITICAL CVE gate in
+# release.yml (CVE-2025-68121), so drop it from this purpose-built image.
+RUN rm -f /usr/local/bin/gosu
+
 COPY backend/db/migrations /migrations
