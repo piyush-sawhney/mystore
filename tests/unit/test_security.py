@@ -111,6 +111,8 @@ def test_upi_and_whatsapp_links() -> None:
     parsed = urlparse(link)
     assert parsed.scheme == "upi"
     assert parsed.netloc == "pay"
+    assert "pa=shop@upi" in link
+    assert "pn=Sharma%20Kirana" in link
     params = parse_qs(parsed.query)
     assert params["pa"] == ["shop@upi"]
     assert params["pn"] == ["Sharma Kirana"]

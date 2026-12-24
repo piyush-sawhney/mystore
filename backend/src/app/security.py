@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import jwt
 from argon2 import PasswordHasher
@@ -240,7 +240,8 @@ def build_upi_link(
     }
     if note:
         params["tn"] = note[:80]
-    return "upi://pay?" + urlencode(params)
+    # Use URI-style spaces and preserve @ for UPI apps that mishandle %40.
+    return "upi://pay?" + urlencode(params, safe="@", quote_via=quote)
 
 
 def build_whatsapp_url(phone: str | None, text: str) -> str:
