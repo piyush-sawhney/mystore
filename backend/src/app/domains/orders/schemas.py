@@ -14,6 +14,10 @@ TimingMode = Literal["none", "date_window", "exact_slot"]
 PreferredWindow = Literal["morning", "afternoon", "evening", "anytime"]
 
 
+class OrderActivityResponse(BaseModel):
+    latest_storefront_order_id: uuid.UUID | None
+
+
 class ModifierSelection(BaseModel):
     option_id: uuid.UUID | None = None
     group_name: str | None = Field(default=None, max_length=80)

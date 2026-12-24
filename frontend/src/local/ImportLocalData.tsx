@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { errorMessage } from "../api/client";
 import { AdaptiveSheet } from "../components/ui/AdaptiveSheet";
@@ -8,31 +8,42 @@ import { localSummary } from "./db";
 import { importLocalData, type ImportSummary } from "./import";
 import type { LocalSummary } from "./types";
 
-/**
- * One-time offer to move the browser-only shop into the signed-in account.
- * Nothing is uploaded until the merchant taps the button.
- */
-export function ImportLocalData({ merchantId }: { merchantId: string }) {
-  const queryClient = useQueryClient();
+/** Count local-only shop entries so the quick menu can offer the import. */
+export function useLocalImportSummary(): [LocalSummary | null, () => void] {
   const [summary, setSummary] = useState<LocalSummary | null>(null);
-  const [open, setOpen] = useState(false);
+  const refresh = useCallback(() => {
+    void localSummary().then((counts) => {
+      setSummary(counts.items + counts.customers + counts.orders > 0 ? counts : null);
+    });
+  }, []);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+  return [summary, refresh];
+}
+
+/**
+ * Opt-in offer to move the browser-only shop into the signed-in account.
+ * Opened from the quick settings menu - never on mount, so it cannot hijack
+ * the first screen or the Back button.
+ */
+export function ImportLocalData({
+  merchantId,
+  open,
+  onOpenChange,
+  summary,
+  onImported,
+}: {
+  merchantId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  summary: LocalSummary | null;
+  onImported?: () => void;
+}) {
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportSummary | null>(null);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    let alive = true;
-    void localSummary().then((counts) => {
-      if (!alive) return;
-      if (counts.items + counts.customers + counts.orders > 0) {
-        setSummary(counts);
-        setOpen(true);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const run = async () => {
     setBusy(true);
@@ -40,6 +51,7 @@ export function ImportLocalData({ merchantId }: { merchantId: string }) {
     try {
       const outcome = await importLocalData(merchantId);
       setResult(outcome);
+      onImported?.();
       await queryClient.invalidateQueries();
     } catch (err) {
       setError(errorMessage(err));
@@ -51,16 +63,16 @@ export function ImportLocalData({ merchantId }: { merchantId: string }) {
   return (
     <AdaptiveSheet
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={onOpenChange}
       title={result ? "Local shop imported" : "Bring your local shop?"}
       footer={
         result ? (
-          <Button className="w-full" size="lg" onClick={() => setOpen(false)}>
+          <Button className="w-full" size="lg" onClick={() => onOpenChange(false)}>
             Done
           </Button>
         ) : (
           <div className="flex gap-2">
-            <Button variant="secondary" className="flex-1" onClick={() => setOpen(false)}>
+            <Button variant="secondary" className="flex-1" onClick={() => onOpenChange(false)}>
               Not now
             </Button>
             <Button className="flex-1" loading={busy} onClick={() => void run()}>

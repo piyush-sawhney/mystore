@@ -6,6 +6,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
 import { PageSpinner } from "../../components/ui/PageSpinner";
+import { shopSetupGuideActiveKey } from "../../lib/setupGuide";
 import { cn } from "../../lib/utils";
 
 const WEEKDAYS = [
@@ -141,6 +142,7 @@ export function OnboardingPage() {
         },
       });
       if (apiError || !data) throw apiError ?? new Error("Could not create shop");
+      localStorage.setItem(shopSetupGuideActiveKey(data.merchant_id), "1");
       localStorage.removeItem("mystore.referral_slug");
       await reload();
       switchMerchant(data.merchant_id);

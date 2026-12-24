@@ -3,6 +3,7 @@ import { ArrowRight, Plus, ReceiptText, UserRound, WifiOff } from "lucide-react"
 import { Button } from "../../components/ui/Button";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { copy } from "../../lib/copy";
 import { formatDateTime } from "../../lib/utils";
 import { useLocal } from "../LocalProvider";
 
@@ -91,7 +92,7 @@ export function LocalHomePage({
 
       <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-base font-semibold">Recent orders</h2>
+          <h2 className="text-base font-semibold">Recent orders & bills</h2>
           {orders.length > 0 ? (
             <button className="text-xs text-brand-600 underline" onClick={onOpenOrders}>
               View all
@@ -100,7 +101,7 @@ export function LocalHomePage({
         </div>
         {orders.length === 0 ? (
           <p className="text-[15px] text-ink-secondary">
-            No orders yet. Tap New Bill to make your first one.
+            {copy.empty.orders.body}
           </p>
         ) : (
           <ul className="divide-y divide-border-subtle">

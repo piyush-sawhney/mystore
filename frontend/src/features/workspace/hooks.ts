@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
 import { api } from "../../api/client";
@@ -7,6 +7,7 @@ import { cityFromLocationLabel } from "../../lib/address";
 
 export interface WorkspaceOutletContext {
   merchantId: string;
+  openShare: () => void;
 }
 
 export function useWorkspace(): WorkspaceOutletContext {
@@ -75,6 +76,42 @@ export interface OrderCounts {
   completed: number;
   closed: number;
   unpaid: number;
+}
+
+export function useOrderActivity(
+  merchantId: string,
+  knownLatestStorefrontOrderId: string | null,
+  enabled = true,
+) {
+  const queryClient = useQueryClient();
+  const previous = useRef<{ merchantId: string; orderId: string | null } | null>(null);
+  const query = useQuery({
+    queryKey: ["order-activity", merchantId],
+    enabled: Boolean(merchantId) && enabled,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/m/{merchant_id}/orders/activity", {
+        params: { path: { merchant_id: merchantId } },
+      });
+      if (error) throw error;
+      return data;
+    },
+    refetchInterval: () => 14_000 + Math.floor(Math.random() * 2_000),
+    refetchIntervalInBackground: false,
+  });
+
+  useEffect(() => {
+    if (!query.isSuccess) return;
+    const orderId = query.data.latest_storefront_order_id;
+    const prior = previous.current;
+    previous.current = { merchantId, orderId };
+
+    if (prior?.merchantId === merchantId && prior.orderId === orderId) return;
+    if (prior?.merchantId !== merchantId && orderId === knownLatestStorefrontOrderId) return;
+    void queryClient.invalidateQueries({ queryKey: ["orders", merchantId] });
+    void queryClient.invalidateQueries({ queryKey: ["today", merchantId] });
+  }, [knownLatestStorefrontOrderId, merchantId, query.data, query.isSuccess, queryClient]);
+
+  return query;
 }
 
 /** One line of an order, as returned by the order detail endpoint. */
@@ -608,13 +645,24 @@ export function useItemDetail(merchantId: string, itemId: string | null) {
 }
 
 interface SettingsSummary {
-  merchant?: { feature_flags?: Record<string, unknown> | null } | null;
+  merchant?: {
+    display_name?: string | null;
+    feature_flags?: Record<string, unknown> | null;
+  } | null;
   storefront?: {
     location_label?: string | null;
     accepting_orders?: boolean | null;
     is_live?: boolean | null;
+    logo_url?: string | null;
+    banner_url?: string | null;
+    whatsapp_number?: string | null;
+    weekly_hours?: unknown;
+    tagline?: string | null;
   } | null;
-  finance?: { gst_enabled?: boolean | null } | null;
+  finance?: {
+    gst_enabled?: boolean | null;
+    upi_id?: string | null;
+  } | null;
 }
 
 function useSettingsSummary(merchantId: string, enabled = true) {
@@ -630,6 +678,18 @@ function useSettingsSummary(merchantId: string, enabled = true) {
       return data as unknown as SettingsSummary;
     },
   });
+}
+
+export function useShopSetupSummary(merchantId: string, enabled = true) {
+  return useSettingsSummary(merchantId, enabled);
+}
+
+export function useShopBranding(merchantId: string) {
+  const { data } = useSettingsSummary(merchantId);
+  return {
+    logoUrl: data?.storefront?.logo_url ?? null,
+    tagline: data?.storefront?.tagline ?? null,
+  };
 }
 
 export function useStoreCity(merchantId: string, enabled = true): string {
@@ -681,30 +741,67 @@ export function useStoreStatus(merchantId: string) {
   const queryClient = useQueryClient();
   const { data } = useSettingsSummary(merchantId);
   const accepting = data?.storefront?.accepting_orders ?? true;
+  const live = data?.storefront?.is_live ?? true;
   const [busy, setBusy] = useState(false);
-  const [next, setNext] = useState<boolean | null>(null);
-  const shown = next ?? accepting;
+  const [nextAccepting, setNextAccepting] = useState<boolean | null>(null);
+  const [nextLive, setNextLive] = useState<boolean | null>(null);
+  const shownAccepting = nextAccepting ?? accepting;
+  const shownLive = nextLive ?? live;
 
-  const toggle = async () => {
-    const target = !shown;
-    setNext(target);
+  const update = async (
+    patch: { is_live?: boolean; accepting_orders?: boolean },
+    setOptimistic: (value: boolean | null) => void,
+    value: boolean,
+    alsoSetAcceptingOff = false,
+  ) => {
+    setOptimistic(value);
+    if (alsoSetAcceptingOff) setNextAccepting(false);
     setBusy(true);
     try {
       const { error } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
         params: { path: { merchant_id: merchantId } },
-        body: { storefront: { accepting_orders: target } },
+        body: { storefront: patch },
       });
       if (error) throw error;
       await queryClient.invalidateQueries({ queryKey: ["settings", merchantId] });
-      setNext(null);
+      setOptimistic(null);
+      if (alsoSetAcceptingOff) setNextAccepting(null);
     } catch {
-      setNext(null); // revert to the server value
+      setOptimistic(null);
+      if (alsoSetAcceptingOff) setNextAccepting(null);
     } finally {
       setBusy(false);
     }
   };
 
-  return { accepting: shown, toggle, busy };
+  const toggleAcceptingOrders = () => {
+    if (!shownLive || busy) return;
+    return update(
+      { accepting_orders: !shownAccepting },
+      setNextAccepting,
+      !shownAccepting,
+    );
+  };
+  const toggleShopLive = () => {
+    if (busy) return;
+    const target = !shownLive;
+    return update(
+      target
+        ? { is_live: true }
+        : { is_live: false, accepting_orders: false },
+      setNextLive,
+      target,
+      !target,
+    );
+  };
+
+  return {
+    shopLive: shownLive,
+    acceptingOrders: shownAccepting,
+    toggleShopLive,
+    toggleAcceptingOrders,
+    busy,
+  };
 }
 
 export function useTasks(merchantId: string, scope = "all") {

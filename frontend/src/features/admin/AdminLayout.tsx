@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ArrowLeft, LayoutDashboard, ScrollText, Store } from "lucide-react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 
+import { APP_NAME } from "../../lib/brand";
 import { cn } from "../../lib/utils";
 import { AdminMfaGate } from "./AdminMfaGate";
 
@@ -32,7 +33,7 @@ export function AdminLayout() {
           <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 pb-2 pt-3 md:px-8">
             <div className="min-w-0">
               <p className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">
-                MyStore
+                {APP_NAME}
               </p>
               <h1 className="truncate text-lg font-semibold tracking-tight">
                 Founder console

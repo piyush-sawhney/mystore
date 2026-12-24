@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Camera,
   Check,
   Copy,
   ExternalLink,
@@ -18,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import { api, errorMessage, uploadHeaders } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
@@ -48,6 +49,7 @@ import { compressImage, compressOgThumb } from "../../lib/imageCompress";
 import { useCopy } from "../../lib/useCopy";
 import { rupeesToPaise, paiseToRupees, formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { cn } from "../../lib/utils";
+import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import {
   useGstEnabled,
   useItems,
@@ -78,14 +80,10 @@ function isLowStock(item: ItemRow) {
 export function ItemsPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
-  const [params, setParams] = useSearchParams();
+  const { params, update } = useWorkspaceParams();
   const addOpen = params.get("new") === "1";
-  const setAddOpen = (open: boolean) => {
-    const next = new URLSearchParams(params);
-    if (open) next.set("new", "1");
-    else next.delete("new");
-    setParams(next, { replace: true });
-  };
+  const setAddOpen = (open: boolean) =>
+    update((next) => setParam(next, "new", open ? "1" : null));
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ItemsFilter>({ kind: "all" });
   const [editItem, setEditItem] = useState<ItemRow | null>(null);
@@ -996,6 +994,7 @@ function ItemSheet({
   });
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const editing = itemId !== null;
 
   const detailQuery = useQuery({
@@ -1252,6 +1251,12 @@ function ItemSheet({
     } finally {
       setUploading(false);
     }
+  };
+
+  const handlePhotoSelection = (input: HTMLInputElement) => {
+    const files = Array.from(input.files ?? []);
+    if (files.length) void pickPhotos(files);
+    input.value = "";
   };
 
   const createCategory = async () => {
@@ -1558,19 +1563,42 @@ function ItemSheet({
                 </div>
               ))}
               {media.length < MAX_PHOTOS ? (
-                <button
-                  type="button"
-                  aria-label={media.length ? "Add another photo" : "Add a photo"}
-                  title={media.length ? "Add another photo" : "Add a photo"}
-                  onClick={() => fileRef.current?.click()}
-                  className="grid h-20 w-20 shrink-0 snap-start place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary"
-                >
-                  {uploading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ImagePlus className="h-5 w-5" />
-                  )}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    aria-label="Take a photo"
+                    title="Take a photo"
+                    disabled={uploading}
+                    onClick={() => cameraRef.current?.click()}
+                    className="grid h-20 w-20 shrink-0 snap-start place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary disabled:opacity-50"
+                  >
+                    <span className="flex flex-col items-center gap-1">
+                      {uploading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Camera className="h-5 w-5" />
+                      )}
+                      <span className="text-[10px] leading-none">Camera</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Choose photos"
+                    title="Choose photos"
+                    disabled={uploading}
+                    onClick={() => fileRef.current?.click()}
+                    className="grid h-20 w-20 shrink-0 snap-start place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary disabled:opacity-50"
+                  >
+                    <span className="flex flex-col items-center gap-1">
+                      {uploading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ImagePlus className="h-5 w-5" />
+                      )}
+                      <span className="text-[10px] leading-none">Photos</span>
+                    </span>
+                  </button>
+                </>
               ) : null}
               {media.length === 0 ? (
                 <p className="pl-1 text-[13px] text-ink-muted">Add a photo (optional)</p>
@@ -1583,11 +1611,15 @@ function ItemSheet({
             accept="image/*"
             multiple
             hidden
-            onChange={(event) => {
-              const files = Array.from(event.target.files ?? []);
-              if (files.length) void pickPhotos(files);
-              event.target.value = "";
-            }}
+            onChange={(event) => handlePhotoSelection(event.target)}
+          />
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(event) => handlePhotoSelection(event.target)}
           />
           <div
             role="group"
@@ -1951,7 +1983,7 @@ function ItemSheet({
             {!slotsEnabled && !plansEnabled ? (
               <p className="text-[12px] text-ink-muted">
                 Need appointments or plans?{" "}
-                <Link to="/app/settings" className="text-brand-600 underline">
+                <Link to="/app/settings?section=what-you-offer" className="text-brand-600 underline">
                   Turn them on in Settings
                 </Link>
                 .
@@ -2080,7 +2112,7 @@ function ItemSheet({
               ) : (
                 <p className="text-[13px] text-ink-secondary">
                   Bookings are off. Turn them on in{" "}
-                  <Link to="/app/settings" className="text-brand-600 underline">
+                  <Link to="/app/settings?section=opening-hours" className="text-brand-600 underline">
                     Settings
                   </Link>{" "}
                   to sell appointments and time slots.

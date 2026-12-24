@@ -71,6 +71,16 @@ async def test_owner_shop_flow_end_to_end() -> None:
             assert onboard.status_code == 201, onboard.text  # noqa: PLR2004
             merchant_id = onboard.json()["merchant_id"]
 
+            activity_path = f"/api/v1/m/{merchant_id}/orders/activity"
+            unauthorized_activity = await client.get(activity_path)
+            assert unauthorized_activity.status_code == 401  # noqa: PLR2004
+
+            activity = await client.get(
+                activity_path, headers=headers
+            )
+            assert activity.status_code == 200, activity.text  # noqa: PLR2004
+            assert activity.json() == {"latest_storefront_order_id": None}
+
             for path in (
                 f"/api/v1/m/{merchant_id}/catalog/categories",
                 f"/api/v1/m/{merchant_id}/catalog/items",

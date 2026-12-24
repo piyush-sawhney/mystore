@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CreditCard, Download, HardDrive, IndianRupee, Users } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { setParam, useWorkspaceParams } from "../../../lib/workspaceParams";
 
 import { api, errorMessage } from "../../../api/client";
 import { Button } from "../../../components/ui/Button";
@@ -34,8 +34,8 @@ export function BillingHistoryPage() {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
   const { data: overview } = useSubscription(merchantId);
-  const [params, setParams] = useSearchParams();
-  const [upgradeOpen, setUpgradeOpen] = useState(params.get("upgrade") === "1");
+  const { params, update } = useWorkspaceParams();
+  const upgradeOpen = params.get("upgrade") === "1";
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -78,21 +78,11 @@ export function BillingHistoryPage() {
   const deletionScheduled = Boolean(overview?.deletion_scheduled_for);
 
   const closeUpgrade = (open: boolean) => {
-    setUpgradeOpen(open);
-    if (!open && params.get("upgrade")) {
-      const next = new URLSearchParams(params);
-      next.delete("upgrade");
-      setParams(next, { replace: true });
-    }
+    update((next) => setParam(next, "upgrade", open ? "1" : null));
     if (!open) void queryClient.invalidateQueries();
   };
 
-  const openUpgrade = () => {
-    const next = new URLSearchParams(params);
-    next.set("upgrade", "1");
-    setParams(next, { replace: true });
-    setUpgradeOpen(true);
-  };
+  const openUpgrade = () => update((next) => setParam(next, "upgrade", "1"));
 
   const downloadInvoice = async (invoiceId: string) => {
     const { data, error: apiError } = await api.GET(
@@ -157,7 +147,7 @@ export function BillingHistoryPage() {
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Plan & Billing" back />
+      <PageHeader title="Plan & Billing" back backTo="/app/settings" />
       {overview?.payment_mode === "test" ? (
         <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
           Razorpay test mode. Use test cards or UPI success@razorpay - no money moves.

@@ -1390,6 +1390,24 @@ async def list_orders(
     }
 
 
+async def order_activity(
+    conn: AsyncConnection, merchant_id: uuid.UUID
+) -> uuid.UUID | None:
+    row = await (
+        await conn.execute(
+            """
+            SELECT id
+            FROM orders
+            WHERE merchant_id = %s AND source = 'storefront'
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """,
+            (merchant_id,),
+        )
+    ).fetchone()
+    return row["id"] if row else None
+
+
 async def _monthly_workspace_orders(ctx: WorkspaceContext) -> int:
     row = await (
         await ctx.conn.execute(

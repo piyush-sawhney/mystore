@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Button } from "../../components/ui/Button";
-import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
+import { APP_BASE_URL, APP_DOMAIN, APP_NAME } from "../../lib/brand";
 import { PosterGeneratorModal } from "../growth/PosterGeneratorModal";
 
 /** Free, no-login counter QR poster maker - reuses the canvas poster engine. */
@@ -19,7 +19,7 @@ export function ShopQrPoster() {
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  const url = `https://${APP_DOMAIN.replace(/^https?:\/\//, "")}/${cleanSlug || "your-shop"}`;
+  const url = `${APP_BASE_URL}/${cleanSlug || "your-shop"}`;
 
   const inputClass =
     "mt-1 h-11 w-full rounded-xl border border-border-subtle bg-surface px-3 text-[15px] outline-none focus:ring-2 focus:ring-brand-200";

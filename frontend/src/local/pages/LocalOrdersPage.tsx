@@ -7,6 +7,7 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { copy } from "../../lib/copy";
 import { rupeesToPaise } from "../../lib/money";
 import { formatDateTime } from "../../lib/utils";
 import { useLocal } from "../LocalProvider";
@@ -166,12 +167,16 @@ export function LocalOrdersPage({
       {visible.length === 0 ? (
         <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
           <ListOrdered className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
-          <p className="text-base font-semibold">No orders yet</p>
+          <p className="text-base font-semibold">
+            {orders.length ? "No orders or bills match this filter." : copy.empty.orders.title}
+          </p>
           <p className="mt-1 text-[15px] text-ink-secondary">
-            Make your first bill in a few taps - pick items and save.
+            {orders.length
+              ? "Try another status filter to see your other orders and bills."
+              : copy.empty.orders.body}
           </p>
           <Button className="mt-4" onClick={() => setCreateOpen(true)}>
-            New Bill
+            {copy.empty.orders.cta}
           </Button>
         </div>
       ) : null}

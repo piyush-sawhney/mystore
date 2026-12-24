@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Plus, Search, Trash2, UserRound, X } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
+import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 
 import { api, errorMessage } from "../../api/client";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
@@ -21,6 +22,7 @@ import {
   useCustomers,
   useItemDetail,
   useItems,
+  useOrderActivity,
   useOrders,
   useToday,
   useWorkspace,
@@ -50,18 +52,16 @@ function rangeStart(range: string): string | undefined {
 
 export function OrdersPage() {
   const { merchantId } = useWorkspace();
-  const [params, setParams] = useSearchParams();
-  const [filter, setFilter] = useState<string>(params.get("filter") ?? "all");
+  const { params, update } = useWorkspaceParams();
+  const filter = params.get("filter") ?? "all";
+  const setFilter = (value: string) =>
+    update((next) => setParam(next, "filter", value === "all" ? null : value));
   const [query, setQuery] = useState("");
   const [range, setRange] = useState("all");
   const [source, setSource] = useState("all");
   const selected = params.get("order");
-  const setSelected = (id: string | null) => {
-    const next = new URLSearchParams(params);
-    if (id) next.set("order", id);
-    else next.delete("order");
-    setParams(next, { replace: true });
-  };
+  const setSelected = (id: string | null) =>
+    update((next) => setParam(next, "order", id));
   const newOpen = params.get("new") === "1";
 
   const statusQuery = ["requested", "confirmed", "completed"].includes(filter)
@@ -80,6 +80,11 @@ export function OrdersPage() {
       source: source === "all" ? undefined : (source as "storefront" | "workspace"),
     },
   );
+  const orderActivity = useOrderActivity(
+    merchantId,
+    data?.items.find((order) => order.source === "storefront")?.id ?? null,
+    Boolean(data),
+  );
   const { data: linkedCustomer } = useCustomerQuery(merchantId, customerFilter);
   const rows = data?.items ?? [];
 
@@ -94,18 +99,10 @@ export function OrdersPage() {
     return undefined;
   };
 
-  const clearCustomer = () => {
-    const next = new URLSearchParams(params);
-    next.delete("customer");
-    setParams(next, { replace: true });
-  };
+  const clearCustomer = () => update((next) => next.delete("customer"));
 
-  const setNew = (open: boolean) => {
-    const next = new URLSearchParams(params);
-    if (open) next.set("new", "1");
-    else next.delete("new");
-    setParams(next, { replace: true });
-  };
+  const setNew = (open: boolean) =>
+    update((next) => setParam(next, "new", open ? "1" : null));
 
   return (
     <div className="space-y-3">
@@ -117,25 +114,36 @@ export function OrdersPage() {
           </Button>
         }
       />
+      {orderActivity.isError ? (
+        <p
+          role="status"
+          className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700"
+        >
+          Automatic new-order checks failed. The dashboard will retry; updates may be delayed.
+        </p>
+      ) : null}
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
         <input
           type="search"
-          aria-label="Search orders"
+          aria-label="Search orders and bills"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search order number, customer or phone"
+          placeholder="Search order or bill number, customer or phone"
           className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
         />
       </div>
 
       {customerFilter ? (
         <div className="flex items-center justify-between rounded-xl bg-brand-50 px-3 py-2 text-[13px] text-brand-700">
-          <span className="flex items-center gap-1.5">
+          <Link
+            to={`/app/customers?customer=${customerFilter}`}
+            className="flex items-center gap-1.5 underline"
+          >
             <UserRound className="h-4 w-4" />
-            Orders for {linkedCustomer?.name ?? "one customer"}
-          </span>
+            Orders & bills for {linkedCustomer?.name ?? "one customer"}
+          </Link>
           <button onClick={clearCustomer} className="font-medium underline">
             Clear
           </button>
@@ -193,8 +201,8 @@ export function OrdersPage() {
             <p className="text-base font-semibold">Nothing here</p>
             <p className="mt-1 text-[15px] text-ink-secondary">
               {query.trim()
-                ? `No orders match "${query.trim()}".`
-                : "No orders in this list right now."}
+                ? `No orders or bills match "${query.trim()}".`
+                : "No orders or bills in this list right now."}
             </p>
             <Button
               variant="secondary"
@@ -275,7 +283,16 @@ export function OrdersPage() {
         />
       ) : null}
 
-      <NewBillSheet open={newOpen} onOpenChange={setNew} onCreated={(id) => setSelected(id)} />
+      <NewBillSheet
+        open={newOpen}
+        onOpenChange={setNew}
+        onCreated={(id) =>
+          update((next) => {
+            next.delete("new");
+            next.set("order", id);
+          })
+        }
+      />
       <OrderDetailSheet orderId={selected} onOpenChange={() => setSelected(null)} />    </div>
   );
 }
@@ -432,7 +449,6 @@ function NewBillSheet({
   const [discountLabel, setDiscountLabel] = useState("");
   const [billNote, setBillNote] = useState("");
   const [lines, setLines] = useState<BillLine[]>([emptyBillLine()]);
-  const [newItemOpen, setNewItemOpen] = useState(false);
   const [newItem, setNewItem] = useState({ name: "", price: "" });
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -526,7 +542,6 @@ function NewBillSheet({
         return [...current, { ...emptyBillLine(), catalog_item_id: created.id }];
       });
       setNewItem({ name: "", price: "" });
-      setNewItemOpen(false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -684,10 +699,6 @@ function NewBillSheet({
                   label="Item"
                   value={line.catalog_item_id}
                   onChange={(event) => {
-                    if (event.target.value === "__new") {
-                      setNewItemOpen(true);
-                      return;
-                    }
                     const picked = activeItems.find(
                       (item) => item.id === event.target.value,
                     );
@@ -708,7 +719,6 @@ function NewBillSheet({
                       {item.base_price_paise ? ` · ₹${(item.base_price_paise / 100).toFixed(0)}` : ""}
                     </option>
                   ))}
-                  <option value="__new">＋ Add new item</option>
                 </Select>
               </div>
               <div className="w-20">
@@ -756,7 +766,7 @@ function NewBillSheet({
             No items in your shop yet - create your first one here.
           </p>
         ) : null}
-        {newItemOpen || noItems ? (
+        {noItems ? (
           <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-subtle/50 p-3">
             <p className="text-[13px] font-medium text-ink-secondary">
               Create an item and add it to this bill

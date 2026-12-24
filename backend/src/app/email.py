@@ -57,7 +57,9 @@ async def send_email(
 ) -> bool:
     """Send one plain-text email. Returns False when it could not be sent."""
     message = EmailMessage()
-    message["From"] = formataddr((settings.smtp_from_name, settings.smtp_from_email))
+    message["From"] = formataddr(
+        (settings.smtp_from_name or settings.app_name, settings.smtp_from_email)
+    )
     message["To"] = to
     message["Subject"] = subject
     message.set_content(text)

@@ -16,13 +16,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { api, errorMessage, uploadHeaders } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { compressImage } from "../../lib/imageCompress";
 import { cn, formatDate, initials } from "../../lib/utils";
+import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import {
   ACCENT_PRESETS,
   DAY_KEYS,
@@ -100,6 +101,7 @@ export function ShopView({
   canEditShop?: boolean;
 }) {
   const { merchantId } = useWorkspace();
+  const { params, update } = useWorkspaceParams();
   const { reload } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -121,6 +123,14 @@ export function ShopView({
   const [categoryBusy, setCategoryBusy] = useState<string | null>(null);
   const [hoursDraft, setHoursDraft] = useState<Record<string, DayHours>>({});
   const [linksDraft, setLinksDraft] = useState<Array<{ label: string; url: string }>>([]);
+  const editShopParam = params.get("shopEdit");
+
+  useEffect(() => {
+    if (editShopParam !== "1") return;
+    setEditing(true);
+    update((next) => setParam(next, "shopEdit", null));
+  }, [editShopParam, update]);
+
   const logoRef = useRef<HTMLInputElement>(null);
   const bannerRef = useRef<HTMLInputElement>(null);
 

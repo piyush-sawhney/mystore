@@ -4,11 +4,12 @@ import {
   CalendarClock,
   CheckSquare,
   ChevronRight,
+  Download,
   ListOrdered,
-  Plus,
+  Package,
   ReceiptText,
   Repeat,
-  Share2,
+  Smartphone,
   UserRound,
   Wallet,
 } from "lucide-react";
@@ -18,17 +19,27 @@ import { Link } from "react-router-dom";
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { PostActionNotifySheet, type NotifyMessage } from "../../components/PostActionNotifySheet";
-import { PosterGeneratorModal } from "../growth/PosterGeneratorModal";
 import { TrialMilestoneBar } from "../growth/TrialMilestoneBar";
 import { Button } from "../../components/ui/Button";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { UndoToast } from "../../components/ui/UndoToast";
-import { OrderDetailSheet } from "./OrderDetailSheet";import { copy } from "../../lib/copy";
+import { OrderDetailSheet } from "./OrderDetailSheet";
+import { ShopSetupGuide } from "./ShopSetupGuide";
+import { copy } from "../../lib/copy";
 import { formatPaise } from "../../lib/money";
 import { notifyMessage } from "../../lib/templates";
 import { cn, formatDate, formatTime, timeAgo, titleCase } from "../../lib/utils";
-import { useCustomers, useOrders, useShopCapabilities, useSubscription, useToday, useWorkspace, type OrderRow } from "./hooks";
+import { isIosSafari, isStandalone, useInstallPrompt } from "../../lib/install";
+import {
+  useCustomers,
+  useOrderActivity,
+  useOrders,
+  useSubscription,
+  useToday,
+  useWorkspace,
+  type OrderRow,
+} from "./hooks";
 import { toLocalIso } from "./schedule/DateStripBar";
 
 function timeLabel(ms: number): string {
@@ -47,19 +58,22 @@ function SummaryTile({
   label,
   value,
   to,
+  href,
   tone = "default",
 }: {
   icon: ReactNode;
   label: string;
   value: number;
   to?: string;
+  /** Same-page anchor (e.g. scroll to a section on this screen). */
+  href?: string;
   tone?: "default" | "attention";
 }) {
   const body = (
     <>
-      <span className="flex items-center gap-1.5 text-xs text-ink-secondary">
-        {icon}
-        {label}
+      <span className="flex min-w-0 items-center gap-1.5 text-[11px] leading-tight text-ink-secondary">
+        <span className="shrink-0">{icon}</span>
+        <span>{label}</span>
       </span>
       <span className="mt-1 block text-xl font-semibold tabular-nums">{value}</span>
     </>
@@ -70,30 +84,46 @@ function SummaryTile({
       ? "border-attention-200 bg-attention-50 text-attention-700"
       : "border-border-subtle bg-surface text-ink-primary",
   );
-  return to ? (
-    <Link to={to} className={className}>
-      {body}
-    </Link>
-  ) : (
-    <div className={className}>{body}</div>
-  );
+  if (to) {
+    return (
+      <Link to={to} className={className}>
+        {body}
+      </Link>
+    );
+  }
+  if (href) {
+    return (
+      <a href={href} className={className}>
+        {body}
+      </a>
+    );
+  }
+  return <div className={className}>{body}</div>;
 }
 
 export function HomePage() {
-  const { merchantId } = useWorkspace();
+  const { merchantId, openShare } = useWorkspace();
   const { membership, user } = useAuth();
+  const { canInstall, install } = useInstallPrompt();
+  const installed = isStandalone();
+  const iosSafari = isIosSafari();
+  const showInstallCard = !installed;
   const { data: subscriptionOverview } = useSubscription(merchantId);
-  const { slots: bookingsEnabled } = useShopCapabilities(merchantId);
   const queryClient = useQueryClient();
   const { data: today } = useToday(merchantId);
   const { data: customers } = useCustomers(merchantId, "", "dues");
-  const { data: orders } = useOrders(merchantId);
+  const ordersQuery = useOrders(merchantId);
+  const { data: orders } = ordersQuery;
+  const orderActivity = useOrderActivity(
+    merchantId,
+    orders?.items.find((order) => order.source === "storefront")?.id ?? null,
+    Boolean(orders),
+  );
   const [notify, setNotify] = useState<NotifyState | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [claimBusy, setClaimBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string } | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
-  const [posterOpen, setPosterOpen] = useState(false);
   const [error, setError] = useState("");
 
   const refresh = () => queryClient.invalidateQueries();
@@ -320,6 +350,40 @@ export function HomePage() {
         <h1 className="text-xl font-semibold tracking-tight">Namaste, {firstName}</h1>
       </header>
 
+      {showInstallCard ? (
+        <section className="flex items-center justify-between gap-3 rounded-2xl border border-brand-200 bg-brand-50 p-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <Smartphone className="h-5 w-5 shrink-0 text-brand-700" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-brand-800">Install app</p>
+              {canInstall ? (
+                <p className="text-xs text-brand-700">Add it to your home screen</p>
+              ) : iosSafari ? (
+                <p className="text-xs text-brand-700">
+                  In Safari, tap Share, then “Add to Home Screen”.
+                </p>
+              ) : (
+                <p className="text-xs text-brand-700">
+                  Open this page in Chrome or Edge to install the app.
+                </p>
+              )}
+            </div>
+          </div>
+          {canInstall ? (
+            <Button
+              variant="secondary"
+              className="shrink-0"
+              leading={<Download className="h-4 w-4" />}
+              onClick={() => void install()}
+            >
+              Install
+            </Button>
+          ) : null}
+        </section>
+      ) : null}
+
+      <ShopSetupGuide key={merchantId} merchantId={merchantId} onShare={openShare} />
+
       {subscriptionOverview?.entitlements.effective_plan === "trial_90_plus_90" ? (
         <TrialMilestoneBar
           confirmedOrders={subscriptionOverview.confirmed_orders_total ?? 0}
@@ -330,16 +394,6 @@ export function HomePage() {
         />
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="secondary"
-          leading={<Share2 className="h-4 w-4" />}
-          onClick={() => setPosterOpen(true)}
-        >
-          Share Today's Card
-        </Button>
-      </div>
-
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className="text-[13px] font-medium text-ink-secondary">Today at a glance</h2>
@@ -347,20 +401,13 @@ export function HomePage() {
             Open orders
           </Link>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <SummaryTile
             icon={<ReceiptText className="h-3.5 w-3.5" />}
-            label="New requests"
+            label="Pending requests"
             value={counts?.pending_orders ?? 0}
             to="/app/orders?filter=requested"
             tone={(counts?.pending_orders ?? 0) > 0 ? "attention" : "default"}
-          />
-          <SummaryTile
-            icon={<BadgeCheck className="h-3.5 w-3.5" />}
-            label="Payment claims"
-            value={counts?.unverified_claims ?? 0}
-            to="/app/orders?filter=claims"
-            tone={(counts?.unverified_claims ?? 0) > 0 ? "attention" : "default"}
           />
           <SummaryTile
             icon={<Wallet className="h-3.5 w-3.5" />}
@@ -375,54 +422,46 @@ export function HomePage() {
             value={counts?.open_tasks ?? 0}
             to="/app/tasks"
           />
-          {bookingsEnabled ? (
-            <SummaryTile
-              icon={<CalendarClock className="h-3.5 w-3.5" />}
-              label="Bookings today"
-              value={counts?.today_bookings ?? 0}
-              to={`/app/schedule?date=${toLocalIso(new Date())}`}
-            />
-          ) : null}
-          {(counts?.due_recurring ?? 0) > 0 ? (
-            <SummaryTile
-              icon={<Repeat className="h-3.5 w-3.5" />}
-              label="Bills due"
-              value={counts?.due_recurring ?? 0}
-              tone="attention"
-            />
-          ) : null}
         </div>
       </section>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-4 gap-2">
         <Link
           to="/app/orders?new=1"
-          className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-brand-600 text-[15px] font-medium text-white"
+          className="flex min-h-[4.5rem] flex-col items-center justify-center gap-1 rounded-xl bg-brand-600 px-1 text-[11px] font-medium text-white sm:min-h-12 sm:flex-row sm:gap-2 sm:px-2 sm:text-[13px]"
         >
-          <Plus className="h-5 w-5" /> New Bill
+          <ReceiptText className="h-5 w-5 shrink-0" /> New Bill
         </Link>
         <Link
           to="/app/money?new=1"
-          className="flex min-h-14 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface text-[15px] font-medium"
+          className="flex min-h-[4.5rem] flex-col items-center justify-center gap-1 rounded-xl border border-border-strong bg-surface px-1 text-[11px] font-medium sm:min-h-12 sm:flex-row sm:gap-2 sm:px-2 sm:text-[13px]"
         >
-          <Plus className="h-5 w-5" /> Expense
+          <Wallet className="h-5 w-5 shrink-0" /> Expense
         </Link>
         <Link
           to="/app/items?new=1"
-          className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface text-[15px] font-medium"
+          className="flex min-h-[4.5rem] flex-col items-center justify-center gap-1 rounded-xl border border-border-strong bg-surface px-1 text-[11px] font-medium sm:min-h-12 sm:flex-row sm:gap-2 sm:px-2 sm:text-[13px]"
         >
-          <Plus className="h-4 w-4" /> Item
+          <Package className="h-5 w-5 shrink-0" /> Item
         </Link>
         <Link
           to="/app/customers?new=1"
-          className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface text-[15px] font-medium"
+          className="flex min-h-[4.5rem] flex-col items-center justify-center gap-1 rounded-xl border border-border-strong bg-surface px-1 text-[11px] font-medium sm:min-h-12 sm:flex-row sm:gap-2 sm:px-2 sm:text-[13px]"
         >
-          <Plus className="h-4 w-4" /> Customer
+          <UserRound className="h-5 w-5 shrink-0" /> Customer
         </Link>
       </div>
 
       {error ? (
         <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+      ) : null}
+      {orderActivity.isError ? (
+        <p
+          role="status"
+          className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700"
+        >
+          Automatic new-order checks failed. The dashboard will retry; updates may be delayed.
+        </p>
       ) : null}
 
       {counts && counts.pending_orders + counts.unverified_claims > 0 ? (
@@ -583,7 +622,7 @@ export function HomePage() {
       ) : null}
 
       {today?.due_recurring.length ? (
-        <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+        <section id="bills-due" className="scroll-mt-16 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
           <div className="mb-1 flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-semibold">
               <Repeat className="h-4 w-4 text-ink-secondary" /> Bills due
@@ -625,7 +664,7 @@ export function HomePage() {
       <section className="rounded-2xl border border-border-subtle bg-surface shadow-card">
         <div className="flex items-center justify-between px-4 pt-3">
           <h2 className="flex items-center gap-2 text-base font-semibold">
-            <ListOrdered className="h-4 w-4 text-ink-secondary" /> Recent orders
+            <ListOrdered className="h-4 w-4 text-ink-secondary" /> Recent orders & bills
           </h2>
           <Link to="/app/orders" className="text-xs text-brand-600 underline">
             All orders
@@ -651,7 +690,7 @@ export function HomePage() {
           </ul>
         ) : (
           <p className="px-4 pb-3 pt-1 text-[15px] text-ink-secondary">
-            No orders yet. Tap New Bill to make your first one.
+            {copy.empty.orders.body}
           </p>
         )}
       </section>
@@ -662,7 +701,7 @@ export function HomePage() {
             <h2 className="flex items-center gap-2 text-base font-semibold">
               <UserRound className="h-4 w-4 text-ink-secondary" /> Dues to collect
             </h2>
-            <Link to="/app/customers" className="text-xs text-brand-600 underline">
+            <Link to="/app/customers?tab=dues" className="text-xs text-brand-600 underline">
               All customers
             </Link>
           </div>
@@ -699,11 +738,16 @@ export function HomePage() {
         {today?.open_tasks.length ? (
           <ul className="divide-y divide-border-subtle">
             {today.open_tasks.map((task) => (
-              <li key={task.id} className="flex items-center justify-between gap-2 py-2">
-                <span className="truncate text-[15px]">{task.title}</span>
-                <span className="shrink-0 text-xs text-ink-muted">
-                  {formatDate(task.due_date) || "Today"}
-                </span>
+              <li key={task.id}>
+                <Link
+                  to="/app/tasks"
+                  className="flex items-center justify-between gap-2 py-2"
+                >
+                  <span className="truncate text-[15px]">{task.title}</span>
+                  <span className="shrink-0 text-xs text-ink-muted">
+                    {formatDate(task.due_date) || "Today"}
+                  </span>
+                </Link>
               </li>
             ))}
           </ul>
@@ -725,13 +769,6 @@ export function HomePage() {
       <OrderDetailSheet
         orderId={selectedOrder}
         onOpenChange={() => setSelectedOrder(null)}
-      />
-      <PosterGeneratorModal
-        open={posterOpen}
-        onOpenChange={setPosterOpen}
-        shopName={membership?.display_name ?? "My shop"}
-        shopSlug={membership?.slug ?? ""}
-        tagline="Open for orders today"
       />
     </div>
   );

@@ -17,7 +17,7 @@ export const APP_BASE_URL = configValue(
   typeof window !== "undefined" ? window.location.origin : "",
 ).replace(/\/+$/, "");
 
-/** Host shown in WhatsApp/SMS footers ("app.in"). */
+/** Host portion shown when displaying a public URL for copying or typing. */
 export const APP_DOMAIN = (() => {
   try {
     return new URL(APP_BASE_URL).host;

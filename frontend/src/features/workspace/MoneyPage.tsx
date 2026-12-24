@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
@@ -28,7 +28,7 @@ type MoneyTab = "day-to-day" | "finance";
 export function MoneyPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
-  const [params, setParams] = useSearchParams();
+  const { params, update } = useWorkspaceParams();
   const categories = useMoneyCategories(merchantId);
 
   const canUseFinance = hasPermission(membership, moneyPermissions.profitRead);
@@ -38,12 +38,8 @@ export function MoneyPage() {
   const tab: MoneyTab =
     params.get("tab") === "finance" && canUseFinance ? "finance" : "day-to-day";
 
-  const updateParam = (key: string, value: string | null) => {
-    const next = new URLSearchParams(params);
-    if (value === null) next.delete(key);
-    else next.set(key, value);
-    setParams(next, { replace: true });
-  };
+  const updateParam = (key: string, value: string | null) =>
+    update((next) => setParam(next, key, value));
 
   return (
     <div className="space-y-3">

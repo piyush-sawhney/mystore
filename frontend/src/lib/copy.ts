@@ -108,8 +108,8 @@ export const copy = {
       cta: "Add First Item",
     },
     orders: {
-      title: "No orders yet",
-      body: "No orders yet. Share your page on WhatsApp or log a walk-in sale in seconds.",
+      title: "No orders or bills yet",
+      body: "Share your page on WhatsApp to receive customer orders, or create a bill for a walk-in sale.",
       cta: "New Bill",
     },
     customers: {

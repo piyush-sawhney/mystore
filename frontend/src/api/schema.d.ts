@@ -1165,6 +1165,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/orders/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Order Activity */
+        get: operations["order_activity_api_v1_m__merchant_id__orders_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -3663,6 +3680,11 @@ export interface components {
             reason?: string | null;
             /** Finalized Item Prices */
             finalized_item_prices?: components["schemas"]["FinalizedItemPrice"][];
+        };
+        /** OrderActivityResponse */
+        OrderActivityResponse: {
+            /** Latest Storefront Order Id */
+            latest_storefront_order_id: string | null;
         };
         /** OrderCreate */
         OrderCreate: {
@@ -7428,6 +7450,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    order_activity_api_v1_m__merchant_id__orders_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderActivityResponse"];
                 };
             };
             /** @description Validation Error */

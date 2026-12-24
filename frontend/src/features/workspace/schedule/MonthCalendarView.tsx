@@ -1,5 +1,5 @@
 import { CalendarOff, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { errorMessage } from "../../../api/client";
 import { dayKey, monthGrid } from "../../../lib/slots";
@@ -29,6 +29,10 @@ export function MonthCalendarView({
     const picked = new Date(`${day}T00:00:00`);
     return new Date(picked.getFullYear(), picked.getMonth(), 1);
   });
+  useEffect(() => {
+    const picked = new Date(`${day}T00:00:00`);
+    setMonth(new Date(picked.getFullYear(), picked.getMonth(), 1));
+  }, [day]);
   const year = month.getFullYear();
   const monthIndex = month.getMonth();
   const monthKey = `${year}-${String(monthIndex + 1).padStart(2, "0")}`;

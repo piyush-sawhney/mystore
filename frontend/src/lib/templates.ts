@@ -10,7 +10,7 @@
  * `backend/src/app/message_templates.py` (see docs/reference/message-templates.md).
  */
 
-import { APP_DOMAIN, APP_NAME } from "./brand";
+import { APP_NAME } from "./brand";
 
 export type NotifyLanguage = "en" | "hinglish" | "hi";
 
@@ -62,9 +62,9 @@ export interface MessageTemplate {
 
 /** Branding footer, locked after interpolation. Plain text, never a URL. */
 export const BRANDING_FOOTERS: Record<NotifyLanguage, string> = {
-  en: `— Sent via ${APP_DOMAIN}`,
-  hinglish: `— ${APP_DOMAIN} ke zariye bheja gaya`,
-  hi: `— ${APP_DOMAIN} द्वारा भेजा गया`,
+  en: `— Sent via ${APP_NAME}`,
+  hinglish: `— ${APP_NAME} ke zariye bheja gaya`,
+  hi: `— ${APP_NAME} द्वारा भेजा गया`,
 };
 
 export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
@@ -241,9 +241,9 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "shop",
     variables: ["shop_name"],
     presets: {
-      en: `Hi {shop_name}, I saw your page on ${APP_DOMAIN} and have a quick question.`,
-      hinglish: `Namaste {shop_name}, ${APP_DOMAIN} par aapka page dekha aur ek sawaal hai.`,
-      hi: `नमस्ते {shop_name}, ${APP_DOMAIN} पर आपका पेज देखा और एक सवाल है।`,
+      en: `Hi {shop_name}, I saw your page on ${APP_NAME} and have a quick question.`,
+      hinglish: `Namaste {shop_name}, ${APP_NAME} par aapka page dekha aur ek sawaal hai.`,
+      hi: `नमस्ते {shop_name}, ${APP_NAME} पर आपका पेज देखा और एक सवाल है।`,
     },
   },
   cust_item_inquiry: {
@@ -303,10 +303,10 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "peer",
     variables: ["shop_name", "referral_url"],
     presets: {
-      en: `I manage {shop_name}'s orders & Khata on ${APP_DOMAIN} - super simple and free to start. Set up your shop page here: {referral_url}`,
+      en: `I manage {shop_name}'s orders & Khata on ${APP_NAME} - super simple and free to start. Set up your shop page here: {referral_url}`,
       hinglish:
-        `Main {shop_name} ke orders aur Khata ${APP_DOMAIN} par chalata hoon - bahut simple aur free. Apna shop page yahan banayein: {referral_url}`,
-      hi: `मैं {shop_name} के ऑर्डर और खाता ${APP_DOMAIN} पर चलाता हूँ - बहुत आसान और मुफ़्त शुरुआत। अपना दुकान पेज यहाँ बनाएं: {referral_url}`,
+        `Main {shop_name} ke orders aur Khata ${APP_NAME} par chalata hoon - bahut simple aur free. Apna shop page yahan banayein: {referral_url}`,
+      hi: `मैं {shop_name} के ऑर्डर और खाता ${APP_NAME} पर चलाता हूँ - बहुत आसान और मुफ़्त शुरुआत। अपना दुकान पेज यहाँ बनाएं: {referral_url}`,
     },
   },
 };

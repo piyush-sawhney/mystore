@@ -104,10 +104,13 @@ export function SettingsRow({
   );
   if (to) {
     return (
-      <Link to={to} className={className}>
+      <Link to={to} onClick={onClick} className={className}>
         {body}
       </Link>
     );
+  }
+  if (!onClick) {
+    return <div className={cn(className, "pointer-events-none opacity-50")}>{body}</div>;
   }
   return (
     <button type="button" disabled={disabled} onClick={onClick} className={className}>

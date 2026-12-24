@@ -220,6 +220,20 @@ and the UI simply does not render what the person cannot use.
   Razorpay webhook whose HMAC signature checks out.
 - **Admin endpoints** are limited to platform admins and audit every action.
 
+## Live order updates
+
+The merchant Home and Orders views check for new storefront orders about every
+15 seconds while their tab is visible. The check uses a tenant-scoped,
+indexed latest-order marker; a changed marker refreshes the order list and
+pending-order summary. Web Push remains the background alert path.
+
+Polling load depends on active browser tabs, not registered shops: 1,000 active
+tabs produce about 67 HTTP checks per second on average; each check still uses
+normal workspace authorization, so this is not a database-query estimate.
+Reconsider SSE if measured polling/database cost exceeds the service budget or
+updates need to arrive faster than the polling interval. SSE would also require
+shared event fan-out across API instances; it is not currently configured.
+
 ## The API at a glance
 
 The API is documented automatically by FastAPI at `/api/v1/docs` (in

@@ -231,6 +231,10 @@ printf '%s' 'whsec_xxxxxxxx'    > secrets/RAZORPAY_WEBHOOK_SECRET
 chmod 644 secrets/*
 ```
 
+Web Push also needs a matching `VAPID_PRIVATE_KEY` in `secrets/` and
+`VAPID_PUBLIC_KEY` in `.env`. The Settings page leaves notification enrollment
+disabled until both are configured.
+
 > The script refuses to overwrite an existing `secrets/`. Run it once per
 > environment; use `POSTGRES_DB=mystore ./init-secrets.sh` if you changed the
 > database name.
@@ -259,7 +263,7 @@ $EDITOR .env
 | `SMTP_PORT` | `587` | SMTP port (`465` with `SMTP_SSL=true`) |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | provider values | SMTP credentials - keep `.env` at mode `600` |
 | `SMTP_FROM_EMAIL` | `no-reply@yourdomain.in` | Verified sender address |
-| `SMTP_FROM_NAME` | `MyStore` | Sender display name |
+| `SMTP_FROM_NAME` | `APP_NAME` | Sender display name (override only if needed) |
 
 Discover the Traefik values on the server:
 

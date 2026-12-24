@@ -270,7 +270,7 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
           />
         ) : null}
         <SettingsRow
-          to="/app/settings"
+          to="/app/settings?section=payments-gst"
           icon={<Landmark className="h-4 w-4" />}
           label="Payments & GST details"
           description="UPI id, GSTIN and invoice prefix"

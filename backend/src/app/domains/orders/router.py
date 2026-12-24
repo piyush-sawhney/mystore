@@ -12,6 +12,7 @@ from app.domains.orders.schemas import (
     BillToKhataRequest,
     FinalizeInvoiceRequest,
     OrderActionRequest,
+    OrderActivityResponse,
     OrderCreate,
     OrderUpdate,
     PaymentCreate,
@@ -63,6 +64,13 @@ async def list_orders(
         date_to=date_to,
         limit=limit,
         offset=offset,
+    )
+
+
+@workspace_router.get("/orders/activity", response_model=OrderActivityResponse)
+async def order_activity(ctx: WorkspaceDep) -> OrderActivityResponse:
+    return OrderActivityResponse(
+        latest_storefront_order_id=await service.order_activity(ctx.conn, ctx.merchant_id)
     )
 
 

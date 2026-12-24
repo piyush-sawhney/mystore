@@ -121,7 +121,7 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: str | None = None
     smtp_from_email: str = "no-reply@app.in"
-    smtp_from_name: str = "MyStore"
+    smtp_from_name: str | None = None
     smtp_starttls: bool = True
     smtp_ssl: bool = False
     smtp_timeout_seconds: float = 15.0

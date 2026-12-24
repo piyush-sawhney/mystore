@@ -434,10 +434,10 @@ sequenceDiagram
    every boundary.
 6. **User-facing words live in `frontend/src/lib/copy.ts`.** No ERP jargon in
    components.
-7. **Branding comes from the environment.** Use `APP_NAME` / `APP_DOMAIN` from
-   `frontend/src/lib/brand.ts` (or `settings.app_name` /
-   `settings.public_base_url` on the backend) - never hardcode the product name
-   or domain.
+7. **Branding comes from the environment.** Use `APP_NAME` for visible product
+   identity; use `APP_DOMAIN` for host-specific URL construction, validation or
+   display. Use `settings.app_name` / `settings.public_base_url` on the backend;
+   never hardcode the product name or domain.
 
 ---
 

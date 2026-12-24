@@ -17,7 +17,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
@@ -30,6 +30,7 @@ import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
 import { downloadMerchantExport } from "../../lib/export";
 import { hasPermission } from "../../lib/permissions";
 import { cn } from "../../lib/utils";
+import { useWorkspaceParams } from "../../lib/workspaceParams";
 import { isIosSafari, isStandalone, useInstallPrompt } from "../../lib/install";
 import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
 import { MESSAGE_TEMPLATES, TEMPLATE_KEYS } from "../../lib/templates";
@@ -54,6 +55,15 @@ export function SettingsPage() {
   const { merchantId } = useWorkspace();
   const { user, membership, signOut } = useAuth();
   const queryClient = useQueryClient();
+  const { params: settingsParams } = useWorkspaceParams();
+  const sectionParam = settingsParams.get("section");
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const sectionProps = (id: string) => ({
+    id,
+    open: Boolean(openSections[id]),
+    onOpenChange: (open: boolean) =>
+      setOpenSections((current) => ({ ...current, [id]: open })),
+  });
   const [form, setForm] = useState({
     display_name: "",
     slug: "",
@@ -99,6 +109,20 @@ export function SettingsPage() {
     },
   });
 
+  // Deep links like /app/settings?section=payments-gst expand and reveal the
+  // exact section a cross-section link pointed at.
+  useEffect(() => {
+    if (!sectionParam) return;
+    setOpenSections((current) => ({ ...current, [sectionParam]: true }));
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(sectionParam)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sectionParam]);
+
+  const formRef = useRef(form);
+  const dirtyRef = useRef(false);
+
   useEffect(() => {
     const data = settings.data;
     if (!data) return;
@@ -135,8 +159,15 @@ export function SettingsPage() {
       invoice_prefix: String(finance.invoice_prefix ?? "INV"),
       templates: { ...(data.message_template_overrides ?? {}) },
     };
-    setForm(loaded);
-    setInitialForm(JSON.stringify(loaded));
+    // A header shop-status toggle invalidates this query. If the merchant has
+    // unsaved edits on this page, keep them and only take the server's new
+    // open/closed value rather than wiping the whole form.
+    const current = formRef.current;
+    const next = dirtyRef.current
+      ? { ...current, accepting_orders: loaded.accepting_orders }
+      : loaded;
+    setForm(next);
+    setInitialForm(JSON.stringify(next));
   }, [settings.data]);
 
   useEffect(() => {
@@ -165,7 +196,7 @@ export function SettingsPage() {
         setPushOn(false);
       } else {
         const key = settings.data?.push_public_key;
-        if (!key) throw new Error("Notifications are not configured for this shop yet.");
+        if (!key) throw new Error("Push notifications are not configured for this app yet.");
         await enablePush(key);
         setPushOn(true);
       }
@@ -177,6 +208,8 @@ export function SettingsPage() {
   };
 
   const dirty = initialForm !== "" && JSON.stringify(form) !== initialForm;
+  formRef.current = form;
+  dirtyRef.current = dirty;
   const entitlements = settings.data?.entitlements as
     | { limits?: Record<string, unknown> }
     | undefined;
@@ -279,6 +312,13 @@ export function SettingsPage() {
   const plansEnabled = form.featureFlags.plans !== false;
   const customerAddressEnabled = form.featureFlags.customer_address !== false;
   const customTemplates = Object.values(form.templates).filter(Boolean).length;
+  const now = new Date();
+  const fiscalYearStart = now.getFullYear() - (now.getMonth() < 3 ? 1 : 0);
+  const fiscalYear = `${String(fiscalYearStart % 100).padStart(2, "0")}-${String(
+    (fiscalYearStart + 1) % 100,
+  ).padStart(2, "0")}`;
+  const invoicePreviewPrefix =
+    form.invoice_prefix.trim().slice(0, 4).toUpperCase() || "INV";
 
   return (
     <div className="space-y-3">
@@ -295,10 +335,10 @@ export function SettingsPage() {
       ) : null}
 
       <SettingsSection
+        {...sectionProps("shop-profile")}
         icon={<Store className="h-4 w-4" />}
         title="Shop profile"
         description="Name, contact and your shop link"
-        defaultOpen
       >
         <TextInput
           label="Business name"
@@ -350,10 +390,10 @@ export function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
+        {...sectionProps("shop-page")}
         icon={<Globe className="h-4 w-4" />}
         title="Shop page"
         description="What customers see when they open your link"
-        defaultOpen
       >
         <ToggleRow
           label="Shop page is live"
@@ -476,10 +516,10 @@ export function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
+        {...sectionProps("what-you-offer")}
         icon={<Package className="h-4 w-4" />}
         title="What you offer"
         description="Products, services, appointments and plans"
-        defaultOpen
       >
         <div className="space-y-2">
           <p className="text-[13px] font-medium text-ink-secondary">What do you sell?</p>
@@ -532,6 +572,7 @@ export function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
+        {...sectionProps("customers")}
         icon={<Users className="h-4 w-4" />}
         title="Customers"
         description="What you ask customers for"
@@ -545,6 +586,7 @@ export function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
+        {...sectionProps("opening-hours")}
         icon={<CalendarClock className="h-4 w-4" />}
         title="Opening hours"
         description="When customers can visit or book"
@@ -564,6 +606,7 @@ export function SettingsPage() {
 
       {financeVisible ? (
         <SettingsSection
+          {...sectionProps("payments-gst")}
           icon={<CreditCard className="h-4 w-4" />}
           title="Payments & GST"
           description="UPI, tax and invoice details"
@@ -618,11 +661,15 @@ export function SettingsPage() {
               value={form.invoice_prefix}
               onChange={(event) => update("invoice_prefix", event.target.value)}
             />
+            <p className="col-span-2 -mt-1 text-[11px] text-ink-muted">
+              Preview: {invoicePreviewPrefix}/{fiscalYear}/00001
+            </p>
           </div>
         </SettingsSection>
       ) : null}
 
       <SettingsSection
+        {...sectionProps("message-templates")}
         icon={<MessageSquareText className="h-4 w-4" />}
         title="Message templates"
         description="Wording for WhatsApp and SMS messages"
@@ -630,7 +677,7 @@ export function SettingsPage() {
       >
         <p className="text-[13px] text-ink-secondary">
           Leave a box empty to use the built-in English, Hinglish or Hindi preset.
-          The {APP_DOMAIN} footer is always added.
+          The {APP_NAME} branding footer is always added.
         </p>
         {!canEditTemplates ? (
           <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
@@ -691,6 +738,7 @@ export function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
+        {...sectionProps("app-notifications")}
         icon={<Smartphone className="h-4 w-4" />}
         title="App & notifications"
         description="Install the app and get order alerts"
@@ -725,14 +773,21 @@ export function SettingsPage() {
               variant={pushOn ? "secondary" : "primary"}
               className="w-full"
               loading={pushBusy}
+              disabled={!pushOn && !settings.data?.push_public_key}
               leading={pushOn ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
               onClick={() => void togglePush()}
             >
               {pushOn ? "Turn off notifications" : "Enable notifications"}
             </Button>
-            <p className="text-xs text-ink-muted">
-              New order requests and payment claims arrive as free Web Push notifications.
-            </p>
+            {settings.isSuccess && !settings.data?.push_public_key ? (
+              <p role="status" className="text-xs text-ink-muted">
+                Push notifications are not configured for this app yet. Please contact support.
+              </p>
+            ) : (
+              <p className="text-xs text-ink-muted">
+                New order requests and payment claims arrive as free Web Push notifications.
+              </p>
+            )}
             {pushError ? (
               <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
                 {pushError}

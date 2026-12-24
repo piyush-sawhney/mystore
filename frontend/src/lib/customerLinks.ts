@@ -6,7 +6,7 @@
  * by the app itself.
  */
 
-import { APP_DOMAIN } from "./brand";
+import { APP_DOMAIN, APP_NAME } from "./brand";
 import { BRANDING_FOOTERS } from "./templates";
 
 /**
@@ -69,7 +69,7 @@ export function toSmsText(text: string): string {
   // 160-character segment, and only when the message does not already carry
   // a platform URL.
   const isGsm7 = /^[\x00-\x7F]*$/.test(clean);
-  const withFooter = `${clean} - via ${APP_DOMAIN}`;
+  const withFooter = `${clean} - via ${APP_NAME}`;
   if (isGsm7 && !DOMAIN_PATTERN.test(clean) && withFooter.length <= 160) return withFooter;
   return clean;
 }

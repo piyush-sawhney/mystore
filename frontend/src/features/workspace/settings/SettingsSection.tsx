@@ -5,30 +5,45 @@ import type { ReactNode } from "react";
 import { cn } from "../../../lib/utils";
 
 export function SettingsSection({
+  id,
   icon,
   title,
   description,
   hint,
   toggle,
   defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
   children,
 }: {
+  id?: string;
   icon: ReactNode;
   title: string;
   description?: string;
   hint?: string;
   toggle?: { checked: boolean; onChange: (value: boolean) => void };
   defaultOpen?: boolean;
+  /** Optional controlled expansion (used for `?section=` deep links). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children?: ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const expanded = toggle ? toggle.checked : open;
+  const [localOpen, setLocalOpen] = useState(defaultOpen);
+  const expanded = toggle ? toggle.checked : (controlledOpen ?? localOpen);
+  const toggleOpen = () => {
+    if (toggle) toggle.onChange(!toggle.checked);
+    else if (controlledOpen === undefined) setLocalOpen((value) => !value);
+    else onOpenChange?.(!controlledOpen);
+  };
   return (
-    <section className="overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+    <section
+      id={id}
+      className="overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card"
+    >
       <button
         type="button"
         aria-expanded={expanded}
-        onClick={() => (toggle ? toggle.onChange(!toggle.checked) : setOpen((value) => !value))}
+        onClick={toggleOpen}
         className="flex w-full items-center gap-3 px-4 py-3 text-left"
       >
         <span

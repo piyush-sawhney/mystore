@@ -1,9 +1,7 @@
 import {
   CalendarClock,
-  Check,
   ChevronDown,
   CloudUpload,
-  Copy,
   Home,
   ListOrdered,
   MailWarning,
@@ -18,20 +16,18 @@ import {
 } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../api/client";
-import { ImportLocalData } from "../local/ImportLocalData";
+import { ImportLocalData, useLocalImportSummary } from "../local/ImportLocalData";
+import { QuickSettingsSheet } from "./QuickSettingsSheet";
 import { LocalWorkspace } from "../local/LocalWorkspace";
 import { useShopCapabilities, useStoreStatus, useToday } from "../features/workspace/hooks";
-import { waShareLink } from "../lib/customerLinks";
-import { buildCustomerMessage } from "../lib/templates";
+import { WorkspaceShareHub } from "./WorkspaceShareHub";
 import { useAppBadge } from "../lib/useAppBadge";
-import { useCopy } from "../lib/useCopy";
 import { cn, initials } from "../lib/utils";
 import { outboxAll } from "../offline/db";
-import { AdaptiveSheet } from "./ui/AdaptiveSheet";
 import { Button } from "./ui/Button";
 import { PageSpinner } from "./ui/PageSpinner";
 
@@ -160,13 +156,24 @@ export function WorkspaceShell({ title }: { title?: string }) {
 
 function ServerWorkspaceShell({ title }: { title?: string }) {
   const { membership, merchantId, user } = useAuth();
-  const navigate = useNavigate();
+  const location = useLocation();
   const online = useOnline();
   const queued = useOutboxCount();
-  const { copied, copy } = useCopy();
-  const { copied: bioCopied, copy: copyBio } = useCopy();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [localSummary, refreshLocalSummary] = useLocalImportSummary();
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
+  const localAdminConsole = ADMIN_CONSOLE_URL.startsWith("/");
+  const shopTitle = title ?? membership?.display_name ?? "My Store";
+  const shopTitleFontSize = Math.max(
+    12,
+    16 - Math.max(0, Array.from(shopTitle).length - 20) * 0.25,
+  );
+
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("section")) window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   if (!merchantId) return <Navigate to="/onboarding" replace />;
 
@@ -178,19 +185,24 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       <header className="sticky top-0 z-30 safe-top md:hidden">
         <div className="flex h-14 items-center justify-between border-b border-border-subtle bg-surface px-4">
           <button
+            aria-label="Settings menu"
+            aria-expanded={menuOpen}
             className="flex min-h-11 min-w-11 items-center gap-1.5 text-left"
-            onClick={() => navigate("/app/settings")}
+            onClick={() => setMenuOpen((open) => !open)}
           >
             <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-50 text-xs font-semibold text-brand-700">
               {initials(membership?.display_name ?? "My Store")}
             </span>
-            <span className="max-w-[9.5rem] truncate text-base font-semibold">
-              {title ?? membership?.display_name ?? "My Store"}
+            <span
+              className="line-clamp-2 min-w-0 max-w-[9.5rem] break-words leading-tight font-semibold"
+              style={{ fontSize: `${shopTitleFontSize}px` }}
+            >
+              {shopTitle}
             </span>
             <ChevronDown className="h-4 w-4 text-ink-muted" />
           </button>
           <div className="flex items-center gap-1">
-            <StoreStatusToggle merchantId={merchantId} variant="pill" />
+            <ShopStatusLight merchantId={merchantId} />
             <button
               aria-label="Share my shop page"
               title="Share my shop page"
@@ -200,22 +212,34 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
               <Share2 className="h-5 w-5" strokeWidth={1.75} />
             </button>
             <button
-              aria-label="Settings"
+              aria-label="Settings menu"
+              aria-expanded={menuOpen}
               title="Settings"
               className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
-              onClick={() => navigate("/app/settings")}
+              onClick={() => setMenuOpen((open) => !open)}
             >
               <Settings className="h-5 w-5" strokeWidth={1.75} />
             </button>
             {user?.is_platform_admin ? (
-              <a
-                aria-label="Founder console"
-                title="Founder console"
-                href={ADMIN_CONSOLE_URL}
-                className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
-              >
-                <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
-              </a>
+              localAdminConsole ? (
+                <Link
+                  aria-label="Founder console"
+                  title="Founder console"
+                  to={ADMIN_CONSOLE_URL}
+                  className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+                >
+                  <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
+                </Link>
+              ) : (
+                <a
+                  aria-label="Founder console"
+                  title="Founder console"
+                  href={ADMIN_CONSOLE_URL}
+                  className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+                >
+                  <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
+                </a>
+              )
             ) : null}
           </div>
         </div>
@@ -239,11 +263,16 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
 
       {/* Desktop rail */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border-subtle bg-surface md:flex">
-        <div className="flex items-center gap-2 px-4 py-5">
+        <button
+          aria-label="Settings menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}
+          className="flex items-center gap-2 px-4 py-5 text-left hover:bg-surface-subtle"
+        >
           <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700">
             {initials(membership?.display_name ?? "My Store")}
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-semibold">
               {membership?.display_name ?? "My Store"}
             </p>
@@ -251,10 +280,8 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
               {membership?.role ?? ""}
             </p>
           </div>
-        </div>
-        <div className="px-3 pb-2">
-          <StoreStatusToggle merchantId={merchantId} variant="switch" />
-        </div>
+          <ChevronDown className={cn("h-4 w-4 text-ink-muted transition-transform", menuOpen && "rotate-180")} />
+        </button>
         <div className="px-3 pb-3">
           <Button
             variant="secondary"
@@ -272,21 +299,45 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
         </nav>
         <div className="px-3 pb-4">
           {user?.is_platform_admin ? (
-            <a
-              href={ADMIN_CONSOLE_URL}
-              className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
-            >
-              <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.75} />
-              Founder console
-            </a>
+            localAdminConsole ? (
+              <Link
+                to={ADMIN_CONSOLE_URL}
+                className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
+              >
+                <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                Founder console
+              </Link>
+            ) : (
+              <a
+                href={ADMIN_CONSOLE_URL}
+                className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
+              >
+                <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                Founder console
+              </a>
+            )
           ) : null}
-          {navItem({ to: "/app/settings", label: "Settings", icon: Settings })}
+          <button
+            type="button"
+            aria-label="Settings menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+            className={cn(
+              "flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-[15px] font-medium transition-colors",
+              menuOpen || location.pathname === "/app/settings"
+                ? "bg-brand-50 text-brand-700"
+                : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary",
+            )}
+          >
+            <Settings className="h-[18px] w-[18px]" strokeWidth={1.75} />
+            Settings
+          </button>
         </div>
       </aside>
 
       <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-60 md:max-w-5xl md:px-8 md:pb-10">
         {user && !user.email_verified ? <EmailVerificationBanner /> : null}
-        <Outlet context={{ merchantId }} />
+        <Outlet context={{ merchantId, openShare: () => setShareOpen(true) }} />
       </main>
 
       {/* Mobile bottom nav */}
@@ -296,62 +347,31 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
         </div>
       </nav>
 
-      <ImportLocalData merchantId={merchantId} />
-
-      <AdaptiveSheet
+      <QuickSettingsSheet
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        adminConsoleUrl={ADMIN_CONSOLE_URL}
+        statusControls={<StoreStatusControls merchantId={merchantId} />}
+        hasLocalData={localSummary !== null}
+        onShare={() => window.setTimeout(() => setShareOpen(true), 0)}
+        onImportLocal={() => window.setTimeout(() => setImportOpen(true), 0)}
+      />
+      <WorkspaceShareHub
         open={shareOpen}
         onOpenChange={setShareOpen}
-        title="Share your shop page"
-        description="Customers can browse and send order requests without logging in."
-        footer={
-          <a
-            href={waShareLink(
-              buildCustomerMessage("storefront_share", "en", {
-                shop_name: membership?.display_name ?? "my shop",
-                store_url: shopUrl,
-              }),
-            )}
-            target="_blank"
-            rel="noreferrer"
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-whatsapp-600 font-medium text-white"
-          >
-            Share on WhatsApp
-          </a>
-        }
-      >
-        <div className="space-y-3">
-          <p className="rounded-xl bg-surface-subtle p-3 text-[15px] break-all text-ink-secondary">
-            {shopUrl}
-          </p>
-          <Button
-            variant="secondary"
-            className="w-full"
-            leading={copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            onClick={() => void copy(shopUrl)}
-          >
-            {copied ? "Copied!" : "Copy link"}
-          </Button>
-          <p className="rounded-xl bg-surface-subtle p-3 text-[13px] break-all text-ink-secondary">
-            Order / Book directly: {shopUrl}
-          </p>
-          <Button
-            variant="secondary"
-            className="w-full"
-            leading={bioCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            onClick={() => void copyBio(`Order / Book directly: ${shopUrl}`)}
-          >
-            {bioCopied ? "Copied!" : "Copy bio link"}
-          </Button>
-          <a
-            href={shopUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="block text-center text-[13px] text-brand-600 underline"
-          >
-            Open my page
-          </a>
-        </div>
-      </AdaptiveSheet>
+        merchantId={merchantId}
+        shopName={membership?.display_name ?? "My shop"}
+        shopSlug={membership?.slug ?? ""}
+        shopUrl={shopUrl}
+      />
+      <ImportLocalData
+        merchantId={merchantId}
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        summary={localSummary}
+        onImported={refreshLocalSummary}
+      />
+
     </div>
     </QueryClientProvider>
   );
@@ -406,82 +426,112 @@ function AppBadge({ merchantId, queued }: { merchantId: string; queued: number }
 }
 
 /**
- * Open/closed switch for the day. Rendered inside the QueryClientProvider
- * because it reads and patches the settings query.
+ * Shop visibility and order availability controls for quick settings.
  */
-function StoreStatusToggle({
-  merchantId,
-  variant,
-}: {
-  merchantId: string;
-  variant: "pill" | "switch";
-}) {
+function StoreStatusControls({ merchantId }: { merchantId: string }) {
   const { membership } = useAuth();
-  const { accepting, toggle, busy } = useStoreStatus(merchantId);
+  const {
+    shopLive,
+    acceptingOrders,
+    toggleShopLive,
+    toggleAcceptingOrders,
+    busy,
+  } = useStoreStatus(merchantId);
   const canToggle = membership?.role === "owner" || membership?.role === "manager";
   if (!canToggle) return null;
 
-  const label = accepting
-    ? "Shop is open for orders. Tap to close."
-    : "Shop is closed. Tap to open.";
-
-  if (variant === "pill") {
-    return (
-      <button
-        role="switch"
-        aria-checked={accepting}
-        aria-label={label}
-        disabled={busy}
-        onClick={() => void toggle()}
-        className={cn(
-          "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium disabled:opacity-60",
-          accepting
-            ? "border-positive-200 bg-positive-50 text-positive-700"
-            : "border-danger-200 bg-danger-50 text-danger-700",
-        )}
-      >
-        <span
-          className={cn(
-            "h-1.5 w-1.5 rounded-full",
-            accepting ? "bg-positive-700" : "bg-danger-700",
-          )}
+  return (
+    <div className="space-y-3 p-3">
+      <p className="text-[13px] font-semibold text-ink-primary">Shop status</p>
+      <div className="space-y-2">
+        <StoreStatusSwitch
+          label="Shop is open"
+          hint="Customers can open your shop page."
+          checked={shopLive}
+          disabled={busy}
+          onChange={() => void toggleShopLive()}
         />
-        {accepting ? "Open" : "Closed"}
-      </button>
-    );
-  }
+        <StoreStatusSwitch
+          label="Accepting orders"
+          hint={
+            shopLive
+              ? "Customers can send order requests."
+              : "Make the shop open first."
+          }
+          checked={acceptingOrders}
+          disabled={busy || !shopLive}
+          onChange={() => void toggleAcceptingOrders()}
+        />
+      </div>
+    </div>
+  );
+}
 
+function StoreStatusSwitch({
+  label,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: () => void;
+}) {
   return (
     <button
+      type="button"
       role="switch"
-      aria-checked={accepting}
-      aria-label={label}
-      disabled={busy}
-      onClick={() => void toggle()}
-      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] text-ink-secondary hover:bg-surface-subtle disabled:opacity-60"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={onChange}
+      className="flex min-h-11 w-full items-center justify-between gap-3 text-left disabled:opacity-60"
     >
-      <span className="flex items-center gap-2">
-        <span
-          className={cn(
-            "h-1.5 w-1.5 rounded-full",
-            accepting ? "bg-positive-700" : "bg-danger-700",
-          )}
-        />
-        {accepting ? "Open for orders" : "Closed for orders"}
+      <span>
+        <span className="block text-[13px] text-ink-primary">{label}</span>
+        <span className="block text-[12px] text-ink-muted">{hint}</span>
       </span>
       <span
         className={cn(
-          "relative h-5 w-9 rounded-full transition-colors",
-          accepting ? "bg-positive-700" : "bg-border-strong",
+          "relative h-5 w-9 shrink-0 rounded-full transition-colors",
+          checked ? "bg-positive-700" : "bg-border-strong",
         )}
       >
         <span
           className={cn(
             "absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform",
-            accepting && "translate-x-4",
+            checked && "translate-x-4",
           )}
         />
       </span>
     </button>
+  );
+}
+
+function ShopStatusLight({ merchantId }: { merchantId: string }) {
+  const { shopLive, acceptingOrders } = useStoreStatus(merchantId);
+  const closed = !shopLive;
+  const color = closed
+    ? "bg-danger-700 ring-danger-200"
+    : acceptingOrders
+      ? "bg-positive-700 ring-positive-200"
+      : "bg-attention-600 ring-attention-200";
+  const label = closed
+    ? "Shop closed"
+    : acceptingOrders
+      ? "Shop open and taking orders"
+      : "Shop open but not taking orders";
+
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="grid h-11 w-7 shrink-0 place-items-center"
+    >
+      <span aria-hidden="true" className={cn("h-3 w-3 rounded-full ring-2 ring-offset-2 ring-offset-surface", color)} />
+    </span>
   );
 }

@@ -5006,6 +5006,51 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/orders/activity": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Order Activity",
+        "operationId": "order_activity_api_v1_m__merchant_id__orders_activity_get",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderActivityResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/orders/{order_id}": {
       "get": {
         "tags": [
@@ -14064,6 +14109,27 @@
         },
         "type": "object",
         "title": "OrderActionRequest"
+      },
+      "OrderActivityResponse": {
+        "properties": {
+          "latest_storefront_order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Storefront Order Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "latest_storefront_order_id"
+        ],
+        "title": "OrderActivityResponse"
       },
       "OrderCreate": {
         "properties": {

@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, status
 
+from app.config import Settings
 from app.deps import WorkspaceDep
 from app.domains.merchants import service
 from app.domains.merchants.schemas import (
@@ -27,6 +28,12 @@ from app.middleware.auth import AuthUser, require_user
 onboarding_router = APIRouter(prefix="/merchants", tags=["merchants"])
 workspace_router = APIRouter(prefix="/m/{merchant_id}", tags=["merchants"])
 invite_router = APIRouter(prefix="/invites", tags=["merchants"])
+
+
+def _configured_push_public_key(settings: Settings) -> str | None:
+    if settings.vapid_private_key and settings.vapid_public_key:
+        return settings.vapid_public_key
+    return None
 
 
 @onboarding_router.post("", response_model=OnboardingResponse, status_code=status.HTTP_201_CREATED)
@@ -76,7 +83,7 @@ async def read_settings(request: Request, ctx: WorkspaceDep) -> dict:
             if storefront.get("banner_key")
             else None
         )
-    data["push_public_key"] = request.app.state.settings.vapid_public_key
+    data["push_public_key"] = _configured_push_public_key(request.app.state.settings)
     return data
 
 
@@ -85,7 +92,7 @@ async def write_settings(
     request: Request, ctx: WorkspaceDep, payload: SettingsUpdate
 ) -> dict:
     data = await service.update_settings(ctx, payload.model_dump(exclude_none=True))
-    data["push_public_key"] = request.app.state.settings.vapid_public_key
+    data["push_public_key"] = _configured_push_public_key(request.app.state.settings)
     return data
 
 

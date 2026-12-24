@@ -10,7 +10,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
@@ -30,6 +30,7 @@ import { copy } from "../../lib/copy";
 import { telLink } from "../../lib/customerLinks";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { hasPermission } from "../../lib/permissions";
+import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import { notifyMessage } from "../../lib/templates";
 import { cn, formatDate, formatDateTime } from "../../lib/utils";
 import {
@@ -79,8 +80,12 @@ export function CustomersPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
   const canMerge = hasPermission(membership, "customers.merge_and_block");
+  const { params, update } = useWorkspaceParams();
   const [search, setSearch] = useState("");
-  const [tab, setTab] = useState<string>("all");
+  const tabParam = params.get("tab");
+  const tab = tabs.some((entry) => entry.key === tabParam) ? tabParam! : "all";
+  const setTab = (value: string) =>
+    update((next) => setParam(next, "tab", value === "all" ? null : value));
   const [sort, setSort] = useState<string>("recent");
   const [selected, setSelected] = useState<CustomerRow | null>(null);
   const [mergeMode, setMergeMode] = useState(false);
@@ -91,14 +96,9 @@ export function CustomersPage() {
     message: NotifyMessage;
     phone?: string | null;
   } | null>(null);
-  const [params, setParams] = useSearchParams();
   const addOpen = params.get("new") === "1";
-  const setAddOpen = (open: boolean) => {
-    const next = new URLSearchParams(params);
-    if (open) next.set("new", "1");
-    else next.delete("new");
-    setParams(next, { replace: true });
-  };
+  const setAddOpen = (open: boolean) =>
+    update((next) => setParam(next, "new", open ? "1" : null));
   const { data, isLoading, hasNext, loadingMore, loadMore } = useCustomers(
     merchantId,
     search,
@@ -112,13 +112,13 @@ export function CustomersPage() {
     if (linkedCustomer) setSelected(linkedCustomer);
   }, [linkedCustomer]);
 
+  useEffect(() => {
+    if (!customerParam) setSelected(null);
+  }, [customerParam]);
+
   const closeSelected = () => {
     setSelected(null);
-    if (customerParam) {
-      const next = new URLSearchParams(params);
-      next.delete("customer");
-      setParams(next, { replace: true });
-    }
+    if (customerParam) update((next) => next.delete("customer"));
   };
 
   const remind = async (customer: CustomerRow) => {
@@ -491,6 +491,7 @@ function AddCustomerSheet({
   const { customerAddress } = useShopCapabilities(merchantId);
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: "", phone: "" });
+  const [contactPhones, setContactPhones] = useState<string[]>([]);
   const [address, setAddress] = useState<AddressValue>(emptyAddress());
   const storeCity = useStoreCity(merchantId, open);
   const [error, setError] = useState("");
@@ -498,6 +499,7 @@ function AddCustomerSheet({
   const canPickContacts = typeof navigator !== "undefined" && "contacts" in navigator;
 
   const pickContact = async () => {
+    setError("");
     const picker = (
       navigator as Navigator & {
         contacts?: {
@@ -512,12 +514,20 @@ function AddCustomerSheet({
     try {
       const [picked] = await picker.select(["name", "tel"], { multiple: false });
       if (!picked) return;
+      const phoneNumbers = [...new Set((picked.tel ?? []).map((phone) => phone.trim()).filter(Boolean))];
+      setContactPhones(phoneNumbers);
       setForm((current) => ({
         name: picked.name?.[0] ?? current.name,
-        phone: picked.tel?.[0] ?? current.phone,
+        phone:
+          phoneNumbers.length === 1
+            ? phoneNumbers[0]
+            : phoneNumbers.length > 1
+              ? ""
+              : current.phone,
       }));
-    } catch {
-      // Cancelled or not allowed: leave the form untouched.
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      setError(errorMessage(err));
     }
   };
 
@@ -546,6 +556,7 @@ function AddCustomerSheet({
       });
       if (apiError) throw apiError;
       setForm({ name: "", phone: "" });
+      setContactPhones([]);
       setAddress(emptyAddress({ city: storeCity }));
       onOpenChange(false);
       await queryClient.invalidateQueries();
@@ -584,13 +595,33 @@ function AddCustomerSheet({
           value={form.name}
           onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
         />
+        {contactPhones.length > 1 ? (
+          <Select
+            label="Choose a number"
+            hint="This contact has multiple phone numbers"
+            value={form.phone}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, phone: event.target.value }))
+            }
+          >
+            <option value="">Select a phone number</option>
+            {contactPhones.map((phone) => (
+              <option key={phone} value={phone}>
+                {phone}
+              </option>
+            ))}
+          </Select>
+        ) : null}
         <TextInput
           label="WhatsApp number"
           hint="optional"
           type="tel"
           inputMode="tel"
           value={form.phone}
-          onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
+          onChange={(event) => {
+            setContactPhones([]);
+            setForm((current) => ({ ...current, phone: event.target.value }));
+          }}
         />
         {customerAddress ? (
           <AddressFields value={address} onChange={setAddress} compact />
@@ -1195,7 +1226,7 @@ function CustomerSheet({
             </div>
             {customerOrders.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
             {(customerOrders.data?.items ?? []).length === 0 && !customerOrders.isLoading ? (
-              <p className="text-[13px] text-ink-muted">No orders yet.</p>
+              <p className="text-[13px] text-ink-muted">No orders or bills yet.</p>
             ) : (
               <ul className="space-y-1">
                 {(customerOrders.data?.items ?? []).map((order) => (

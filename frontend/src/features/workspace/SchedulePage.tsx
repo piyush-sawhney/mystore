@@ -1,9 +1,8 @@
 import { CalendarDays, CalendarOff, Rows3 } from "lucide-react";
-import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 
-import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import { cn } from "../../lib/utils";
 import { useShopCapabilities, useWorkspace } from "./hooks";
 import { DailyTimelineView } from "./schedule/DailyTimelineView";
@@ -15,9 +14,12 @@ type View = "day" | "month";
 export function SchedulePage() {
   const { merchantId } = useWorkspace();
   const { slots } = useShopCapabilities(merchantId);
-  const [params] = useSearchParams();
-  const [day, setDay] = useState(params.get("date") ?? toLocalIso(new Date()));
-  const [view, setView] = useState<View>(params.get("view") === "month" ? "month" : "day");
+  const { params, update } = useWorkspaceParams();
+  const day = params.get("date") ?? toLocalIso(new Date());
+  const view: View = params.get("view") === "month" ? "month" : "day";
+  const setDay = (value: string) => update((next) => setParam(next, "date", value));
+  const setView = (value: View) =>
+    update((next) => setParam(next, "view", value === "month" ? "month" : null));
 
   const views: Array<{ value: View; label: string; icon: typeof Rows3 }> = [
     { value: "day", label: "Day", icon: Rows3 },
@@ -60,8 +62,11 @@ export function SchedulePage() {
             Turn on appointments in Settings to manage your day, block time and
             reschedule bookings here.
           </p>
-          <Link to="/app/settings" className="mt-3 inline-block">
-            <Button variant="secondary">Turn on bookings</Button>
+          <Link
+            to="/app/settings?section=opening-hours"
+            className="mt-3 inline-flex h-11 items-center justify-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium text-ink-primary hover:bg-surface-hover"
+          >
+            Turn on bookings
           </Link>
         </div>
       ) : view === "day" ? (
@@ -71,10 +76,12 @@ export function SchedulePage() {
           merchantId={merchantId}
           day={day}
           onSelectDay={setDay}
-          onOpenDay={(picked) => {
-            setDay(picked);
-            setView("day");
-          }}
+          onOpenDay={(picked) =>
+            update((next) => {
+              setParam(next, "date", picked);
+              next.delete("view");
+            })
+          }
         />
       )}
     </div>
