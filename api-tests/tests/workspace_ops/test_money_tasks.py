@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from api_tests.accounts import Account
 from api_tests.contracts import Cashflow, TaskOut, parse, problem
@@ -118,6 +118,37 @@ def test_repeating_task_requires_a_due_date(owner: Account) -> None:
         expected=422,
     )
     assert problem(invalid).code == "VALIDATION_ERROR"
+
+
+def test_snooze_preserves_reminder_time_and_allows_clearing_it(owner: Account) -> None:
+    due = date(2030, 1, 7)
+    reminder = "2030-01-07T10:30:00+00:00"
+    task = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/tasks",
+        json={
+            "title": "Call supplier",
+            "due_date": due.isoformat(),
+            "remind_at": reminder,
+        },
+        expected=201,
+    ).json()
+
+    snoozed = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/tasks/{task['id']}/snooze",
+        json={"due_date": date(2030, 1, 14).isoformat()},
+        expected=200,
+    ).json()
+    assert snoozed["due_date"] == "2030-01-14"
+    moved_reminder = datetime.fromisoformat(snoozed["remind_at"].replace("Z", "+00:00"))
+    assert moved_reminder.date() == date(2030, 1, 14)
+    assert (moved_reminder.hour, moved_reminder.minute) == (10, 30)
+
+    cleared = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/tasks/{task['id']}/snooze",
+        json={"due_date": date(2030, 1, 15).isoformat(), "remind_at": None},
+        expected=200,
+    ).json()
+    assert cleared["remind_at"] is None
 
 
 def test_new_shop_starts_with_only_the_universal_core(owner: Account) -> None:

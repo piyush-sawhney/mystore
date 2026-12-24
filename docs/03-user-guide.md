@@ -188,6 +188,11 @@ differently still matches the same customer.
 **Tasks** holds quick reminders: "call Ramesh about the 500 due", "order
 packaging", "close the shop". A repeating task creates the next one when you
 complete it. You can also get browser notifications for reminders you allow.
+For a customer with money due, use **Set Khata follow-up** to add a reminder
+linked to them without retyping their name. On a due or overdue task, choose
+**Later today**, **Tomorrow**, or **Next week** to move it quickly; a scheduled
+reminder keeps its time when moved to another day. If its time has already
+passed, **Later today** reschedules it for 30 minutes from now.
 
 ## 10. Helpers and roles
 

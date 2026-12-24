@@ -191,7 +191,7 @@ async def complete_task(ctx: WorkspaceDep, task_id: uuid.UUID) -> dict:
 async def snooze_task(
     ctx: WorkspaceDep, task_id: uuid.UUID, payload: TaskSnooze
 ) -> dict:
-    return await service.snooze_task(ctx, task_id, payload.model_dump(exclude_none=True))
+    return await service.snooze_task(ctx, task_id, payload.model_dump(exclude_unset=True))
 
 
 @router.post("/tasks/{task_id}/cancel", response_model=TaskOut)

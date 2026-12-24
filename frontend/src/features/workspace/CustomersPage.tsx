@@ -40,6 +40,7 @@ import {
   useCustomers,
   useShopCapabilities,
   useStoreCity,
+  useToday,
   useWorkspace,
   type CustomerRow,
 } from "./hooks";
@@ -74,6 +75,27 @@ function addressPatch(value: AddressValue) {
     country: body.country,
     pincode: body.pincode ?? "",
   };
+}
+
+function dateInputAfter(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function dateInputFrom(dateValue: string, days: number): string {
+  const [year, month, day] = dateValue.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() + days);
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
 }
 
 export function CustomersPage() {
@@ -774,6 +796,11 @@ function CustomerSheet({
   const [notes, setNotes] = useState("");
   const [pinnedNote, setPinnedNote] = useState("");
   const [tags, setTags] = useState("");
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const [followUpDate, setFollowUpDate] = useState(() => dateInputAfter(1));
+  const [followUpBusy, setFollowUpBusy] = useState(false);
+  const [followUpError, setFollowUpError] = useState("");
+  const [followUpAdded, setFollowUpAdded] = useState(false);
   const [snapshot, setSnapshot] = useState<CustomerRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -786,6 +813,10 @@ function CustomerSheet({
     setSnapshot(null);
     setTab("ledger");
     setEntryFilter("all");
+    setFollowUpOpen(false);
+    setFollowUpDate(dateInputAfter(1));
+    setFollowUpError("");
+    setFollowUpAdded(false);
   }, [customer?.id]);
 
   const ledger = useInfiniteQuery({
@@ -820,6 +851,9 @@ function CustomerSheet({
   const customerOrders = useCustomerOrders(merchantId, customer?.id ?? null);
 
   const current = snapshot ?? customer;
+  const canCreateTask = hasPermission(membership, "tasks.own.manage");
+  const todayQueue = useToday(merchantId, Boolean(customer && canCreateTask));
+  const shopToday = todayQueue.data?.date ?? dateInputAfter(0);
   const addressSource = emptyAddress({
     address_line1: current?.address_line1 ?? "",
     address_line2: current?.address_line2 ?? "",
@@ -1020,6 +1054,32 @@ function CustomerSheet({
 
   const stats = customerOrders.data?.stats;
 
+  const addFollowUp = async () => {
+    if (!current || !followUpDate) return;
+    setFollowUpBusy(true);
+    setFollowUpError("");
+    try {
+      const { error: apiError } = await api.POST("/api/v1/m/{merchant_id}/tasks", {
+        params: { path: { merchant_id: merchantId } },
+        body: {
+          title: `Follow up: ${current.name}`,
+          due_date: followUpDate,
+          customer_id: current.id,
+          priority: "normal",
+          repeat_cycle: "none",
+        },
+      });
+      if (apiError) throw apiError;
+      setFollowUpOpen(false);
+      setFollowUpAdded(true);
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setFollowUpError(errorMessage(err));
+    } finally {
+      setFollowUpBusy(false);
+    }
+  };
+
   return (
     <AdaptiveSheet
       open={customer !== null}
@@ -1051,6 +1111,67 @@ function CustomerSheet({
 
         {current?.phone ? (
           <ContactActions phone={current.phone} name={current.name} />
+        ) : null}
+
+        {balance > 0 && canCreateTask ? (
+          <div className="rounded-xl border border-border-subtle p-3">
+            {followUpAdded ? (
+              <p className="text-sm text-positive-700">
+                Follow-up added to Tasks.
+                <Link
+                  to="/app/tasks"
+                  onClick={onClose}
+                  className="ml-1 font-medium underline"
+                >
+                  View
+                </Link>
+              </p>
+            ) : followUpOpen ? (
+              <div className="space-y-2">
+                <TextInput
+                  label="Follow-up date"
+                  type="date"
+                  min={shopToday}
+                  value={followUpDate}
+                  onChange={(event) => setFollowUpDate(event.target.value)}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    className="flex-1"
+                    loading={followUpBusy}
+                    disabled={!followUpDate}
+                    onClick={() => void addFollowUp()}
+                  >
+                    Add follow-up
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={followUpBusy}
+                    onClick={() => setFollowUpOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+                {followUpError ? (
+                  <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+                    {followUpError}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => {
+                  setFollowUpDate(dateInputFrom(shopToday, 1));
+                  setFollowUpError("");
+                  setFollowUpOpen(true);
+                }}
+              >
+                Set Khata follow-up
+              </Button>
+            )}
+          </div>
         ) : null}
 
         <div className="flex gap-1 rounded-xl bg-surface-subtle p-1">

@@ -11,13 +11,30 @@ import { UndoToast } from "../../components/ui/UndoToast";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { copy } from "../../lib/copy";
 import { formatDate } from "../../lib/utils";
-import { useTasks, useWorkspace, type TaskRow } from "./hooks";
+import { useTasks, useToday, useWorkspace, type TaskRow } from "./hooks";
+
+function localDateString(date: Date): string {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function addDaysToDate(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const result = new Date(year, month - 1, day);
+  result.setDate(result.getDate() + days);
+  return localDateString(result);
+}
 
 export function TasksPage() {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
   const [scope, setScope] = useState<"all" | "mine">("all");
   const { data, isLoading, hasNext, loadingMore, loadMore } = useTasks(merchantId, scope);
+  const todayQueue = useToday(merchantId);
+  const today = todayQueue.data?.date ?? localDateString(new Date());
   const [addOpen, setAddOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -34,6 +51,27 @@ export function TasksPage() {
       setToast({
         message: task.repeat_cycle !== "none" ? "Task done • next one scheduled" : "Task done",
       });
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const snooze = async (task: TaskRow, days: number) => {
+    setBusy(task.id);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/tasks/{task_id}/snooze",
+        {
+          params: { path: { merchant_id: merchantId, task_id: task.id } },
+          body: { due_date: addDaysToDate(today, days) },
+        },
+      );
+      if (apiError) throw apiError;
+      setToast({ message: "Task rescheduled" });
       await queryClient.invalidateQueries();
     } catch (err) {
       setError(errorMessage(err));
@@ -81,28 +119,50 @@ export function TasksPage() {
         {data?.items.map((task) => (
           <li
             key={task.id}
-            className="flex items-center gap-2 rounded-2xl border border-border-subtle bg-surface p-2 pl-3 shadow-card"
+            className="rounded-2xl border border-border-subtle bg-surface p-2 shadow-card"
           >
-            <button
-              aria-label={`Complete ${task.title}`}
-              disabled={busy === task.id}
-              onClick={() => void complete(task)}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-border-strong text-ink-muted hover:border-positive-700 hover:text-positive-700"
-            >
-              <Check className="h-5 w-5" />
-            </button>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px]">{task.title}</p>
-              <p className="flex items-center gap-1 text-[13px] text-ink-secondary">
-                {task.due_date ? formatDate(task.due_date) : "No date"}
-                {task.priority === "high" ? " · High" : ""}
-                {task.repeat_cycle !== "none" ? (
-                  <span className="inline-flex items-center gap-0.5">
-                    <Repeat className="h-3 w-3" /> {task.repeat_cycle}
-                  </span>
-                ) : null}
-              </p>
+            <div className="flex items-center gap-2 pl-1">
+              <button
+                aria-label={`Complete ${task.title}`}
+                disabled={busy === task.id}
+                onClick={() => void complete(task)}
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-border-strong text-ink-muted hover:border-positive-700 hover:text-positive-700"
+              >
+                <Check className="h-5 w-5" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[15px]">{task.title}</p>
+                <p className="flex items-center gap-1 text-[13px] text-ink-secondary">
+                  {task.due_date ? formatDate(task.due_date) : "No date"}
+                  {task.priority === "high" ? " · High" : ""}
+                  {task.repeat_cycle !== "none" ? (
+                    <span className="inline-flex items-center gap-0.5">
+                      <Repeat className="h-3 w-3" /> {task.repeat_cycle}
+                    </span>
+                  ) : null}
+                </p>
+              </div>
             </div>
+            {!task.due_date || task.due_date <= today ? (
+              <div className="mt-1 flex justify-end gap-1">
+                {[
+                  { label: "Later today", days: 0 },
+                  { label: "Tomorrow", days: 1 },
+                  { label: "Next week", days: 7 },
+                ].map((choice) => (
+                  <button
+                    key={choice.label}
+                    type="button"
+                    aria-label={`Snooze ${task.title} until ${choice.label.toLowerCase()}`}
+                    disabled={busy === task.id}
+                    onClick={() => void snooze(task, choice.days)}
+                    className="min-h-9 rounded-lg px-2 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-50"
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>

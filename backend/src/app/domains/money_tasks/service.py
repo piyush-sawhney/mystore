@@ -996,13 +996,26 @@ async def snooze_task(
         raise AppError(403, "PERMISSION_DENIED", "Permission denied", "This task belongs to someone else.")
     if task["repeat_cycle"] != "none" and payload.get("due_date") is None:
         raise AppError(422, "TASK_DUE_REQUIRED", "Due date required", "Repeating tasks need a due date.")
+    remind_at = payload.get("remind_at")
+    if "remind_at" not in payload and task["remind_at"] is not None:
+        tz = ZoneInfo(ctx.merchant["timezone"])
+        local_remind = task["remind_at"].astimezone(tz)
+        target_date = payload["due_date"]
+        remind_at = local_remind.replace(
+            year=target_date.year, month=target_date.month, day=target_date.day
+        )
+        now = datetime.now(tz)
+        if target_date == _merchant_today(ctx) and remind_at <= now:
+            # Avoid immediately refiring a reminder snoozed after its scheduled time.
+            remind_at = now + timedelta(minutes=30)
+        remind_at = remind_at.astimezone(UTC)
     await ctx.conn.execute(
         """
         UPDATE tasks
            SET due_date = %s, remind_at = %s, reminder_sent_at = NULL
          WHERE id = %s
         """,
-        (payload["due_date"], payload.get("remind_at"), task_id),
+        (payload["due_date"], remind_at, task_id),
     )
     return await _task_row(ctx, task_id)
 
