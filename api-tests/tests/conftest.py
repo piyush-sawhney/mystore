@@ -20,11 +20,23 @@ from api_tests.contracts import (
 )
 
 
-def _settle_checkout(api: ApiClient, settings: Settings, checkout: dict) -> None:
+def _settle_checkout(
+    api: ApiClient,
+    settings: Settings,
+    checkout: dict,
+    *,
+    billing_client: ApiClient,
+    merchant_id: str,
+) -> None:
     """Deliver a capture webhook for a locally created checkout."""
     import hashlib
     import hmac
     import json
+
+    payment_path = (
+        f"/api/v1/m/{merchant_id}/billing/payments/{checkout['payment_id']}"
+    )
+    billing_client.wait_for_status("GET", payment_path, 200)
 
     payload = {
         "event": "payment.captured",
@@ -46,7 +58,15 @@ def _settle_checkout(api: ApiClient, settings: Settings, checkout: dict) -> None
         headers["x-razorpay-signature"] = hmac.new(
             settings.webhook_test_secret.encode(), body, hashlib.sha256
         ).hexdigest()
-    api.post("/api/v1/webhooks/razorpay", content=body, headers=headers, expected=200)
+    settlement = api.post(
+        "/api/v1/webhooks/razorpay", content=body, headers=headers, expected=200
+    ).json()
+    if settlement.get("status") != "processed":
+        raise AssertionError(f"Checkout webhook did not settle the invoice: {settlement!r}")
+
+    payment = billing_client.wait_for_status("GET", payment_path, 200).json()
+    if payment["status"] != "paid":
+        raise AssertionError(f"Checkout invoice was not paid after settlement: {payment!r}")
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -132,7 +152,7 @@ def owner(make_account, api: ApiClient, settings: Settings):
     account.merchant_id = merchant.merchant_id
     account.slug = merchant.slug
     account.display_name = merchant.display_name
-    # One extra seat so team/RBAC tests exercise invites under the 3-knob
+    # Three extra seats let team/RBAC tests exercise invites under the 3-knob
     # model (the trial includes the owner seat only).
     checkout = account.client.post(
         f"/api/v1/m/{account.merchant_id}/billing/checkout",
@@ -144,7 +164,22 @@ def owner(make_account, api: ApiClient, settings: Settings):
         },
         expected=200,
     ).json()
-    _settle_checkout(api, settings, checkout)
+    _settle_checkout(
+        api,
+        settings,
+        checkout,
+        billing_client=account.client,
+        merchant_id=account.merchant_id,
+    )
+    subscription = account.client.get(
+        f"/api/v1/m/{account.merchant_id}/billing/subscription", expected=200
+    ).json()
+    max_active_seats = subscription["entitlements"]["max_active_seats"]
+    if max_active_seats < 4:
+        raise AssertionError(
+            "The API-test owner fixture requires four active seats after its top-up; "
+            f"the server reported {max_active_seats}."
+        )
     return account
 
 
