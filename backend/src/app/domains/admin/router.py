@@ -65,7 +65,7 @@ async def list_merchants(
     user: AdminDep,
     q: str | None = Query(default=None, max_length=120),
     merchant_status: Annotated[
-        str | None, Query(alias="status", pattern="^(active|suspended|deleted)$")
+        str | None, Query(alias="status", pattern="^(active|paused|suspended)$")
     ] = None,
     plan_code: Annotated[
         str | None,
@@ -111,7 +111,7 @@ async def update_entitlements(
         request.app.state.pools.admin,
         user,
         merchant_id,
-        payload.model_dump(exclude_none=True),
+        payload.model_dump(exclude_unset=True),
     )
 
 

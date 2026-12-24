@@ -200,7 +200,8 @@ async def list_customers(
             AND COALESCE(
                 (SELECT max(o.created_at) FROM orders o
                   WHERE o.merchant_id = customers.merchant_id
-                    AND o.customer_id = customers.id),
+                    AND o.customer_id = customers.id
+                    AND o.order_status NOT IN ('canceled', 'declined')),
                 last_activity_at
             ) < now() - interval '30 days'
             """

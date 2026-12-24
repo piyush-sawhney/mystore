@@ -645,8 +645,10 @@ export function useItemDetail(merchantId: string, itemId: string | null) {
 }
 
 interface SettingsSummary {
+  message_template_overrides?: Record<string, string> | null;
   merchant?: {
     display_name?: string | null;
+    slug?: string | null;
     feature_flags?: Record<string, unknown> | null;
   } | null;
   storefront?: {
@@ -658,6 +660,8 @@ interface SettingsSummary {
     whatsapp_number?: string | null;
     weekly_hours?: unknown;
     tagline?: string | null;
+    description?: string | null;
+    shop_notice?: string | null;
   } | null;
   finance?: {
     gst_enabled?: boolean | null;
@@ -678,6 +682,13 @@ function useSettingsSummary(merchantId: string, enabled = true) {
       return data as unknown as SettingsSummary;
     },
   });
+}
+
+export function useMessageTemplateOverrides(
+  merchantId: string,
+): Record<string, string> | undefined {
+  const { data } = useSettingsSummary(merchantId, Boolean(merchantId));
+  return data?.message_template_overrides ?? undefined;
 }
 
 export function useShopSetupSummary(merchantId: string, enabled = true) {

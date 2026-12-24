@@ -4,7 +4,6 @@ import {
   CalendarClock,
   CheckSquare,
   ChevronRight,
-  Download,
   ListOrdered,
   Package,
   ReceiptText,
@@ -18,6 +17,7 @@ import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
+import { InstallAppAction } from "../../components/InstallAppAction";
 import { PostActionNotifySheet, type NotifyMessage } from "../../components/PostActionNotifySheet";
 import { TrialMilestoneBar } from "../growth/TrialMilestoneBar";
 import { Button } from "../../components/ui/Button";
@@ -30,9 +30,10 @@ import { copy } from "../../lib/copy";
 import { formatPaise } from "../../lib/money";
 import { notifyMessage } from "../../lib/templates";
 import { cn, formatDate, formatTime, timeAgo, titleCase } from "../../lib/utils";
-import { isIosSafari, isStandalone, useInstallPrompt } from "../../lib/install";
+import { isStandalone, useInstallPrompt } from "../../lib/install";
 import {
   useCustomers,
+  useMessageTemplateOverrides,
   useOrderActivity,
   useOrders,
   useSubscription,
@@ -104,9 +105,9 @@ function SummaryTile({
 export function HomePage() {
   const { merchantId, openShare } = useWorkspace();
   const { membership, user } = useAuth();
+  const templateOverrides = useMessageTemplateOverrides(merchantId);
   const { canInstall, install } = useInstallPrompt();
   const installed = isStandalone();
-  const iosSafari = isIosSafari();
   const showInstallCard = !installed;
   const { data: subscriptionOverview } = useSubscription(merchantId);
   const queryClient = useQueryClient();
@@ -146,12 +147,16 @@ export function HomePage() {
         const number = String(order?.order_number ?? "");
         setNotify({
           title: `Order ${number} confirmed`,
-          message: notifyMessage("order_confirmed", {
-            customer_name: String(order?.buyer_name ?? ""),
-            shop_name: membership?.display_name ?? "",
-            order_no: number,
-            total: formatPaise(Number(order?.grand_total_paise ?? 0)),
-          }),
+          message: notifyMessage(
+            "order_confirmed",
+            {
+              customer_name: String(order?.buyer_name ?? ""),
+              shop_name: membership?.display_name ?? "",
+              order_no: number,
+              total: formatPaise(Number(order?.grand_total_paise ?? 0)),
+            },
+            templateOverrides,
+          ),
           phone: order?.buyer_phone as string | null | undefined,
         });
       }
@@ -356,29 +361,14 @@ export function HomePage() {
             <Smartphone className="h-5 w-5 shrink-0 text-brand-700" />
             <div className="min-w-0">
               <p className="text-[13px] font-medium text-brand-800">Install app</p>
-              {canInstall ? (
-                <p className="text-xs text-brand-700">Add it to your home screen</p>
-              ) : iosSafari ? (
-                <p className="text-xs text-brand-700">
-                  In Safari, tap Share, then “Add to Home Screen”.
-                </p>
-              ) : (
-                <p className="text-xs text-brand-700">
-                  Open this page in Chrome or Edge to install the app.
-                </p>
-              )}
+              <p className="text-xs text-brand-700">Get quick access to your shop and orders.</p>
             </div>
           </div>
-          {canInstall ? (
-            <Button
-              variant="secondary"
-              className="shrink-0"
-              leading={<Download className="h-4 w-4" />}
-              onClick={() => void install()}
-            >
-              Install
-            </Button>
-          ) : null}
+          <InstallAppAction
+            canInstall={canInstall}
+            install={install}
+            className="shrink-0 px-3 text-xs"
+          />
         </section>
       ) : null}
 

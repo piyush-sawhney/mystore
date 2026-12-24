@@ -37,13 +37,102 @@ export function isStandalone(): boolean {
   );
 }
 
-/** iOS Safari has no install event - it needs the Share -> Add to Home Screen card. */
-export function isIosSafari(): boolean {
-  if (typeof navigator === "undefined") return false;
+export interface InstallInstructions {
+  title: string;
+  steps: string[];
+  note?: string;
+}
+
+export function getInstallInstructions(): InstallInstructions {
+  if (typeof navigator === "undefined") {
+    return {
+      title: "Install from your browser",
+      steps: ["Open your browser menu and look for Install app or Add to Home Screen."],
+    };
+  }
+
   const ua = navigator.userAgent;
-  const isIos = /iPad|iPhone|iPod/.test(ua) || (ua.includes("Macintosh") && "ontouchend" in document);
-  // Chrome/Firefox/Edge on iOS cannot add to the home screen from their own UI.
-  return isIos && !/CriOS|FxiOS|EdgiOS/.test(ua);
+  const isIos =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (ua.includes("Macintosh") && typeof document !== "undefined" && "ontouchend" in document);
+  const isAndroid = /Android/i.test(ua);
+  const isEdge = /Edg(?:A|iOS|OS)?\//.test(ua);
+  const isFirefox = /Firefox|FxiOS/.test(ua);
+  const isOpera = /OPR\/|Opera/i.test(ua);
+  const isChrome = /Chrome|CriOS/.test(ua);
+  const isSafari = /Safari/i.test(ua) && !isEdge && !isFirefox && !isOpera && !isChrome;
+
+  if (isIos) {
+    return {
+      title: "Add to Home Screen",
+      steps: [
+        "Tap Share in your browser toolbar.",
+        "Choose Add to Home Screen, then tap Add.",
+      ],
+      note: "If you don't see that option, open this page in Safari and try again.",
+    };
+  }
+
+  if (isSafari && /Macintosh|Mac OS X/.test(ua)) {
+    return {
+      title: "Add this app to your Mac",
+      steps: ["In Safari, choose File > Add to Dock, then confirm."],
+      note: "This requires macOS Sonoma 14 or later. On older macOS, use Chrome or Edge.",
+    };
+  }
+
+  if (isAndroid) {
+    return {
+      title: "Install from your browser",
+      steps: [
+        "Open your browser menu.",
+        "Choose Install app or Add to Home Screen. The wording varies by browser.",
+        "Confirm to add the app to your device.",
+      ],
+    };
+  }
+
+  if (isFirefox) {
+    return {
+      title: "Install this app",
+      steps: ["Firefox on desktop does not offer built-in PWA installation."],
+      note: "Open this page in Chrome or Edge and use its Install option.",
+    };
+  }
+
+  if (isEdge) {
+    return {
+      title: "Install from Microsoft Edge",
+      steps: [
+        "Open Settings and more (the three-dot menu), then Apps.",
+        "Choose Install this site as an app and confirm.",
+      ],
+    };
+  }
+
+  if (isOpera) {
+    return {
+      title: "Install from Opera",
+      steps: ["Open the Opera menu and look for Install app or Add to Home Screen."],
+      note: "If no install option is available, open this page in Chrome or Edge.",
+    };
+  }
+
+  if (isChrome) {
+    return {
+      title: "Install from Google Chrome",
+      steps: [
+        "Select the Install icon in the address bar, or open the three-dot menu.",
+        "Choose Install page as app and confirm.",
+      ],
+    };
+  }
+
+  return {
+    title: "Install from your browser",
+    steps: ["Open your browser menu and look for Install app or Add to Home Screen."],
+    note: "If that option is not available, open this page in Chrome or Edge.",
+  };
 }
 
 export function useInstallPrompt() {

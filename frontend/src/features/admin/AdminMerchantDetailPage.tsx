@@ -415,12 +415,17 @@ function ManualPaymentForm({ merchantId }: { merchantId: string }) {
   const { data: plans } = usePlanCatalog();
 
   const amountPaise = rupeesToPaise(amount);
-  const valid = amountPaise > 0 && amountPaise <= 50_000_000 && utr.trim().length >= 4;
   const expected = plans?.find(
     (entry) => entry.plan_code === plan && entry.billing_interval === interval,
   );
   const amountMismatch =
     expected && amountPaise > 0 && amountPaise !== expected.base_price_paise;
+  const valid =
+    amountPaise > 0 &&
+    amountPaise <= 50_000_000 &&
+    utr.trim().length >= 4 &&
+    Boolean(expected) &&
+    !amountMismatch;
 
   const submit = async () => {
     setFeedback(null);

@@ -36,10 +36,12 @@ AS $$
              WHERE (
                 (SELECT count(*) FROM orders o
                   WHERE o.merchant_id = a.id
+                    AND o.confirmed_at IS NOT NULL
                     AND o.confirmed_at >= now() - interval '7 days')
                 + (SELECT count(*) FROM slot_bookings b
                     WHERE b.merchant_id = a.id
-                      AND b.created_at >= now() - interval '7 days')
+                      AND b.created_at >= now() - interval '7 days'
+                      AND b.booking_status IN ('confirmed', 'completed'))
              ) >= 3);
 $$;
 

@@ -182,14 +182,14 @@ passed two-factor.
 |---|---|---|
 | `GET` | `/api/v1/admin/platform-stats` | Platform KPIs: shops, plan mix, grace period, revenue, GMV, orders |
 | `GET` | `/api/v1/admin/daily-series` | 30 days of new shops / collected revenue / confirmed orders per day |
-| `GET` | `/api/v1/admin/merchants` | `q` (name/slug), `status` (`active`/`suspended`/`deleted`), `plan_code`, `attention` (`trial_ending`/`grace`/`paying`/`suspended`), `sort` (`newest`/`oldest`/`gmv`/`name`), `limit` (1-200), `offset` |
+| `GET` | `/api/v1/admin/merchants` | `q` (name/slug), `status` (`active`/`paused`/`suspended`), `plan_code`, `attention` (`trial_ending`/`grace`/`paying`/`suspended`), `sort` (`newest`/`oldest`/`gmv`/`name`), `limit` (1-200), `offset` |
 | `GET` | `/api/v1/admin/merchants/{merchant_id}` | Shop + subscription + usage + last 50 audit rows |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/extend` | Body: `days` (1-3650); extends the trial or the paid period |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/seats` | Body: `seats` (0-22); allocates extra staff seats |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/storage` | Body: `packs` (0-100); allocates extra storage packs |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/status` | Body: `status` (`active`/`suspended`), `reason?` |
 | `PATCH` | `/api/v1/admin/merchants/{merchant_id}/entitlements` | Body: `comp_until`, `comp_plan_code` (`base_qtr_v1`/`base_yr_v1`), `plan_limits`, `override_notes` |
-| `POST` | `/api/v1/admin/merchants/{merchant_id}/manual-payment` | Body: `amount_paise` (≤ ₹5,00,000), `plan_code`, `billing_interval` (`quarterly`/`yearly`), `utr` (4-40 chars), `note` |
+| `POST` | `/api/v1/admin/merchants/{merchant_id}/manual-payment` | Body: `amount_paise` (must equal the active catalog price), `plan_code`, `billing_interval` (`quarterly`/`yearly`), `utr` (4-40 chars), `note`. Retrying the same UTR with the same merchant/plan/amount returns the existing paid invoice; mismatched reuse is rejected. |
 | `GET` | `/api/v1/admin/growth-metrics` | Activation KPIs |
 | `GET` | `/api/v1/admin/audit` | `merchant_id`, `action`, `limit`, `offset` |
 

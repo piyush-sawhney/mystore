@@ -53,6 +53,7 @@ import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import {
   useGstEnabled,
   useItems,
+  useMessageTemplateOverrides,
   useModifierGroups,
   useShopCapabilities,
   useWorkspace,
@@ -80,6 +81,7 @@ function isLowStock(item: ItemRow) {
 export function ItemsPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
+  const templateOverrides = useMessageTemplateOverrides(merchantId);
   const { params, update } = useWorkspaceParams();
   const addOpen = params.get("new") === "1";
   const setAddOpen = (open: boolean) =>
@@ -131,15 +133,20 @@ export function ItemsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked, pickTag, membership?.slug, data]);
   const shareMessage = highlightUrl
-    ? buildCustomerMessage("storefront_picks_share", "en", {
-        shop_name: membership?.display_name ?? "my shop",
-        tag_label:
-          { special: "Today's Special", new: "Just Added", picked: "Picked for You", offer: "Featured" }[
-            pickTag
-          ] ?? "Picked for you",
-        items_summary: pickedItems.map((item) => item.name).join(", "),
-        picks_url: highlightUrl,
-      })
+    ? buildCustomerMessage(
+        "storefront_picks_share",
+        "en",
+        {
+          shop_name: membership?.display_name ?? "my shop",
+          tag_label:
+            { special: "Today's Special", new: "Just Added", picked: "Picked for You", offer: "Featured" }[
+              pickTag
+            ] ?? "Picked for you",
+          items_summary: pickedItems.map((item) => item.name).join(", "),
+          picks_url: highlightUrl,
+        },
+        templateOverrides,
+      )
     : "";
 
   const categories = useQuery({

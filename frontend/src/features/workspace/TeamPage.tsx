@@ -14,7 +14,7 @@ import { waShareLink } from "../../lib/customerLinks";
 import { buildCustomerMessage } from "../../lib/templates";
 import { useCopy } from "../../lib/useCopy";
 import { formatDate } from "../../lib/utils";
-import { useWorkspace } from "./hooks";
+import { useMessageTemplateOverrides, useWorkspace } from "./hooks";
 
 interface Member {
   user_id: string;
@@ -261,6 +261,8 @@ function InviteCard({
   shopName: string;
   onDone: () => void;
 }) {
+  const { merchantId } = useWorkspace();
+  const templateOverrides = useMessageTemplateOverrides(merchantId);
   const { copied, copy } = useCopy();
   return (
     <section className="rounded-2xl border border-brand-200 bg-brand-50 p-4">
@@ -269,11 +271,16 @@ function InviteCard({
       <div className="mt-2 flex gap-2">
         <a
           href={waShareLink(
-            buildCustomerMessage("staff_invite", "en", {
-              shop_name: shopName,
-              role_label: invite.role,
-              invite_url: invite.invite_url,
-            }),
+            buildCustomerMessage(
+              "staff_invite",
+              "en",
+              {
+                shop_name: shopName,
+                role_label: invite.role,
+                invite_url: invite.invite_url,
+              },
+              templateOverrides,
+            ),
           )}
           target="_blank"
           rel="noreferrer"

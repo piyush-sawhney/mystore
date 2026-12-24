@@ -99,8 +99,8 @@ export function AdminMerchantsPage() {
           >
             <option value="">All shop statuses</option>
             <option value="active">Active</option>
+            <option value="paused">Paused</option>
             <option value="suspended">Suspended</option>
-            <option value="deleted">Deleted</option>
           </Select>
         </div>
         <div className="w-44">

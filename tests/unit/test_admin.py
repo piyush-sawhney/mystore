@@ -34,3 +34,20 @@ def test_real_limits_are_accepted() -> None:
 def test_unknown_limit_keys_are_rejected() -> None:
     with pytest.raises(ValidationError, match="unknown limit keys"):
         AdminMerchantUpdate(plan_limits={"not_a_knob": 1})
+
+
+@pytest.mark.parametrize("key", ["max_staff", "r2_storage_mb", "history_window_days"])
+@pytest.mark.parametrize("value", [-1, True, "100", 1.5])
+def test_limit_values_must_be_non_negative_integers(key: str, value: object) -> None:
+    with pytest.raises(ValidationError):
+        AdminMerchantUpdate(plan_limits={key: value})
+
+
+def test_explicit_nulls_are_preserved_in_entitlement_updates() -> None:
+    payload = AdminMerchantUpdate(comp_until=None, comp_plan_code=None, override_notes=None)
+    dumped = payload.model_dump(exclude_unset=True)
+    assert dumped == {
+        "comp_until": None,
+        "comp_plan_code": None,
+        "override_notes": None,
+    }

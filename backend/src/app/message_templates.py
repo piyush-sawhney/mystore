@@ -34,6 +34,7 @@ KNOWN_TEMPLATE_KEYS: frozenset[str] = frozenset(
         "khata_reminder",
         "khata_payment_ack",
         "booking_reminder",
+        "customer_winback",
         "cust_shop_inquiry",
         "cust_item_inquiry",
         "cust_order_sent",

@@ -15,11 +15,10 @@ ourselves - the merchant (or customer) taps a pre-filled link.
 | Settings UI | Settings → Message templates (owner/manager) |
 
 Every customer-facing template ships with **English (`en`)**, **Hinglish
-(`hinglish`)** and **Hindi (`hi`)** presets. A merchant override replaces the
-body in every language; the platform footer is added afterwards and can never
-be overridden. The footer's domain comes from `VITE_APP_BASE_URL` (see
-`frontend/src/lib/brand.ts`); `app.in` in this document stands for that
-configured domain.
+(`hinglish`)** and **Hindi (`hi`)** presets. A merchant override is one shared
+body used in every language. Client-generated customer messages append the
+platform footer where supported; server-rendered messages may use their own
+formatting. The footer's brand name comes from `frontend/src/lib/brand.ts`.
 
 ## Placeholders
 
@@ -27,7 +26,7 @@ configured domain.
 (`{reason}`, `{utr_note}`, `{balance_note}`, `{upi_or_store_note}`…) are
 collapsed away - no double spaces, empty `()` or dangling punctuation.
 
-## 1. Merchant → customer (13)
+## 1. Merchant → customer (14)
 
 | Trigger | Key | Channel | Placeholders | Default body (`en`) |
 |---|---|---|---|---|
@@ -44,6 +43,7 @@ collapsed away - no double spaces, empty `()` or dangling punctuation.
 | Khata due reminder | `khata_reminder` | WA/SMS | `customer_name`, `shop_name`, `due_amount`, `upi_or_store_note` | Hi {customer_name}, gentle reminder from {shop_name}: a balance of {due_amount} is pending on your account. {upi_or_store_note} |
 | Khata “You Got” receipt | `khata_payment_ack` | WA/SMS | `customer_name`, `shop_name`, `amount`, `remaining_due` | Thank you {customer_name}! Received {amount} at {shop_name}. Updated balance: {remaining_due}. |
 | Booking reminder | `booking_reminder` | WA/SMS | `customer_name`, `shop_name`, `item_name`, `slot_time`, `parchi_url` | Hi {customer_name}, reminder for your {item_name} booking with {shop_name} on {slot_time}. Details: {parchi_url} |
+| Win-back “Say hi” action | `customer_winback` | WA/SMS | `customer_name`, `shop_name` | Hi {customer_name}, hope you're doing well! Just checking in from {shop_name}. Let us know if we can help with anything. |
 
 Ad-hoc **Call** and **WhatsApp chat** buttons open bare `tel:` and
 `wa.me/{digits}` links - no template needed.
@@ -101,8 +101,10 @@ context.
    ` - via app.in` when the result stays ≤ 160 GSM-7 characters and the body
    does not already contain an app.in URL. Devanagari is kept (Hindi SMS is
    UCS-2 by nature).
-4. **Programmatic footer lock.** Overrides are body-only. The footer is always
-   appended by `buildCustomerMessage()`; template overrides never change it.
+4. **Programmatic footer lock.** Overrides are body-only. Client-generated
+   customer messages append the footer in `buildCustomerMessage()` where the
+   audience policy applies; template overrides never change it. The backend
+   renderer does not append this footer.
 5. **Graceful missing-data collapse.** Empty optional tokens never leave double
    spaces, empty parentheses or dangling punctuation before URL encoding.
 
@@ -110,7 +112,8 @@ context.
 
 1. Add/update the entry in `frontend/src/lib/templates.ts` (and the server
    default in `backend/src/app/message_templates.py` if the API renders it).
-2. Call `buildCustomerMessage(key, language, variables)` at the trigger.
+2. Call `buildCustomerMessage(key, language, variables, overrides)` at the
+   trigger when the merchant's saved override is available.
 3. Update this table.
 4. Regenerate `backend/openapi.json` + `npm run gen:api` if the settings shape
    changed.

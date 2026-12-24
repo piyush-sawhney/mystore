@@ -205,18 +205,24 @@ async def update_merchant_entitlements(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     ensure_platform_admin(user)
-    values = {key: value for key, value in payload.items() if value is not None}
+    values = dict(payload)
     if not values:
         raise AppError(
             422, "ADMIN_NO_CHANGES", "Nothing to update", "Change at least one field."
         )
     async with admin_transaction(pool, user_id=user.user_id) as conn:
-        exists = await (
+        existing = await (
             await conn.execute(
-                "SELECT 1 FROM merchants WHERE id = %s", (merchant_id,)
+                """
+                SELECT m.id, s.comp_until, s.comp_plan_code, s.plan_limits, s.override_notes
+                FROM merchants m
+                LEFT JOIN merchant_subscriptions s ON s.merchant_id = m.id
+                WHERE m.id = %s
+                """,
+                (merchant_id,),
             )
         ).fetchone()
-        if exists is None:
+        if existing is None:
             raise AppError(404, "MERCHANT_NOT_FOUND", "Merchant not found", "Check the id.")
         assignments = []
         params: list[Any] = []
@@ -224,7 +230,10 @@ async def update_merchant_entitlements(
             if column in values:
                 assignments.append(f"{column} = %s")
                 value = values[column]
-                params.append(Jsonb(value) if column == "plan_limits" else value)
+                if column == "plan_limits":
+                    params.append(Jsonb(value if value is not None else {}))
+                else:
+                    params.append(value)
         params.append(merchant_id)
         row = await (
             await conn.execute(
@@ -245,7 +254,7 @@ async def update_merchant_entitlements(
             (
                 user.user_id,
                 merchant_id,
-                _audit_json(values),
+                _audit_json({"before": dict(existing), "after": values}),
             ),
         )
     return dict(row) if row else {}
@@ -299,6 +308,7 @@ async def record_manual_payment(
                         "plan_code": payload["plan_code"],
                         "billing_interval": payload["billing_interval"],
                         "utr": payload["utr"],
+                        "note": payload.get("note"),
                         "invoice_id": str(row["id"]) if row else None,
                     }
                 ),

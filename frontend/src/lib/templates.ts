@@ -39,6 +39,7 @@ export type TemplateKey =
   | "khata_reminder"
   | "khata_payment_ack"
   | "booking_reminder"
+  | "customer_winback"
   // Customer -> merchant.
   | "cust_shop_inquiry"
   | "cust_item_inquiry"
@@ -234,6 +235,19 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
       hi: "नमस्ते {customer_name}, {shop_name} पर आपकी {item_name} बुकिंग {slot_time} को है। विवरण: {parchi_url}",
     },
   },
+  customer_winback: {
+    key: "customer_winback",
+    label: "Say hi to an inactive customer",
+    channel: "both",
+    audience: "customer",
+    variables: ["customer_name", "shop_name"],
+    presets: {
+      en: "Hi {customer_name}, hope you're doing well! Just checking in from {shop_name}. Let us know if we can help with anything.",
+      hinglish:
+        "Namaste {customer_name}, kaise hain? {shop_name} se bas haal-chaal pooch rahe hain. Kuch chahiye ho to yahin message karein.",
+      hi: "नमस्ते {customer_name}, आप कैसे हैं? {shop_name} की ओर से बस हाल-चाल पूछ रहे हैं। कुछ चाहिए हो तो यहीं संदेश करें।",
+    },
+  },
   cust_shop_inquiry: {
     key: "cust_shop_inquiry",
     label: "Customer asks the shop",
@@ -279,8 +293,8 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     presets: {
       en: "Hi {shop_name}, I have paid {amount} for order #{order_no}{utr_note}. Sharing the payment screenshot here.",
       hinglish:
-        "Namaste {shop_name}, order #{order_no} ke liye {amount} pay kar diya{utr_note}. Payment screenshot bhej raha hoon.",
-      hi: "नमस्ते {shop_name}, ऑर्डर #{order_no} के लिए {amount} भुगतान कर दिया{utr_note}। भुगतान स्क्रीनशॉट भेज रहा हूँ।",
+        "Namaste {shop_name}, order #{order_no} ke liye {amount} pay kar diya{utr_note}. Payment screenshot yahan hai.",
+      hi: "नमस्ते {shop_name}, ऑर्डर #{order_no} के लिए {amount} भुगतान कर दिया{utr_note}। भुगतान का स्क्रीनशॉट यहाँ है।",
     },
   },
   staff_invite: {

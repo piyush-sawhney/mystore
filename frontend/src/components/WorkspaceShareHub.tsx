@@ -14,7 +14,12 @@ import { Button } from "./ui/Button";
 import { LoadMore } from "./ui/LoadMore";
 import { SettingsRow } from "../features/workspace/settings/controls";
 import { PosterGeneratorModal } from "../features/growth/PosterGeneratorModal";
-import { useItems, useShopBranding, useStoreStatus } from "../features/workspace/hooks";
+import {
+  useItems,
+  useMessageTemplateOverrides,
+  useShopBranding,
+  useStoreStatus,
+} from "../features/workspace/hooks";
 import type { ItemRow } from "../features/workspace/hooks";
 import { formatPaise } from "../lib/money";
 import { waShareLink } from "../lib/customerLinks";
@@ -43,6 +48,7 @@ export function WorkspaceShareHub({
   const [search, setSearch] = useState("");
   const [posterIntent, setPosterIntent] = useState<PosterIntent>(null);
   const { copied, copy } = useCopy();
+  const templateOverrides = useMessageTemplateOverrides(merchantId);
   const { logoUrl, tagline } = useShopBranding(merchantId);
   const { shopLive, acceptingOrders } = useStoreStatus(merchantId);
   const {
@@ -78,10 +84,15 @@ export function WorkspaceShareHub({
     close();
     window.setTimeout(() => setPosterIntent(intent), 0);
   };
-  const shopMessage = buildCustomerMessage("storefront_share", "en", {
-    shop_name: shopName,
-    store_url: shopUrl,
-  });
+  const shopMessage = buildCustomerMessage(
+    "storefront_share",
+    "en",
+    {
+      shop_name: shopName,
+      store_url: shopUrl,
+    },
+    templateOverrides,
+  );
 
   return (
     <>

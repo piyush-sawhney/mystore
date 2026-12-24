@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Share2 } from "lucide-react";
+import { Check, ExternalLink, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -10,12 +10,8 @@ import { shopSetupGuideActiveKey, shopSetupGuideStepKey } from "../../lib/setupG
 type SetupStep = {
   id: string;
   title: string;
-  description: string;
   done: boolean;
-  href?: string;
-  action?: string;
-  optional?: boolean;
-  skipKey?: "hours" | "payments";
+  tracked: boolean;
 };
 
 export function ShopSetupGuide({
@@ -42,77 +38,57 @@ export function ShopSetupGuide({
   const data = setup.data;
   const hoursConfigured =
     Object.keys(normalizeWeeklyHours(data?.storefront?.weekly_hours)).length > 0;
+  const itemAdded = (items.data?.total ?? 0) > 0;
+  const designDone = Boolean(data?.storefront?.logo_url && data?.storefront?.banner_url);
+  const hasShopDetails = Boolean(
+    data?.storefront?.tagline?.trim() ||
+      data?.storefront?.description?.trim() ||
+      data?.storefront?.shop_notice?.trim(),
+  );
+  const paymentsDone = Boolean(data?.finance?.upi_id?.trim()) || paymentsSkipped;
   const shareFinished = shareChoice === "shared" || shareChoice === "skipped";
   const steps: SetupStep[] = [
     {
-      id: "profile",
-      title: "Review your shop details",
-      description: "Check your shop name and WhatsApp number.",
-      done: Boolean(
-        data?.merchant?.display_name?.trim() && data?.storefront?.whatsapp_number?.trim(),
-      ),
-      href: "/app/settings?section=shop-profile",
-      action: "Review",
-    },
-    {
-      id: "logo",
-      title: "Add a shop logo",
-      description: "Help customers recognize your shop.",
-      done: Boolean(data?.storefront?.logo_url),
-      href: "/app/items?shopEdit=1",
-      action: "Add logo",
-    },
-    {
-      id: "cover",
-      title: "Add a cover photo",
-      description: "Give your storefront a welcoming banner.",
-      done: Boolean(data?.storefront?.banner_url),
-      href: "/app/items?shopEdit=1",
-      action: "Add cover",
-    },
-    {
       id: "item",
-      title: "Add your first item or service",
-      description: "Customers need something to browse or book.",
-      done: (items.data?.total ?? 0) > 0,
-      href: "/app/items?new=1",
-      action: "Add item",
+      title: "Add an item",
+      done: itemAdded,
+      tracked: true,
     },
     {
-      id: "hours",
-      title: "Set your opening hours",
-      description: "Show customers when you are available.",
-      done: hoursConfigured || hoursSkipped,
-      href: "/app/settings?section=opening-hours",
-      action: "Set hours",
-      optional: !hoursConfigured,
-      skipKey: "hours",
+      id: "design",
+      title: "Design your store",
+      done: designDone,
+      tracked: true,
     },
     {
       id: "payments",
-      title: "Add your UPI details",
-      description: "Make it easier for customers to pay you.",
-      done: Boolean(data?.finance?.upi_id?.trim()) || paymentsSkipped,
-      href: "/app/settings?section=payments-gst",
-      action: "Set up payments",
-      optional: !data?.finance?.upi_id?.trim(),
-      skipKey: "payments",
+      title: "Set up payment",
+      done: paymentsDone,
+      tracked: true,
+    },
+    {
+      id: "preview",
+      title: "See your store",
+      done: false,
+      tracked: false,
     },
     {
       id: "share",
-      title: "Share your shop link",
-      description: "Invite at least 5 people to see your shop. This is optional.",
+      title: "Share your store",
       done: shareFinished,
+      tracked: true,
     },
   ];
-  const completed = steps.filter((step) => step.done).length;
+  const trackedSteps = steps.filter((step) => step.tracked);
+  const completed = trackedSteps.filter((step) => step.done).length;
   const isReady = setup.isSuccess && items.isSuccess;
+  const [continueToShare, setContinueToShare] = useState(false);
 
   useEffect(() => {
-    if (!active || !isReady || completed !== steps.length) return;
+    if (!active || !isReady || completed !== trackedSteps.length) return;
     localStorage.removeItem(shopSetupGuideActiveKey(merchantId));
     setActive(false);
-  }, [active, completed, isReady, merchantId, steps.length]);
+  }, [active, completed, isReady, merchantId, trackedSteps.length]);
 
   if (!active) return null;
 
@@ -146,7 +122,12 @@ export function ShopSetupGuide({
     );
   }
 
-  const progress = Math.round((completed / steps.length) * 100);
+  const firstIncomplete = trackedSteps.find((step) => !step.done);
+  const currentStepId =
+    firstIncomplete?.id === "share" && !continueToShare
+      ? "preview"
+      : (firstIncomplete?.id ?? "share");
+  const progress = Math.round((completed / trackedSteps.length) * 100);
 
   const skipStep = (step: "hours" | "payments") => {
     localStorage.setItem(shopSetupGuideStepKey(merchantId, step), "skipped");
@@ -164,20 +145,17 @@ export function ShopSetupGuide({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold">Set up your shop</h2>
-          <p className="mt-0.5 text-[13px] text-ink-secondary">
-            A few quick steps to make your page ready for customers.
-          </p>
         </div>
         <span className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700">
-          {completed}/{steps.length}
+          {completed}/{trackedSteps.length}
         </span>
       </div>
       <div
-        className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-subtle"
+        className="mt-3 h-1 overflow-hidden rounded-full bg-surface-subtle"
         role="progressbar"
         aria-label="Shop setup progress"
         aria-valuemin={0}
-        aria-valuemax={steps.length}
+        aria-valuemax={trackedSteps.length}
         aria-valuenow={completed}
       >
         <div
@@ -185,74 +163,195 @@ export function ShopSetupGuide({
           style={{ width: `${progress}%` }}
         />
       </div>
-      <ol className="mt-2 divide-y divide-border-subtle">
+      <ol aria-label="Shop setup steps" className="mt-4 grid grid-cols-5 gap-1">
         {steps.map((step, index) => (
-          <li key={step.id} className="flex items-start gap-3 py-3">
+          <li
+            key={step.id}
+            aria-current={currentStepId === step.id ? "step" : undefined}
+            className="relative flex min-w-0 flex-col items-center gap-1 text-center"
+          >
+            {index < steps.length - 1 ? (
+              <span
+                aria-hidden="true"
+                className="absolute left-1/2 right-[-50%] top-3 h-px bg-border-subtle"
+              />
+            ) : null}
             <span
               className={
                 step.done
-                  ? "mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-positive-50 text-positive-700"
-                  : "mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-subtle text-xs font-medium text-ink-muted"
+                  ? "z-10 grid h-6 w-6 place-items-center rounded-full bg-positive-50 text-positive-700"
+                  : currentStepId === step.id
+                    ? "z-10 grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-xs font-semibold text-white"
+                    : "z-10 grid h-6 w-6 place-items-center rounded-full bg-surface-subtle text-xs font-medium text-ink-muted"
               }
             >
-              {step.done ? <Check className="h-3.5 w-3.5" /> : index + 1}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className={step.done ? "text-[13px] text-ink-muted line-through" : "text-[13px] font-medium"}>
-                {step.title}
-              </p>
-              <p className="mt-0.5 text-xs text-ink-muted">{step.description}</p>
               {step.done ? (
-                <p className="mt-1 text-xs font-medium text-positive-700">Done</p>
-              ) : step.id === "share" ? (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    className="min-h-9 px-3 text-xs"
-                    leading={<Share2 className="h-3.5 w-3.5" />}
-                    onClick={onShare}
-                  >
-                    Share link
-                  </Button>
-                  <button
-                    type="button"
-                    className="min-h-9 px-2 text-xs font-medium text-brand-700"
-                    onClick={() => finishSharing("shared")}
-                  >
-                    I shared it
-                  </button>
-                  <button
-                    type="button"
-                    className="min-h-9 px-2 text-xs text-ink-muted"
-                    onClick={() => finishSharing("skipped")}
-                  >
-                    Skip
-                  </button>
-                </div>
+                <Check className="h-3.5 w-3.5" />
+              ) : step.id === "preview" ? (
+                <ExternalLink className="h-3 w-3" />
               ) : (
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <Link
-                    to={step.href ?? "/app"}
-                    className="inline-flex min-h-9 items-center gap-1 text-xs font-medium text-brand-700"
-                  >
-                    {step.action}
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </Link>
-                  {step.optional ? (
-                    <button
-                      type="button"
-                      className="min-h-9 px-2 text-xs text-ink-muted"
-                      onClick={() => step.skipKey && skipStep(step.skipKey)}
-                    >
-                      {step.skipKey === "payments" ? "I use cash / other" : "Not needed"}
-                    </button>
-                  ) : null}
-                </div>
+                index + 1
               )}
-            </div>
+            </span>
+            <span
+              className={
+                currentStepId === step.id
+                  ? "text-[10px] font-semibold leading-tight text-brand-700"
+                  : "text-[10px] leading-tight text-ink-muted"
+              }
+            >
+              {step.title}
+            </span>
           </li>
         ))}
       </ol>
+      <div className="mt-4 rounded-xl bg-surface-subtle p-3">
+        {currentStepId === "item" ? (
+          <>
+            <h3 className="text-[13px] font-semibold">Add your first item or service</h3>
+            <p className="mt-0.5 text-xs text-ink-secondary">
+              Give customers something to browse or book.
+            </p>
+            <Link
+              to="/app/items?new=1"
+              className="mt-2 inline-flex min-h-9 items-center text-xs font-semibold text-brand-700"
+            >
+              Add an item <ExternalLink className="ml-1 h-3.5 w-3.5" />
+            </Link>
+          </>
+        ) : currentStepId === "design" ? (
+          <>
+            <h3 className="text-[13px] font-semibold">Make the page feel like your shop</h3>
+            <p className="mt-0.5 text-xs text-ink-secondary">
+              Add a logo and cover, then personalize the details customers see.
+            </p>
+            <details className="mt-2 text-xs text-ink-secondary">
+              <summary className="min-h-8 cursor-pointer font-medium text-brand-700">
+                Tips for designing your store
+              </summary>
+              <ul className="space-y-1 pb-1 pl-4">
+                <li>Tap the round logo area to add your shop logo.</li>
+                <li>Tap the cover area to add a banner photo.</li>
+                <li>Use Edit shop for your tagline, description, and shop notice.</li>
+                <li>
+                  Opening hours: {hoursConfigured ? "already set" : hoursSkipped ? "skipped" : "optional"}.
+                </li>
+              </ul>
+            </details>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Link
+                to="/app/items?shopEdit=1"
+                className="inline-flex min-h-9 items-center text-xs font-semibold text-brand-700"
+              >
+                Design your store <ExternalLink className="ml-1 h-3.5 w-3.5" />
+              </Link>
+              {!hoursConfigured && !hoursSkipped ? (
+                <>
+                  <Link
+                    to="/app/settings?section=opening-hours"
+                    className="inline-flex min-h-9 items-center text-xs font-medium text-brand-700"
+                  >
+                    Set hours
+                  </Link>
+                  <button
+                    type="button"
+                    className="min-h-9 px-1 text-xs text-ink-muted"
+                    onClick={() => skipStep("hours")}
+                  >
+                    Not needed
+                  </button>
+                </>
+              ) : null}
+            </div>
+            <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-ink-muted">
+              <span>Logo: {data?.storefront?.logo_url ? "added" : "needed"}</span>
+              <span>Cover: {data?.storefront?.banner_url ? "added" : "needed"}</span>
+              <span>Details: {hasShopDetails ? "added" : "optional"}</span>
+            </div>
+          </>
+        ) : currentStepId === "payments" ? (
+          <>
+            <h3 className="text-[13px] font-semibold">Set up how customers can pay</h3>
+            <p className="mt-0.5 text-xs text-ink-secondary">
+              Add UPI details or skip if you use cash or another payment method.
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Link
+                to="/app/settings?section=payments-gst"
+                className="inline-flex min-h-9 items-center text-xs font-semibold text-brand-700"
+              >
+                Set up payment <ExternalLink className="ml-1 h-3.5 w-3.5" />
+              </Link>
+              {!data?.finance?.upi_id?.trim() && !paymentsSkipped ? (
+                <button
+                  type="button"
+                  className="min-h-9 px-1 text-xs text-ink-muted"
+                  onClick={() => skipStep("payments")}
+                >
+                  I use cash / other
+                </button>
+              ) : null}
+            </div>
+          </>
+        ) : currentStepId === "preview" ? (
+          <>
+            <h3 className="text-[13px] font-semibold">See your public storefront</h3>
+            <p className="mt-0.5 text-xs text-ink-secondary">
+              Your shop is live. Take a look at the page customers will see.
+            </p>
+            {data?.merchant?.slug ? (
+              <a
+                href={`${window.location.origin}/${data.merchant.slug}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-flex min-h-9 items-center text-xs font-semibold text-brand-700"
+              >
+                View my storefront <ExternalLink className="ml-1 h-3.5 w-3.5" />
+              </a>
+            ) : null}
+            <div>
+              <button
+                type="button"
+                className="mt-1 min-h-9 text-xs font-medium text-ink-muted"
+                onClick={() => setContinueToShare(true)}
+              >
+                Continue to sharing
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h3 className="text-[13px] font-semibold">Share your shop and invite orders</h3>
+            <p className="mt-0.5 text-xs text-ink-secondary">
+              Send your public storefront link to people who might order from you.
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                className="min-h-9 px-3 text-xs"
+                leading={<Share2 className="h-3.5 w-3.5" />}
+                onClick={onShare}
+              >
+                Share storefront
+              </Button>
+              <button
+                type="button"
+                className="min-h-9 px-2 text-xs font-medium text-brand-700"
+                onClick={() => finishSharing("shared")}
+              >
+                I shared it
+              </button>
+              <button
+                type="button"
+                className="min-h-9 px-2 text-xs text-ink-muted"
+                onClick={() => finishSharing("skipped")}
+              >
+                Skip
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </section>
   );
 }

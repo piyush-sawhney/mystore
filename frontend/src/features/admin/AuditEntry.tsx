@@ -11,6 +11,7 @@ const ACTION_LABELS: Record<string, string> = {
   manual_payment: "Manual payment",
   extend_subscription: "Extended",
   set_extra_seats: "Seats",
+  set_storage_packs: "Storage",
   set_merchant_status: "Shop status",
 };
 

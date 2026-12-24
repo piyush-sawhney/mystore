@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
+import { InstallAppAction } from "../../components/InstallAppAction";
 import { AccordionSection } from "../../components/ui/AccordionSection";
 import { Button } from "../../components/ui/Button";
 import { Select, TextArea, TextInput } from "../../components/ui/Field";
@@ -31,7 +32,7 @@ import { downloadMerchantExport } from "../../lib/export";
 import { hasPermission } from "../../lib/permissions";
 import { cn } from "../../lib/utils";
 import { useWorkspaceParams } from "../../lib/workspaceParams";
-import { isIosSafari, isStandalone, useInstallPrompt } from "../../lib/install";
+import { isStandalone, useInstallPrompt } from "../../lib/install";
 import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
 import { MESSAGE_TEMPLATES, TEMPLATE_KEYS } from "../../lib/templates";
 import { useWorkspace } from "./hooks";
@@ -676,12 +677,13 @@ export function SettingsPage() {
         hint={customTemplates ? `${customTemplates} custom` : undefined}
       >
         <p className="text-[13px] text-ink-secondary">
-          Leave a box empty to use the built-in English, Hinglish or Hindi preset.
-          The {APP_NAME} branding footer is always added.
+          Leave a box empty to use the built-in localized preset. A custom message
+          is shared across English, Hinglish and Hindi. Customer message actions
+          add the {APP_NAME} footer where supported.
         </p>
         {!canEditTemplates ? (
           <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
-            Editing templates is available on Solo and above.
+            Template editing requires the shop's storefront edit permission.
           </p>
         ) : null}
         {TEMPLATE_KEYS.map((key) => {
@@ -745,26 +747,8 @@ export function SettingsPage() {
       >
         {isStandalone() ? (
           <p className="text-[13px] text-ink-secondary">Installed - running as an app.</p>
-        ) : canInstall ? (
-          <Button
-            variant="secondary"
-            className="w-full"
-            leading={<Download className="h-4 w-4" />}
-            onClick={() => void install()}
-          >
-            Install {APP_NAME}
-          </Button>
-        ) : isIosSafari() ? (
-          <div className="rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
-            <p className="flex items-center gap-1.5 font-medium text-ink-primary">
-              <Smartphone className="h-4 w-4" /> Add to Home Screen
-            </p>
-            <p className="mt-1">In Safari, tap Share, then “Add to Home Screen”.</p>
-          </div>
         ) : (
-          <p className="text-[13px] text-ink-secondary">
-            Open this page in Chrome or Edge to install the app.
-          </p>
+          <InstallAppAction canInstall={canInstall} install={install} className="w-full" />
         )}
 
         {pushSupported() ? (

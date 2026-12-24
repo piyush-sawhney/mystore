@@ -38,6 +38,7 @@ import {
   useCustomerOrders,
   useCustomerQuery,
   useCustomers,
+  useMessageTemplateOverrides,
   useShopCapabilities,
   useStoreCity,
   useToday,
@@ -101,6 +102,7 @@ function dateInputFrom(dateValue: string, days: number): string {
 export function CustomersPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
+  const templateOverrides = useMessageTemplateOverrides(merchantId);
   const canMerge = hasPermission(membership, "customers.merge_and_block");
   const { params, update } = useWorkspaceParams();
   const [search, setSearch] = useState("");
@@ -151,12 +153,31 @@ export function CustomersPage() {
     const upiLink = (reminder as { upi_link?: string | null } | undefined)?.upi_link;
     setNotify({
       title: `Remind ${customer.name}`,
-      message: notifyMessage("khata_reminder", {
-        customer_name: customer.name,
-        shop_name: membership?.display_name ?? "",
-        due_amount: formatPaise(customer.balance_paise),
-        upi_or_store_note: upiLink ? `Pay via UPI: ${upiLink}` : "",
-      }),
+      message: notifyMessage(
+        "khata_reminder",
+        {
+          customer_name: customer.name,
+          shop_name: membership?.display_name ?? "",
+          due_amount: formatPaise(customer.balance_paise),
+          upi_or_store_note: upiLink ? `Pay via UPI: ${upiLink}` : "",
+        },
+        templateOverrides,
+      ),
+      phone: customer.phone,
+    });
+  };
+
+  const sayHi = (customer: CustomerRow) => {
+    setNotify({
+      title: `Say hi to ${customer.name}`,
+      message: notifyMessage(
+        "customer_winback",
+        {
+          customer_name: customer.name,
+          shop_name: membership?.display_name ?? "",
+        },
+        templateOverrides,
+      ),
       phone: customer.phone,
     });
   };
@@ -429,7 +450,18 @@ export function CustomersPage() {
                     >
                       {identity}
                     </button>
-                    {customer.phone && customer.balance_paise <= 0 ? (
+                    {tab === "winback" ? (
+                      customer.phone && !customer.is_blocked ? (
+                        <button
+                          aria-label={`Say hi to ${customer.name} on WhatsApp`}
+                          title="Say hi on WhatsApp"
+                          onClick={() => sayHi(customer)}
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
+                        >
+                          <MessageCircle className="h-5 w-5" />
+                        </button>
+                      ) : null
+                    ) : customer.phone && customer.balance_paise <= 0 ? (
                       <a
                         aria-label="Call customer"
                         href={telLink(customer.phone)}
@@ -437,8 +469,7 @@ export function CustomersPage() {
                       >
                         <Phone className="h-5 w-5" />
                       </a>
-                    ) : null}
-                    {customer.phone && customer.balance_paise > 0 ? (
+                    ) : customer.phone && customer.balance_paise > 0 ? (
                       <button
                         aria-label="Send reminder"
                         onClick={() => void remind(customer)}

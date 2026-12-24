@@ -51,6 +51,20 @@ class AdminMerchantUpdate(BaseModel):
         unknown = set(value) - allowed
         if unknown:
             raise ValueError(f"unknown limit keys: {', '.join(sorted(unknown))}")
+        integer_limits = {
+            "max_staff",
+            "max_items",
+            "max_images_per_item",
+            "max_manual_orders_mo",
+            "max_monthly_confirmed_orders",
+            "max_khata_debits_mo",
+            "history_window_days",
+            "r2_storage_mb",
+        }
+        for key in integer_limits & set(value):
+            limit = value[key]
+            if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+                raise ValueError(f"{key} must be a non-negative whole number")
         return value
 
 
