@@ -9,6 +9,9 @@ from api_tests.retry import eventually
 
 
 def _request_order(api: ApiClient, owner: Account, item: dict) -> dict:
+    api.wait_for_status(
+        "GET", f"/api/v1/public/s/{owner.slug}/items/{item['slug']}", 200
+    )
     return api.post(
         f"/api/v1/public/s/{owner.slug}/orders",
         json={
