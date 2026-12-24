@@ -4,6 +4,7 @@ from email.utils import parseaddr
 from unittest.mock import AsyncMock
 
 import pytest
+
 from app import email
 from app.config import Settings
 
