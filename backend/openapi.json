@@ -8268,7 +8268,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^(active|suspended|deleted)$"
+                  "pattern": "^(active|paused|suspended)$"
                 },
                 {
                   "type": "null"
