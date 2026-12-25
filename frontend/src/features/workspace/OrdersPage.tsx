@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, Plus, Search, Trash2, UserRound, X } from "lucide-react";
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Plus, Search, Trash2, UserRound } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 
 import { api, errorMessage } from "../../api/client";
@@ -15,7 +15,7 @@ import { SlotPicker } from "../../components/ui/SlotPicker";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { copy } from "../../lib/copy";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
-import { cn, formatDateTime, titleCase } from "../../lib/utils";
+import { cn, formatDateTime } from "../../lib/utils";
 import { OrderDetailSheet } from "./OrderDetailSheet";
 import {
   useCustomerQuery,
@@ -24,19 +24,17 @@ import {
   useItems,
   useOrderActivity,
   useOrders,
-  useToday,
   useWorkspace,
   type CustomerRow,
   type ModifierGroupRow,
 } from "./hooks";
 
-const filters = [
+/** Fulfilment axis only; payment due is a separate toggle (see below). */
+const fulfilmentFilters = [
   { key: "all", label: "All" },
   { key: "requested", label: "Requests" },
   { key: "confirmed", label: "Active" },
-  { key: "unpaid", label: "Unpaid" },
   { key: "completed", label: "Done" },
-  { key: "claims", label: "Claims" },
 ] as const;
 
 /** Start of the chosen quick range, as an ISO timestamp. */
@@ -53,9 +51,26 @@ function rangeStart(range: string): string | undefined {
 export function OrdersPage() {
   const { merchantId } = useWorkspace();
   const { params, update } = useWorkspaceParams();
-  const filter = params.get("filter") ?? "all";
-  const setFilter = (value: string) =>
+  const navigate = useNavigate();
+  const rawFilter = params.get("filter");
+  // Legacy deep links: ?filter=unpaid turns the payment toggle on,
+  // ?filter=claims now lives on Today.
+  useEffect(() => {
+    if (rawFilter === "claims") navigate("/app", { replace: true });
+  }, [rawFilter, navigate]);
+  const fulfilment =
+    rawFilter && ["requested", "confirmed", "completed"].includes(rawFilter)
+      ? rawFilter
+      : "all";
+  const setFulfilment = (value: string) =>
     update((next) => setParam(next, "filter", value === "all" ? null : value));
+  const unpaidOnly = params.get("unpaid") === "1" || rawFilter === "unpaid";
+  const setUnpaidOnly = (on: boolean) =>
+    update((next) => {
+      setParam(next, "unpaid", on ? "1" : null);
+      // The unpaid state now lives in its own param, not the filter axis.
+      if (next.get("filter") === "unpaid") next.delete("filter");
+    });
   const [query, setQuery] = useState("");
   const [range, setRange] = useState("all");
   const [source, setSource] = useState("all");
@@ -64,18 +79,14 @@ export function OrdersPage() {
     update((next) => setParam(next, "order", id));
   const newOpen = params.get("new") === "1";
 
-  const statusQuery = ["requested", "confirmed", "completed"].includes(filter)
-    ? filter
-    : undefined;
   const customerFilter = params.get("customer");
-  const { data: today } = useToday(merchantId);
   const { data, isLoading, hasNext, loadingMore, loadMore } = useOrders(
     merchantId,
-    statusQuery ?? "all",
+    fulfilment,
     query,
     customerFilter ?? undefined,
     {
-      paymentDue: filter === "unpaid",
+      paymentDue: unpaidOnly,
       dateFrom: rangeStart(range),
       source: source === "all" ? undefined : (source as "storefront" | "workspace"),
     },
@@ -90,7 +101,6 @@ export function OrdersPage() {
 
   const filterCount = (key: string): number | undefined => {
     const counts = data?.counts;
-    if (key === "claims") return today?.counts.unverified_claims;
     if (!counts) return undefined;
     if (key === "requested") return counts.requested;
     if (key === "confirmed") return counts.active;
@@ -151,12 +161,13 @@ export function OrdersPage() {
       ) : null}
 
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        {filters.map((entry) => (
+        {fulfilmentFilters.map((entry) => (
           <button
             key={entry.key}
-            onClick={() => setFilter(entry.key)}
+            aria-pressed={fulfilment === entry.key}
+            onClick={() => setFulfilment(entry.key)}
             className={
-              filter === entry.key
+              fulfilment === entry.key
                 ? "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
                 : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
             }
@@ -167,6 +178,20 @@ export function OrdersPage() {
             ) : null}
           </button>
         ))}
+        <button
+          aria-pressed={unpaidOnly}
+          onClick={() => setUnpaidOnly(!unpaidOnly)}
+          className={
+            unpaidOnly
+              ? "min-h-9 shrink-0 rounded-full bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
+              : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+          }
+        >
+          Unpaid only
+          {filterCount("unpaid") ? (
+            <span className="ml-1 text-xs opacity-70">{filterCount("unpaid")}</span>
+          ) : null}
+        </button>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -195,8 +220,8 @@ export function OrdersPage() {
 
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
-      {rows.length === 0 && !isLoading && !hasNext && filter !== "claims" ? (
-        query.trim() || filter !== "all" ? (
+      {rows.length === 0 && !isLoading && !hasNext ? (
+        query.trim() || fulfilment !== "all" || unpaidOnly ? (
           <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
             <p className="text-base font-semibold">Nothing here</p>
             <p className="mt-1 text-[15px] text-ink-secondary">
@@ -209,7 +234,8 @@ export function OrdersPage() {
               className="mt-4"
               onClick={() => {
                 setQuery("");
-                setFilter("all");
+                setFulfilment("all");
+                setUnpaidOnly(false);
               }}
             >
               Show all orders
@@ -226,10 +252,7 @@ export function OrdersPage() {
         )
       ) : null}
 
-      {filter === "claims" ? (
-        <ClaimsList merchantId={merchantId} onClear={() => setFilter("all")} />
-      ) : (
-        <ul className="space-y-2">
+      <ul className="space-y-2">
           {rows.map((order) => (
             <li key={order.id}>
               <button
@@ -270,18 +293,15 @@ export function OrdersPage() {
               </button>
             </li>
           ))}
-        </ul>
-      )}
+      </ul>
 
-      {filter !== "claims" ? (
-        <LoadMore
-          shown={data?.items.length ?? 0}
-          total={data?.total ?? 0}
-          hasNext={Boolean(hasNext)}
-          loading={loadingMore}
-          onLoadMore={loadMore}
-        />
-      ) : null}
+      <LoadMore
+        shown={data?.items.length ?? 0}
+        total={data?.total ?? 0}
+        hasNext={Boolean(hasNext)}
+        loading={loadingMore}
+        onLoadMore={loadMore}
+      />
 
       <NewBillSheet
         open={newOpen}
@@ -327,106 +347,6 @@ function emptyBillLine(): BillLine {
     startsAt: null,
     endsAt: null,
   };
-}
-
-function ClaimsList({
-  merchantId,
-  onClear,
-}: {
-  merchantId: string;
-  onClear: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const { data: today } = useToday(merchantId);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState("");
-
-  const decide = async (orderId: string, paymentId: string, action: "verify" | "reject") => {
-    setBusy(`${paymentId}:${action}`);
-    setError("");
-    try {
-      const path = { merchant_id: merchantId, order_id: orderId, payment_id: paymentId };
-      const { error: apiError } =
-        action === "verify"
-          ? await api.POST(
-              "/api/v1/m/{merchant_id}/orders/{order_id}/payments/{payment_id}/verify",
-              { params: { path }, body: {} },
-            )
-          : await api.POST(
-              "/api/v1/m/{merchant_id}/orders/{order_id}/payments/{payment_id}/reject",
-              { params: { path }, body: { reason: "Could not find this payment" } },
-            );
-      if (apiError) throw apiError;
-      await queryClient.invalidateQueries();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const claims = today?.unverified_claims ?? [];
-
-  return (
-    <section className="rounded-2xl border border-attention-200 bg-attention-50 p-3">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="flex items-center gap-1.5 text-[15px] font-semibold text-attention-700">
-          <BadgeCheck className="h-4 w-4" /> {copy.customerMarkedPaid}
-        </h2>
-        <button
-          aria-label="Close claims"
-          onClick={onClear}
-          className="grid h-11 w-11 place-items-center rounded-full text-attention-700"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-      {claims.length === 0 ? (
-        <p className="px-2 pb-2 text-[15px] text-attention-700">Nothing to check. All clear!</p>
-      ) : (
-        <ul className="space-y-2">
-          {claims.map((claim) => (
-            <li key={String(claim.id)} className="rounded-xl bg-surface p-3 shadow-card">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[15px] font-medium">{String(claim.order_number)}</p>
-                  <p className="text-[13px] text-ink-secondary">
-                    {titleCase(String(claim.payment_mode))}
-                    {claim.utr_reference ? ` · UTR ${String(claim.utr_reference)}` : ""}
-                  </p>
-                </div>
-                <MoneyAmount paise={Number(claim.amount_paise)} />
-              </div>
-              <div className="mt-2 flex gap-2">
-                <Button
-                  variant="secondary"
-                  className="h-9 min-h-9 flex-1 text-[13px]"
-                  loading={busy === `${String(claim.id)}:reject`}
-                  onClick={() =>
-                    void decide(String(claim.order_id), String(claim.id), "reject")
-                  }
-                >
-                  Not received
-                </Button>
-                <Button
-                  className="h-9 min-h-9 flex-1 text-[13px]"
-                  loading={busy === `${String(claim.id)}:verify`}
-                  onClick={() =>
-                    void decide(String(claim.order_id), String(claim.id), "verify")
-                  }
-                >
-                  Verify received
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {error ? (
-        <p className="mt-2 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
-      ) : null}
-    </section>
-  );
 }
 
 function NewBillSheet({

@@ -234,24 +234,12 @@ export function CustomersPage() {
 
       {summary ? (
         <div className="grid grid-cols-3 gap-2">
-          <button
-            onClick={() => setTab("all")}
-            className={cn(
-              "rounded-xl border bg-surface p-2.5 text-left transition-colors",
-              tab === "all" ? "border-brand-600 ring-1 ring-brand-200" : "border-border-subtle",
-            )}
-          >
+          <div className="rounded-xl border border-border-subtle bg-surface p-2.5">
             <p className="text-xs text-ink-secondary">Customers</p>
             <p className="mt-0.5 text-lg font-semibold tabular-nums">{customersCount}</p>
             <p className="text-xs text-ink-muted">total</p>
-          </button>
-          <button
-            onClick={() => setTab("dues")}
-            className={cn(
-              "rounded-xl border bg-surface p-2.5 text-left transition-colors",
-              tab === "dues" ? "border-brand-600 ring-1 ring-brand-200" : "border-border-subtle",
-            )}
-          >
+          </div>
+          <div className="rounded-xl border border-border-subtle bg-surface p-2.5">
             <p className="text-xs text-ink-secondary">Pending dues</p>
             <MoneyAmount
               paise={Number(summary.total_receivable_paise ?? 0)}
@@ -262,14 +250,8 @@ export function CustomersPage() {
             <p className="text-xs text-ink-muted">
               {Number(summary.customers_with_dues_count ?? 0)} customers
             </p>
-          </button>
-          <button
-            onClick={() => setTab("advance")}
-            className={cn(
-              "rounded-xl border bg-surface p-2.5 text-left transition-colors",
-              tab === "advance" ? "border-brand-600 ring-1 ring-brand-200" : "border-border-subtle",
-            )}
-          >
+          </div>
+          <div className="rounded-xl border border-border-subtle bg-surface p-2.5">
             <p className="text-xs text-ink-secondary">Advance held</p>
             <MoneyAmount
               paise={Number(summary.total_advances_held_paise ?? 0)}
@@ -280,7 +262,7 @@ export function CustomersPage() {
             <p className="text-xs text-ink-muted">
               {Number(summary.customers_with_advances_count ?? 0)} customers
             </p>
-          </button>
+          </div>
         </div>
       ) : null}
 
@@ -1226,6 +1208,10 @@ function CustomerSheet({
         {tab === "ledger" ? (
           <>
             <div className="rounded-xl border border-border-subtle p-3">
+              <p className="mb-2 text-[12px] text-ink-muted">
+                For money received or given outside an order. Payments against a
+                specific order are logged from that order.
+              </p>
               <Segmented
                 label="New entry"
                 value={mode}
@@ -1363,55 +1349,20 @@ function CustomerSheet({
                 </div>
               </div>
             ) : null}
-            <div className="flex items-center justify-between">
-              <p className="text-[13px] font-medium text-ink-secondary">Orders</p>
-              {customerOrders.data &&
-              customerOrders.data.total > customerOrders.data.items.length ? (
-                <Link
-                  to={`/app/orders?customer=${customer?.id}`}
-                  onClick={onClose}
-                  className="text-xs text-brand-600 underline"
-                >
-                  View all {customerOrders.data.total}
-                </Link>
-              ) : null}
-            </div>
-            {customerOrders.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
-            {(customerOrders.data?.items ?? []).length === 0 && !customerOrders.isLoading ? (
+            {customerOrders.isLoading ? (
+              <p className="text-sm text-ink-muted">Loading…</p>
+            ) : (customerOrders.data?.items ?? []).length === 0 ? (
               <p className="text-[13px] text-ink-muted">No orders or bills yet.</p>
             ) : (
-              <ul className="space-y-1">
-                {(customerOrders.data?.items ?? []).map((order) => (
-                  <li key={order.id}>
-                    <Link
-                      to={`/app/orders?order=${order.id}`}
-                      onClick={onClose}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3 py-2 hover:bg-surface-subtle"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-[13px] font-medium">
-                          {order.order_number}
-                        </span>
-                        <span className="block text-xs text-ink-muted">
-                          {formatDateTime(order.created_at)}
-                        </span>
-                      </span>
-                      <span className="flex shrink-0 items-center gap-2">
-                        <MoneyAmount paise={order.grand_total_paise} size="sm" />
-                        <StatusBadge status={order.order_status} />
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              <Link
+                to={`/app/orders?customer=${customer?.id}`}
+                onClick={onClose}
+                className="flex min-h-11 items-center justify-between rounded-xl border border-border-subtle px-3 text-[14px] font-medium hover:bg-surface-subtle"
+              >
+                View all {customerOrders.data?.total} orders &amp; bills
+                <span aria-hidden="true">→</span>
+              </Link>
             )}
-            <LoadMore
-              shown={customerOrders.data?.items.length ?? 0}
-              total={customerOrders.data?.total ?? 0}
-              hasNext={Boolean(customerOrders.hasNext)}
-              loading={customerOrders.loadingMore}
-              onLoadMore={customerOrders.loadMore}
-            />
           </div>
         ) : null}
 

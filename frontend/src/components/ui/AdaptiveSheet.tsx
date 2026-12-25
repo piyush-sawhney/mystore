@@ -12,6 +12,8 @@ export interface AdaptiveSheetProps {
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  /** Which edge the drawer hugs. Defaults to the right (detail sheets). */
+  side?: "right" | "left";
 }
 
 /**
@@ -28,6 +30,7 @@ export function AdaptiveSheet({
   children,
   footer,
   className,
+  side = "right",
 }: AdaptiveSheetProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -35,7 +38,10 @@ export function AdaptiveSheet({
         <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay data-[state=open]:animate-in" />
         <Dialog.Content
           className={cn(
-            "fixed inset-y-0 right-0 left-auto z-50 flex w-full flex-col bg-surface shadow-sheet outline-none sm:w-[420px] sm:rounded-l-2xl md:w-[440px]",
+            "fixed inset-y-0 z-50 flex w-full flex-col bg-surface shadow-sheet outline-none",
+            side === "left"
+              ? "left-0 right-auto w-[85vw] max-w-[320px] sm:rounded-r-2xl"
+              : "right-0 left-auto sm:w-[420px] sm:rounded-l-2xl md:w-[440px]",
             className,
           )}
         >

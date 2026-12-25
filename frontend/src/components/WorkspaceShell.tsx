@@ -1,5 +1,4 @@
 import {
-  CalendarClock,
   ChevronDown,
   CloudUpload,
   Home,
@@ -10,8 +9,6 @@ import {
   ShieldCheck,
   Users,
   Wallet,
-  CheckSquare,
-  Settings,
   WifiOff,
 } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -21,10 +18,10 @@ import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../api/client";
 import { ImportLocalData, useLocalImportSummary } from "../local/ImportLocalData";
-import { QuickSettingsSheet } from "./QuickSettingsSheet";
+import { AdaptiveSheet } from "./ui/AdaptiveSheet";
+import { WorkspaceNavContent } from "./WorkspaceNavContent";
 import { LocalWorkspace } from "../local/LocalWorkspace";
 import {
-  useShopCapabilities,
   useShopSetupSummary,
   useStoreStatus,
   useToday,
@@ -33,7 +30,6 @@ import { WorkspaceShareHub } from "./WorkspaceShareHub";
 import { useAppBadge } from "../lib/useAppBadge";
 import { cn, initials } from "../lib/utils";
 import { outboxAll } from "../offline/db";
-import { Button } from "./ui/Button";
 import { PageSpinner } from "./ui/PageSpinner";
 
 // Query is only needed inside the workspace; keeping it here lets the public
@@ -44,16 +40,14 @@ const queryClient = new QueryClient({
   },
 });
 
-const primaryNav = [
-  { to: "/app", label: "Home", icon: Home, end: true },
-  { to: "/app/orders", label: "Orders", icon: ListOrdered },
-  { to: "/app/schedule", label: "Schedule", icon: CalendarClock },
-  { to: "/app/customers", label: "Customers", icon: Users },
+/** Mobile bottom-bar tabs. Orders sits raised in the centre; Schedule and
+ * Tasks live in the sidebar (top-left logo) instead of competing for space. */
+const tabNav = [
+  { to: "/app", label: "Today", icon: Home, end: true },
   { to: "/app/items", label: "Items", icon: Package },
+  { to: "/app/customers", label: "Customers", icon: Users },
   { to: "/app/money", label: "Money", icon: Wallet },
 ] as const;
-
-const secondaryNav = [{ to: "/app/tasks", label: "Tasks", icon: CheckSquare }] as const;
 
 // The backend injects <meta name="mystore-admin-host"> from ADMIN_HOST, so
 // the founder-console link is right in every deployment without a rebuild.
@@ -99,15 +93,41 @@ function navItem(
   );
 }
 
-/** Primary nav with capability gating (Schedule only when bookings are on). */
-function PrimaryNav({ merchantId, compact = false }: { merchantId: string; compact?: boolean }) {
-  const { slots } = useShopCapabilities(merchantId);
+/** Mobile bottom bar: Today · Items · [Orders, raised centre] · Customers · Money. */
+function BottomNav({ merchantId }: { merchantId: string }) {
+  const { data: today } = useToday(merchantId);
+  const ordersBadge =
+    (today?.counts.pending_orders ?? 0) + (today?.counts.unverified_claims ?? 0);
   return (
-    <>
-      {primaryNav
-        .filter((entry) => entry.to !== "/app/schedule" || slots)
-        .map((entry) => navItem(entry, compact))}
-    </>
+    <nav
+      aria-label="Primary"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+    >
+      <div className="relative flex h-16 items-stretch justify-around px-2">
+        {tabNav.slice(0, 2).map((entry) => navItem(entry, true))}
+        <div className="relative flex flex-1 flex-col items-center justify-end pb-1.5">
+          <NavLink
+            to="/app/orders"
+            aria-label={ordersBadge ? `Orders, ${ordersBadge} needing attention` : "Orders"}
+            className={({ isActive }) =>
+              cn(
+                "absolute -top-6 grid h-14 w-14 place-items-center rounded-full text-white shadow-sheet ring-4 ring-surface transition-colors",
+                isActive ? "bg-brand-700" : "bg-brand-600 hover:bg-brand-700",
+              )
+            }
+          >
+            <ListOrdered className="h-6 w-6" strokeWidth={1.75} />
+            {ordersBadge ? (
+              <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-[11px] font-semibold text-white ring-2 ring-surface">
+                {ordersBadge}
+              </span>
+            ) : null}
+          </NavLink>
+          <span className="text-[11px] font-medium text-ink-secondary">Orders</span>
+        </div>
+        {tabNav.slice(2).map((entry) => navItem(entry, true))}
+      </div>
+    </nav>
   );
 }
 
@@ -190,7 +210,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       <header className="sticky top-0 z-30 safe-top md:hidden">
         <div className="flex h-14 items-center justify-between border-b border-border-subtle bg-surface px-4">
           <button
-            aria-label="Settings menu"
+            aria-label="Open menu"
             aria-expanded={menuOpen}
             className="flex min-h-11 min-w-11 items-center gap-1.5 text-left"
             onClick={() => setMenuOpen((open) => !open)}
@@ -215,15 +235,6 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
               onClick={() => setShareOpen(true)}
             >
               <Share2 className="h-5 w-5" strokeWidth={1.75} />
-            </button>
-            <button
-              aria-label="Settings menu"
-              aria-expanded={menuOpen}
-              title="Settings"
-              className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
-              onClick={() => setMenuOpen((open) => !open)}
-            >
-              <Settings className="h-5 w-5" strokeWidth={1.75} />
             </button>
             {user?.is_platform_admin ? (
               localAdminConsole ? (
@@ -266,14 +277,9 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
         )}
       </header>
 
-      {/* Desktop rail */}
+      {/* Desktop rail: same nav content as the mobile drawer, always visible. */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border-subtle bg-surface md:flex">
-        <button
-          aria-label="Settings menu"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((open) => !open)}
-          className="flex items-center gap-2 px-4 py-5 text-left hover:bg-surface-subtle"
-        >
+        <div className="flex items-center gap-2 px-4 py-5">
           <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700">
             {initials(membership?.display_name ?? "My Store")}
           </span>
@@ -285,58 +291,16 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
               {membership?.role ?? ""}
             </p>
           </div>
-          <ChevronDown className={cn("h-4 w-4 text-ink-muted transition-transform", menuOpen && "rotate-180")} />
-        </button>
-        <div className="px-3 pb-3">
-          <Button
-            variant="secondary"
-            className="w-full justify-start"
-            leading={<Share2 className="h-4 w-4" />}
-            onClick={() => setShareOpen(true)}
-          >
-            Share My Page
-          </Button>
         </div>
-        <nav className="flex flex-1 flex-col gap-1 px-3">
-          <PrimaryNav merchantId={merchantId} />
-          <div className="my-2 border-t border-border-subtle" />
-          {secondaryNav.map((entry) => navItem(entry))}
-        </nav>
-        <div className="px-3 pb-4">
-          {user?.is_platform_admin ? (
-            localAdminConsole ? (
-              <Link
-                to={ADMIN_CONSOLE_URL}
-                className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
-              >
-                <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.75} />
-                Founder console
-              </Link>
-            ) : (
-              <a
-                href={ADMIN_CONSOLE_URL}
-                className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
-              >
-                <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.75} />
-                Founder console
-              </a>
-            )
-          ) : null}
-          <button
-            type="button"
-            aria-label="Settings menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-            className={cn(
-              "flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-[15px] font-medium transition-colors",
-              menuOpen || location.pathname === "/app/settings"
-                ? "bg-brand-50 text-brand-700"
-                : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary",
-            )}
-          >
-            <Settings className="h-[18px] w-[18px]" strokeWidth={1.75} />
-            Settings
-          </button>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+          <WorkspaceNavContent
+            merchantId={merchantId}
+            adminConsoleUrl={ADMIN_CONSOLE_URL}
+            statusControls={<StoreStatusControls merchantId={merchantId} />}
+            hasLocalData={localSummary !== null}
+            onShare={() => setShareOpen(true)}
+            onImportLocal={() => setImportOpen(true)}
+          />
         </div>
       </aside>
 
@@ -346,22 +310,27 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
         <Outlet context={{ merchantId, openShare: () => setShareOpen(true) }} />
       </main>
 
-      {/* Mobile bottom nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
-        <div className="flex h-16 items-stretch justify-around px-2">
-          <PrimaryNav merchantId={merchantId} compact />
-        </div>
-      </nav>
+      {/* Mobile bottom nav: Today · Items · [Orders] · Customers · Money */}
+      <BottomNav merchantId={merchantId} />
 
-      <QuickSettingsSheet
+      {/* Sidebar behind the top-left logo (mobile). Desktop sees the rail. */}
+      <AdaptiveSheet
+        side="left"
         open={menuOpen}
         onOpenChange={setMenuOpen}
-        adminConsoleUrl={ADMIN_CONSOLE_URL}
-        statusControls={<StoreStatusControls merchantId={merchantId} />}
-        hasLocalData={localSummary !== null}
-        onShare={() => window.setTimeout(() => setShareOpen(true), 0)}
-        onImportLocal={() => window.setTimeout(() => setImportOpen(true), 0)}
-      />
+        title="Menu"
+        description={membership?.display_name ?? "My Store"}
+      >
+        <WorkspaceNavContent
+          merchantId={merchantId}
+          adminConsoleUrl={ADMIN_CONSOLE_URL}
+          statusControls={<StoreStatusControls merchantId={merchantId} />}
+          hasLocalData={localSummary !== null}
+          onShare={() => window.setTimeout(() => setShareOpen(true), 0)}
+          onImportLocal={() => window.setTimeout(() => setImportOpen(true), 0)}
+          onNavigate={() => setMenuOpen(false)}
+        />
+      </AdaptiveSheet>
       <WorkspaceShareHub
         open={shareOpen}
         onOpenChange={setShareOpen}

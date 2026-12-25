@@ -92,7 +92,12 @@ export function LocalHomePage({
 
       <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-base font-semibold">Recent orders & bills</h2>
+          <h2 className="text-base font-semibold">
+            Open orders
+            {openOrders ? (
+              <span className="ml-1.5 text-sm font-normal text-ink-muted">{openOrders}</span>
+            ) : null}
+          </h2>
           {orders.length > 0 ? (
             <button className="text-xs text-brand-600 underline" onClick={onOpenOrders}>
               View all
@@ -100,26 +105,35 @@ export function LocalHomePage({
           ) : null}
         </div>
         {orders.length === 0 ? (
-          <p className="text-[15px] text-ink-secondary">
-            {copy.empty.orders.body}
-          </p>
+          <p className="text-[15px] text-ink-secondary">{copy.empty.orders.body}</p>
+        ) : openOrders === 0 ? (
+          <p className="text-[15px] text-ink-secondary">Nothing waiting. All caught up.</p>
         ) : (
           <ul className="divide-y divide-border-subtle">
-            {orders.slice(0, 4).map((order) => (
-              <li key={order.id} className="flex items-center justify-between gap-2 py-2">
-                <div className="min-w-0">
-                  <p className="truncate text-[15px]">
-                    {order.orderNumber}
-                    {order.customerName ? ` · ${order.customerName}` : ""}
-                  </p>
-                  <p className="text-xs text-ink-muted">{formatDateTime(order.createdAt)}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <MoneyAmount paise={order.grandTotalPaise} size="sm" />
-                  <StatusBadge status={order.status} />
-                </div>
-              </li>
-            ))}
+            {orders
+              .filter((order) => ["requested", "confirmed"].includes(order.status))
+              .map((order) => (
+                <li key={order.id}>
+                  <button
+                    className="flex w-full items-center justify-between gap-2 py-2 text-left"
+                    onClick={onOpenOrders}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-[15px]">
+                        {order.orderNumber}
+                        {order.customerName ? ` · ${order.customerName}` : ""}
+                      </span>
+                      <span className="block text-xs text-ink-muted">
+                        {formatDateTime(order.createdAt)}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <MoneyAmount paise={order.grandTotalPaise} size="sm" />
+                      <StatusBadge status={order.status} />
+                    </span>
+                  </button>
+                </li>
+              ))}
           </ul>
         )}
       </section>

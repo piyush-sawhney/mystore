@@ -294,6 +294,10 @@ function CustomerDetailSheet({
           ) : null}
 
           <div className="rounded-xl border border-border-subtle p-3">
+            <p className="mb-2 text-[12px] text-ink-muted">
+              For money received or given outside an order. Payments against a
+              specific order are marked paid on that order.
+            </p>
             <Segmented
               label="New entry"
               value={mode}

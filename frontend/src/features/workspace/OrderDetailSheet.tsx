@@ -13,16 +13,14 @@ import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
-import { AddressFields } from "../../components/ui/AddressFields";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { MoneyInput, Select } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import {
-  addressBody,
   emptyAddress,
   formatAddress,
   type AddressValue,
@@ -67,12 +65,6 @@ export function OrderDetailSheet({
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentBusy, setPaymentBusy] = useState<string | null>(null);
-  const [customerEditing, setCustomerEditing] = useState(false);
-  const [customerBaseline, setCustomerBaseline] = useState<{
-    name: string;
-    phone: string;
-    address: AddressValue;
-  } | null>(null);
   const [orderEditOpen, setOrderEditOpen] = useState(false);
   const [buyer, setBuyer] = useState({
     name: "",
@@ -128,8 +120,6 @@ export function OrderDetailSheet({
     }
     setFinalPrices(pending);
     setEditingNote(null);
-    setCustomerEditing(false);
-    setCustomerBaseline(null);
     setOrderEditOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId, orderDataId]);
@@ -250,101 +240,23 @@ export function OrderDetailSheet({
     return value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
   });
 
-  const saveCustomerDetails = async () => {
-    if (!orderId) return;
-    setBusy(true);
-    setError("");
-    try {
-      const composedAddress = customerAddress ? formatAddress(address) || null : null;
-      const { error: apiError } = await api.PATCH(
-        "/api/v1/m/{merchant_id}/orders/{order_id}",
-        {
-          params: { path: { merchant_id: merchantId, order_id: orderId } },
-          body: {
-            buyer_name: buyer.name.trim() || null,
-            buyer_phone: buyer.phone.trim() || null,
-            ...(customerAddress ? { buyer_address: composedAddress } : {}),
-          },
-        },
-      );
-      if (apiError) throw apiError;
-      if (row?.customer) {
-        const { error: customerError } = await api.PATCH(
-          "/api/v1/m/{merchant_id}/customers/{customer_id}",
-          {
-            params: { path: { merchant_id: merchantId, customer_id: row.customer.id } },
-            body: {
-              name: buyer.name.trim() || row.customer.name,
-              phone: buyer.phone.trim() || null,
-              ...(customerAddress
-                ? { address: composedAddress, ...addressBody(address) }
-                : {}),
-            },
-          },
-        );
-        if (customerError) throw customerError;
-      }
-      setCustomerEditing(false);
-      await queryClient.invalidateQueries();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const startCustomerEdit = () => {
-    setCustomerBaseline({ name: buyer.name, phone: buyer.phone, address: { ...address } });
-    setCustomerEditing(true);
-    setError("");
-  };
-
-  const cancelCustomerEdit = () => {
-    if (customerBaseline) {
-      setBuyer((current) => ({
-        ...current,
-        name: customerBaseline.name,
-        phone: customerBaseline.phone,
-      }));
-      setAddress(customerBaseline.address);
-    }
-    setCustomerEditing(false);
-    setError("");
-  };
-
   const saveNotes = async () => {
     if (!orderId) return;
     setBusy(true);
     setError("");
     try {
-      if (editingNote === "order") {
-        const { error: apiError } = await api.PATCH(
-          "/api/v1/m/{merchant_id}/orders/{order_id}",
-          {
-            params: { path: { merchant_id: merchantId, order_id: orderId } },
-            body: {
-              customer_note: buyer.orderNote.trim() || null,
-              // This screen no longer edits the order-level internal note, but
-              // the endpoint replaces both fields - keep the existing value.
-              internal_note: row?.internal_note ?? null,
-            },
+      const { error: apiError } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/orders/{order_id}",
+        {
+          params: { path: { merchant_id: merchantId, order_id: orderId } },
+          body: {
+            customer_note: buyer.orderNote.trim() || null,
+            // The endpoint replaces both fields - keep the existing value.
+            internal_note: row?.internal_note ?? null,
           },
-        );
-        if (apiError) throw apiError;
-      } else if (editingNote === "internal") {
-        if (!row?.customer) {
-          setEditingNote(null);
-          return;
-        }
-        const { error: apiError } = await api.PATCH(
-          "/api/v1/m/{merchant_id}/customers/{customer_id}",
-          {
-            params: { path: { merchant_id: merchantId, customer_id: row.customer.id } },
-            body: { notes: buyer.customerInternalNote.trim() || null },
-          },
-        );
-        if (apiError) throw apiError;
-      }
+        },
+      );
+      if (apiError) throw apiError;
       setEditingNote(null);
       await queryClient.invalidateQueries();
     } catch (err) {
@@ -570,11 +482,11 @@ export function OrderDetailSheet({
             <NoteSection
               tone="internal"
               label="Customer Internal"
-              hint="all orders · team only"
+              hint="all orders · edit in Customers"
               value={buyer.customerInternalNote}
               editing={editingNote === "internal"}
               busy={busy}
-              canEdit={Boolean(row.customer)}
+              canEdit={false}
               placeholder="Preferences, follow-up, anything the team should know"
               empty={
                 row.customer
@@ -811,89 +723,31 @@ export function OrderDetailSheet({
               <p className="min-w-0 truncate text-[11px] font-semibold tracking-wide text-ink-secondary">
                 Customer Details
               </p>
-              {customerEditing ? (
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Cancel editing customer details"
-                    className="h-7 w-7 min-h-7 min-w-7 rounded-full"
-                    onClick={cancelCustomerEdit}
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    aria-label="Done editing customer details"
-                    loading={busy}
-                    className="h-7 w-7 min-h-7 min-w-7 rounded-full"
-                    onClick={() => void saveCustomerDetails()}
-                  >
-                    <Check className="h-4 w-4" />
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Edit customer details"
-                  className="h-7 w-7 min-h-7 min-w-7 rounded-full"
-                  onClick={startCustomerEdit}
+              {row.customer ? (
+                <Link
+                  to={`/app/customers?customer=${row.customer.id}`}
+                  className="shrink-0 text-[12px] font-medium text-brand-600 underline"
                 >
-                  <Pencil className="h-3.5 w-3.5" />
-                </Button>
-              )}
+                  View / edit customer
+                </Link>
+              ) : null}
             </div>
-            {customerEditing ? (
-              <div className="mt-2 space-y-2">
-                <TextInput
-                  label="Name"
-                  value={buyer.name}
-                  onChange={(event) =>
-                    setBuyer((current) => ({ ...current, name: event.target.value }))
-                  }
-                />
-                <TextInput
-                  label="WhatsApp number"
-                  type="tel"
-                  inputMode="tel"
-                  value={buyer.phone}
-                  onChange={(event) =>
-                    setBuyer((current) => ({ ...current, phone: event.target.value }))
-                  }
-                />
-                {customerAddress ? (
-                  <AddressFields value={address} onChange={setAddress} compact />
-                ) : null}
-              </div>
-            ) : (
-              <div className="mt-0.5 space-y-0.5 text-[13px] leading-snug">
-                <p className="truncate font-medium">{buyer.name || "No name"}</p>
-                {buyer.phone ? <p className="text-ink-secondary">{buyer.phone}</p> : null}
-                {customerAddress || row.buyer_address ? (
-                  <p className="line-clamp-2 text-ink-secondary">
-                    {(customerAddress ? formatAddress(address) : "") ||
-                      row.buyer_address ||
-                      "No address"}
-                  </p>
-                ) : null}
-                {row.customer ? (
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <Link
-                      to={`/app/customers?customer=${row.customer.id}`}
-                      className="text-brand-600 underline"
-                    >
-                      View customer
-                    </Link>
-                    {Number(row.customer.balance_paise ?? 0) !== 0 ? (
-                      <span className="text-ink-muted">
-                        Khata {formatPaise(Number(row.customer.balance_paise))}
-                      </span>
-                    ) : null}
-                  </p>
-                ) : null}
-              </div>
-            )}
+            <div className="mt-0.5 space-y-0.5 text-[13px] leading-snug">
+              <p className="truncate font-medium">{buyer.name || "No name"}</p>
+              {buyer.phone ? <p className="text-ink-secondary">{buyer.phone}</p> : null}
+              {customerAddress || row.buyer_address ? (
+                <p className="line-clamp-2 text-ink-secondary">
+                  {(customerAddress ? formatAddress(address) : "") ||
+                    row.buyer_address ||
+                    "No address"}
+                </p>
+              ) : null}
+              {row.customer && Number(row.customer.balance_paise ?? 0) !== 0 ? (
+                <p className="text-ink-muted">
+                  Khata {formatPaise(Number(row.customer.balance_paise))}
+                </p>
+              ) : null}
+            </div>
           </section>
           <div>
             <div className="mb-2 flex items-center justify-between">

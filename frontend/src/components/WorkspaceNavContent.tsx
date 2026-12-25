@@ -1,0 +1,272 @@
+import {
+  CalendarClock,
+  CheckSquare,
+  CloudUpload,
+  Download,
+  Home,
+  ListOrdered,
+  LogOut,
+  Package,
+  Settings,
+  Share2,
+  ShieldCheck,
+  Users,
+  Wallet,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import { NavLink } from "react-router-dom";
+
+import { useAuth } from "../auth/AuthProvider";
+import { useToday } from "../features/workspace/hooks";
+import { SettingsRow } from "../features/workspace/settings/controls";
+import { hasPermission } from "../lib/permissions";
+import { cn } from "../lib/utils";
+import { isStandalone, useInstallPrompt } from "../lib/install";
+import { InstallAppAction } from "./InstallAppAction";
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <h3 className="px-1 pb-1.5 text-[11px] font-semibold tracking-wide text-ink-muted">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function Badge({ count }: { count: number }) {
+  if (!count) return null;
+  return (
+    <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-[11px] font-semibold text-white">
+      {count}
+    </span>
+  );
+}
+
+function NavRow({
+  to,
+  label,
+  icon: Icon,
+  badge,
+  end,
+  onNavigate,
+}: {
+  to: string;
+  label: string;
+  icon: typeof Home;
+  badge?: number;
+  end?: boolean;
+  onNavigate?: () => void;
+}) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        cn(
+          "flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-[15px] font-medium transition-colors",
+          isActive
+            ? "bg-brand-50 text-brand-700"
+            : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary",
+        )
+      }
+    >
+      <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {badge != null ? <Badge count={badge} /> : null}
+    </NavLink>
+  );
+}
+
+/**
+ * The one navigation body behind the top-left logo (mobile drawer) and the
+ * desktop rail. Primary destinations mirror the mobile bottom bar; Schedule
+ * and Tasks live here instead of competing for bar space.
+ */
+export function WorkspaceNavContent({
+  merchantId,
+  adminConsoleUrl,
+  statusControls,
+  hasLocalData,
+  onShare,
+  onImportLocal,
+  onNavigate,
+}: {
+  merchantId: string;
+  adminConsoleUrl: string;
+  statusControls?: ReactNode;
+  hasLocalData: boolean;
+  onShare: () => void;
+  onImportLocal: () => void;
+  onNavigate?: () => void;
+}) {
+  const { user, membership, signOut } = useAuth();
+  const { data: today } = useToday(merchantId);
+  const { canInstall, install } = useInstallPrompt();
+  const showInstall = !isStandalone();
+  const isLocalAdmin = adminConsoleUrl.startsWith("/");
+
+  const ordersBadge =
+    (today?.counts.pending_orders ?? 0) + (today?.counts.unverified_claims ?? 0);
+  const tasksBadge = today?.counts.open_tasks ?? 0;
+
+  return (
+    <div className="space-y-4">
+      {statusControls ? (
+        <div className="rounded-xl border border-border-subtle bg-surface-subtle/60">
+          {statusControls}
+        </div>
+      ) : null}
+
+      <Section title="Shop">
+        <nav className="space-y-0.5" aria-label="Primary">
+          <NavRow to="/app" label="Today" icon={Home} end onNavigate={onNavigate} />
+          <NavRow
+            to="/app/orders"
+            label="Orders"
+            icon={ListOrdered}
+            badge={ordersBadge}
+            onNavigate={onNavigate}
+          />
+          <NavRow to="/app/items" label="Items" icon={Package} onNavigate={onNavigate} />
+          <NavRow
+            to="/app/customers"
+            label="Customers"
+            icon={Users}
+            onNavigate={onNavigate}
+          />
+          <NavRow to="/app/money" label="Money" icon={Wallet} onNavigate={onNavigate} />
+        </nav>
+      </Section>
+
+      <Section title="More work">
+        <nav className="space-y-0.5" aria-label="More work">
+          <NavRow
+            to="/app/schedule"
+            label="Schedule"
+            icon={CalendarClock}
+            onNavigate={onNavigate}
+          />
+          <NavRow
+            to="/app/tasks"
+            label="Tasks"
+            icon={CheckSquare}
+            badge={tasksBadge}
+            onNavigate={onNavigate}
+          />
+        </nav>
+      </Section>
+
+      <Section title="Manage">
+        <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+          <SettingsRow
+            to="/app/settings"
+            onClick={onNavigate}
+            icon={<Settings className="h-4 w-4" />}
+            label="Shop settings"
+            description="Profile, shop page, hours and payments"
+          />
+          {hasPermission(membership, "team.staff.manage") ? (
+            <SettingsRow
+              to="/app/team"
+              onClick={onNavigate}
+              icon={<Users className="h-4 w-4" />}
+              label="Helpers & Staff"
+              description="Invite and manage your team"
+            />
+          ) : null}
+          {hasPermission(membership, "subscription.manage") ? (
+            <SettingsRow
+              to="/app/billing"
+              onClick={onNavigate}
+              icon={<Wallet className="h-4 w-4" />}
+              label="Plan & Billing"
+              description="Your plan, invoices and payments"
+            />
+          ) : null}
+        </div>
+      </Section>
+
+      <Section title="Share & actions">
+        <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+          <SettingsRow
+            icon={<Share2 className="h-4 w-4" />}
+            label="Share & promote"
+            description="Shop link, items, Today’s Card and WhatsApp Status"
+            onClick={() => {
+              onNavigate?.();
+              onShare();
+            }}
+          />
+          {showInstall ? (
+            <div className="flex items-center gap-2 px-3 py-2.5">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
+                <Download className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-medium text-ink-primary">
+                  Install app
+                </span>
+                <span className="block truncate text-[12px] text-ink-muted">
+                  Quick access from your home screen
+                </span>
+              </span>
+              <InstallAppAction
+                canInstall={canInstall}
+                install={install}
+                className="shrink-0 px-3 text-xs"
+              />
+            </div>
+          ) : null}
+          {hasLocalData ? (
+            <SettingsRow
+              icon={<CloudUpload className="h-4 w-4" />}
+              label="Bring your local shop?"
+              description="Move saved browser data into this account"
+              onClick={() => {
+                onNavigate?.();
+                onImportLocal();
+              }}
+            />
+          ) : null}
+        </div>
+      </Section>
+
+      <div>
+        {user?.is_platform_admin ? (
+          isLocalAdmin ? (
+            <SettingsRow
+              to={adminConsoleUrl}
+              onClick={onNavigate}
+              icon={<ShieldCheck className="h-4 w-4" />}
+              label="Founder console"
+              description="Platform-wide overview and audit log"
+            />
+          ) : (
+            <SettingsRow
+              icon={<ShieldCheck className="h-4 w-4" />}
+              label="Founder console"
+              description="Platform-wide overview and audit log"
+              onClick={() => {
+                onNavigate?.();
+                window.location.assign(adminConsoleUrl);
+              }}
+            />
+          )
+        ) : null}
+        <SettingsRow
+          icon={<LogOut className="h-4 w-4" />}
+          label="Sign out"
+          description="Sign out of this device"
+          tone="danger"
+          onClick={() => {
+            onNavigate?.();
+            void signOut();
+          }}
+        />
+      </div>
+    </div>
+  );
+}
