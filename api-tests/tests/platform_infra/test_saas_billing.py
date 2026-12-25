@@ -196,7 +196,7 @@ def test_signed_capture_settles_checkout_and_plan(
     assert after["subscription"]["current_period_end"] == first_period_end
 
 
-def test_tenth_confirmed_order_unlocks_bonus_trial(owner: Account, create_item) -> None:
+def test_tenth_accepted_order_unlocks_bonus_trial(owner: Account, create_item) -> None:
     before = owner.client.get(
         f"/api/v1/m/{owner.merchant_id}/billing/subscription", expected=200
     ).json()["subscription"]["trial_ends_at"]

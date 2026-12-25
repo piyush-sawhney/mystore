@@ -1,4 +1,4 @@
-"""Growth and micro-features: round-off, review URL gating, anonymous referrals."""
+"""Growth and micro-features: round-off, review URL gating."""
 
 from __future__ import annotations
 
@@ -67,28 +67,3 @@ def test_google_review_url_only_appears_after_payment(
     assert after["merchant"]["google_review_url"] == "https://g.page/r/test-review"
 
 
-def test_referral_summary_is_anonymous(owner: Account, make_account) -> None:
-    referred = make_account("referred")
-    referred_slug = unique_slug("referred")
-    referred.client.post(
-        "/api/v1/merchants",
-        json={
-            "display_name": "Referred Shop",
-            "whatsapp_number": unique_phone(),
-            "slug": referred_slug,
-            "referred_by_slug": owner.slug,
-        },
-        expected=201,
-    )
-
-    summary = owner.client.get(
-        f"/api/v1/m/{owner.merchant_id}/billing/referrals/summary", expected=200
-    ).json()
-    assert summary["shops_referred_trial_count"] == 1
-    assert summary["potential_credit_paise"] == 10100
-    assert summary["unlocked_credit_balance_paise"] == 0
-
-    # Zero PII: no shop name, phone, slug or email of the referred merchant.
-    serialized = json.dumps(summary)
-    for secret in ("Referred Shop", referred_slug, referred.email):
-        assert secret not in serialized

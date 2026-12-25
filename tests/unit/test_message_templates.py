@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+
 from app.email import invoice_email
 from app.message_templates import (
     DEFAULT_TEMPLATES,
