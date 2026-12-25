@@ -3,13 +3,15 @@ import {
   Check,
   Contact,
   GitMerge,
+  Loader2,
   MessageCircle,
   Phone,
   Plus,
   Search,
   UserRound,
+  X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
@@ -32,7 +34,7 @@ import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { hasPermission } from "../../lib/permissions";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import { notifyMessage } from "../../lib/templates";
-import { cn, formatDate, formatDateTime } from "../../lib/utils";
+import { cn, formatDate, formatDateTime, titleCase } from "../../lib/utils";
 import {
   PAGE_SIZE,
   useCustomerOrders,
@@ -105,7 +107,26 @@ export function CustomersPage() {
   const templateOverrides = useMessageTemplateOverrides(merchantId);
   const canMerge = hasPermission(membership, "customers.merge_and_block");
   const { params, update } = useWorkspaceParams();
-  const [search, setSearch] = useState("");
+  // Search text lives in ?q= (so links/refresh preserve it); the input keeps
+  // a local mirror and a debounced timer writes the trimmed value to the URL.
+  const qParam = params.get("q") ?? "";
+  const [searchText, setSearchText] = useState(qParam);
+  const lastWrittenQ = useRef<string | null>(null);
+  useEffect(() => {
+    const trimmed = searchText.trim();
+    if (trimmed === qParam) return;
+    const timer = setTimeout(() => {
+      lastWrittenQ.current = trimmed;
+      update((next) => setParam(next, "q", trimmed || null));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchText, qParam, update]);
+  useEffect(() => {
+    // External changes (clear-all, deep link) reset the input; our own write
+    // must not, or a trailing space would vanish mid-typing.
+    if (qParam !== lastWrittenQ.current) setSearchText(qParam);
+  }, [qParam]);
+  const search = qParam;
   const tabParam = params.get("tab");
   const tab = tabs.some((entry) => entry.key === tabParam) ? tabParam! : "all";
   const setTab = (value: string) =>
@@ -123,7 +144,7 @@ export function CustomersPage() {
   const addOpen = params.get("new") === "1";
   const setAddOpen = (open: boolean) =>
     update((next) => setParam(next, "new", open ? "1" : null));
-  const { data, isLoading, hasNext, loadingMore, loadMore } = useCustomers(
+  const { data, isLoading, isFetching, hasNext, loadingMore, loadMore } = useCustomers(
     merchantId,
     search,
     tab,
@@ -203,6 +224,16 @@ export function CustomersPage() {
 
   const summary = data?.summary;
   const customersCount = Number(summary?.customers_count ?? 0);
+  const duesCount = Number(summary?.customers_with_dues_count ?? 0);
+  const advanceCount = Number(summary?.customers_with_advances_count ?? 0);
+  const tabCount = (key: string): number | undefined =>
+    key === "all"
+      ? customersCount
+      : key === "dues"
+        ? duesCount
+        : key === "advance"
+          ? advanceCount
+          : undefined;
 
   return (
     <div className="space-y-3">
@@ -235,67 +266,132 @@ export function CustomersPage() {
         }
       />
 
+      {/* Search + quick filters: first thing on the page, sticky on scroll. */}
+      <div className="sticky top-14 z-20 -mx-4 space-y-2 bg-canvas/95 px-4 py-2 backdrop-blur md:top-0">
+        <div className="relative">
+          {isFetching || searchText.trim() !== search ? (
+            <Loader2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-muted" />
+          ) : (
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+          )}
+          <input
+            type="search"
+            aria-label="Search customers"
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder="Search name or phone"
+            className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-10 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
+          />
+          {searchText ? (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchText("")}
+              className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : null}
+        </div>
+
+        <div
+          className="no-scrollbar flex gap-2 overflow-x-auto"
+          role="group"
+          aria-label="Filter customers"
+        >
+          {tabs.map((entry) => {
+            const active = tab === entry.key;
+            const count = tabCount(entry.key);
+            // Dues-first: while money is owed and the Dues tab isn't open,
+            // its chip carries the attention tone instead of a plain border.
+            const attention =
+              entry.key === "dues" && !active && duesCount > 0 && Boolean(summary);
+            return (
+              <button
+                key={entry.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setTab(entry.key)}
+                className={
+                  active
+                    ? "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+                    : attention
+                      ? "min-h-9 shrink-0 rounded-full border border-attention-200 bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700"
+                      : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+                }
+              >
+                {entry.label}
+                {count ? ` (${count})` : ""}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {summary ? (
-        <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-xl border border-border-subtle bg-surface p-2.5">
-            <p className="text-xs text-ink-secondary">Customers</p>
-            <p className="mt-0.5 text-lg font-semibold tabular-nums">{customersCount}</p>
-            <p className="text-xs text-ink-muted">total</p>
-          </div>
-          <div className="rounded-xl border border-border-subtle bg-surface p-2.5">
-            <p className="text-xs text-ink-secondary">Pending dues</p>
+        <div className="grid grid-cols-3 divide-x divide-border-subtle rounded-2xl border border-border-subtle bg-surface shadow-card">
+          <button
+            type="button"
+            aria-pressed={tab === "all"}
+            onClick={() => setTab("all")}
+            className="px-3 py-2.5 text-left"
+          >
+            <span className="block text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+              Customers
+            </span>
+            <span className="mt-0.5 block text-lg font-semibold tabular-nums">
+              {customersCount}
+            </span>
+            <span className="block text-xs text-ink-muted">total</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "dues"}
+            onClick={() => setTab("dues")}
+            className="px-3 py-2.5 text-left"
+          >
+            <span className="block text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+              Pending dues
+            </span>
             <MoneyAmount
               paise={Number(summary.total_receivable_paise ?? 0)}
               tone="due"
               size="sm"
               className="mt-0.5 block truncate"
             />
-            <p className="text-xs text-ink-muted">
-              {Number(summary.customers_with_dues_count ?? 0)} customers
-            </p>
-          </div>
-          <div className="rounded-xl border border-border-subtle bg-surface p-2.5">
-            <p className="text-xs text-ink-secondary">Advance held</p>
+            <span className="block text-xs text-ink-muted">{duesCount} customers</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "advance"}
+            onClick={() => setTab("advance")}
+            className="px-3 py-2.5 text-left"
+          >
+            <span className="block text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+              Advance held
+            </span>
             <MoneyAmount
               paise={Number(summary.total_advances_held_paise ?? 0)}
               tone="positive"
               size="sm"
               className="mt-0.5 block truncate"
             />
-            <p className="text-xs text-ink-muted">
-              {Number(summary.customers_with_advances_count ?? 0)} customers
-            </p>
-          </div>
+            <span className="block text-xs text-ink-muted">{advanceCount} customers</span>
+          </button>
         </div>
       ) : null}
 
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search name or phone"
-          className="h-11 w-full rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
-        />
-      </div>
-
-      <div className="flex items-center gap-2">
-        <div className="no-scrollbar flex flex-1 gap-2 overflow-x-auto">
-          {tabs.map((entry) => (
-            <button
-              key={entry.key}
-              onClick={() => setTab(entry.key)}
-              className={
-                tab === entry.key
-                  ? "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                  : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
-              }
-            >
-              {entry.label}
-            </button>
-          ))}
-        </div>
-        <div className="w-28 shrink-0">
+      {/* Count on the left, sort on the same row. */}
+      <div className="flex items-center justify-between gap-2 px-1">
+        {data ? (
+          <p className="text-[13px] text-ink-secondary" role="status">
+            {data.total} {data.total === 1 ? "customer" : "customers"}
+            {search || tab !== "all" ? " found" : ""}
+          </p>
+        ) : (
+          <span />
+        )}
+        <div className="w-32 shrink-0">
           <Select
             aria-label="Sort customers"
             value={sort}
@@ -310,7 +406,16 @@ export function CustomersPage() {
         </div>
       </div>
 
-      {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
+      {isLoading && (data?.items.length ?? 0) === 0 ? (
+        <div className="space-y-2" aria-label="Loading customers">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-[76px] animate-pulse rounded-2xl border border-border-subtle bg-surface"
+            />
+          ))}
+        </div>
+      ) : null}
 
       {!isLoading && (data?.items.length ?? 0) === 0 && !hasNext ? (
         search.trim() || tab !== "all" ? (
@@ -322,7 +427,7 @@ export function CustomersPage() {
               variant="secondary"
               className="mt-4"
               onClick={() => {
-                setSearch("");
+                setSearchText("");
                 setTab("all");
               }}
             >
@@ -438,33 +543,36 @@ export function CustomersPage() {
                     >
                       {identity}
                     </button>
-                    {tab === "winback" ? (
-                      customer.phone && !customer.is_blocked ? (
-                        <button
-                          aria-label={`Say hi to ${customer.name} on WhatsApp`}
-                          title="Say hi on WhatsApp"
-                          onClick={() => sayHi(customer)}
-                          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
+                    {customer.phone ? (
+                      <>
+                        <a
+                          aria-label={`Call ${customer.name}`}
+                          title="Call customer"
+                          href={telLink(customer.phone)}
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
                         >
-                          <MessageCircle className="h-5 w-5" />
-                        </button>
-                      ) : null
-                    ) : customer.phone && customer.balance_paise <= 0 ? (
-                      <a
-                        aria-label="Call customer"
-                        href={telLink(customer.phone)}
-                        className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
-                      >
-                        <Phone className="h-5 w-5" />
-                      </a>
-                    ) : customer.phone && customer.balance_paise > 0 ? (
-                      <button
-                        aria-label="Send reminder"
-                        onClick={() => void remind(customer)}
-                        className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
-                      >
-                        <MessageCircle className="h-5 w-5" />
-                      </button>
+                          <Phone className="h-5 w-5" />
+                        </a>
+                        {!customer.is_blocked && tab === "winback" ? (
+                          <button
+                            aria-label={`Say hi to ${customer.name} on WhatsApp`}
+                            title="Say hi on WhatsApp"
+                            onClick={() => sayHi(customer)}
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
+                          >
+                            <MessageCircle className="h-5 w-5" />
+                          </button>
+                        ) : customer.balance_paise > 0 ? (
+                          <button
+                            aria-label={`Send reminder to ${customer.name}`}
+                            title="Send dues reminder on WhatsApp"
+                            onClick={() => void remind(customer)}
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
+                          >
+                            <MessageCircle className="h-5 w-5" />
+                          </button>
+                        ) : null}
+                      </>
                     ) : null}
                   </>
                 )}
@@ -531,7 +639,14 @@ function AddCustomerSheet({
   const { merchantId } = useWorkspace();
   const { customerAddress } = useShopCapabilities(merchantId);
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ name: "", phone: "" });
+  const [form, setForm] = useState({
+    name: "",
+    phone: "",
+    email: "",
+    company_name: "",
+    gstin: "",
+    state_code: "",
+  });
   const [contactPhones, setContactPhones] = useState<string[]>([]);
   const [address, setAddress] = useState<AddressValue>(emptyAddress());
   const storeCity = useStoreCity(merchantId, open);
@@ -558,6 +673,7 @@ function AddCustomerSheet({
       const phoneNumbers = [...new Set((picked.tel ?? []).map((phone) => phone.trim()).filter(Boolean))];
       setContactPhones(phoneNumbers);
       setForm((current) => ({
+        ...current,
         name: picked.name?.[0] ?? current.name,
         phone:
           phoneNumbers.length === 1
@@ -588,6 +704,10 @@ function AddCustomerSheet({
       const base = {
         name: form.name.trim(),
         phone: form.phone || null,
+        email: form.email.trim() || null,
+        company_name: form.company_name.trim() || null,
+        gstin: form.gstin.trim() || null,
+        state_code: form.state_code.trim() || null,
         country: null,
         lifecycle_status: "active" as const,
       };
@@ -596,7 +716,14 @@ function AddCustomerSheet({
         body: customerAddress ? { ...base, ...addressBody(address) } : base,
       });
       if (apiError) throw apiError;
-      setForm({ name: "", phone: "" });
+      setForm({
+        name: "",
+        phone: "",
+        email: "",
+        company_name: "",
+        gstin: "",
+        state_code: "",
+      });
       setContactPhones([]);
       setAddress(emptyAddress({ city: storeCity }));
       onOpenChange(false);
@@ -662,6 +789,50 @@ function AddCustomerSheet({
             setForm((current) => ({ ...current, phone: event.target.value }));
           }}
         />
+        <TextInput
+          label="Email"
+          hint="optional"
+          type="email"
+          value={form.email}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, email: event.target.value }))
+          }
+        />
+        <TextInput
+          label="Company / business name"
+          hint="optional · for GST bills"
+          value={form.company_name}
+          onChange={(event) =>
+            setForm((current) => ({ ...current, company_name: event.target.value }))
+          }
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <TextInput
+            label="GSTIN"
+            hint="optional"
+            maxLength={15}
+            value={form.gstin}
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                gstin: event.target.value.toUpperCase(),
+              }))
+            }
+          />
+          <TextInput
+            label="State code"
+            hint="e.g. 07"
+            maxLength={2}
+            inputMode="numeric"
+            value={form.state_code}
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                state_code: event.target.value.replace(/[^0-9]/g, ""),
+              }))
+            }
+          />
+        </div>
         {customerAddress ? (
           <AddressFields value={address} onChange={setAddress} compact />
         ) : null}
@@ -803,13 +974,77 @@ function CustomerSheet({
   const { membership } = useAuth();
   const canBlock = hasPermission(membership, "customers.merge_and_block");
   const canWrite = hasPermission(membership, "customers.write");
+  const canVoid = hasPermission(membership, "khata.entry.void");
+  const [kind, setKind] = useState<string>("you_got");
+  const [openingDirection, setOpeningDirection] = useState<"debit" | "credit">("debit");
+  // Ledger kinds the backend accepts (customers/schemas LedgerKind), each
+  // gated by its own permission; the form only offers permitted kinds.
+  const ledgerKinds = (
+    [
+      {
+        value: "you_got",
+        label: copy.youGot,
+        hint: "Money received from the customer",
+        permission: "khata.payment.collect",
+        needsMode: true,
+      },
+      {
+        value: "you_gave",
+        label: copy.youGave,
+        hint: "Goods or service given on credit",
+        permission: "khata.manual_entry.write",
+        needsMode: false,
+      },
+      {
+        value: "waiver",
+        label: "Waive dues",
+        hint: "Reduce what they owe — no cash moves",
+        permission: "khata.waiver_and_refund.write",
+        needsMode: false,
+      },
+      {
+        value: "refund",
+        label: "Refund given",
+        hint: "Money returned to the customer",
+        permission: "khata.waiver_and_refund.write",
+        needsMode: true,
+      },
+      {
+        value: "opening_balance",
+        label: "Opening balance",
+        hint: "Balance brought forward",
+        permission: "khata.manual_entry.write",
+        needsMode: false,
+      },
+      {
+        value: "manual_credit",
+        label: "Manual credit",
+        hint: "Credit adjustment — no cash moves",
+        permission: "khata.manual_entry.write",
+        needsMode: false,
+      },
+    ] as const
+  ).filter((option) => hasPermission(membership, option.permission));
+  const selectedKind =
+    ledgerKinds.find((option) => option.value === kind) ?? ledgerKinds[0];
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<DetailTab>("ledger");
   const [entryFilter, setEntryFilter] = useState<"all" | "charges" | "payments">("all");
-  const [mode, setMode] = useState<"you_gave" | "you_got">("you_got");
+  const [entryOpen, setEntryOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("cash");
-  const [profile, setProfile] = useState({ name: "", phone: "" });
+  const [entryNote, setEntryNote] = useState("");
+  const [entryReference, setEntryReference] = useState("");
+  const [entryDate, setEntryDate] = useState("");
+  const [blockReason, setBlockReason] = useState("");
+  const [profile, setProfile] = useState({
+    name: "",
+    phone: "",
+    email: "",
+    company_name: "",
+    gstin: "",
+    state_code: "",
+  });
   const [notes, setNotes] = useState("");
   const [pinnedNote, setPinnedNote] = useState("");
   const [tags, setTags] = useState("");
@@ -823,11 +1058,23 @@ function CustomerSheet({
   const [error, setError] = useState("");
 
   useEffect(() => {
-    setProfile({ name: customer?.name ?? "", phone: customer?.phone ?? "" });
+    setProfile({
+      name: customer?.name ?? "",
+      phone: customer?.phone ?? "",
+      email: customer?.email ?? "",
+      company_name: customer?.company_name ?? "",
+      gstin: customer?.gstin ?? "",
+      state_code: customer?.state_code ?? "",
+    });
     setNotes(customer?.notes ?? "");
     setPinnedNote(customer?.pinned_note ?? "");
     setTags((customer?.tags ?? []).join(", "));
     setSnapshot(null);
+    setBlockReason("");
+    setEntryNote("");
+    setEntryReference("");
+    setEntryDate("");
+    setEntryOpen(false);
     setTab("ledger");
     setEntryFilter("all");
     setFollowUpOpen(false);
@@ -890,7 +1137,7 @@ function CustomerSheet({
   }, [customer?.id, current?.pincode, current?.address_line1, current?.city]);
 
   const post = async () => {
-    if (!customer) return;
+    if (!customer || !selectedKind) return;
     setBusy(true);
     setError("");
     try {
@@ -899,14 +1146,28 @@ function CustomerSheet({
         {
           params: { path: { merchant_id: merchantId, customer_id: customer.id } },
           body: {
-            kind: mode,
+            kind: selectedKind.value,
             amount_paise: rupeesToPaise(amount),
-            payment_mode: mode === "you_got" ? (paymentMode as "cash") : null,
+            ...(selectedKind.needsMode
+              ? { payment_mode: paymentMode as "cash" }
+              : {}),
+            ...(selectedKind.value === "opening_balance"
+              ? { direction: openingDirection }
+              : {}),
+            ...(entryNote.trim() ? { note: entryNote.trim() } : {}),
+            ...(selectedKind.needsMode && entryReference.trim()
+              ? { payment_reference: entryReference.trim() }
+              : {}),
+            ...(entryDate ? { occurred_at: `${entryDate}T12:00:00` } : {}),
           },
         },
       );
       if (apiError) throw apiError;
       setAmount("");
+      setEntryNote("");
+      setEntryReference("");
+      setEntryDate("");
+      setEntryOpen(false);
       await queryClient.invalidateQueries();
       await ledger.refetch();
     } catch (err) {
@@ -949,7 +1210,14 @@ function CustomerSheet({
         "/api/v1/m/{merchant_id}/customers/{customer_id}",
         {
           params: { path: { merchant_id: merchantId, customer_id: customer.id } },
-          body: { name: profile.name.trim(), phone: profile.phone.trim() || null },
+          body: {
+            name: profile.name.trim(),
+            phone: profile.phone.trim() || null,
+            email: profile.email.trim() || null,
+            company_name: profile.company_name.trim() || null,
+            gstin: profile.gstin.trim() || null,
+            state_code: profile.state_code.trim() || null,
+          },
         },
       );
       if (apiError) throw apiError;
@@ -1024,10 +1292,16 @@ function CustomerSheet({
         "/api/v1/m/{merchant_id}/customers/{customer_id}/block",
         {
           params: { path: { merchant_id: merchantId, customer_id: customer.id } },
-          body: { blocked: !current.is_blocked },
+          body: {
+            blocked: !current.is_blocked,
+            ...(!current.is_blocked && blockReason.trim()
+              ? { reason: blockReason.trim() }
+              : {}),
+          },
         },
       );
       if (apiError) throw apiError;
+      setBlockReason("");
       setSnapshot(data as unknown as CustomerRow);
       await queryClient.invalidateQueries();
       await ledger.refetch();
@@ -1100,12 +1374,16 @@ function CustomerSheet({
     ledger.data?.pages[0]?.customer.balance_paise ?? current?.balance_paise ?? 0,
   );
 
+  // Charges increase what the customer owes (+), credits decrease it (−).
+  // Sign-based classification covers every backend entry type incl. waivers
+  // and order credits, which type lists silently dropped.
   const shownEntries = useMemo(() => {
     if (entryFilter === "all") return ledgerEntries;
-    const charges = ["order_charge", "manual_debit", "opening_balance"];
-    const payments = ["payment_received", "refund_given", "manual_credit"];
-    const wanted = entryFilter === "charges" ? charges : payments;
-    return ledgerEntries.filter((entry) => wanted.includes(String(entry.entry_type)));
+    return ledgerEntries.filter((entry) =>
+      entryFilter === "charges"
+        ? Number(entry.signed_amount_paise) > 0
+        : Number(entry.signed_amount_paise) < 0,
+    );
   }, [ledgerEntries, entryFilter]);
 
   const stats = customerOrders.data?.stats;
@@ -1163,6 +1441,22 @@ function CustomerSheet({
               <StatusBadge status={current.lifecycle_status} />
             ) : null}
           </div>
+          {current?.is_blocked &&
+          (current.blocked_reason || current.blocked_at) ? (
+            <p className="mt-1 text-xs text-danger-700">
+              {current.blocked_reason ?? "Blocked"}
+              {current.blocked_at
+                ? ` · since ${formatDate(current.blocked_at)}`
+                : ""}
+            </p>
+          ) : null}
+          {stats && stats.order_count > 0 ? (
+            <p className="mt-1 text-xs text-ink-muted">
+              Orders: {formatPaise(stats.paid_paise)} paid of{" "}
+              {formatPaise(stats.total_value_paise)} · manual entries and credits
+              in the statement adjust the balance above
+            </p>
+          ) : null}
         </div>
 
         {current?.phone ? (
@@ -1250,44 +1544,105 @@ function CustomerSheet({
 
         {tab === "ledger" ? (
           <>
+            {!entryOpen ? (
+              ledgerKinds.length ? (
+                <Button variant="secondary" className="w-full" onClick={() => setEntryOpen(true)}>
+                  New entry
+                </Button>
+              ) : null
+            ) : (
             <div className="rounded-xl border border-border-subtle p-3">
               <p className="mb-2 text-[12px] text-ink-muted">
                 For money received or given outside an order. Payments against a
                 specific order are logged from that order.
               </p>
-              <Segmented
-                label="New entry"
-                value={mode}
-                onChange={setMode}
-                options={[
-                  { value: "you_got", label: copy.youGot },
-                  { value: "you_gave", label: copy.youGave },
-                ]}
-              />
+              <Select
+                label="Entry type"
+                value={selectedKind?.value ?? ""}
+                onChange={(event) => setKind(event.target.value)}
+              >
+                {ledgerKinds.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+              {selectedKind ? (
+                <p className="mt-1 text-[12px] text-ink-muted">{selectedKind.hint}</p>
+              ) : null}
               <div className="mt-2 space-y-2">
                 <MoneyInput
                   label="Amount"
                   value={amount}
                   onChange={(event) => setAmount(event.target.value)}
                 />
-                {mode === "you_got" ? (
-                  <Select
-                    label="Received via"
-                    value={paymentMode}
-                    onChange={(event) => setPaymentMode(event.target.value)}
-                  >
-                    <option value="cash">Cash</option>
-                    <option value="upi">UPI</option>
-                    <option value="bank_transfer">Bank transfer</option>
-                    <option value="card">Card</option>
-                    <option value="other">Other</option>
-                  </Select>
+                {selectedKind?.value === "opening_balance" ? (
+                  <Segmented
+                    label="Balance is"
+                    value={openingDirection}
+                    onChange={setOpeningDirection}
+                    options={[
+                      { value: "debit", label: "They owe (+)" },
+                      { value: "credit", label: "Advance (−)" },
+                    ]}
+                  />
                 ) : null}
-                <Button className="w-full" loading={busy} onClick={() => void post()}>
-                  Save entry
-                </Button>
+                {selectedKind?.needsMode ? (
+                  <>
+                    <Select
+                      label={
+                        selectedKind.value === "refund" ? "Returned via" : "Received via"
+                      }
+                      value={paymentMode}
+                      onChange={(event) => setPaymentMode(event.target.value)}
+                    >
+                      <option value="cash">Cash</option>
+                      <option value="upi">UPI</option>
+                      <option value="bank_transfer">Bank transfer</option>
+                      <option value="card">Card</option>
+                      <option value="other">Other</option>
+                    </Select>
+                    <TextInput
+                      label="Reference / UTR"
+                      hint="optional"
+                      value={entryReference}
+                      onChange={(event) => setEntryReference(event.target.value)}
+                    />
+                  </>
+                ) : null}
+                <TextInput
+                  label="Note"
+                  hint="optional"
+                  value={entryNote}
+                  onChange={(event) => setEntryNote(event.target.value)}
+                />
+                <TextInput
+                  label="Date"
+                  hint="optional — backdate if needed"
+                  type="date"
+                  value={entryDate}
+                  onChange={(event) => setEntryDate(event.target.value)}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    className="flex-1"
+                    loading={busy}
+                    disabled={!selectedKind || rupeesToPaise(amount) <= 0}
+                    onClick={() => void post()}
+                  >
+                    Save entry
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => setEntryOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
               </div>
             </div>
+            )}
 
             {error ? (
               <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
@@ -1301,8 +1656,8 @@ function CustomerSheet({
                 {(
                   [
                     { key: "all", label: "All" },
-                    { key: "charges", label: "Charges" },
-                    { key: "payments", label: "Payments" },
+                    { key: "charges", label: "Charges (+)" },
+                    { key: "payments", label: "Credits (−)" },
                   ] as const
                 ).map((entry) => (
                   <button
@@ -1330,42 +1685,70 @@ function CustomerSheet({
                     className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-[13px] font-medium capitalize">
-                        {String(entry.entry_type).replace(/_/g, " ")}
+                      <p className="truncate text-[13px] font-medium">
+                        {titleCase(String(entry.entry_type))}
                       </p>
                       <p className="truncate text-xs text-ink-muted">
                         {formatDateTime(String(entry.occurred_at ?? entry.created_at))}
+                        {entry.payment_mode
+                          ? ` · ${titleCase(String(entry.payment_mode))}`
+                          : ""}
+                        {entry.payment_reference
+                          ? ` · ${String(entry.payment_reference)}`
+                          : ""}
                         {entry.note ? ` · ${String(entry.note)}` : ""}
                       </p>
                       {entry.voided_by_entry_id ? (
                         <StatusBadge status="voided" className="mt-1" />
                       ) : null}
+                      {entry.reference_order_id ? (
+                        <Link
+                          to={`/app/orders?order=${String(entry.reference_order_id)}`}
+                          onClick={onClose}
+                          className="mt-0.5 inline-block text-xs font-medium text-brand-700 underline"
+                        >
+                          View order →
+                        </Link>
+                      ) : null}
                     </div>
-                    <div className="text-right">
+                    <div className="shrink-0 text-right">
                       <MoneyAmount paise={Number(entry.signed_amount_paise)} signed size="sm" />
+                      {entry.balance_after_paise != null ? (
+                        <span className="block text-[11px] text-ink-muted">
+                          Balance {formatPaise(Number(entry.balance_after_paise))}
+                        </span>
+                      ) : null}
                       {!entry.voided_by_entry_id &&
-                      !["void_reversal", "merge_transfer"].includes(String(entry.entry_type)) ? (
-                        <button
-                          className="block text-xs text-danger-700 underline disabled:opacity-50"
+                      !["void_reversal", "merge_transfer"].includes(
+                        String(entry.entry_type),
+                      ) &&
+                      !entry.reference_order_id &&
+                      canVoid ? (
+                        <ConfirmButton
+                          variant="ghost"
+                          className="h-8 min-h-8 px-1.5 text-xs text-danger-700 underline"
                           disabled={busy}
-                          onClick={() => void reverse(String(entry.id))}
+                          confirmLabel="Tap again to reverse"
+                          onConfirm={() => void reverse(String(entry.id))}
                         >
                           {copy.reverseEntry}
-                        </button>
+                        </ConfirmButton>
+                      ) : entry.reference_order_id && !entry.voided_by_entry_id ? (
+                        <span className="block text-[11px] text-ink-muted">
+                          Reverse from the order
+                        </span>
                       ) : null}
                     </div>
                   </li>
                 ))}
               </ul>
-              {entryFilter === "all" ? (
-                <LoadMore
-                  shown={ledgerEntries.length}
-                  total={ledger.data?.pages[0]?.total ?? 0}
-                  hasNext={Boolean(ledger.hasNextPage)}
-                  loading={ledger.isFetchingNextPage}
-                  onLoadMore={() => void ledger.fetchNextPage()}
-                />
-              ) : null}
+              <LoadMore
+                shown={ledgerEntries.length}
+                total={ledger.data?.pages[0]?.total ?? 0}
+                hasNext={Boolean(ledger.hasNextPage)}
+                loading={ledger.isFetchingNextPage}
+                onLoadMore={() => void ledger.fetchNextPage()}
+              />
             </div>
           </>
         ) : null}
@@ -1392,19 +1775,59 @@ function CustomerSheet({
                 </div>
               </div>
             ) : null}
+            {stats?.last_order_at ? (
+              <p className="px-1 text-xs text-ink-muted">
+                Last order {formatDate(stats.last_order_at)}
+              </p>
+            ) : null}
             {customerOrders.isLoading ? (
               <p className="text-sm text-ink-muted">Loading…</p>
             ) : (customerOrders.data?.items ?? []).length === 0 ? (
               <p className="text-[13px] text-ink-muted">No orders or bills yet.</p>
             ) : (
-              <Link
-                to={`/app/orders?customer=${customer?.id}`}
-                onClick={onClose}
-                className="flex min-h-11 items-center justify-between rounded-xl border border-border-subtle px-3 text-[14px] font-medium hover:bg-surface-subtle"
-              >
-                View all {customerOrders.data?.total} orders &amp; bills
-                <span aria-hidden="true">→</span>
-              </Link>
+              <>
+                <ul className="space-y-2">
+                  {(customerOrders.data?.items ?? []).slice(0, 5).map((order) => (
+                    <li key={order.id}>
+                      <Link
+                        to={`/app/orders?order=${order.id}`}
+                        onClick={onClose}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface px-3 py-2.5 hover:bg-surface-subtle/40"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-[14px] font-medium">
+                            {order.order_number}
+                          </span>
+                          <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <StatusBadge status={order.order_status} />
+                            <StatusBadge status={order.payment_status} />
+                            <span className="text-xs text-ink-muted">
+                              {formatDate(order.created_at)}
+                            </span>
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <MoneyAmount paise={order.grand_total_paise} size="sm" />
+                          {order.balance_due_paise > 0 &&
+                          order.order_status !== "cancelled" ? (
+                            <span className="block text-xs font-medium text-danger-700">
+                              {formatPaise(order.balance_due_paise)} due
+                            </span>
+                          ) : null}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  to={`/app/orders?customer=${customer?.id}`}
+                  onClick={onClose}
+                  className="flex min-h-11 items-center justify-between rounded-xl border border-border-subtle px-3 text-[14px] font-medium hover:bg-surface-subtle"
+                >
+                  View all {customerOrders.data?.total} orders &amp; bills
+                  <span aria-hidden="true">→</span>
+                </Link>
+              </>
             )}
           </div>
         ) : null}
@@ -1468,6 +1891,53 @@ function CustomerSheet({
                     setProfile((previous) => ({ ...previous, phone: event.target.value }))
                   }
                 />
+                <TextInput
+                  label="Email"
+                  hint="optional"
+                  type="email"
+                  value={profile.email}
+                  onChange={(event) =>
+                    setProfile((previous) => ({ ...previous, email: event.target.value }))
+                  }
+                />
+                <TextInput
+                  label="Company / business name"
+                  hint="optional · for GST bills"
+                  value={profile.company_name}
+                  onChange={(event) =>
+                    setProfile((previous) => ({
+                      ...previous,
+                      company_name: event.target.value,
+                    }))
+                  }
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <TextInput
+                    label="GSTIN"
+                    hint="optional"
+                    maxLength={15}
+                    value={profile.gstin}
+                    onChange={(event) =>
+                      setProfile((previous) => ({
+                        ...previous,
+                        gstin: event.target.value.toUpperCase(),
+                      }))
+                    }
+                  />
+                  <TextInput
+                    label="State code"
+                    hint="e.g. 07"
+                    maxLength={2}
+                    inputMode="numeric"
+                    value={profile.state_code}
+                    onChange={(event) =>
+                      setProfile((previous) => ({
+                        ...previous,
+                        state_code: event.target.value.replace(/[^0-9]/g, ""),
+                      }))
+                    }
+                  />
+                </div>
                 <Button
                   variant="secondary"
                   className="w-full"
@@ -1523,6 +1993,17 @@ function CustomerSheet({
                 </>
               ) : (
                 <>
+                  {canBlock && !current?.is_blocked ? (
+                    <div className="mb-2">
+                      <TextInput
+                        label="Block reason"
+                        hint="optional"
+                        placeholder="e.g. Cheque returned twice"
+                        value={blockReason}
+                        onChange={(event) => setBlockReason(event.target.value)}
+                      />
+                    </div>
+                  ) : null}
                   <div className="flex flex-wrap items-center gap-2">
                     {canBlock ? (
                       <Button

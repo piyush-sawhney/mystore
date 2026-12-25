@@ -7,6 +7,7 @@ import {
   CreditCard,
   Download,
   Globe,
+  Lock,
   LogOut,
   MessageSquareText,
   Package,
@@ -24,6 +25,7 @@ import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { InstallAppAction } from "../../components/InstallAppAction";
 import { AccordionSection } from "../../components/ui/AccordionSection";
+import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { PhoneInput, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
@@ -31,7 +33,7 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
 import { downloadMerchantExport } from "../../lib/export";
 import { hasPermission } from "../../lib/permissions";
-import { cn } from "../../lib/utils";
+import { cn, formatDate, formatDateTime } from "../../lib/utils";
 import { useWorkspaceParams } from "../../lib/workspaceParams";
 import { isStandalone, useInstallPrompt } from "../../lib/install";
 import { PASSKEY_SUPPORTED } from "../../lib/passkey";
@@ -104,6 +106,8 @@ export function SettingsPage() {
   const [stepupOpen, setStepupOpen] = useState(false);
   const [stepupAction, setStepupAction] = useState<"change_upi" | "unlock_upi">("change_upi");
   const [lockBusy, setLockBusy] = useState(false);
+  const [lockConfirmOpen, setLockConfirmOpen] = useState(false);
+  const [lockConfirmError, setLockConfirmError] = useState("");
 
   const settings = useQuery({
     queryKey: ["settings", merchantId],
@@ -350,14 +354,23 @@ export function SettingsPage() {
     }
   };
 
-  const toggleUpiLock = async (locked: boolean) => {
+  const toggleUpiLock = (locked: boolean) => {
     if (lockBusy) return;
     if (!locked) {
       setStepupAction("unlock_upi");
       setStepupOpen(true);
       return;
     }
+    // Locking is a deliberate, hard-to-undo-by-accident move: it always
+    // gets a second confirmation explaining what it means (below).
+    setLockConfirmError("");
+    setLockConfirmOpen(true);
+  };
+
+  const confirmUpiLock = async () => {
+    if (lockBusy) return;
     setLockBusy(true);
+    setLockConfirmError("");
     setError("");
     try {
       const { error: apiError } = await api.POST("/api/v1/m/{merchant_id}/finance/upi/lock", {
@@ -365,10 +378,11 @@ export function SettingsPage() {
         body: { locked: true },
       });
       if (apiError) throw apiError;
+      setLockConfirmOpen(false);
       setMessage("UPI ID locked. It cannot be changed until you unlock it.");
       await queryClient.invalidateQueries();
     } catch (err) {
-      setError(errorMessage(err));
+      setLockConfirmError(errorMessage(err));
     } finally {
       setLockBusy(false);
     }
@@ -413,6 +427,8 @@ export function SettingsPage() {
     : null;
   const upiLocked = Boolean(financeMeta.upi_locked);
   const upiQrPaused = Boolean(financeMeta.upi_qr_paused);
+  const upiChangedAt = financeMeta.upi_changed_at ? String(financeMeta.upi_changed_at) : null;
+  const currentUpiId = String(financeMeta.upi_id ?? form.upi_id ?? "").trim();
   const canManageTeam = hasPermission(membership, "team.staff.manage");
   const canManageBilling = hasPermission(membership, "subscription.manage");
   const productsEnabled = form.featureFlags.products !== false;
@@ -724,6 +740,13 @@ export function SettingsPage() {
               value={form.upi_payee_name}
               onChange={(event) => update("upi_payee_name", event.target.value)}
             />
+            <p className="col-span-2 -mt-1 text-[12px] text-ink-muted">
+              UPI ID and UPI name shown on bills created or updated after a change
+              takes effect.
+              {upiChangedAt
+                ? ` Current UPI last changed ${formatDate(upiChangedAt)}.`
+                : ""}
+            </p>
           </div>
           {upiStatus === "unreadable" ? (
             <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
@@ -742,7 +765,7 @@ export function SettingsPage() {
               <p>
                 New UPI ID{" "}
                 <strong>{String(financeMeta.upi_pending_masked ?? "")}</strong>{" "}
-                activates {new Date(upiPendingActivatesAt).toLocaleString()}.
+                activates {formatDateTime(upiPendingActivatesAt)}.
                 Payments keep going to your current UPI ID until then.
               </p>
               <button
@@ -1063,6 +1086,78 @@ export function SettingsPage() {
           tone="neutral"
         />
       </p>
+
+      <AdaptiveSheet
+        open={lockConfirmOpen}
+        onOpenChange={setLockConfirmOpen}
+        title="Lock your UPI ID?"
+        description="Locking stops anyone — including you — from changing where customer money goes."
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              disabled={lockBusy}
+              onClick={() => setLockConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              className="flex-1"
+              loading={lockBusy}
+              leading={<Lock className="h-4 w-4" />}
+              onClick={() => void confirmUpiLock()}
+            >
+              Lock UPI ID
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3 pb-2">
+          {lockConfirmError ? (
+            <p
+              role="alert"
+              className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+            >
+              {lockConfirmError}
+            </p>
+          ) : null}
+          <ul className="list-disc space-y-2 pl-5 text-[15px] leading-snug text-ink-secondary">
+            <li>
+              Payments keep going to your current UPI ID
+              {currentUpiId ? (
+                <>
+                  {" "}
+                  <strong className="text-ink-primary">{currentUpiId}</strong>
+                </>
+              ) : null}
+              . Locking does not stop payments or redirect them anywhere.
+            </li>
+            <li>
+              The UPI ID and UPI name cannot be changed until you unlock it —
+              any change is refused.
+            </li>
+            <li>
+              Unlocking needs a fresh confirmation that it is you (password,
+              passkey or authenticator code). A new UPI ID then still waits
+              24 hours before it takes effect, as usual.
+            </li>
+          </ul>
+          {upiPendingActivatesAt ? (
+            <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+              A UPI change is already waiting to activate on{" "}
+              {formatDateTime(upiPendingActivatesAt)}. Locking does not cancel
+              it — cancel that change separately if you do not recognise it.
+            </p>
+          ) : null}
+          {upiChangedAt ? (
+            <p className="text-[13px] text-ink-muted">
+              Current UPI last changed {formatDate(upiChangedAt)}. Not you?
+              Locking now stops any further change.
+            </p>
+          ) : null}
+        </div>
+      </AdaptiveSheet>
 
       <UpiStepupSheet
         open={stepupOpen}

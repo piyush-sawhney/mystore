@@ -9,6 +9,15 @@ import { rupeesToPaise } from "../../../lib/money";
 import { useWorkspace } from "../hooks";
 import type { MoneyCategory } from "./types";
 
+function todayLocalDate(): string {
+  const d = new Date();
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
 const PAYMENT_MODES = [
   { value: "cash", label: "Cash" },
   { value: "upi", label: "UPI" },
@@ -34,8 +43,13 @@ export function AddExpenseSheet({
 }) {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
+  const today = todayLocalDate();
   const [entryType, setEntryType] = useState<"expense" | "other_income">("expense");
   const [amount, setAmount] = useState("");
+  const [entryDate, setEntryDate] = useState(today);
+  const [billRef, setBillRef] = useState("");
+  const [gstAmount, setGstAmount] = useState("");
+  const [partyGstin, setPartyGstin] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [paymentMode, setPaymentMode] = useState("cash");
   const [party, setParty] = useState("");
@@ -51,11 +65,20 @@ export function AddExpenseSheet({
 
   const reset = () => {
     setAmount("");
+    setEntryDate(todayLocalDate());
+    setBillRef("");
+    setGstAmount("");
+    setPartyGstin("");
     setCategoryId("");
     setParty("");
     setNote("");
     setError("");
   };
+
+  const selectedCategory = options.find((c) => c.id === categoryId);
+  const gstPaise = rupeesToPaise(gstAmount);
+  const amountPaise = rupeesToPaise(amount);
+  const gstInvalid = gstPaise > amountPaise;
 
   const submit = async () => {
     setBusy(true);
@@ -65,10 +88,14 @@ export function AddExpenseSheet({
         params: { path: { merchant_id: merchantId } },
         body: {
           entry_type: effectiveType,
-          amount_paise: rupeesToPaise(amount),
+          amount_paise: amountPaise,
           category_id: categoryId || null,
           payment_mode: paymentMode as "cash",
           party_name: party || null,
+          bill_ref: billRef.trim() || null,
+          party_gstin: partyGstin.trim() || null,
+          gst_amount_paise: gstPaise > 0 ? gstPaise : null,
+          occurred_at: entryDate ? `${entryDate}T12:00:00` : null,
           note: note || null,
         },
       });
@@ -93,7 +120,7 @@ export function AddExpenseSheet({
           className="w-full"
           size="lg"
           loading={busy}
-          disabled={rupeesToPaise(amount) <= 0}
+          disabled={amountPaise <= 0 || gstInvalid}
           onClick={() => void submit()}
         >
           Save
@@ -128,6 +155,14 @@ export function AddExpenseSheet({
           value={amount}
           onChange={(event) => setAmount(event.target.value)}
         />
+        <TextInput
+          label="Date"
+          hint="backdate if bought earlier"
+          type="date"
+          max={today}
+          value={entryDate}
+          onChange={(event) => setEntryDate(event.target.value)}
+        />
         {options.length ? (
           <div className="space-y-1.5">
             <div className="flex flex-wrap gap-1.5">
@@ -158,6 +193,11 @@ export function AddExpenseSheet({
             <p className="text-xs text-ink-muted">
               Categories only group your spending. Pick the closest one - you can
               rename or add your own later.
+              {selectedCategory?.accounting_kind === "inventory_purchase"
+                ? " Stock purchases count in cash today and hit profit via buying cost when items sell."
+                : selectedCategory?.accounting_kind === "non_operating"
+                  ? " Personal entries are excluded from profit."
+                  : ""}
             </p>
           </div>
         ) : null}
@@ -194,6 +234,30 @@ export function AddExpenseSheet({
               label="Party"
               value={party}
               onChange={(event) => setParty(event.target.value)}
+            />
+            <TextInput
+              label="Bill ref"
+              hint="optional"
+              placeholder="Bill / invoice no."
+              value={billRef}
+              onChange={(event) => setBillRef(event.target.value)}
+            />
+            <MoneyInput
+              label="GST amount"
+              hint={
+                gstInvalid
+                  ? "GST cannot be more than the amount"
+                  : "optional · feeds GST input credit"
+              }
+              value={gstAmount}
+              onChange={(event) => setGstAmount(event.target.value)}
+            />
+            <TextInput
+              label="Party GSTIN"
+              hint="optional"
+              maxLength={15}
+              value={partyGstin}
+              onChange={(event) => setPartyGstin(event.target.value.toUpperCase())}
             />
             <TextInput
               label="Note"

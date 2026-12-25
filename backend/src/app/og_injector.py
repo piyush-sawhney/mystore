@@ -147,6 +147,21 @@ def _format_inr(paise: int) -> str:
     return f"{prefix}{digits}" if paise_part == "00" else f"{prefix}{digits}.{paise_part}"
 
 
+def _og_title(settings: Settings, title: str) -> str:
+    """Every share preview credits the app: ``{title} | Powered by {app}``.
+
+    Titles that already carry the credit, and the app's own brand-led
+    landing title (``{app} - …``, where og:site_name is the credit), are
+    left untouched so the credit never appears twice.
+    """
+    powered_by = f"Powered by {settings.app_name}"
+    if powered_by in title or title == settings.app_name:
+        return title
+    if title.startswith(f"{settings.app_name} -"):
+        return title
+    return f"{title} | {powered_by}"
+
+
 def _render(
     settings: Settings,
     *,
@@ -156,11 +171,14 @@ def _render(
     canonical: str | None = None,
     noindex: bool = False,
 ) -> HTMLResponse:
+    title = _og_title(settings, title)
     tags = [
         '<meta property="og:type" content="website">',
         f'<meta property="og:title" content="{_escape(title)}">',
         f'<meta property="og:description" content="{_escape(description)}">',
         f'<meta property="og:site_name" content="{_escape(settings.app_name)}">',
+        f'<meta name="twitter:title" content="{_escape(title)}">',
+        f'<meta name="twitter:description" content="{_escape(description)}">',
     ]
     if image_url:
         tags.append(f'<meta property="og:image" content="{_escape(image_url)}">')

@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { sheetFocusCapture } from "../../lib/focusScroll";
@@ -15,6 +15,13 @@ export interface AdaptiveSheetProps {
   className?: string;
   /** Which edge the drawer hugs. Defaults to the right (detail sheets). */
   side?: "right" | "left";
+  /**
+   * Label for the top-right dismiss button (default "Close"). With
+   * `closeIcon="back"` it renders as a labelled back button, for sheets
+   * opened from a hub menu that should return there instead of closing.
+   */
+  closeLabel?: string;
+  closeIcon?: "close" | "back";
 }
 
 /**
@@ -32,6 +39,8 @@ export function AdaptiveSheet({
   footer,
   className,
   side = "right",
+  closeLabel,
+  closeIcon = "close",
 }: AdaptiveSheetProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -58,11 +67,22 @@ export function AdaptiveSheet({
               ) : null}
             </div>
             <Dialog.Close
-              aria-label="Close"
-              title="Close"
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+              aria-label={closeLabel ?? "Close"}
+              title={closeLabel ?? "Close"}
+              className={
+                closeIcon === "back"
+                  ? "flex min-h-11 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium text-brand-700 hover:bg-surface-subtle"
+                  : "grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+              }
             >
-              <X className="h-5 w-5" />
+              {closeIcon === "back" ? (
+                <>
+                  <ArrowLeft className="h-4 w-4" />
+                  {closeLabel ?? "Back"}
+                </>
+              ) : (
+                <X className="h-5 w-5" />
+              )}
             </Dialog.Close>
           </div>
           <div

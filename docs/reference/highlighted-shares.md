@@ -27,6 +27,9 @@ https://app.in/{slug}?hi={item-slug},{item-slug}&tag=special&v=8f3a
 - **WhatsApp preview**: `backend/src/app/og_injector.py` resolves the same
   slugs against the public catalog (already scoped to the merchant and only
   active/public items) and writes `og:title`, `og:description` and `og:image`.
+  Every preview title ends with `| Powered by {APP_NAME}` (the app's own
+  brand-led landing title is the only exception — `og:site_name` credits it),
+  and the same title is mirrored to `twitter:title`/`twitter:description`.
 
 ## Security rule
 

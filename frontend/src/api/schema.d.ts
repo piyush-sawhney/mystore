@@ -2807,6 +2807,10 @@ export interface components {
             last_activity_at: string;
             /** Is Blocked */
             is_blocked: boolean;
+            /** Blocked Reason */
+            blocked_reason?: string | null;
+            /** Blocked At */
+            blocked_at?: string | null;
             /** Merged Into Customer Id */
             merged_into_customer_id: string | null;
             /**

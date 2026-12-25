@@ -634,24 +634,6 @@ export function OrdersPage() {
               Due{filterCount("unpaid") ? ` (${filterCount("unpaid")})` : ""}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={openFilters}
-            aria-label={
-              sheetFilterCount > 0
-                ? `Filters, ${sheetFilterCount} active`
-                : "Filters"
-            }
-            className="relative flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary"
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            Filters
-            {sheetFilterCount > 0 ? (
-              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-semibold text-white">
-                {sheetFilterCount}
-              </span>
-            ) : null}
-          </button>
         </div>
 
         {hasActivePills ? (
@@ -702,14 +684,35 @@ export function OrdersPage() {
         ) : null}
       </div>
 
-      {data ? (
-        <p className="px-1 text-[13px] text-ink-secondary" role="status">
-          {data.total} {data.total === 1 ? "order" : "orders"}
-          {query.trim() || hasActivePills || statusFilter !== "all" || dueOnly
-            ? " found"
-            : ""}
-        </p>
-      ) : null}
+      {/* Count on the left, the Filters button on the same row. */}
+      <div className="flex items-center justify-between gap-2 px-1">
+        {data ? (
+          <p className="text-[13px] text-ink-secondary" role="status">
+            {data.total} {data.total === 1 ? "order" : "orders"}
+            {query.trim() || hasActivePills || statusFilter !== "all" || dueOnly
+              ? " found"
+              : ""}
+          </p>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          onClick={openFilters}
+          aria-label={
+            sheetFilterCount > 0 ? `Filters, ${sheetFilterCount} active` : "Filters"
+          }
+          className="relative flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary"
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+          Filters
+          {sheetFilterCount > 0 ? (
+            <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-semibold text-white">
+              {sheetFilterCount}
+            </span>
+          ) : null}
+        </button>
+      </div>
 
       {showInstallBanner ? (
         <div className="flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50/50 p-3">

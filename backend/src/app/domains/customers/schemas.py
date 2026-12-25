@@ -148,6 +148,8 @@ class CustomerOut(BaseModel):
     balance_paise: int
     last_activity_at: datetime
     is_blocked: bool
+    blocked_reason: str | None = None
+    blocked_at: datetime | None = None
     merged_into_customer_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime

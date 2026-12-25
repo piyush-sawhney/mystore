@@ -26,7 +26,8 @@ export function ShopSetupGuide({
   const queryClient = useQueryClient();
   // The guide is persisted server-side (merchant settings.setup_guide) so
   // signing out and back in - or switching device - never loses it. It only
-  // disappears once every tracked step is done and that done state is saved.
+  // disappears once the three steps are done, the share option below them
+  // has been used or skipped, and that done state is saved.
   // localStorage remains as a fallback for shops created before server-side
   // persistence existed; their state migrates up on first sight (below).
   const [localActive, setLocalActive] = useState(
@@ -68,16 +69,18 @@ export function ShopSetupGuide({
   const shareChoice = serverGuide?.share ?? localShareChoice;
   const paymentsDone = Boolean(data?.finance?.upi_id?.trim()) || paymentsSkipped;
   const shareFinished = shareChoice === "shared" || shareChoice === "skipped";
+  // Three steps only: create an item, set up the store, set up payment.
+  // Sharing is shown afterwards as a plain option, never as a fourth step.
   const steps: SetupStep[] = [
     {
       id: "item",
-      title: "Add an item",
+      title: "Create item",
       done: itemAdded,
       tracked: true,
     },
     {
       id: "design",
-      title: "Design your store",
+      title: "Set up store",
       done: designDone,
       tracked: true,
     },
@@ -87,23 +90,10 @@ export function ShopSetupGuide({
       done: paymentsDone,
       tracked: true,
     },
-    {
-      id: "preview",
-      title: "See your store",
-      done: false,
-      tracked: false,
-    },
-    {
-      id: "share",
-      title: "Share your store",
-      done: shareFinished,
-      tracked: true,
-    },
   ];
   const trackedSteps = steps.filter((step) => step.tracked);
   const completed = trackedSteps.filter((step) => step.done).length;
   const isReady = setup.isSuccess && items.isSuccess;
-  const [continueToShare, setContinueToShare] = useState(false);
 
   const persistGuide = useCallback(
     (patch: Record<string, unknown>) => {
@@ -144,18 +134,27 @@ export function ShopSetupGuide({
     setup.isSuccess,
   ]);
 
-  // The guide goes away only when marked done: every tracked step complete.
-  // That done state is saved server-side, so it stays gone after sign-out.
+  // The guide goes away only when marked done: all three steps complete
+  // and the share option afterwards has been used or skipped. That done
+  // state is saved server-side, so it stays gone after sign-out.
   const markedDoneRef = useRef(false);
   useEffect(() => {
-    if (!active || !isReady || completed !== trackedSteps.length) return;
+    if (!active || !isReady || completed !== trackedSteps.length || !shareFinished) return;
     if (markedDoneRef.current) return;
     markedDoneRef.current = true;
     localStorage.removeItem(shopSetupGuideActiveKey(merchantId));
     setLocalActive(false);
     setMarkedDoneLocally(true);
     persistGuide({ active: false });
-  }, [active, completed, isReady, merchantId, persistGuide, trackedSteps.length]);
+  }, [
+    active,
+    completed,
+    isReady,
+    merchantId,
+    persistGuide,
+    shareFinished,
+    trackedSteps.length,
+  ]);
 
   if (!active) return null;
 
@@ -190,10 +189,9 @@ export function ShopSetupGuide({
   }
 
   const firstIncomplete = trackedSteps.find((step) => !step.done);
-  const currentStepId =
-    firstIncomplete?.id === "share" && !continueToShare
-      ? "preview"
-      : (firstIncomplete?.id ?? "share");
+  // No incomplete step means the three steps are done: show the share
+  // option below, without numbering it as a step.
+  const currentStepId = firstIncomplete?.id ?? "share";
   const progress = Math.round((completed / trackedSteps.length) * 100);
 
   const skipStep = (step: "hours" | "payments") => {
@@ -232,7 +230,7 @@ export function ShopSetupGuide({
           style={{ width: `${progress}%` }}
         />
       </div>
-      <ol aria-label="Shop setup steps" className="mt-4 grid grid-cols-5 gap-1">
+      <ol aria-label="Shop setup steps" className="mt-4 grid grid-cols-3 gap-1">
         {steps.map((step, index) => (
           <li
             key={step.id}
@@ -254,13 +252,7 @@ export function ShopSetupGuide({
                     : "z-10 grid h-6 w-6 place-items-center rounded-full bg-surface-subtle text-xs font-medium text-ink-muted"
               }
             >
-              {step.done ? (
-                <Check className="h-3.5 w-3.5" />
-              ) : step.id === "preview" ? (
-                <ExternalLink className="h-3 w-3" />
-              ) : (
-                index + 1
-              )}
+              {step.done ? <Check className="h-3.5 w-3.5" /> : index + 1}
             </span>
             <span
               className={
@@ -277,7 +269,7 @@ export function ShopSetupGuide({
       <div className="mt-4 rounded-xl bg-surface-subtle p-3">
         {currentStepId === "item" ? (
           <>
-            <h3 className="text-[13px] font-semibold">Add your first item or service</h3>
+            <h3 className="text-[13px] font-semibold">Create your first item or service</h3>
             <p className="mt-0.5 text-xs text-ink-secondary">
               Give customers something to browse or book.
             </p>
@@ -285,7 +277,7 @@ export function ShopSetupGuide({
               to="/app/items?new=1"
               className="mt-2 inline-flex min-h-9 items-center text-xs font-semibold text-brand-700"
             >
-              Add an item <ExternalLink className="ml-1 h-3.5 w-3.5" />
+              Create an item <ExternalLink className="ml-1 h-3.5 w-3.5" />
             </Link>
           </>
         ) : currentStepId === "design" ? (
@@ -312,7 +304,7 @@ export function ShopSetupGuide({
                 to="/app/items?shopEdit=1"
                 className="inline-flex min-h-9 items-center text-xs font-semibold text-brand-700"
               >
-                Design your store <ExternalLink className="ml-1 h-3.5 w-3.5" />
+                Set up your store <ExternalLink className="ml-1 h-3.5 w-3.5" />
               </Link>
               {!hoursConfigured && !hoursSkipped ? (
                 <>
@@ -362,37 +354,25 @@ export function ShopSetupGuide({
               ) : null}
             </div>
           </>
-        ) : currentStepId === "preview" ? (
-          <>
-            <h3 className="text-[13px] font-semibold">See your public storefront</h3>
-            <p className="mt-0.5 text-xs text-ink-secondary">
-              Your shop is live. Take a look at the page customers will see.
-            </p>
-            {data?.merchant?.slug ? (
-              <a
-                href={`${window.location.origin}/${data.merchant.slug}`}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-2 inline-flex min-h-9 items-center text-xs font-semibold text-brand-700"
-              >
-                View my storefront <ExternalLink className="ml-1 h-3.5 w-3.5" />
-              </a>
-            ) : null}
-            <div>
-              <button
-                type="button"
-                className="mt-1 min-h-9 text-xs font-medium text-ink-muted"
-                onClick={() => setContinueToShare(true)}
-              >
-                Continue to sharing
-              </button>
-            </div>
-          </>
         ) : (
           <>
-            <h3 className="text-[13px] font-semibold">Share your shop and invite orders</h3>
+            <h3 className="text-[13px] font-semibold">Your shop is set up — share it</h3>
             <p className="mt-0.5 text-xs text-ink-secondary">
               Send your public storefront link to people who might order from you.
+              {data?.merchant?.slug ? (
+                <>
+                  {" "}
+                  <a
+                    href={`${window.location.origin}/${data.merchant.slug}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-brand-700 underline"
+                  >
+                    See your storefront as customers do
+                  </a>
+                  .
+                </>
+              ) : null}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Button

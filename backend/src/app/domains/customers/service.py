@@ -77,8 +77,8 @@ CUSTOMER_SELECT = """
     SELECT id, name, phone, email, address, notes, pinned_note, tags, lifecycle_status,
            company_name, gstin, state_code, address_line1, address_line2,
            locality, city, state, country, pincode,
-           balance_paise, last_activity_at, is_blocked, merged_into_customer_id,
-           created_at, updated_at
+           balance_paise, last_activity_at, is_blocked, blocked_reason, blocked_at,
+           merged_into_customer_id, created_at, updated_at
     FROM customers
 """
 

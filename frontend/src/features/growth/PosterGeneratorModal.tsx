@@ -28,6 +28,11 @@ interface PosterGeneratorModalProps {
   items?: PosterItem[];
   logoUrl?: string | null;
   initialKind?: PosterKind;
+  /**
+   * When opened from the sharing hub, the dismiss button goes back to the
+   * sharing options instead of closing everything (label shown on it).
+   */
+  backToLabel?: string;
 }
 
 interface Preset {
@@ -95,6 +100,7 @@ export function PosterGeneratorModal({
   items = [],
   logoUrl,
   initialKind = "standee",
+  backToLabel,
 }: PosterGeneratorModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [kind, setKind] = useState<PosterKind>("standee");
@@ -108,113 +114,193 @@ export function PosterGeneratorModal({
     const canvas = canvasRef.current;
     const qr = document.getElementById("poster-qr-canvas") as HTMLCanvasElement | null;
     if (!canvas || !qr) return;
-    const logo = kind === "status" && logoUrl ? await loadCanvasImage(logoUrl) : null;
-    setLogoWarning(Boolean(kind === "status" && logoUrl && !logo));
+    const logo = logoUrl ? await loadCanvasImage(logoUrl) : null;
+    setLogoWarning(Boolean(logoUrl && !logo));
     const preset = PRESETS[presetKey] ?? PRESETS.warm;
     const width = 1080;
-    const height = kind === "standee" ? 1350 : 1920;
+    const isStatus = kind === "status";
+    const height = isStatus ? 1920 : 1350;
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    const cx = width / 2;
 
-    ctx.fillStyle = preset.bg;
-    ctx.fillRect(0, 0, width, height);
-    ctx.textAlign = "center";
-    ctx.fillStyle = preset.accent;
-    ctx.fillRect(0, 0, width, 18);
-
-    if (kind === "standee") {
-      ctx.font = "600 34px Inter, sans-serif";
+    // Centred label pill (accent fill, white text) drawn from its top edge.
+    const pill = (text: string, top: number) => {
+      const font = "600 30px Inter, sans-serif";
+      ctx.font = font;
+      const pillW = ctx.measureText(text).width + 64;
+      const pillH = 54;
       ctx.fillStyle = preset.accent;
-      ctx.fillText("SCAN · ORDER · PAY", width / 2, 150);
+      ctx.beginPath();
+      ctx.roundRect(cx - pillW / 2, top, pillW, pillH, pillH / 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, cx, top + pillH / 2 + 1);
+      ctx.textBaseline = "alphabetic";
+      return top + pillH;
+    };
+
+    // Shop logo in a white-ringed circle, centred. Returns its bottom edge.
+    const drawLogo = (centreY: number, radius: number) => {
+      if (!logo) return centreY - radius;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, centreY, radius, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(logo, cx - radius, centreY - radius, radius * 2, radius * 2);
+      ctx.restore();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(cx, centreY, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      return centreY + radius;
+    };
+
+    const softCircle = (x: number, y: number, r: number) => {
+      ctx.globalAlpha = 0.08;
+      ctx.fillStyle = preset.accent;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    };
+
+    // White QR card, centred in the space between `top` and `limitBottom`.
+    const drawQrCard = (top: number, limitBottom: number, maxSize: number) => {
+      const available = Math.max(320, limitBottom - top);
+      const boxSize = Math.min(maxSize, available);
+      const boxX = cx - boxSize / 2;
+      const boxY = top + (available - boxSize) / 2;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxSize, boxSize, 40);
+      ctx.fill();
+      const qrInset = boxSize * 0.08;
+      ctx.drawImage(qr, boxX + qrInset, boxY + qrInset, boxSize - qrInset * 2, boxSize - qrInset * 2);
+      return boxY + boxSize;
+    };
+
+    const drawFooter = (urlBaseline: number) => {
+      ctx.textAlign = "center";
+      ctx.font = "600 36px Inter, sans-serif";
+      ctx.fillStyle = preset.accent;
+      ctx.fillText(shopUrl.replace(/^https?:\/\//, ""), cx, urlBaseline);
+      ctx.font = "400 26px Inter, sans-serif";
+      ctx.fillStyle = preset.ink;
+      ctx.globalAlpha = 0.55;
+      ctx.fillText(`Powered by ${APP_NAME}`, cx, urlBaseline + 52);
+      ctx.globalAlpha = 1;
+    };
+
+    if (!isStatus) {
+      // Counter standee: pill, logo, name, tagline, QR card, link footer.
+      ctx.fillStyle = preset.bg;
+      ctx.fillRect(0, 0, width, height);
+      softCircle(width - 60, 140, 280);
+      softCircle(40, height - 80, 240);
+      ctx.fillStyle = preset.accent;
+      ctx.fillRect(0, 0, width, 18);
+
+      let cursor = pill("SCAN · ORDER · PAY", 72);
+      if (logo) cursor = drawLogo(cursor + 104, 62) + 8;
+
+      const nameBaseline = cursor + 108;
+      ctx.textAlign = "center";
       ctx.font = "600 92px Outfit, sans-serif";
       ctx.fillStyle = preset.ink;
-      const nameLines = wrap(ctx, shopName, width / 2, 300, 880, 104, 2);
-      ctx.font = "400 38px Inter, sans-serif";
-      ctx.fillStyle = preset.ink;
-      ctx.globalAlpha = 0.7;
-      wrap(ctx, tagline || "Your neighbourhood shop, now online", width / 2, 300 + nameLines * 104 + 30, 780, 52, 2);
-      ctx.globalAlpha = 1;
+      const nameLines = wrap(ctx, shopName, cx, nameBaseline, 880, 104, 2);
 
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.roundRect(240, 600, 600, 600, 36);
-      ctx.fill();
-      ctx.drawImage(qr, 290, 650, 500, 500);
-      ctx.font = "500 32px Inter, sans-serif";
-      ctx.fillStyle = preset.accent;
-      ctx.fillText(shopUrl.replace(/^https?:\/\//, ""), width / 2, 1260);
-      ctx.font = "400 26px Inter, sans-serif";
-      ctx.fillStyle = preset.ink;
-      ctx.globalAlpha = 0.6;
-      ctx.fillText(`Scan to order or book · Powered by ${APP_NAME}`, width / 2, 1310);
+      const taglineBaseline = nameBaseline + nameLines * 104 + 48;
+      ctx.font = "400 38px Inter, sans-serif";
+      ctx.globalAlpha = 0.7;
+      const taglineLines =
+        wrap(ctx, tagline || "Your neighbourhood shop, now online", cx, taglineBaseline, 780, 50, 2) || 1;
+      ctx.globalAlpha = 1;
+      const taglineBottom = taglineBaseline + (taglineLines - 1) * 50;
+
+      const urlBaseline = height - 104;
+      drawQrCard(taglineBottom + 44, urlBaseline - 72, 620);
+      drawFooter(urlBaseline);
     } else {
+      // WhatsApp status card: soft panel, today's picks in a white card,
+      // then a call-to-action pill above the QR card.
+      ctx.fillStyle = preset.bg;
+      ctx.fillRect(0, 0, width, height);
       ctx.fillStyle = preset.soft;
       ctx.beginPath();
-      ctx.roundRect(60, 90, width - 120, height - 180, 44);
+      ctx.roundRect(56, 56, width - 112, height - 112, 48);
       ctx.fill();
-
-      if (logo) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(180, 180, 56, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(logo, 124, 124, 112, 112);
-        ctx.restore();
-      }
-
-      ctx.font = "500 30px Inter, sans-serif";
+      softCircle(width - 120, 180, 260);
       ctx.fillStyle = preset.accent;
-      ctx.fillText("TODAY AT", width / 2, 190);
+      ctx.fillRect(0, 0, width, 18);
+
+      let cursor = pill("TODAY AT", 118);
+      if (logo) cursor = drawLogo(cursor + 96, 64) + 8;
+
+      const nameBaseline = cursor + 100;
+      ctx.textAlign = "center";
       ctx.font = "600 84px Outfit, sans-serif";
       ctx.fillStyle = preset.ink;
-      const nameLines = wrap(ctx, shopName, width / 2, 300, 860, 96, 2);
+      const nameLines = wrap(ctx, shopName, cx, nameBaseline, 860, 96, 2);
 
-      ctx.font = "400 34px Inter, sans-serif";
-      ctx.fillStyle = preset.ink;
+      const taglineBaseline = nameBaseline + nameLines * 96 + 44;
+      ctx.font = "400 36px Inter, sans-serif";
       ctx.globalAlpha = 0.7;
-      wrap(ctx, tagline || "Fresh stock · Open for orders", width / 2, 330 + nameLines * 96, 760, 48, 2);
+      const taglineLines =
+        wrap(ctx, tagline || "Fresh stock · Open for orders", cx, taglineBaseline, 760, 48, 2) || 1;
       ctx.globalAlpha = 1;
+      const taglineBottom = taglineBaseline + (taglineLines - 1) * 48;
 
-      let y = 620;
+      // Today's picks in a white card sized to the rows it holds.
       const shown = items.slice(0, 3);
-      if (shown.length === 0) {
-        ctx.font = "500 46px Inter, sans-serif";
-        ctx.fillStyle = preset.accent;
-        ctx.fillText("Open for orders today", width / 2, y);
-        y += 80;
-      }
-      for (const item of shown) {
-        ctx.font = "500 44px Inter, sans-serif";
-        ctx.fillStyle = preset.ink;
-        ctx.textAlign = "left";
-        wrap(ctx, item.name, 150, y, 600, 52, 1);
-        ctx.textAlign = "right";
-        ctx.fillStyle = preset.accent;
-        ctx.fillText(item.priceLabel, width - 150, y);
-        ctx.textAlign = "center";
-        ctx.strokeStyle = preset.accent;
-        ctx.globalAlpha = 0.2;
-        ctx.beginPath();
-        ctx.moveTo(150, y + 34);
-        ctx.lineTo(width - 150, y + 34);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-        y += 110;
-      }
-
+      const rowH = 104;
+      const cardPadY = 34;
+      const cardX = 100;
+      const cardW = width - cardX * 2;
+      const cardTop = taglineBottom + 58;
+      const cardH = cardPadY * 2 + Math.max(1, shown.length) * rowH;
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.roundRect(340, 1350, 400, 400, 28);
+      ctx.roundRect(cardX, cardTop, cardW, cardH, 36);
       ctx.fill();
-      ctx.drawImage(qr, 375, 1385, 330, 330);
-      ctx.font = "400 26px Inter, sans-serif";
-      ctx.fillStyle = preset.accent;
-      ctx.fillText(shopUrl.replace(/^https?:\/\//, ""), width / 2, 1810);
-      ctx.fillStyle = preset.ink;
-      ctx.globalAlpha = 0.6;
-      ctx.fillText(`Powered by ${APP_NAME}`, width / 2, 1850);
+      ctx.textBaseline = "alphabetic";
+      if (shown.length === 0) {
+        ctx.textAlign = "center";
+        ctx.font = "500 44px Inter, sans-serif";
+        ctx.fillStyle = preset.accent;
+        ctx.fillText("Open for orders today", cx, cardTop + cardPadY + rowH / 2 + 16);
+      } else {
+        shown.forEach((item, index) => {
+          const rowBaseline = cardTop + cardPadY + index * rowH + rowH / 2 + 16;
+          ctx.textAlign = "left";
+          ctx.font = "500 44px Inter, sans-serif";
+          ctx.fillStyle = preset.ink;
+          wrap(ctx, item.name, cardX + 50, rowBaseline, 560, 52, 1);
+          ctx.textAlign = "right";
+          ctx.font = "600 44px Inter, sans-serif";
+          ctx.fillStyle = preset.accent;
+          ctx.fillText(item.priceLabel, cardX + cardW - 50, rowBaseline);
+          if (index < shown.length - 1) {
+            ctx.strokeStyle = preset.accent;
+            ctx.globalAlpha = 0.25;
+            ctx.beginPath();
+            ctx.moveTo(cardX + 50, rowBaseline + rowH / 2 - 8);
+            ctx.lineTo(cardX + cardW - 50, rowBaseline + rowH / 2 - 8);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+        });
+      }
+
+      const ctaBottom = pill("Scan the QR to order", cardTop + cardH + 40);
+      const urlBaseline = height - 172;
+      drawQrCard(ctaBottom + 44, urlBaseline - 72, 460);
+      drawFooter(urlBaseline);
     }
     setReady(true);
   }, [kind, presetKey, JSON.stringify(items), shopName, shopSlug, shopUrl, tagline, logoUrl]);
@@ -285,6 +371,8 @@ export function PosterGeneratorModal({
           ? "Your branded status image is ready. Choose Status in the share menu."
           : "Made on your phone - nothing is uploaded or stored."
       }
+      closeLabel={backToLabel}
+      closeIcon={backToLabel ? "back" : "close"}
       footer={
         <div className="flex w-full gap-2">
           <Button variant="secondary" className="flex-1" leading={<Download className="h-4 w-4" />} onClick={() => void download()}>
@@ -354,7 +442,13 @@ export function PosterGeneratorModal({
           ))}
         </div>
 
-        <canvas ref={canvasRef} className="w-full rounded-xl border border-border-subtle" />
+        <canvas
+          ref={canvasRef}
+          className={cn(
+            "mx-auto block w-full rounded-xl border border-border-subtle",
+            kind === "status" ? "max-w-[300px]" : "max-w-[340px]",
+          )}
+        />
         {logoWarning ? (
           <p className="rounded-xl bg-attention-50 px-3 py-2 text-[12px] text-attention-700">
             The shop logo could not be loaded, so this card was created without it.

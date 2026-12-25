@@ -49,6 +49,9 @@ export interface TaskRow {
   remind_at?: string | null;
   repeat_cycle: string;
   assigned_to_user_id?: string | null;
+  customer_id?: string | null;
+  order_id?: string | null;
+  completed_at?: string | null;
 }
 
 export interface Cashflow {
@@ -238,6 +241,8 @@ export interface CustomerRow {
   balance_paise: number;
   last_activity_at: string;
   is_blocked: boolean;
+  blocked_reason?: string | null;
+  blocked_at?: string | null;
   tags: string[];
 }
 
@@ -861,15 +866,15 @@ export function useStoreStatus(merchantId: string) {
   };
 }
 
-export function useTasks(merchantId: string, scope = "all") {
+export function useTasks(merchantId: string, scope = "all", status = "open") {
   const query = useInfiniteQuery({
-    queryKey: ["tasks", merchantId, scope],
+    queryKey: ["tasks", merchantId, scope, status],
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/tasks", {
         params: {
           path: { merchant_id: merchantId },
-          query: { status: "open", scope, limit: PAGE_SIZE, offset: pageParam },
+          query: { status, scope, limit: PAGE_SIZE, offset: pageParam },
         },
       });
       if (error) throw error;

@@ -6,11 +6,16 @@ export interface MoneyEntry {
   amount_paise: number;
   payment_mode: string;
   party_name?: string | null;
+  bill_ref?: string | null;
+  party_gstin?: string | null;
+  gst_amount_paise?: number | null;
   category_name?: string | null;
   accounting_kind?: string;
   occurred_at: string;
   status: string;
   note?: string | null;
+  void_reason?: string | null;
+  voided_at?: string | null;
 }
 
 export interface MoneyCategory {

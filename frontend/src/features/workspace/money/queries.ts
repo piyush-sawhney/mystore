@@ -13,22 +13,31 @@ interface EntryOptions {
   enabled?: boolean;
   entryType?: string;
   search?: string;
+  /** Entry lifecycle state; the backend defaults to active-only. */
+  status?: "active" | "voided";
 }
 
 /** The operating ledger, newest first. Only call when the role can read it. */
 export function useMoneyEntries(merchantId: string, options: EntryOptions = {}) {
-  const { enabled = true, entryType = "", search = "" } = options;
+  const { enabled = true, entryType = "", search = "", status } = options;
   const query = useInfiniteQuery({
-    queryKey: ["money-entries", merchantId, entryType, search],
+    queryKey: ["money-entries", merchantId, entryType, search, status ?? "active"],
     enabled: Boolean(merchantId) && enabled,
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
-      const params: { limit: number; offset: number; entry_type?: string; q?: string } = {
+      const params: {
+        limit: number;
+        offset: number;
+        entry_type?: string;
+        q?: string;
+        status?: string;
+      } = {
         limit: PAGE_SIZE,
         offset: pageParam,
       };
       if (entryType) params.entry_type = entryType;
       if (search.trim()) params.q = search.trim();
+      if (status) params.status = status;
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/money/entries", {
         params: { path: { merchant_id: merchantId }, query: params },
       });

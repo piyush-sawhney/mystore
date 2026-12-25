@@ -89,6 +89,18 @@ export function WorkspaceShareHub({
     close();
     window.setTimeout(() => setPosterOpen(true), 0);
   };
+  // The poster is reached from these sharing options, so leaving it (its
+  // back button, Escape or the overlay) returns here rather than closing
+  // the whole sharing flow.
+  const handlePosterOpenChange = (nextOpen: boolean) => {
+    setPosterOpen(nextOpen);
+    if (!nextOpen) {
+      setView("menu");
+      setSearch("");
+      setShowQr(false);
+      window.setTimeout(() => onOpenChange(true), 0);
+    }
+  };
   const shopMessage = buildCustomerMessage(
     "storefront_share",
     "en",
@@ -334,9 +346,8 @@ export function WorkspaceShareHub({
 
       <PosterGeneratorModal
         open={posterOpen}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setPosterOpen(false);
-        }}
+        onOpenChange={handlePosterOpenChange}
+        backToLabel="Back to sharing options"
         shopName={shopName}
         shopSlug={shopSlug}
         tagline={tagline || availability}

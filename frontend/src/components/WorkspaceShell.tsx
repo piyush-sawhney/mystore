@@ -30,7 +30,7 @@ import {
 } from "../features/workspace/hooks";
 import { WorkspaceShareHub } from "./WorkspaceShareHub";
 import { useAppBadge } from "../lib/useAppBadge";
-import { cn, initials } from "../lib/utils";
+import { cn, formatDate, formatDateTime, initials } from "../lib/utils";
 import { outboxAll } from "../offline/db";
 import { PageSpinner } from "./ui/PageSpinner";
 
@@ -437,7 +437,7 @@ function UpiChangeBanner({ merchantId }: { merchantId: string }) {
       ) : pendingAt ? (
         <p>
           UPI change pending: <strong>{finance.upi_pending_masked}</strong>{" "}
-          activates {pendingAt.toLocaleString()}. Payments still go to{" "}
+          activates {formatDateTime(pendingAt)}. Payments still go to{" "}
           <strong>{finance.upi_id}</strong>.{" "}
           <button
             type="button"
@@ -451,7 +451,7 @@ function UpiChangeBanner({ merchantId }: { merchantId: string }) {
       ) : (
         <p>
           Payments are going to <strong>{finance.upi_id}</strong> — changed{" "}
-          {changedAt?.toLocaleDateString()}. Not you?{" "}
+          {formatDate(changedAt)}. Not you?{" "}
           <Link to="/app/settings?section=payments-gst" className="font-medium underline">
             Lock your UPI in Settings
           </Link>
