@@ -90,3 +90,12 @@ async def test_workspace_order_buyer_phone_is_normalized() -> None:
             assert updated.status_code == 200, updated.text
             detail = await client.get(f"{base}/orders/{order_id}", headers=headers)
             assert detail.json()["buyer_phone"] == "+919811122335"
+
+            # List rows carry a lightweight item summary for order cards, and
+            # counts carry the total unpaid amount for the home strip.
+            listing = await client.get(f"{base}/orders", headers=headers)
+            assert listing.status_code == 200, listing.text
+            row = next(item for item in listing.json()["items"] if item["id"] == order_id)
+            assert row["item_count"] == 1
+            assert row["items_summary"] == "Phone Item"
+            assert listing.json()["counts"]["unpaid_paise"] == 5000

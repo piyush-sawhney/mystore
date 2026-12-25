@@ -77,7 +77,7 @@ function CheckRow({
 
 /**
  * Day-1 onboarding: name, WhatsApp and what the shop offers. The service
- * answers set the feature flags that gate Schedule, booking and plan UI.
+ * answers set the feature flags that gate Appointments, booking and plan UI.
  * Businesses that take appointments also set their opening hours right away,
  * otherwise the slot picker would have nothing to show.
  */

@@ -20,7 +20,7 @@ export function useOrderActions(merchantId: string) {
 
   const orderAction = async (
     orderId: string,
-    action: "confirm" | "decline" | "start" | "complete" | "cancel",
+    action: "accept" | "confirm" | "cancel" | "decline",
     reason?: string,
   ): Promise<boolean> => {
     setBusy(`${action}:${orderId}`);

@@ -198,12 +198,12 @@ async def list_customers(
             (SELECT count(*) FROM orders o
               WHERE o.merchant_id = customers.merchant_id
                 AND o.customer_id = customers.id
-                AND o.order_status NOT IN ('canceled', 'declined')) >= 2
+                AND o.order_status <> 'cancelled') >= 2
             AND COALESCE(
                 (SELECT max(o.created_at) FROM orders o
                   WHERE o.merchant_id = customers.merchant_id
                     AND o.customer_id = customers.id
-                    AND o.order_status NOT IN ('canceled', 'declined')),
+                    AND o.order_status <> 'cancelled'),
                 last_activity_at
             ) < now() - interval '30 days'
             """
@@ -889,7 +889,7 @@ async def customer_orders(
                    COALESCE(SUM(paid_paise), 0) AS paid_paise,
                    MAX(created_at) AS last_order_at
             FROM orders
-            WHERE customer_id = %s AND order_status <> 'canceled'
+            WHERE customer_id = %s AND order_status <> 'cancelled'
             """,
             (customer_id,),
         )

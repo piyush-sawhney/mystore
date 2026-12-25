@@ -81,7 +81,7 @@ async def daily_shop_summary(conn: AsyncConnection, settings: Settings) -> dict[
                 FROM orders
                 WHERE merchant_id = %s
                   AND created_at >= %s AND created_at < %s
-                  AND order_status NOT IN ('canceled', 'declined')
+                  AND order_status <> 'cancelled'
                 """,
                 (merchant_id, day_start, tomorrow),
             )

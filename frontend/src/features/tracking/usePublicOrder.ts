@@ -9,11 +9,15 @@ export interface PublicOrder {
   status_reason: string | null;
   buyer_name: string | null;
   buyer_phone: string | null;
+  buyer_address: string | null;
   fulfillment_mode: string | null;
   customer_note: string | null;
   subtotal_paise: number;
   discount_paise: number;
+  discount_label: string | null;
   extra_charges_paise: number;
+  extra_charges: Array<{ label: string | null; charge_type: string | null; amount_paise: number }>;
+  billed_to_khata_paise: number;
   taxable_paise: number;
   cgst_paise: number;
   sgst_paise: number;
@@ -32,6 +36,7 @@ export interface PublicOrder {
     qty: number;
     unit_price_paise: number | null;
     line_total_paise: number | null;
+    line_discount_paise?: number;
     pricing_mode_snapshot?: string;
     is_price_finalized?: boolean;
     tax_rate_bps: number;
@@ -84,6 +89,10 @@ export interface PublicOrder {
   merchant: {
     slug: string;
     display_name: string;
+    legal_name?: string | null;
+    gstin?: string | null;
+    full_address?: string | null;
+    location_label?: string | null;
     timezone: string;
     google_review_url: string | null;
     whatsapp_number: string | null;

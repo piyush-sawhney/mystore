@@ -27,7 +27,7 @@ def test_order_flow_stock_khata_payment_and_invoice_lock(
     )
     assert created.status_code == 201, created.text
     order = parse(OrderOut, created)
-    assert order.order_status == "confirmed"
+    assert order.order_status == "accepted"
     assert order.grand_total_paise == 20000
     assert order.payment_status == "unpaid"
 
@@ -92,7 +92,7 @@ def test_cancel_restores_stock_and_khata(owner: Account, create_item, create_cus
         json={"reason": "Customer changed mind"},
         expected=200,
     )
-    assert canceled.json()["order_status"] == "canceled"
+    assert canceled.json()["order_status"] == "cancelled"
     assert owner.client.get(item_path, expected=200).json()["stock_qty"] == 5
     assert (
         owner.client.get(

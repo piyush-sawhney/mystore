@@ -1213,10 +1213,8 @@ async def _recalc_paid(conn: AsyncConnection, order_id: uuid.UUID) -> None:
         status = "unpaid"
     elif paid < grand:
         status = "partial"
-    elif paid == grand:
-        status = "paid"
     else:
-        status = "overpaid"
+        status = "paid"
     await conn.execute(
         "UPDATE orders SET paid_paise = %s, payment_status = %s WHERE id = %s",
         (paid, status, order_id),
@@ -1301,6 +1299,15 @@ async def _order_detail(
 # ---------------------------------------------------------------------------
 # Workspace: list / create / update.
 # ---------------------------------------------------------------------------
+_ORDER_SORTS = {
+    "newest": "created_at DESC, id DESC",
+    "oldest": "created_at ASC, id ASC",
+    "amount_desc": "grand_total_paise DESC, created_at DESC, id DESC",
+    "amount_asc": "grand_total_paise ASC, created_at DESC, id DESC",
+    "due_desc": "balance_due_paise DESC, created_at DESC, id DESC",
+}
+
+
 async def list_orders(
     ctx: WorkspaceContext,
     *,
@@ -1314,12 +1321,11 @@ async def list_orders(
     date_to: datetime | None,
     limit: int,
     offset: int,
+    sort: str = "newest",
 ) -> dict[str, Any]:
     clauses = ["merchant_id = %s"]
     params: list[Any] = [ctx.merchant_id]
-    if order_status == "closed":
-        clauses.append("order_status IN ('declined', 'canceled')")
-    elif order_status:
+    if order_status:
         clauses.append("order_status = %s")
         params.append(order_status)
     if payment_status:
@@ -1332,7 +1338,7 @@ async def list_orders(
         clauses.append("customer_id = %s")
         params.append(customer_id)
     if has_balance_due is True:
-        clauses.append("balance_due_paise > 0 AND order_status NOT IN ('declined', 'canceled')")
+        clauses.append("balance_due_paise > 0 AND order_status <> 'cancelled'")
     elif has_balance_due is False:
         clauses.append("balance_due_paise = 0")
     if q:
@@ -1355,8 +1361,12 @@ async def list_orders(
             "SELECT id, order_number, source, customer_id, buyer_name, buyer_phone,"
             " fulfillment_mode, order_status, payment_status, grand_total_paise,"
             " paid_paise, balance_due_paise, billed_to_khata_paise, invoice_number,"
-            " created_at, confirmed_at, completed_at, canceled_at"
-            f" FROM orders WHERE {where} ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s",
+            " created_at, confirmed_at, completed_at, canceled_at,"
+            " (SELECT count(*) FROM order_items oi WHERE oi.order_id = orders.id) AS item_count,"
+            " (SELECT string_agg(oi.name, ', ') FROM ("
+            "   SELECT name FROM order_items WHERE order_id = orders.id"
+            "   ORDER BY sort_order, id LIMIT 3) oi) AS items_summary"
+            f" FROM orders WHERE {where} ORDER BY {_ORDER_SORTS.get(sort, _ORDER_SORTS['newest'])} LIMIT %s OFFSET %s",
             [*params, limit, offset],
         )
     ).fetchall()
@@ -1368,11 +1378,13 @@ async def list_orders(
             """
             SELECT
                 COUNT(*) FILTER (WHERE order_status = 'requested') AS requested,
-                COUNT(*) FILTER (WHERE order_status IN ('confirmed', 'in_progress')) AS active,
-                COUNT(*) FILTER (WHERE order_status = 'completed') AS completed,
-                COUNT(*) FILTER (WHERE order_status IN ('declined', 'canceled')) AS closed,
+                COUNT(*) FILTER (WHERE order_status = 'accepted') AS accepted,
+                COUNT(*) FILTER (WHERE order_status = 'cancelled') AS cancelled,
                 COUNT(*) FILTER (WHERE payment_status IN ('unpaid', 'partial')
-                                  AND order_status NOT IN ('declined', 'canceled')) AS unpaid
+                                  AND order_status <> 'cancelled') AS unpaid,
+                COALESCE(SUM(balance_due_paise) FILTER (
+                    WHERE payment_status IN ('unpaid', 'partial')
+                      AND order_status <> 'cancelled'), 0) AS unpaid_paise
             FROM orders
             """
         )
@@ -1384,10 +1396,10 @@ async def list_orders(
         "offset": offset,
         "counts": {
             "requested": int(counts["requested"] if counts else 0),
-            "active": int(counts["active"] if counts else 0),
-            "completed": int(counts["completed"] if counts else 0),
-            "closed": int(counts["closed"] if counts else 0),
+            "accepted": int(counts["accepted"] if counts else 0),
+            "cancelled": int(counts["cancelled"] if counts else 0),
             "unpaid": int(counts["unpaid"] if counts else 0),
+            "unpaid_paise": int(counts["unpaid_paise"] if counts else 0),
         },
         "history_window_days": history_days,
     }
@@ -1532,7 +1544,7 @@ async def create_order(
         source="workspace",
         header=header,
         totals=totals,
-        order_status="confirmed" if confirmed else "requested",
+        order_status="accepted" if confirmed else "requested",
         created_by=ctx.user.user_id,
         confirmed_at=datetime.now(UTC) if confirmed else None,
         is_gst_invoice=gst_enabled,
@@ -1567,7 +1579,7 @@ async def create_order(
             target_paise=totals.grand_total_paise,
             billed_paise=0,
             actor_user_id=ctx.user.user_id,
-            note=f"Order {order_number} confirmed",
+            note=f"Order {order_number} accepted",
         )
         await _spawn_recurring_from_order(
             ctx.conn,
@@ -1607,9 +1619,9 @@ async def update_order(
         raise AppError(
             409, "INVOICE_LOCKED", "Invoice locked", "This order is invoiced and cannot be edited."
         )
-    if order["order_status"] in ("completed", "canceled", "declined"):
+    if order["order_status"] == "cancelled":
         raise AppError(
-            409, "ORDER_NOT_EDITABLE", "Order closed", "Completed or closed orders cannot be edited."
+            409, "ORDER_NOT_EDITABLE", "Order closed", "Cancelled orders cannot be edited."
         )
     ctx.require("orders.edit_qty_notes")
 
@@ -1686,12 +1698,12 @@ async def update_order(
             allow_price_override=allow_price_override,
         )
         has_unfinalized = _has_unfinalized(resolved)
-        if has_unfinalized and order["order_status"] in ("confirmed", "in_progress"):
+        if has_unfinalized and order["order_status"] == "accepted":
             raise AppError(
                 422,
                 "ORDER_PRICE_FINALIZATION_REQUIRED",
                 "Set final prices",
-                "A confirmed order cannot carry ask-for-price or starting-from lines.",
+                "An accepted order cannot carry ask-for-price or starting-from lines.",
                 extra={
                     "unfinalized_item_ids": [
                         str(line.get("id"))
@@ -1708,7 +1720,7 @@ async def update_order(
             merchant_state_code=finance.get("state_code"),
             buyer_state_code=header.get("buyer_state_code"),
         )
-        if order["order_status"] in ("confirmed", "in_progress"):
+        if order["order_status"] == "accepted":
             await _stock_move(
                 ctx.conn,
                 merchant_id=ctx.merchant_id,
@@ -1728,9 +1740,9 @@ async def update_order(
             order_id=order_id,
             items=items,
             timezone=ctx.merchant["timezone"],
-            confirmed=order["order_status"] in ("confirmed", "in_progress"),
+            confirmed=order["order_status"] == "accepted",
         )
-        if order["order_status"] in ("confirmed", "in_progress"):
+        if order["order_status"] == "accepted":
             await _stock_move(
                 ctx.conn,
                 merchant_id=ctx.merchant_id,
@@ -1741,7 +1753,7 @@ async def update_order(
                 actor_user_id=ctx.user.user_id,
             )
         await _update_order_totals(ctx.conn, order_id, header, totals, has_unfinalized)
-        if order["order_status"] in ("confirmed", "in_progress"):
+        if order["order_status"] == "accepted":
             await _sync_khata_charge(
                 ctx.conn,
                 merchant_id=ctx.merchant_id,
@@ -1781,7 +1793,7 @@ async def update_order(
         await _update_order_totals(
             ctx.conn, order_id, header, totals, existing_has_unfinalized
         )
-        if order["order_status"] in ("confirmed", "in_progress"):
+        if order["order_status"] == "accepted":
             await _sync_khata_charge(
                 ctx.conn,
                 merchant_id=ctx.merchant_id,
@@ -1848,10 +1860,10 @@ async def transition_order(
         )
     ).fetchall()
 
-    if action == "confirm":
+    if action in ("confirm", "accept"):
         ctx.require("orders.create_and_progress")
         if status != "requested":
-            raise AppError(409, "ORDER_STATE_INVALID", "Cannot confirm", "Order is not requested.")
+            raise AppError(409, "ORDER_STATE_INVALID", "Cannot accept", "Order is not requested.")
         check_monthly_order_limit(ctx.entitlements)
 
         # Apply the merchant's final prices in memory first, so the whole
@@ -1913,7 +1925,7 @@ async def transition_order(
             )
         await _update_order_totals(ctx.conn, order_id, order, totals, False)
         await ctx.conn.execute(
-            "UPDATE orders SET order_status = 'confirmed', confirmed_at = now(), "
+            "UPDATE orders SET order_status = 'accepted', confirmed_at = now(), "
             "has_unfinalized_pricing = false WHERE id = %s",
             (order_id,),
         )
@@ -1949,7 +1961,7 @@ async def transition_order(
             target_paise=totals.grand_total_paise,
             billed_paise=int(order["billed_to_khata_paise"]),
             actor_user_id=ctx.user.user_id,
-            note=f"Order {order['order_number']} confirmed",
+            note=f"Order {order['order_number']} accepted",
         )
         await _spawn_recurring_from_order(
             ctx.conn,
@@ -1964,41 +1976,23 @@ async def transition_order(
         if status != "requested":
             raise AppError(409, "ORDER_STATE_INVALID", "Cannot decline", "Order is not requested.")
         await ctx.conn.execute(
-            "UPDATE orders SET order_status = 'declined', status_reason = %s WHERE id = %s",
+            "UPDATE orders SET order_status = 'cancelled', canceled_at = now(), "
+            "status_reason = %s WHERE id = %s",
             (reason, order_id),
         )
         await ctx.conn.execute(
             "UPDATE slot_bookings SET booking_status = 'released' WHERE order_id = %s",
             (order_id,),
         )
-    elif action == "start":
-        ctx.require("orders.create_and_progress")
-        if status != "confirmed":
-            raise AppError(409, "ORDER_STATE_INVALID", "Cannot start", "Order is not confirmed.")
-        await ctx.conn.execute(
-            "UPDATE orders SET order_status = 'in_progress' WHERE id = %s", (order_id,)
-        )
-    elif action == "complete":
-        ctx.require("orders.create_and_progress")
-        if status not in ("confirmed", "in_progress"):
-            raise AppError(409, "ORDER_STATE_INVALID", "Cannot complete", "Order is not active.")
-        await ctx.conn.execute(
-            "UPDATE orders SET order_status = 'completed', completed_at = now() WHERE id = %s",
-            (order_id,),
-        )
-        await ctx.conn.execute(
-            "UPDATE slot_bookings SET booking_status = 'completed' WHERE order_id = %s",
-            (order_id,),
-        )
     elif action == "cancel":
         ctx.require("orders.cancel_confirmed")
-        if status not in ("requested", "confirmed", "in_progress"):
+        if status not in ("requested", "accepted"):
             raise AppError(409, "ORDER_STATE_INVALID", "Cannot cancel", "Order is already closed.")
         await ctx.conn.execute(
-            "UPDATE orders SET order_status = 'canceled', canceled_at = now(), status_reason = %s WHERE id = %s",
+            "UPDATE orders SET order_status = 'cancelled', canceled_at = now(), status_reason = %s WHERE id = %s",
             (reason, order_id),
         )
-        if status in ("confirmed", "in_progress"):
+        if status == "accepted":
             await _stock_move(
                 ctx.conn,
                 merchant_id=ctx.merchant_id,
@@ -2040,8 +2034,8 @@ async def finalize_invoice(
     order = await _order_row(ctx.conn, order_id, for_update=True)
     if order["invoice_number"] is not None:
         raise AppError(409, "INVOICE_ALREADY_ISSUED", "Invoice issued", "This order is invoiced.")
-    if order["order_status"] in ("declined", "canceled"):
-        raise AppError(409, "ORDER_NOT_INVOICEABLE", "Order closed", "Closed orders cannot be invoiced.")
+    if order["order_status"] == "cancelled":
+        raise AppError(409, "ORDER_NOT_INVOICEABLE", "Order closed", "Cancelled orders cannot be invoiced.")
     is_gst = bool(payload.get("is_gst_invoice", False))
     finance = await _finance(ctx.conn, ctx.merchant_id)
     if is_gst:
@@ -2056,7 +2050,7 @@ async def finalize_invoice(
                 "Enable GST and add GSTIN, legal name and state code in settings first.",
             )
         if order["order_status"] == "requested":
-            raise AppError(409, "ORDER_NOT_CONFIRMED", "Confirm first", "Only confirmed orders can be invoiced.")
+            raise AppError(409, "ORDER_NOT_ACCEPTED", "Accept first", "Only accepted orders can be invoiced.")
         if not order["buyer_state_code"] and not order["buyer_gstin"]:
             raise AppError(
                 422,
@@ -2633,7 +2627,7 @@ async def bill_recurring_now(
         source="recurring",
         header=header,
         totals=totals,
-        order_status="confirmed",
+        order_status="accepted",
         created_by=ctx.user.user_id,
         confirmed_at=datetime.now(UTC),
         recurring_plan_id=plan_id,
@@ -2986,11 +2980,11 @@ def _public_order_payload(
         if row.get("order_item_id") is not None:
             bookings_by_item.setdefault(row["order_item_id"], row)
     public_items = []
-    order_open = order["order_status"] not in ("declined", "canceled")
+    order_open = order["order_status"] != "cancelled"
     for row in items:
         digital = row.get("digital_delivery_snapshot")
         is_paid = order_open and not has_unfinalized and (
-            order["payment_status"] in ("paid", "overpaid")
+            order["payment_status"] == "paid"
             or int(order["grand_total_paise"]) == 0
         )
         booking = bookings_by_item.get(row["id"])
@@ -3003,6 +2997,7 @@ def _public_order_payload(
                 "qty": float(row["qty"]),
                 "unit_price_paise": row["unit_price_paise"],
                 "line_total_paise": row["line_total_paise"],
+                "line_discount_paise": row.get("line_discount_paise") or 0,
                 "pricing_mode_snapshot": row.get("pricing_mode_snapshot", "fixed"),
                 "is_price_finalized": row.get("is_price_finalized", True),
                 "tax_rate_bps": row["tax_rate_bps"],
@@ -3034,11 +3029,23 @@ def _public_order_payload(
         "status_reason": order["status_reason"],
         "buyer_name": order["buyer_name"],
         "buyer_phone": order["buyer_phone"],
+        "buyer_address": order.get("buyer_address"),
         "fulfillment_mode": order["fulfillment_mode"],
         "customer_note": order["customer_note"],
         "subtotal_paise": order["subtotal_paise"],
         "discount_paise": order["discount_paise"],
+        "discount_label": order.get("discount_label"),
         "extra_charges_paise": order["extra_charges_paise"],
+        "extra_charges": [
+            {
+                "label": charge.get("label"),
+                "charge_type": charge.get("charge_type"),
+                "amount_paise": charge.get("amount_paise"),
+            }
+            for charge in (order.get("extra_charges") or [])
+            if isinstance(charge, dict)
+        ],
+        "billed_to_khata_paise": order.get("billed_to_khata_paise") or 0,
         "taxable_paise": order["taxable_paise"],
         "cgst_paise": order["cgst_paise"],
         "sgst_paise": order["sgst_paise"],
@@ -3079,10 +3086,14 @@ def _public_order_payload(
         "merchant": {
             "slug": merchant["slug"],
             "display_name": merchant["display_name"],
+            "legal_name": merchant.get("legal_name"),
+            "gstin": merchant.get("gstin") if merchant.get("gst_enabled") else None,
             "timezone": merchant["timezone"],
+            "full_address": (storefront or {}).get("full_address"),
+            "location_label": (storefront or {}).get("location_label"),
             "google_review_url": (
                 merchant.get("google_review_url")
-                if order["payment_status"] in ("paid", "overpaid")
+                if order["payment_status"] == "paid"
                 else None
             ),
             "whatsapp_number": (storefront or {}).get("whatsapp_number"),
@@ -3135,8 +3146,14 @@ async def get_public_order(pool: Any, token: str) -> dict[str, Any]:
         ).fetchone()
         storefront = await (
             await conn.execute(
-                "SELECT whatsapp_number, tagline, logo_key FROM merchant_storefronts WHERE merchant_id = %s",
+                "SELECT whatsapp_number, tagline, logo_key, full_address, location_label "
+                "FROM merchant_storefronts WHERE merchant_id = %s",
                 (merchant_id,),
+            )
+        ).fetchone()
+        tax_profile = await (
+            await conn.execute(
+                "SELECT * FROM app.get_public_tax_profile(%s)", (merchant_id,)
             )
         ).fetchone()
         payee = await (
@@ -3144,12 +3161,17 @@ async def get_public_order(pool: Any, token: str) -> dict[str, Any]:
                 "SELECT * FROM app.get_public_upi_payee(%s)", (merchant_id,)
             )
         ).fetchone()
+    merchant_payload = dict(merchant)
+    if tax_profile:
+        merchant_payload["gstin"] = tax_profile["gstin"]
+        merchant_payload["legal_name"] = tax_profile["legal_name"]
+        merchant_payload["gst_enabled"] = tax_profile["gst_enabled"]
     return _public_order_payload(
         dict(order),
         [dict(row) for row in items],
         [dict(row) for row in bookings],
         [dict(row) for row in payments],
-        dict(merchant),
+        merchant_payload,
         dict(storefront) if storefront else None,
         dict(payee) if payee else None,
     )
@@ -3178,7 +3200,7 @@ async def claim_public_payment(
         ).fetchone()
         if order is None:
             raise AppError(404, "ORDER_NOT_FOUND", "Order not found", "Check the link.")
-        if order["order_status"] in ("declined", "canceled"):
+        if order["order_status"] == "cancelled":
             raise AppError(409, "ORDER_CLOSED", "Order closed", "This order is no longer active.")
         pending = await (
             await conn.execute(

@@ -3086,11 +3086,11 @@ function ItemSheet({
                   </div>
                   {(schedulePools?.length ?? 0) > 1 ? (
                     <Select
-                      label="Schedule"
+                      label="Appointment book"
                       value={form.resource_id}
                       onChange={(event) => update("resource_id", event.target.value)}
                     >
-                      <option value="">Default schedule</option>
+                      <option value="">Default appointment book</option>
                       {(schedulePools ?? []).map((pool) => (
                         <option key={pool.id} value={pool.id}>
                           {pool.name}

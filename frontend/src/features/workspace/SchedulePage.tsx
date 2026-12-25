@@ -29,7 +29,7 @@ export function SchedulePage() {
   return (
     <div className="space-y-3">
       <PageHeader
-        title="Schedule"
+        title="Appointments"
         actions={
           slots ? (
             <div className="flex rounded-xl border border-border-subtle bg-surface p-0.5">

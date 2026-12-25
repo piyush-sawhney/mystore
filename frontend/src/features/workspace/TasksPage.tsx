@@ -49,7 +49,7 @@ export function TasksPage() {
       });
       if (apiError) throw apiError;
       setToast({
-        message: task.repeat_cycle !== "none" ? "Task done • next one scheduled" : "Task done",
+        message: task.repeat_cycle !== "none" ? "Task done • next one is set" : "Task done",
       });
       await queryClient.invalidateQueries();
     } catch (err) {
@@ -71,7 +71,7 @@ export function TasksPage() {
         },
       );
       if (apiError) throw apiError;
-      setToast({ message: "Task rescheduled" });
+      setToast({ message: "Task moved" });
       await queryClient.invalidateQueries();
     } catch (err) {
       setError(errorMessage(err));

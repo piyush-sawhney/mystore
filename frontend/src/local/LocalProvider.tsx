@@ -91,7 +91,19 @@ export function LocalProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<LocalSnapshot | null>(null);
 
   const refresh = useCallback(async () => {
-    setSnapshot(await store.loadLocalSnapshot());
+    const snap = await store.loadLocalSnapshot();
+    // Older local shops stored confirmed/completed/canceled; the status
+    // vocabulary is now requested/accepted/cancelled like the cloud orders.
+    const legacy: Record<string, LocalOrderStatus> = {
+      confirmed: "accepted",
+      completed: "accepted",
+      canceled: "cancelled",
+    };
+    snap.orders = snap.orders.map((order) => ({
+      ...order,
+      status: legacy[order.status as string] ?? order.status,
+    }));
+    setSnapshot(snap);
   }, []);
 
   useEffect(() => {
@@ -302,7 +314,7 @@ export function LocalProvider({ children }: { children: ReactNode }) {
         lines: input.lines,
         grandTotalPaise: total,
         paidPaise: 0,
-        status: input.confirmed === false ? "requested" : "confirmed",
+        status: input.confirmed === false ? "requested" : "accepted",
         note: input.note ?? null,
         createdAt: now,
         updatedAt: now,
@@ -324,7 +336,11 @@ export function LocalProvider({ children }: { children: ReactNode }) {
     async (id: string, status: LocalOrderStatus) => {
       const order = await store.getOrder(id);
       if (!order || order.status === status) return;
-      if (status === "canceled" && order.status !== "canceled") {
+      if (
+        status === "cancelled" &&
+        (order.status as string) !== "cancelled" &&
+        (order.status as string) !== "canceled"
+      ) {
         for (const line of order.lines) {
           await moveStock(line.itemId, line.variantId, line.qty);
         }

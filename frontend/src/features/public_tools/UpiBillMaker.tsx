@@ -1,9 +1,9 @@
 import { Plus, Printer, Trash2 } from "lucide-react";
-import { QRCodeCanvas } from "qrcode.react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { APP_NAME } from "../../lib/brand";
+import { BillView } from "../tracking/BillView";
 
 interface BillLine {
   id: number;
@@ -161,54 +161,27 @@ export function UpiBillMaker() {
           </div>
         </div>
 
-        <article className="print-sheet mx-auto mt-4 max-w-md rounded-2xl border border-border-subtle bg-surface p-5 text-[13px] shadow-card print:mt-0 print:border-0 print:shadow-none">
-          <header className="border-b border-border-strong pb-2 text-center">
-            <h2 className="text-lg font-semibold uppercase tracking-wide">{shop || "My Shop"}</h2>
-            <p className="text-ink-secondary">Digital Parchi</p>
-          </header>
-          <table className="mt-3 w-full">
-            <thead>
-              <tr className="text-left text-ink-secondary">
-                <th>Item</th>
-                <th className="text-right">Qty</th>
-                <th className="text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lines.filter((line) => line.name || line.price).map((line) => (
-                <tr key={line.id}>
-                  <td>{line.name || "Item"}</td>
-                  <td className="text-right">{line.qty}</td>
-                  <td className="text-right tabular">
-                    {inr(toPaise(line.price) * (Number(line.qty) || 0))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="mt-3 space-y-1 border-t border-border-strong pt-2">
-            <p className="flex justify-between">
-              <span>Subtotal</span> <span className="tabular">{inr(subtotal)}</span>
-            </p>
-            {discountPaise > 0 ? (
-              <p className="flex justify-between text-positive-700">
-                <span>Discount</span> <span className="tabular">-{inr(discountPaise)}</span>
-              </p>
-            ) : null}
-            <p className="flex justify-between text-base font-semibold">
-              <span>Total</span> <span className="tabular">{inr(total)}</span>
-            </p>
-          </div>
-          {upiLink ? (
-            <div className="mt-4 flex flex-col items-center gap-1">
-              <QRCodeCanvas value={upiLink} size={160} level="M" marginSize={2} />
-              <p className="text-[11px] text-ink-muted">Scan to pay {upi}</p>
-            </div>
-          ) : null}
-          <p className="mt-4 text-center text-[11px] text-ink-muted">
-            Powered by {APP_NAME} · this is not a tax invoice
-          </p>
-        </article>
+        <div className="mt-4 print:mt-0">
+          <BillView
+            merchantName={shop || "My Shop"}
+            docLabel="Digital Parchi"
+            dateIso={new Date().toISOString()}
+            items={lines
+              .filter((line) => line.name || line.price)
+              .map((line) => ({
+                name: line.name || "Item",
+                qty: line.qty,
+                rateLabel: line.price ? inr(toPaise(line.price)) : "",
+                amountPaise: toPaise(line.price) * (Number(line.qty) || 0),
+              }))}
+            subtotalPaise={subtotal}
+            discountPaise={discountPaise}
+            grandTotalPaise={total}
+            upiQrValue={upiLink}
+            upiQrLabel={upi.trim() ? `Scan to pay ${upi}` : null}
+            footerNote={`Powered by ${APP_NAME} · this is not a tax invoice`}
+          />
+        </div>
 
         <div className="mt-4 flex justify-center gap-2 print:hidden">
           <button

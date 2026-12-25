@@ -8242,6 +8242,7 @@ export interface operations {
             query?: {
                 order_status?: string | null;
                 payment_status?: string | null;
+                sort?: string;
                 source?: string | null;
                 customer_id?: string | null;
                 has_balance_due?: boolean | null;
@@ -8432,7 +8433,7 @@ export interface operations {
             header?: never;
             path: {
                 order_id: string;
-                action: "confirm" | "decline" | "start" | "complete" | "cancel";
+                action: "accept" | "confirm" | "cancel" | "decline";
                 /** @description Merchant tenant id */
                 merchant_id: string;
             };

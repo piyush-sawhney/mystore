@@ -67,7 +67,7 @@ export const copy = {
 
   // === Status labels (StatusBadge) -------------------------------------
   status: {
-    requested: "New Request",
+    requested: "Requested",
     soft_held: "Awaiting confirmation",
     claimed: "Payment to check",
     pending: "Pending",
@@ -82,10 +82,11 @@ export const copy = {
     completed: "Done",
     trialing: "Free Trial",
     grace_period: "Grace Period",
-    partial: "Part Paid",
+    partial: "Partially Paid",
     unpaid: "Unpaid",
     declined: "Declined",
     canceled: "Canceled",
+    cancelled: "Cancelled",
     rejected: "Rejected",
     voided: "Reversed",
     expired: "Expired",

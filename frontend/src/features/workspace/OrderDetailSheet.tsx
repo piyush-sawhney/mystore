@@ -124,13 +124,11 @@ export function OrderDetailSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId, orderDataId]);
 
-  const runAction = async (
-    action: "confirm" | "decline" | "start" | "complete" | "cancel",
-    reason?: string,
-  ) => {
+  const runAction = async (action: "accept" | "cancel", reason?: string) => {
     if (!orderId) return;
     const current = order as unknown as OrderDetailRow | null;
-    const shouldNotify = action === "confirm" || action === "decline";
+    const wasRequested = current?.order_status === "requested";
+    const shouldNotify = action === "accept" || (action === "cancel" && wasRequested);
     // Open the window inside the click gesture so WhatsApp is not popup-blocked.
     const waWindow = shouldNotify ? window.open("", "_blank") : null;
     setBusy(true);
@@ -146,7 +144,7 @@ export function OrderDetailSheet({
           body: {
             reason: reason ?? null,
             finalized_item_prices:
-              action === "confirm"
+              action === "accept"
                 ? pending.map((item) => ({
                     order_item_id: item.id!,
                     unit_price_paise: rupeesToPaise(finalPrices[item.id!] ?? ""),
@@ -165,8 +163,8 @@ export function OrderDetailSheet({
           ? ` Total: ${formatPaise(current.grand_total_paise)}.`
           : "";
         const text =
-          action === "confirm"
-            ? `Hello ${current?.buyer_name ?? "there"}, your order ${current?.order_number} at ${shop} is confirmed.${total}${tracking ? ` Track: ${tracking}` : ""}`
+          action === "accept"
+            ? `Hello ${current?.buyer_name ?? "there"}, your order ${current?.order_number} at ${shop} has been accepted.${total}${tracking ? ` Track: ${tracking}` : ""}`
             : `Hello ${current?.buyer_name ?? "there"}, sorry - order ${current?.order_number} at ${shop} could not be accepted.${reason ? ` Reason: ${reason}` : ""}`;
         const digits = (current?.buyer_phone ?? "").replace(/\D/g, "");
         const waUrl = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
@@ -361,14 +359,11 @@ export function OrderDetailSheet({
   const canProgress =
     membership?.role === "owner" || membership?.role === "manager" || membership?.role === "staff";
   const canEditOrder =
-    row != null &&
-    !row.invoice_number &&
-    !["completed", "canceled", "declined"].includes(row.order_status) &&
-    membership != null;
+    row != null && !row.invoice_number && row.order_status !== "cancelled" && membership != null;
   const canInvoice =
     row != null &&
     !row.invoice_number &&
-    !["declined", "canceled"].includes(row.order_status) &&
+    row.order_status !== "cancelled" &&
     membership?.role === "owner";
   const canBillToKhata =
     row != null &&
@@ -404,41 +399,26 @@ export function OrderDetailSheet({
                   variant="secondary"
                   className="flex-1"
                   loading={busy}
-                  onClick={() => void runAction("decline", "Declined by shop")}
+                  onClick={() => void runAction("cancel", "Declined by shop")}
                 >
-                  Decline
+                  Cancel
                 </Button>
                 <Button
                   className="flex-1"
                   loading={busy}
                   disabled={!canFinalize}
-                  onClick={() => void runAction("confirm")}
+                  onClick={() => void runAction("accept")}
                 >
-                  {pendingItems.length ? "Confirm & finalize" : "Confirm"}
+                  {pendingItems.length ? "Accept & finalize" : "Accept"}
                 </Button>
               </>
             ) : null}
-            {row.order_status === "confirmed" ? (
-              <Button className="flex-1" loading={busy} onClick={() => void runAction("start")}>
-                Start
-              </Button>
-            ) : null}
-            {row.order_status === "in_progress" ? (
-              <Button className="flex-1" loading={busy} onClick={() => void runAction("complete")}>
-                Mark Done
-              </Button>
-            ) : null}
-            {["confirmed", "in_progress"].includes(row.order_status) ? (
+            {row.order_status === "accepted" ? (
               <Button variant="secondary" className="flex-1" onClick={openPayment}>
                 Log Payment
               </Button>
             ) : null}
-            {row.order_status === "completed" && row.payment_status !== "paid" ? (
-              <Button variant="secondary" className="flex-1" onClick={openPayment}>
-                Log Payment
-              </Button>
-            ) : null}
-            {["confirmed", "in_progress"].includes(row.order_status) && canProgress ? (
+            {row.order_status === "accepted" && canProgress ? (
               <Button
                 variant="danger"
                 className="flex-1"

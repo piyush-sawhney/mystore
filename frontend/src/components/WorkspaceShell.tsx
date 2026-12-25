@@ -1,7 +1,7 @@
 import {
+  CheckSquare,
   ChevronDown,
   CloudUpload,
-  Home,
   ListOrdered,
   MailWarning,
   Package,
@@ -10,6 +10,7 @@ import {
   Users,
   Wallet,
   WifiOff,
+  type LucideIcon,
 } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -41,13 +42,13 @@ const queryClient = new QueryClient({
   },
 });
 
-/** Mobile bottom-bar tabs. Orders sits raised in the centre; Schedule and
- * Tasks live in the sidebar (top-left logo) instead of competing for space. */
+/** Mobile bottom-bar tabs around the raised centre Orders button:
+ * Customers · Items · [Orders] · Money · Tasks. */
 const tabNav = [
-  { to: "/app/today", label: "Today", icon: Home, end: true },
-  { to: "/app/items", label: "Items", icon: Package },
   { to: "/app/customers", label: "Customers", icon: Users },
+  { to: "/app/items", label: "Items", icon: Package },
   { to: "/app/money", label: "Money", icon: Wallet },
+  { to: "/app/tasks", label: "Tasks", icon: CheckSquare },
 ] as const;
 
 // The backend injects <meta name="mystore-admin-host"> from ADMIN_HOST, so
@@ -68,7 +69,7 @@ function navItem(
     shortLabel,
     icon: Icon,
     end,
-  }: { to: string; label: string; shortLabel?: string; icon: typeof Home; end?: boolean },
+  }: { to: string; label: string; shortLabel?: string; icon: LucideIcon; end?: boolean },
   compact = false,
 ) {
   return (
@@ -94,7 +95,7 @@ function navItem(
   );
 }
 
-/** Mobile bottom bar: Today · Items · [Orders, raised centre] · Customers · Money. */
+/** Mobile bottom bar: Customers · Items · [Orders, raised centre] · Money · Tasks. */
 function BottomNav({ merchantId }: { merchantId: string }) {
   const { data: today } = useToday(merchantId);
   const ordersBadge =
@@ -312,7 +313,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
         <Outlet context={{ merchantId, openShare: () => setShareOpen(true) }} />
       </main>
 
-      {/* Mobile bottom nav: Today · Items · [Orders] · Customers · Money */}
+      {/* Mobile bottom nav: Customers · Items · [Orders] · Money · Tasks */}
       <BottomNav merchantId={merchantId} />
 
       {/* Sidebar behind the top-left logo (mobile). Desktop sees the rail. */}
@@ -474,18 +475,12 @@ function AppBadge({ merchantId, queued }: { merchantId: string; queued: number }
 }
 
 function ShopStatusLight({ merchantId }: { merchantId: string }) {
-  const { shopLive, acceptingOrders } = useStoreStatus(merchantId);
+  // Two lights only: open (green) or closed (red). Accepting-orders is a
+  // separate toggle in quick settings, not a third header state.
+  const { shopLive } = useStoreStatus(merchantId);
   const closed = !shopLive;
-  const color = closed
-    ? "bg-danger-700 ring-danger-200"
-    : acceptingOrders
-      ? "bg-positive-700 ring-positive-200"
-      : "bg-attention-600 ring-attention-200";
-  const label = closed
-    ? "Shop closed"
-    : acceptingOrders
-      ? "Shop open and taking orders"
-      : "Shop open but not taking orders";
+  const color = closed ? "bg-danger-700 ring-danger-200" : "bg-positive-700 ring-positive-200";
+  const label = closed ? "Shop closed" : "Shop open";
 
   return (
     <span

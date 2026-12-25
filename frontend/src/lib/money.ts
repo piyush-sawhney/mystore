@@ -72,6 +72,72 @@ export function formatItemPriceLabel(
   return formatPaise(paise);
 }
 
+const ONES = [
+  "",
+  "One",
+  "Two",
+  "Three",
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+  "Eleven",
+  "Twelve",
+  "Thirteen",
+  "Fourteen",
+  "Fifteen",
+  "Sixteen",
+  "Seventeen",
+  "Eighteen",
+  "Nineteen",
+];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+function twoDigitWords(n: number): string {
+  if (n < 20) return ONES[n];
+  return `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ""}`;
+}
+
+function threeDigitWords(n: number): string {
+  if (n < 100) return twoDigitWords(n);
+  const rest = n % 100;
+  const head = `${ONES[Math.floor(n / 100)]} Hundred`;
+  return rest ? `${head} ${twoDigitWords(rest)}` : head;
+}
+
+/** Indian-system words for an integer paise amount, e.g. "Rupees One Thousand Two Hundred Fifty only". */
+export function amountInWords(paise: number): string {
+  const total = Number.isFinite(paise) ? Math.max(0, Math.round(paise)) : 0;
+  const rupees = Math.floor(total / 100);
+  const paisePart = total % 100;
+  if (rupees === 0) {
+    return paisePart ? `Rupees ${twoDigitWords(paisePart)} Paise only` : "Rupees Zero only";
+  }
+  let rest = rupees;
+  const parts: string[] = [];
+  const crore = Math.floor(rest / 10_000_000);
+  if (crore) {
+    parts.push(`${twoDigitWords(crore)} Crore`);
+    rest %= 10_000_000;
+  }
+  const lakh = Math.floor(rest / 100_000);
+  if (lakh) {
+    parts.push(`${twoDigitWords(lakh)} Lakh`);
+    rest %= 100_000;
+  }
+  const thousand = Math.floor(rest / 1000);
+  if (thousand) {
+    parts.push(`${twoDigitWords(thousand)} Thousand`);
+    rest %= 1000;
+  }
+  if (rest) parts.push(threeDigitWords(rest));
+  const words = parts.join(" ");
+  return `Rupees ${words}${paisePart ? ` and ${twoDigitWords(paisePart)} Paise` : ""} only`;
+}
+
 export interface CartSummaryLine {
   pricingMode?: string | null;
   lineTotalPaise?: number | null;

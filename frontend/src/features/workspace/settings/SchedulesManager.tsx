@@ -55,9 +55,9 @@ export function SchedulesManager({ merchantId }: { merchantId: string }) {
 
   return (
     <div className="space-y-2 border-t border-border-subtle pt-3">
-      <p className="text-[13px] font-medium text-ink-secondary">Schedules</p>
+      <p className="text-[13px] font-medium text-ink-secondary">Appointment books</p>
       <p className="text-xs text-ink-muted">
-        One schedule is enough for most shops. Add more when services run in parallel
+        One appointment book is enough for most shops. Add more when services run in parallel
         (for example two staff taking appointments at once).
       </p>
       {(resources.data ?? []).map((resource) => (
@@ -71,7 +71,7 @@ export function SchedulesManager({ merchantId }: { merchantId: string }) {
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
           <TextInput
-            label="New schedule"
+            label="New appointment book"
             placeholder="Second chair, Lab room…"
             className="h-10"
             value={newName}
@@ -199,7 +199,7 @@ function ScheduleRow({
               loading={busy}
               onClick={() => void save()}
             >
-              Save schedule
+              Save appointment book
             </Button>
             <ConfirmButton
               variant="danger"

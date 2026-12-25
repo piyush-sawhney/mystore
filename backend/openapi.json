@@ -5437,7 +5437,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^(requested|confirmed|in_progress|completed|declined|canceled|closed)$"
+                  "pattern": "^(requested|accepted|cancelled)$"
                 },
                 {
                   "type": "null"
@@ -5454,13 +5454,24 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^(unpaid|partial|paid|overpaid)$"
+                  "pattern": "^(unpaid|partial|paid)$"
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Payment Status"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(newest|oldest|amount_desc|amount_asc|due_desc)$",
+              "default": "newest",
+              "title": "Sort"
             }
           },
           {
@@ -5860,11 +5871,10 @@
             "required": true,
             "schema": {
               "enum": [
+                "accept",
                 "confirm",
-                "decline",
-                "start",
-                "complete",
-                "cancel"
+                "cancel",
+                "decline"
               ],
               "type": "string",
               "title": "Action"

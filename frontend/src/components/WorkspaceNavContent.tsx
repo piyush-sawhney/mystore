@@ -3,7 +3,6 @@ import {
   CheckSquare,
   CloudUpload,
   Download,
-  Home,
   ListOrdered,
   LogOut,
   Package,
@@ -12,12 +11,13 @@ import {
   ShieldCheck,
   Users,
   Wallet,
+  type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
-import { useToday } from "../features/workspace/hooks";
+import { useShopCapabilities, useToday } from "../features/workspace/hooks";
 import { SettingsRow } from "../features/workspace/settings/controls";
 import { hasPermission } from "../lib/permissions";
 import { cn } from "../lib/utils";
@@ -54,7 +54,7 @@ function NavRow({
 }: {
   to: string;
   label: string;
-  icon: typeof Home;
+  icon: LucideIcon;
   badge?: number;
   end?: boolean;
   onNavigate?: () => void;
@@ -82,8 +82,9 @@ function NavRow({
 
 /**
  * The one navigation body behind the top-left logo (mobile drawer) and the
- * desktop rail. Primary destinations mirror the mobile bottom bar; Schedule
- * and Tasks live here instead of competing for bar space.
+ * desktop rail. Primary destinations mirror the mobile bottom bar
+ * (Customers · Items · Orders · Money · Tasks); Appointments lives in
+ * quick settings under the shop-status toggles.
  */
 export function WorkspaceNavContent({
   merchantId,
@@ -107,6 +108,7 @@ export function WorkspaceNavContent({
 }) {
   const { user, membership, signOut } = useAuth();
   const { data: today } = useToday(merchantId);
+  const { slots } = useShopCapabilities(merchantId);
   const { canInstall, install } = useInstallPrompt();
   const showInstall = !isStandalone();
   const isLocalAdmin = adminConsoleUrl.startsWith("/");
@@ -126,7 +128,13 @@ export function WorkspaceNavContent({
       {showPrimary ? (
       <Section title="Shop">
         <nav className="space-y-0.5" aria-label="Primary">
-          <NavRow to="/app/today" label="Today" icon={Home} end onNavigate={onNavigate} />
+          <NavRow
+            to="/app/customers"
+            label="Customers"
+            icon={Users}
+            onNavigate={onNavigate}
+          />
+          <NavRow to="/app/items" label="Items" icon={Package} onNavigate={onNavigate} />
           <NavRow
             to="/app/orders"
             label="Orders"
@@ -134,26 +142,7 @@ export function WorkspaceNavContent({
             badge={ordersBadge}
             onNavigate={onNavigate}
           />
-          <NavRow to="/app/items" label="Items" icon={Package} onNavigate={onNavigate} />
-          <NavRow
-            to="/app/customers"
-            label="Customers"
-            icon={Users}
-            onNavigate={onNavigate}
-          />
           <NavRow to="/app/money" label="Money" icon={Wallet} onNavigate={onNavigate} />
-        </nav>
-      </Section>
-      ) : null}
-
-      <Section title="More work">
-        <nav className="space-y-0.5" aria-label="More work">
-          <NavRow
-            to="/app/schedule"
-            label="Schedule"
-            icon={CalendarClock}
-            onNavigate={onNavigate}
-          />
           <NavRow
             to="/app/tasks"
             label="Tasks"
@@ -163,6 +152,20 @@ export function WorkspaceNavContent({
           />
         </nav>
       </Section>
+      ) : null}
+
+      {slots ? (
+        <Section title="Quick settings">
+          <nav className="space-y-0.5" aria-label="Quick settings">
+            <NavRow
+              to="/app/appointments"
+              label="Appointments"
+              icon={CalendarClock}
+              onNavigate={onNavigate}
+            />
+          </nav>
+        </Section>
+      ) : null}
 
       <Section title="Manage">
         <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">

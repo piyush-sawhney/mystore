@@ -151,7 +151,7 @@ async def test_requested_order_with_variable_pricing_is_finalized_on_confirm() -
             )
             assert confirmed.status_code == 200, confirmed.text
             confirmed_order = confirmed.json()
-            assert confirmed_order["order_status"] == "confirmed"
+            assert confirmed_order["order_status"] == "accepted"
             assert confirmed_order["has_unfinalized_pricing"] is False
             # 85000 + 95000 + (123400 * 2) = 426800
             assert confirmed_order["grand_total_paise"] == 426800

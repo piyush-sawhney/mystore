@@ -71,14 +71,16 @@ export interface OrderRow {
   invoice_number?: string | null;
   public_token?: string;
   created_at: string;
+  item_count?: number;
+  items_summary?: string | null;
 }
 
 export interface OrderCounts {
   requested: number;
-  active: number;
-  completed: number;
-  closed: number;
+  accepted: number;
+  cancelled: number;
   unpaid: number;
+  unpaid_paise: number;
 }
 
 export function useOrderActivity(
@@ -438,6 +440,7 @@ export interface OrderListOptions {
   dateFrom?: string;
   dateTo?: string;
   source?: "storefront" | "workspace" | "recurring";
+  sort?: "newest" | "oldest" | "amount_desc" | "amount_asc" | "due_desc";
 }
 
 export function useOrders(
@@ -458,6 +461,7 @@ export function useOrders(
       options.dateFrom ?? "",
       options.dateTo ?? "",
       options.source ?? "",
+      options.sort ?? "",
     ],
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
@@ -472,6 +476,7 @@ export function useOrders(
       if (options.dateFrom) params.date_from = options.dateFrom;
       if (options.dateTo) params.date_to = options.dateTo;
       if (options.source) params.source = options.source;
+      if (options.sort) params.sort = options.sort;
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/orders", {
         params: { path: { merchant_id: merchantId }, query: params },
       });

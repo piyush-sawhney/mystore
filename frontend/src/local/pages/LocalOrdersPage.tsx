@@ -58,8 +58,8 @@ export function LocalOrdersPage({
   const visible = useMemo(
     () =>
       orders.filter((order) => {
-        if (filter === "open") return ["requested", "confirmed"].includes(order.status);
-        if (filter === "done") return ["completed", "canceled"].includes(order.status);
+        if (filter === "open") return ["requested", "accepted"].includes(order.status);
+        if (filter === "done") return order.status === "cancelled";
         return true;
       }),
     [orders, filter],
@@ -239,21 +239,12 @@ export function LocalOrdersPage({
                   {order.status === "requested" ? (
                     <Button
                       className="h-9 min-h-9 px-3 text-[13px]"
-                      onClick={() => void setOrderStatus(order.id, "confirmed")}
+                      onClick={() => void setOrderStatus(order.id, "accepted")}
                     >
                       Accept
                     </Button>
                   ) : null}
-                  {order.status === "confirmed" ? (
-                    <Button
-                      variant="secondary"
-                      className="h-9 min-h-9 px-3 text-[13px]"
-                      onClick={() => void setOrderStatus(order.id, "completed")}
-                    >
-                      Done
-                    </Button>
-                  ) : null}
-                  {paid !== "paid" && !["canceled"].includes(order.status) ? (
+                  {paid !== "paid" && order.status !== "cancelled" ? (
                     <Button
                       variant="secondary"
                       className="h-9 min-h-9 px-3 text-[13px]"
@@ -264,11 +255,11 @@ export function LocalOrdersPage({
                       Mark paid
                     </Button>
                   ) : null}
-                  {!["canceled", "completed"].includes(order.status) ? (
+                  {order.status !== "cancelled" ? (
                     <Button
                       variant="danger"
                       className="h-9 min-h-9 px-3 text-[13px]"
-                      onClick={() => void setOrderStatus(order.id, "canceled")}
+                      onClick={() => void setOrderStatus(order.id, "cancelled")}
                     >
                       Cancel
                     </Button>

@@ -189,7 +189,7 @@ export function DailyTimelineView({
 
       {moved ? (
         <div className="flex items-center gap-2 rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">
-          <span className="min-w-0 flex-1">Rescheduled.</span>
+          <span className="min-w-0 flex-1">Moved.</span>
           <a
             href={`https://wa.me/${moved.phone.replace(/\D/g, "")}?text=${encodeURIComponent(moved.text)}`}
             target="_blank"
@@ -369,7 +369,7 @@ export function DailyTimelineView({
         onOpenChange={(open) => {
           if (!open) setMove(null);
         }}
-        title={move ? `Reschedule ${move.order_number}` : "Reschedule"}
+        title={move ? `Move ${move.order_number}` : "Move appointment"}
         description={move?.item_name ?? undefined}
         footer={
           <Button className="w-full" size="lg" loading={busy} onClick={() => void saveMove()}>

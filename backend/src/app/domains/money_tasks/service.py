@@ -622,7 +622,7 @@ async def profit_summary(
         WHERE o.merchant_id = %s
           AND COALESCE(o.confirmed_at, o.created_at) >= %s
           AND COALESCE(o.confirmed_at, o.created_at) < %s
-          AND o.order_status IN ('confirmed', 'in_progress', 'completed')
+          AND o.order_status = 'accepted'
         """,
         params,
     )
@@ -635,7 +635,7 @@ async def profit_summary(
         WHERE o.merchant_id = %s
           AND COALESCE(o.confirmed_at, o.created_at) >= %s
           AND COALESCE(o.confirmed_at, o.created_at) < %s
-          AND o.order_status IN ('confirmed', 'in_progress', 'completed')
+          AND o.order_status = 'accepted'
           AND oi.cost_price_paise IS NOT NULL
         """,
         params,
@@ -651,7 +651,7 @@ async def profit_summary(
             WHERE o.merchant_id = %s
               AND COALESCE(o.confirmed_at, o.created_at) >= %s
               AND COALESCE(o.confirmed_at, o.created_at) < %s
-              AND o.order_status IN ('confirmed', 'in_progress', 'completed')
+              AND o.order_status = 'accepted'
             """,
             params,
         )
@@ -702,7 +702,7 @@ async def profit_summary(
         WHERE o.merchant_id = %s
           AND COALESCE(o.confirmed_at, o.created_at) >= %s
           AND COALESCE(o.confirmed_at, o.created_at) < %s
-          AND o.order_status IN ('confirmed', 'in_progress', 'completed')
+          AND o.order_status = 'accepted'
         """,
         params,
     )
@@ -1074,9 +1074,9 @@ async def today_queue(
             """
             SELECT
                 count(*) AS c,
-                count(*) FILTER (WHERE order_status IN ('declined', 'canceled')) AS closed,
+                count(*) FILTER (WHERE order_status = 'cancelled') AS closed,
                 COALESCE(SUM(grand_total_paise) FILTER (
-                    WHERE order_status IN ('confirmed', 'in_progress', 'completed')), 0)
+                    WHERE order_status = 'accepted'), 0)
                     AS sales_paise
             FROM orders
             WHERE merchant_id = %s AND created_at >= %s AND created_at < %s

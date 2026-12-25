@@ -1,19 +1,40 @@
-import { Fragment } from "react";
-import { ArrowLeft, Printer } from "lucide-react";
+import { ArrowLeft, Check, Copy, MessageCircle, Printer, Share2 } from "lucide-react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
-import { ThermalPrintButton } from "../growth/ThermalPrintButton";
+import { Button } from "../../components/ui/Button";
+import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { PublicSheet } from "../../components/ui/PublicSheet";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { formatItemPriceLabel, formatPaise } from "../../lib/money";
+import { ThermalPrintButton } from "../growth/ThermalPrintButton";
+import { waLink } from "../../lib/customerLinks";
+import { formatItemPriceLabel, formatPaise, rupeesToPaise } from "../../lib/money";
 import { formatBookingLabel } from "../../lib/slots";
+import { buildCustomerMessage } from "../../lib/templates";
+import { useCopy } from "../../lib/useCopy";
+import { useWakeLock } from "../../lib/useWakeLock";
 import { formatDateTime } from "../../lib/utils";
+import { BillView, type BillViewItem } from "./BillView";
 import { usePublicOrder } from "./usePublicOrder";
 
-/** Printable receipt / GST invoice. Pure semantic HTML + print CSS. */
+/**
+ * The Digital Parchi is the bill — opening an order's tracking link lands
+ * here: comprehensive bill (BillView), payment actions, claim flow, digital
+ * delivery, print/PDF. Pure semantic HTML + print CSS for the bill itself.
+ */
 export function BillPage() {
   const { token = "" } = useParams();
   const order = usePublicOrder(token);
+  const [claimOpen, setClaimOpen] = useState(false);
+  const [claim, setClaim] = useState({ amount: "", mode: "upi", utr: "", note: "" });
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const { copied: upiCopied, copy: copyUpi } = useCopy();
+  const { copied: linkCopied, copy: copyLink } = useCopy();
+  // Keep the screen awake while the customer scans the UPI QR.
+  useWakeLock(Boolean(order.data?.upi_link) && (order.data?.balance_due_paise ?? 0) > 0);
 
   if (order.isLoading || !order.data) {
     return (
@@ -24,12 +45,128 @@ export function BillPage() {
   }
 
   const data = order.data;
+  const closed = data.order_status === "cancelled";
+
+  const fulfillmentLabel =
+    data.fulfillment_mode === "at_my_place"
+      ? "Pickup at shop"
+      : data.fulfillment_mode === "at_your_place"
+        ? "Home delivery"
+        : data.fulfillment_mode === "online_remote"
+          ? "Online"
+          : null;
+  const statusLabel =
+    data.order_status === "cancelled"
+      ? "Cancelled"
+      : data.order_status === "accepted"
+        ? "Accepted"
+        : "Requested — waiting for the shop to accept";
+  const billItems: BillViewItem[] = data.items.map((item) => {
+    const breakdown = item.tax_breakdown ?? [];
+    const bookingLabel = item.booking
+      ? formatBookingLabel(item.booking, data.merchant.timezone)
+      : null;
+    const base: BillViewItem = {
+      name: item.name,
+      qty: String(item.qty),
+      rateLabel: formatItemPriceLabel(item.pricing_mode_snapshot, item.unit_price_paise),
+      amountPaise: item.line_total_paise,
+      amountLabel: "On confirmation",
+    };
+    if (breakdown.length > 1) {
+      const first = breakdown[0];
+      return {
+        ...base,
+        amountPaise: first.total_paise,
+        amountLabel: undefined,
+        subLines: [
+          item.variant_label,
+          bookingLabel,
+          first.tax_rate_bps
+            ? `GST ${first.tax_rate_bps / 100}%${first.hsn_sac_code ? ` · HSN ${first.hsn_sac_code}` : ""}`
+            : null,
+          item.line_discount_paise
+            ? `Discount −${formatPaise(item.line_discount_paise)}`
+            : null,
+        ].filter((v): v is string => Boolean(v)),
+        extraRows: breakdown
+          .slice(1)
+          .map((row) => ({ name: row.label ?? "Add-on", amountPaise: row.total_paise })),
+      };
+    }
+    const modifiers = (item.selected_modifiers ?? [])
+      .map((m) => m.option_label)
+      .filter(Boolean)
+      .join(", ");
+    return {
+      ...base,
+      subLines: [
+        item.variant_label,
+        modifiers ? `Add-ons: ${modifiers}` : null,
+        bookingLabel,
+        item.tax_rate_bps
+          ? `GST ${item.tax_rate_bps / 100}%${item.hsn_sac_code ? ` · HSN ${item.hsn_sac_code}` : ""}`
+          : null,
+        item.line_discount_paise ? `Discount −${formatPaise(item.line_discount_paise)}` : null,
+      ].filter((v): v is string => Boolean(v)),
+    };
+  });
+
+  const share = async () => {
+    const payload = { title: `Order ${data.order_number}`, url: window.location.href };
+    if (navigator.share) {
+      try {
+        await navigator.share(payload);
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+    }
+    await copyLink(payload.url);
+  };
+
+  const submitClaim = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/v1/public/o/${token}/claim`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount_paise: rupeesToPaise(claim.amount || String(data.balance_due_paise / 100)),
+          payment_mode: claim.mode,
+          utr_reference: claim.utr || null,
+          note: claim.note || null,
+        }),
+      });
+      const payload = (await response.json()) as Record<string, unknown>;
+      if (!response.ok) throw new Error(String(payload.detail ?? "Could not submit"));
+      setClaimOpen(false);
+      setNotice("Thanks! The shop will check your payment.");
+      await order.refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not submit");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const payeeName = data.upi_link
+    ? new URLSearchParams(data.upi_link.split("?")[1]).get("pn") || data.merchant.display_name
+    : null;
+  const upiId = data.upi_link
+    ? new URLSearchParams(data.upi_link.split("?")[1]).get("pa")
+    : null;
+  const deliveryItems = data.items.filter((item) => item.digital_delivery);
 
   return (
     <div className="min-h-dvh bg-canvas px-3 py-5 print:bg-white print:p-0">
       <div className="mx-auto mb-3 flex max-w-md items-center justify-between no-print">
-        <Link to={`/o/${token}`} className="flex items-center gap-1 text-[13px] text-ink-secondary">
-          <ArrowLeft className="h-4 w-4" /> Back
+        <Link
+          to={`/${data.merchant.slug}`}
+          className="flex items-center gap-1 text-[13px] text-ink-secondary"
+        >
+          <ArrowLeft className="h-4 w-4" /> Back to shop
         </Link>
         <button
           onClick={() => window.print()}
@@ -39,207 +176,240 @@ export function BillPage() {
         </button>
       </div>
 
-      <div className="mx-auto mb-3 flex max-w-md justify-end">
+      <div className="mx-auto mb-3 flex max-w-md justify-end no-print">
         <ThermalPrintButton />
       </div>
 
-      <article className="print-sheet mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-5 text-[13px] shadow-card print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
-        <header className="border-b border-border-strong pb-3 text-center">
-          <h1 className="text-lg font-semibold uppercase tracking-wide">
-            {data.merchant.display_name}
-          </h1>
-          {data.merchant.tagline ? <p className="text-ink-secondary">{data.merchant.tagline}</p> : null}
-          {data.merchant.whatsapp_number ? (
-            <p className="text-ink-secondary">{data.merchant.whatsapp_number}</p>
-          ) : null}
-          <p className="mt-2 inline-block rounded border border-border-strong px-2 py-0.5 text-xs font-medium uppercase">
-            {data.invoice_number ? "Tax Invoice" : "Bill / Parchi"}
-          </p>
-        </header>
+      <BillView
+        merchantName={data.merchant.display_name}
+        legalName={data.merchant.gstin ? data.merchant.legal_name : null}
+        gstin={data.merchant.gstin}
+        logoUrl={data.merchant.logo_url}
+        tagline={data.merchant.tagline}
+        phone={data.merchant.whatsapp_number}
+        address={data.merchant.full_address || data.merchant.location_label}
+        docLabel={data.invoice_number ? "Tax Invoice" : "Bill / Parchi"}
+        billNo={data.invoice_number ?? data.order_number}
+        dateIso={data.created_at}
+        customerName={data.buyer_name}
+        customerPhone={data.buyer_phone}
+        customerAddress={data.buyer_address}
+        fulfillmentLabel={fulfillmentLabel}
+        statusLabel={statusLabel}
+        statusReason={closed ? data.status_reason : null}
+        items={billItems}
+        subtotalPaise={data.subtotal_paise}
+        discountPaise={data.discount_paise}
+        discountLabel={data.discount_label}
+        charges={(data.extra_charges ?? []).map((charge) => ({
+          label: charge.label || "Extra charge",
+          amountPaise: charge.amount_paise ?? 0,
+        }))}
+        extraChargesTotalPaise={data.extra_charges_paise}
+        taxablePaise={data.taxable_paise}
+        cgstPaise={data.cgst_paise}
+        sgstPaise={data.sgst_paise}
+        igstPaise={data.igst_paise}
+        roundOffPaise={data.round_off_paise}
+        grandTotalPaise={data.grand_total_paise}
+        paidPaise={data.paid_paise}
+        balanceDuePaise={data.balance_due_paise}
+        khataPaise={data.billed_to_khata_paise}
+        payments={data.payments.map((payment) => ({
+          label: `${payment.payment_mode} · ${formatDateTime(payment.occurred_at)}${payment.utr_reference ? ` · ${payment.utr_reference}` : ""}${payment.status === "claimed" ? " · awaiting verification" : ""}`,
+          amountPaise:
+            payment.direction === "inflow" ? payment.amount_paise : -payment.amount_paise,
+        }))}
+        upiQrValue={data.upi_link}
+        upiQrLabel={`Scan to pay ${formatPaise(data.balance_due_paise)}`}
+        branding={<PlatformBrandingFooter surface="bill" merchantSlug={data.merchant.slug} />}
+      />
 
-        <section className="grid grid-cols-2 gap-2 border-b border-border-subtle py-2">
-          <div>
-            <p className="text-ink-muted">Bill no.</p>
-            <p className="font-semibold">{data.invoice_number ?? data.order_number}</p>
-          </div>
-          <div className="text-right">
-            <p className="text-ink-muted">Date</p>
-            <p className="tabular-nums">{formatDateTime(data.created_at)}</p>
-          </div>
-          {data.buyer_name ? (
-            <div className="col-span-2">
-              <p className="text-ink-muted">Customer</p>
-              <p className="font-medium">{data.buyer_name}</p>
-              {data.buyer_phone ? <p className="tabular-nums">{data.buyer_phone}</p> : null}
-            </div>
-          ) : null}
-        </section>
-
-        <table className="mt-2 w-full border-collapse text-left">
-          <thead>
-            <tr className="border-b border-border-strong text-ink-muted">
-              <th className="py-1 font-medium">Item</th>
-              <th className="py-1 text-right font-medium">Qty</th>
-              <th className="py-1 text-right font-medium">Rate</th>
-              <th className="py-1 text-right font-medium">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((item, index) => {
-              const breakdown = item.tax_breakdown ?? [];
-              const bookingLabel = item.booking
-                ? formatBookingLabel(item.booking, data.merchant.timezone)
-                : null;
-              // A line whose add-ons sit in another GST slab prints one row per
-              // slab so every HSN/rate is explicit on the invoice.
-              if (breakdown.length > 1) {
-                return (
-                  <Fragment key={index}>
-                    {breakdown.map((row, rowIndex) => (
-                      <tr
-                        key={rowIndex}
-                        className="border-b border-border-subtle align-top"
-                      >
-                        <td className="py-1.5 pr-1">
-                          {rowIndex === 0 ? (
-                            item.name
-                          ) : (
-                            <span className="text-ink-secondary">
-                              + {row.label ?? "Add-on"}
-                            </span>
-                          )}
-                          {rowIndex === 0 && item.variant_label ? (
-                            <span className="block text-[11px] text-ink-secondary">
-                              {item.variant_label}
-                            </span>
-                          ) : null}
-                          {rowIndex === 0 && bookingLabel ? (
-                            <span className="block text-[11px] font-medium text-brand-700">
-                              {bookingLabel}
-                            </span>
-                          ) : null}
-                          {row.tax_rate_bps ? (
-                            <span className="block text-[11px] text-ink-muted">
-                              GST {row.tax_rate_bps / 100}%
-                              {row.hsn_sac_code ? ` · HSN ${row.hsn_sac_code}` : ""}
-                            </span>
-                          ) : null}
-                        </td>
-                        <td className="py-1.5 text-right tabular-nums">
-                          {rowIndex === 0 ? item.qty : ""}
-                        </td>
-                        <td className="py-1.5 text-right tabular-nums">
-                          {rowIndex === 0
-                            ? formatItemPriceLabel(
-                                item.pricing_mode_snapshot,
-                                item.unit_price_paise,
-                              )
-                            : ""}
-                        </td>
-                        <td className="py-1.5 text-right tabular-nums">
-                          {formatPaise(row.total_paise)}
-                        </td>
-                      </tr>
-                    ))}
-                  </Fragment>
-                );
-              }
-              return (
-                <tr key={index} className="border-b border-border-subtle align-top">
-                  <td className="py-1.5 pr-1">
-                    {item.name}
-                    {item.variant_label ? (
-                      <span className="block text-[11px] text-ink-secondary">{item.variant_label}</span>
-                    ) : null}
-                    {bookingLabel ? (
-                      <span className="block text-[11px] font-medium text-brand-700">
-                        {bookingLabel}
-                      </span>
-                    ) : null}
-                    {item.tax_rate_bps ? (
-                      <span className="block text-[11px] text-ink-muted">
-                        GST {item.tax_rate_bps / 100}%
-                        {item.hsn_sac_code ? ` · HSN ${item.hsn_sac_code}` : ""}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">{item.qty}</td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {formatItemPriceLabel(item.pricing_mode_snapshot, item.unit_price_paise)}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {item.line_total_paise != null
-                      ? formatPaise(item.line_total_paise)
-                      : "On confirmation"}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-
-        <section className="mt-2 space-y-1 border-t border-border-subtle pt-2 tabular-nums">
-          <Line label="Subtotal" value={data.subtotal_paise} />
-          {data.discount_paise ? <Line label="Discount" value={-data.discount_paise} /> : null}
-          {data.extra_charges_paise ? (
-            <Line label="Extra charges" value={data.extra_charges_paise} />
-          ) : null}
-          {data.taxable_paise ? <Line label="Taxable value" value={data.taxable_paise} /> : null}
-          {data.cgst_paise ? <Line label="CGST" value={data.cgst_paise} /> : null}
-          {data.sgst_paise ? <Line label="SGST" value={data.sgst_paise} /> : null}
-          {data.igst_paise ? <Line label="IGST" value={data.igst_paise} /> : null}
-          {data.round_off_paise ? <Line label="Round off" value={data.round_off_paise} /> : null}
-          <div className="flex justify-between border-t border-border-strong pt-1 text-base font-semibold">
-            <span>Total</span>
-            <MoneyAmount paise={data.grand_total_paise} />
-          </div>
-          {data.paid_paise ? <Line label="Paid" value={-data.paid_paise} /> : null}
-          {data.balance_due_paise > 0 ? (
-            <div className="flex justify-between text-base font-semibold">
-              <span>Balance Due</span>
-              <MoneyAmount paise={data.balance_due_paise} tone="due" />
-            </div>
-          ) : null}
-        </section>
-
-        {data.payments.length ? (
-          <section className="mt-3 border-t border-dashed border-border-strong pt-2">
-            <p className="mb-1 text-ink-muted">Payments received</p>
-            {data.payments.map((payment, index) => (
-              <div key={index} className="flex justify-between tabular-nums">
-                <span className="capitalize">
-                  {payment.payment_mode} · {formatDateTime(payment.occurred_at)}
-                  {payment.utr_reference ? ` · ${payment.utr_reference}` : ""}
-                </span>
-                <span>
-                  {payment.direction === "inflow" ? "" : "-"}
-                  {formatPaise(payment.amount_paise)}
-                </span>
-              </div>
-            ))}
+      <div className="mx-auto mt-3 max-w-md space-y-3 no-print">
+        {data.has_unfinalized_pricing && !closed ? (
+          <section className="rounded-xl border border-attention-200 bg-attention-50 p-3">
+            <p className="text-[13px] font-semibold text-attention-700">
+              Waiting for {data.merchant.display_name} to confirm final price
+            </p>
+            <p className="mt-1 text-[13px] text-ink-secondary">
+              Some items are priced on confirmation. The shop will finalize the total
+              shortly, then you can pay.
+            </p>
           </section>
         ) : null}
 
-        {data.upi_link && data.balance_due_paise > 0 ? (
-          <p className="mt-3 break-all rounded border border-dashed border-border-strong p-1.5 text-[11px] text-ink-secondary print:hidden">
-            Pay: {data.upi_link}
+        {!data.has_unfinalized_pricing && data.balance_due_paise > 0 && !closed ? (
+          <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+            <p className="text-[13px] font-medium text-ink-secondary">Pay the shop</p>
+            <div className="mt-2 space-y-2">
+              {data.upi_link ? (
+                <a
+                  href={data.upi_link}
+                  className="flex h-11 items-center justify-center rounded-xl bg-brand-600 text-[15px] font-medium text-white"
+                >
+                  Pay <MoneyAmount paise={data.balance_due_paise} tone="inverse" />
+                </a>
+              ) : (
+                <p className="text-[13px] text-ink-secondary">
+                  Pay the shop directly, then mark it below.
+                </p>
+              )}
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  className="h-10 flex-1 text-[13px]"
+                  onClick={() => {
+                    setClaim((current) => ({
+                      ...current,
+                      amount: String(data.balance_due_paise / 100),
+                    }));
+                    setClaimOpen(true);
+                  }}
+                >
+                  I've Paid
+                </Button>
+                <a
+                  href={waLink(
+                    data.merchant.whatsapp_number,
+                    buildCustomerMessage("cust_payment_proof", "en", {
+                      shop_name: data.merchant.display_name,
+                      amount: formatPaise(data.balance_due_paise),
+                      order_no: data.order_number,
+                      utr_note: data.payments.find((payment) => payment.utr_reference)
+                        ? ` (UTR ${data.payments.find((payment) => payment.utr_reference)!.utr_reference})`
+                        : "",
+                    }),
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-whatsapp-600 text-[13px] font-medium text-white"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> Screenshot
+                </a>
+              </div>
+            </div>
+            {payeeName ? (
+              <p className="mt-2 text-xs text-ink-secondary">
+                Before entering your PIN, check your UPI app shows <strong>{payeeName}</strong>.
+                If it shows a different name, do not pay — confirm with the shop first.
+              </p>
+            ) : null}
+            {upiId ? (
+              <button
+                className="mt-2 flex items-center gap-1 text-xs text-ink-secondary"
+                onClick={() => void copyUpi(upiId)}
+              >
+                {upiCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                {upiCopied ? "UPI ID copied" : "Copy UPI ID"}
+              </button>
+            ) : null}
+          </section>
+        ) : null}
+
+        {notice ? (
+          <p className="rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">
+            {notice}
           </p>
         ) : null}
 
-        <footer className="mt-5 border-t border-border-subtle pt-3 text-center">
-          <p className="text-ink-secondary">Thank you for shopping with us!</p>
-          <PlatformBrandingFooter surface="bill" merchantSlug={data.merchant.slug} />
-        </footer>
-      </article>
-    </div>
-  );
-}
+        {deliveryItems.length ? (
+          <section className="rounded-xl border border-positive-200 bg-positive-50 p-3">
+            <p className="text-[13px] font-semibold text-positive-700">Your files are ready</p>
+            {deliveryItems.map((item, index) =>
+              item.digital_delivery ? (
+                <div key={index} className="mt-1 text-[13px]">
+                  {item.digital_delivery.url ? (
+                    <a href={item.digital_delivery.url} className="text-brand-700 underline">
+                      Open {item.name}
+                    </a>
+                  ) : (
+                    <p>{item.digital_delivery.instructions}</p>
+                  )}
+                </div>
+              ) : null,
+            )}
+          </section>
+        ) : null}
 
-function Line({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="flex justify-between text-ink-secondary">
-      <span>{label}</span>
-      <MoneyAmount paise={value} size="sm" tone="muted" />
+        {data.bookings.some((booking) => !booking.order_item_id) ? (
+          <section className="space-y-1">
+            {data.bookings
+              .filter((booking) => !booking.order_item_id)
+              .map((booking, index) => (
+                <p key={index} className="text-[13px] text-ink-secondary">
+                  {booking.starts_at
+                    ? `Booked: ${formatDateTime(booking.starts_at)}`
+                    : (booking.preferred_label ?? booking.schedule_label)}
+                </p>
+              ))}
+          </section>
+        ) : null}
+
+        {data.payment_status === "paid" && data.merchant.google_review_url ? (
+          <a
+            href={data.merchant.google_review_url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
+          >
+            <span>
+              <span className="block text-[15px] font-medium">Loved our service?</span>
+              <span className="block text-[13px] text-ink-secondary">
+                Leave a quick Google review for {data.merchant.display_name}.
+              </span>
+            </span>
+            <span className="shrink-0 text-[13px] font-medium text-brand-600">Review →</span>
+          </a>
+        ) : null}
+
+        <button
+          onClick={() => void share()}
+          className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border-strong bg-surface text-[13px] font-medium"
+        >
+          {linkCopied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+          {linkCopied ? "Link copied" : "Share bill"}
+        </button>
+      </div>
+
+      <PublicSheet
+        open={claimOpen}
+        onOpenChange={setClaimOpen}
+        title="I've paid"
+        description="Tell the shop how you paid. They will check and confirm."
+        footer={
+          <Button className="w-full" size="lg" loading={busy} onClick={() => void submitClaim()}>
+            Send to shop
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <MoneyInput
+            label="Amount paid"
+            value={claim.amount}
+            onChange={(event) => setClaim((current) => ({ ...current, amount: event.target.value }))}
+          />
+          <Select
+            label="Paid by"
+            value={claim.mode}
+            onChange={(event) => setClaim((current) => ({ ...current, mode: event.target.value }))}
+          >
+            <option value="upi">UPI</option>
+            <option value="cash">Cash</option>
+            <option value="bank_transfer">Bank transfer</option>
+            <option value="card">Card</option>
+            <option value="other">Other</option>
+          </Select>
+          <TextInput
+            label="UTR / reference"
+            hint="optional"
+            value={claim.utr}
+            onChange={(event) => setClaim((current) => ({ ...current, utr: event.target.value }))}
+          />
+          {error ? (
+            <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          ) : null}
+        </div>
+      </PublicSheet>
     </div>
   );
 }

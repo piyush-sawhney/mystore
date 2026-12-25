@@ -70,7 +70,7 @@ export interface LocalOrderLine {
   unitPricePaise: number;
 }
 
-export type LocalOrderStatus = "requested" | "confirmed" | "completed" | "canceled";
+export type LocalOrderStatus = "requested" | "accepted" | "cancelled";
 
 export interface LocalOrder {
   id: string;

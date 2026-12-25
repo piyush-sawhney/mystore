@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Link, Navigate, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { RequirePermission } from "./components/RequirePermission";
@@ -39,7 +39,11 @@ const OnboardingPage = lazy(() =>
 const WorkspaceShell = lazy(() =>
   import("./components/WorkspaceShell").then((m) => ({ default: m.WorkspaceShell })),
 );
-const TodayPage = lazy(() => import("./features/workspace/TodayPage").then((m) => ({ default: m.TodayPage })));
+/** Old deep links keep working: today → orders, schedule → appointments. */
+function RedirectWithSearch({ to }: { to: string }) {
+  const { search } = useLocation();
+  return <Navigate to={`${to}${search}`} replace />;
+}
 const OrdersPage = lazy(() =>
   import("./features/workspace/OrdersPage").then((m) => ({ default: m.OrdersPage })),
 );
@@ -63,9 +67,6 @@ const BillingPage = lazy(() =>
 );
 const StorefrontPage = lazy(() =>
   import("./features/storefront/StorefrontPage").then((m) => ({ default: m.StorefrontPage })),
-);
-const TrackingPage = lazy(() =>
-  import("./features/tracking/TrackingPage").then((m) => ({ default: m.TrackingPage })),
 );
 const BillPage = lazy(() => import("./features/tracking/BillPage").then((m) => ({ default: m.BillPage })));
 const JoinPage = lazy(() => import("./features/invite/JoinPage").then((m) => ({ default: m.JoinPage })));
@@ -153,13 +154,14 @@ export function App() {
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/join/:token" element={<JoinPage />} />
             <Route path="/app" element={<WorkspaceShell />}>
-              {/* Orders is the main page; Today is the summary at /app/today. */}
+              {/* Orders is the home screen; the old Today page folded into it. */}
               <Route index element={<Navigate to="/app/orders" replace />} />
-              <Route path="today" element={<TodayPage />} />
+              <Route path="today" element={<RedirectWithSearch to="/app/orders" />} />
               <Route path="orders" element={<OrdersPage />} />
               <Route path="customers" element={<CustomersPage />} />
               <Route path="items" element={<ItemsPage />} />
-              <Route path="schedule" element={<SchedulePage />} />
+              <Route path="appointments" element={<SchedulePage />} />
+              <Route path="schedule" element={<RedirectWithSearch to="/app/appointments" />} />
               <Route path="money" element={<MoneyPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="settings" element={<SettingsPage />} />
@@ -199,7 +201,8 @@ export function App() {
           </Route>
 
           {/* Public, zero-login surfaces. */}
-          <Route path="/o/:token" element={<TrackingPage />} />
+          {/* Tracking opens the bill itself — status, pay, claim, files, PDF. */}
+          <Route path="/o/:token" element={<BillPage />} />
           <Route path="/o/:token/bill" element={<BillPage />} />
           <Route path="/:slug/i/:itemSlug" element={<StorefrontPage />} />
           <Route path="/:slug" element={<StorefrontPage />} />

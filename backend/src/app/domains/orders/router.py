@@ -36,11 +36,14 @@ async def list_orders(
     ctx: WorkspaceDep,
     order_status: Annotated[
         str | None,
-        Query(pattern="^(requested|confirmed|in_progress|completed|declined|canceled|closed)$"),
+        Query(pattern="^(requested|accepted|cancelled)$"),
     ] = None,
     payment_status: Annotated[
-        str | None, Query(pattern="^(unpaid|partial|paid|overpaid)$")
+        str | None, Query(pattern="^(unpaid|partial|paid)$")
     ] = None,
+    sort: Annotated[
+        str, Query(pattern="^(newest|oldest|amount_desc|amount_asc|due_desc)$")
+    ] = "newest",
     source: Annotated[
         str | None, Query(pattern="^(storefront|workspace|recurring)$")
     ] = None,
@@ -64,6 +67,7 @@ async def list_orders(
         date_to=date_to,
         limit=limit,
         offset=offset,
+        sort=sort,
     )
 
 
@@ -99,7 +103,7 @@ async def update_order(
 async def transition_order(
     ctx: WorkspaceDep,
     order_id: uuid.UUID,
-    action: Literal["confirm", "decline", "start", "complete", "cancel"],
+    action: Literal["accept", "confirm", "cancel", "decline"],
     payload: OrderActionRequest,
 ) -> dict:
     return await service.transition_order(

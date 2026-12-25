@@ -657,7 +657,7 @@ export function SettingsPage() {
           <>
             <ToggleRow
               label="Appointments & time slots"
-              hint="Adds the Schedule page"
+              hint="Adds the Appointments page"
               checked={slotsEnabled}
               onChange={(value) => setFlag("slots", value)}
             />

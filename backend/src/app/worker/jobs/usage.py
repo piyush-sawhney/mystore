@@ -8,7 +8,7 @@ from psycopg import AsyncConnection
 
 from app.config import Settings
 
-_CONFIRMED = "('confirmed', 'in_progress', 'completed')"
+_CONFIRMED = "('accepted')"
 
 
 async def refresh_usage_snapshots(

@@ -1858,19 +1858,19 @@ async def seed_business(
     start_items = [item for item in created_items if item.get("pricing_mode") == "starts_from"]
 
     plan_cycle = [
-        "completed_paid",
-        "completed_paid",
-        "completed_partial",
-        "completed_unpaid",
-        "confirmed",
-        "in_progress",
+        "accepted_paid",
+        "accepted_paid",
+        "accepted_partial",
+        "accepted_unpaid",
+        "accepted",
+        "accepted_active",
         "requested",
         "requested_unfinalized",
-        "confirmed_finalized",
+        "accepted_finalized",
         "declined",
-        "canceled",
+        "cancelled",
         "paid_active",
-        "overpaid",
+        "paid_extra",
         "khata_billed",
         "gst_invoiced",
     ]
@@ -1883,12 +1883,12 @@ async def seed_business(
     order_ids: list[str] = []
     for index in range(total_orders):
         plan = plan_cycle[index % len(plan_cycle)]
-        wants_variable = plan in {"requested_unfinalized", "confirmed_finalized"}
+        wants_variable = plan in {"requested_unfinalized", "accepted_finalized"}
         picked = rng.sample(orderable, k=min(len(orderable), rng.randint(1, 3)))
         if wants_variable:
             if ask_items:
                 picked.append(ask_items[0])
-            if start_items and plan == "confirmed_finalized":
+            if start_items and plan == "accepted_finalized":
                 picked.append(start_items[0])
         picked = list({item["id"]: item for item in picked}.values())
         if active_customers and rng.random() < 0.85:
@@ -1899,7 +1899,7 @@ async def seed_business(
         confirmed = plan not in {
             "requested",
             "requested_unfinalized",
-            "confirmed_finalized",
+            "accepted_finalized",
             "declined",
         }
         order = check(
@@ -2005,9 +2005,9 @@ async def seed_business(
 
         if plan == "declined":
             await act("decline", "Item not available")
-        elif plan == "canceled":
+        elif plan == "cancelled":
             await act("cancel")
-        elif plan == "confirmed_finalized":
+        elif plan == "accepted_finalized":
             detail = check(
                 await client.get(
                     f"{API}/m/{merchant_id}/orders/{order_id}", headers=headers
@@ -2028,12 +2028,10 @@ async def seed_business(
                     )
             result = await act("confirm", None, finalized)
             total_paise = int(result.get("grand_total_paise") or total_paise)
-        elif plan in {"in_progress", "completed_paid", "completed_partial", "completed_unpaid", "gst_invoiced"}:
-            await act("start")
-            if plan.startswith("completed") or plan == "gst_invoiced":
-                await act("complete")
+        elif plan in {"accepted_active", "accepted_paid", "accepted_partial", "accepted_unpaid", "gst_invoiced"}:
+            pass  # accepted orders need no further status steps
 
-        if plan in {"completed_paid", "paid_active", "gst_invoiced"}:
+        if plan in {"accepted_paid", "paid_active", "gst_invoiced"}:
             # Some customers settle in two instalments, not one.
             if total_paise > 5000 and rng.random() < 0.3:
                 first = total_paise // 2
@@ -2041,16 +2039,16 @@ async def seed_business(
                 await pay(total_paise - first)
             else:
                 await pay(total_paise)
-        elif plan == "completed_partial":
+        elif plan == "accepted_partial":
             await pay(total_paise // 2)
-        elif plan == "overpaid":
+        elif plan == "paid_extra":
             await pay(total_paise + 10000)
         elif plan == "khata_billed" and customer:
             # Confirming an order with a linked customer already posts the
             # Khata charge, so there is nothing left to bill manually.
             pass
 
-        if plan in {"completed_paid", "gst_invoiced"}:
+        if plan in {"accepted_paid", "gst_invoiced"}:
             existing_detail = await attempt(
                 "invoice check",
                 lambda oid=order_id: send(
