@@ -1,5 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarClock,
   Camera,
   Check,
   Copy,
@@ -11,14 +14,16 @@ import {
   Palette,
   Pencil,
   Plus,
+  Repeat,
   RotateCcw,
   Search,
   Share2,
   Star,
   Trash2,
+  Truck,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage, uploadHeaders } from "../../api/client";
@@ -94,6 +99,7 @@ export function ItemsPage() {
   const look = useWorkspaceSettings(merchantId);
   const {
     products: productsEnabled,
+    services: servicesEnabled,
     slots: slotsEnabled,
     plans: plansEnabled,
   } = useShopCapabilities(merchantId);
@@ -439,6 +445,7 @@ export function ItemsPage() {
         open={addOpen || editItem !== null}
         itemId={editItem?.id ?? null}
         productsEnabled={productsEnabled}
+        servicesEnabled={servicesEnabled}
         slotsEnabled={slotsEnabled}
         plansEnabled={plansEnabled}
         defaultCategoryId={addCategoryId}
@@ -959,14 +966,40 @@ const emptyItemForm = {
   resource_id: "",
 };
 
+type FlowKind = "product" | "service";
+type FlowBooking = "slot" | "plan" | "simple";
+
+/** Create-flow branch auto-answers from the onboarding offers choice. */
+function initialFlowKind(products: boolean, services: boolean): FlowKind | null {
+  if (products && !services) return "product";
+  if (services && !products) return "service";
+  return null;
+}
+
+/** Booking shape for a service; null means the merchant must choose. */
+function initialFlowBooking(slots: boolean, plans: boolean): FlowBooking | null {
+  if (slots && plans) return null;
+  if (slots) return "slot";
+  if (plans) return "plan";
+  return "simple";
+}
+
+function flowItemKind(kind: FlowKind | null, booking: FlowBooking | null): string {
+  if (kind === "service" && booking === "slot") return "slot";
+  if (kind === "service" && booking === "plan") return "plan";
+  return "simple";
+}
+
 /**
  * One sheet for both modes: `itemId` null creates, otherwise the full detail is
  * loaded and every field (GST, photos, variants, stock...) can be edited.
+ * Create mode is a short Q&A flow; edit mode keeps the full form.
  */
 function ItemSheet({
   open,
   itemId,
   productsEnabled,
+  servicesEnabled,
   slotsEnabled,
   plansEnabled,
   defaultCategoryId,
@@ -977,6 +1010,7 @@ function ItemSheet({
   open: boolean;
   itemId: string | null;
   productsEnabled: boolean;
+  servicesEnabled: boolean;
   slotsEnabled: boolean;
   plansEnabled: boolean;
   defaultCategoryId?: string | null;
@@ -1041,6 +1075,11 @@ function ItemSheet({
   const [variantCosts, setVariantCosts] = useState<Record<string, string>>({});
   const [addonCosts, setAddonCosts] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+  // Create-flow (Q&A) state; edit mode ignores all of it.
+  const [flowKind, setFlowKind] = useState<FlowKind | null>(null);
+  const [flowBooking, setFlowBooking] = useState<FlowBooking | null>(null);
+  const [flowStep, setFlowStep] = useState<string>("name");
+  const [flowCompareOpen, setFlowCompareOpen] = useState(false);
 
   const MAX_PHOTOS = 4;
 
@@ -1050,13 +1089,37 @@ function ItemSheet({
     setPendingDelete(false);
     setSaved(false);
     if (!editing) {
-      setForm({ ...emptyItemForm, category_id: defaultCategoryId ?? "" });
+      const kind = initialFlowKind(productsEnabled, servicesEnabled);
+      const booking = kind === "service" ? initialFlowBooking(slotsEnabled, plansEnabled) : null;
+      setForm({
+        ...emptyItemForm,
+        category_id: defaultCategoryId ?? "",
+        item_kind: flowItemKind(kind, booking),
+      });
+      setFlowKind(kind);
+      setFlowBooking(booking);
+      setFlowCompareOpen(false);
+      setFlowStep(
+        kind === null
+          ? "type"
+          : kind === "product"
+            ? "delivery-date"
+            : booking === null
+              ? "booking"
+              : booking === "slot"
+                ? "duration"
+                : booking === "plan"
+                  ? "interval"
+                  : "name",
+      );
       setMedia([]);
       setMediaDirty(false);
       setVariants(emptyVariantDraft);
       setVariantsDirty(false);
       setModifierGroupIds([]);
       setModifiersDirty(false);
+      setCategoryFormOpen(false);
+      setCategoryName("");
       setTrackCost(false);
       setVariantCosts({});
       setAddonCosts({});
@@ -1509,36 +1572,8 @@ function ItemSheet({
         group.name.toLowerCase().includes(attachSearch.trim().toLowerCase())),
   );
 
-  return (
-    <AdaptiveSheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title={editing ? (detail?.name ?? "Edit item") : "Add Item"}
-      description={
-        editing
-          ? "Changes appear on your shop page right away."
-          : "Name and price are enough - everything else is optional."
-      }
-      footer={
-        <Button
-          className="w-full"
-          size="lg"
-          loading={busy}
-          leading={saved ? <Check className="h-4 w-4" /> : undefined}
-          onClick={() => void submit()}
-        >
-          {editing ? (saved ? "Saved" : "Save changes") : "Save Item"}
-        </Button>
-      }
-    >
-      {editing && detailQuery.isLoading ? (
-        <p className="py-6 text-center text-sm text-ink-muted">Loading item…</p>
-      ) : editing && detailQuery.isError ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
-          {errorMessage(detailQuery.error)}
-        </p>
-      ) : (
-        <div className="space-y-3">
+  const photoPicker = (
+    <>
           <div>
             <div className="mb-1 flex items-baseline justify-between gap-2">
               <p className="text-[13px] font-medium text-ink-secondary">Photos</p>
@@ -1628,6 +1663,631 @@ function ItemSheet({
             hidden
             onChange={(event) => handlePhotoSelection(event.target)}
           />
+    </>
+  );
+
+  // ---------------------------------------------------------------------------
+  // Create mode: short Q&A flow. One question at a time; every answer stacks
+  // into the summary above. Mandatory = type + name + price (duration for
+  // slots). Once those are answered, Save is always available — the rest is
+  // "add more details" at the merchant's pace. Edit mode below is untouched.
+  // ---------------------------------------------------------------------------
+  const bothOffers = productsEnabled && servicesEnabled;
+  const flowStepIds: string[] = [];
+  if (bothOffers) flowStepIds.push("type");
+  if (flowKind === "service" && slotsEnabled && plansEnabled) flowStepIds.push("booking");
+  if (flowKind === "product") flowStepIds.push("delivery-date");
+  if (flowKind === "service" && flowBooking === "slot") flowStepIds.push("duration");
+  if (flowKind === "service" && flowBooking === "plan") flowStepIds.push("interval");
+  flowStepIds.push("name", "price", "description", "photos", "category");
+  if (flowKind === "product") flowStepIds.push("stock");
+  flowStepIds.push("closing");
+  const currentFlowStep = flowStepIds.includes(flowStep) ? flowStep : flowStepIds[0];
+  const flowIndex = flowStepIds.indexOf(currentFlowStep);
+  const priceAnswered = form.pricing_mode === "ask_price" || pricePaise > 0;
+  const nameAnswered = form.name.trim().length > 0;
+  const durationAnswered = form.item_kind !== "slot" || Number(form.duration_mins) > 0;
+  const bookingAnswered =
+    flowKind !== "service" || !slotsEnabled || !plansEnabled || flowBooking !== null;
+  const mandatoryComplete =
+    flowKind !== null && nameAnswered && priceAnswered && durationAnswered && bookingAnswered;
+
+  const stepCanContinue = (id: string): boolean => {
+    switch (id) {
+      case "type":
+        return flowKind !== null;
+      case "booking":
+        return flowBooking !== null;
+      case "duration":
+        return Number(form.duration_mins) > 0;
+      case "name":
+        return nameAnswered;
+      case "price":
+        return priceAnswered;
+      default:
+        return true;
+    }
+  };
+
+  const nextFlow = () =>
+    setFlowStep(flowStepIds[Math.min(flowIndex + 1, flowStepIds.length - 1)]);
+  const backFlow = () => setFlowStep(flowStepIds[Math.max(flowIndex - 1, 0)]);
+
+  const chooseKind = (kind: FlowKind) => {
+    setFlowKind(kind);
+    if (kind === "product") {
+      setFlowBooking(null);
+      update("item_kind", "simple");
+      setFlowStep("delivery-date");
+      return;
+    }
+    const booking = initialFlowBooking(slotsEnabled, plansEnabled);
+    setFlowBooking(booking);
+    update("item_kind", flowItemKind("service", booking));
+    setFlowStep(booking === null ? "booking" : booking === "slot" ? "duration" : booking === "plan" ? "interval" : "name");
+  };
+
+  const chooseBooking = (booking: FlowBooking) => {
+    setFlowBooking(booking);
+    update("item_kind", flowItemKind("service", booking));
+    setFlowStep(booking === "slot" ? "duration" : booking === "plan" ? "interval" : "name");
+  };
+
+  const flowChoice = (
+    selected: boolean,
+    onPick: () => void,
+    icon: ReactNode,
+    title: string,
+    hint: string,
+  ) => (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={selected}
+      className={cn(
+        "flex w-full items-start gap-3 rounded-3xl border p-4 text-left transition active:scale-[0.99]",
+        selected
+          ? "border-brand-600 bg-brand-50/60"
+          : "border-border-subtle bg-surface hover:bg-surface-subtle",
+      )}
+    >
+      <span
+        className={cn(
+          "grid h-11 w-11 shrink-0 place-items-center rounded-2xl",
+          selected ? "bg-brand-600 text-white" : "bg-surface-subtle text-ink-secondary",
+        )}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-base font-semibold text-ink">{title}</span>
+        <span className="block text-sm text-ink-secondary">{hint}</span>
+      </span>
+      {selected ? <Check className="mt-1 h-4 w-4 shrink-0 text-brand-700" /> : null}
+    </button>
+  );
+
+  const FLOW_INPUT =
+    "h-14 rounded-2xl border-transparent bg-surface-subtle px-4 text-lg focus:border-brand-600 focus:bg-surface";
+
+  const flowQuestion = (
+    title: string,
+    helper: string | undefined,
+    children: ReactNode,
+  ) => (
+    <div className="space-y-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-card">
+      <div>
+        <h3 className="text-xl font-semibold tracking-tight text-ink">{title}</h3>
+        {helper ? <p className="mt-1 text-sm text-ink-secondary">{helper}</p> : null}
+      </div>
+      {children}
+    </div>
+  );
+
+  const renderFlowStep = () => {
+    switch (currentFlowStep) {
+      case "type":
+        return flowQuestion("What are you selling?", "Pick one — it shapes the next questions.", (
+          <div className="space-y-2">
+            {flowChoice(flowKind === "product", () => chooseKind("product"), <Package className="h-5 w-5" />, "Product", "A thing customers buy — food, clothes, groceries…")}
+            {flowChoice(flowKind === "service", () => chooseKind("service"), <CalendarClock className="h-5 w-5" />, "Service", "Your time or skill — appointments, classes, repairs…")}
+          </div>
+        ));
+      case "booking":
+        return flowQuestion("How do customers book it?", undefined, (
+          <div className="space-y-2">
+            {flowChoice(flowBooking === "slot", () => chooseBooking("slot"), <CalendarClock className="h-5 w-5" />, "Appointment slots", "Customers pick a time from your opening hours")}
+            {flowChoice(flowBooking === "plan", () => chooseBooking("plan"), <Repeat className="h-5 w-5" />, "Monthly subscription", "Bills on repeat — good for regulars")}
+            {flowChoice(flowBooking === "simple", () => chooseBooking("simple"), <MessageCircle className="h-5 w-5" />, "Just enquire", "No fixed booking — customers ask first")}
+          </div>
+        ));
+      case "delivery-date":
+        return flowQuestion(
+          "Delivery or pickup date?",
+          "Only if customers should choose a day — fresh bread for tomorrow, a cake for Friday, and so on.",
+          <div className="space-y-2">
+            {flowChoice(form.needs_date, () => { update("needs_date", true); nextFlow(); }, <Truck className="h-5 w-5" />, "Yes — pick a date", "Customers choose a day when they order")}
+            {flowChoice(!form.needs_date, () => { update("needs_date", false); nextFlow(); }, <Package className="h-5 w-5" />, "No date needed", "Order anytime, ready when it is ready")}
+          </div>,
+        );
+      case "duration":
+        return flowQuestion("How long is one appointment?", "Customers pick a start time; this is how long one booking lasts.", (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              {[15, 30, 45, 60, 90].map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  aria-pressed={form.duration_mins === String(mins)}
+                  onClick={() => update("duration_mins", String(mins))}
+                  className={cn(
+                    "h-9 rounded-full px-3 text-[13px] font-medium",
+                    form.duration_mins === String(mins)
+                      ? "bg-brand-600 text-white"
+                      : "bg-surface-subtle text-ink-secondary",
+                  )}
+                >
+                  {mins} min
+                </button>
+              ))}
+            </div>
+            <TextInput
+              aria-label="Duration in minutes"
+              placeholder="30"
+              inputMode="numeric"
+              className={FLOW_INPUT}
+              value={form.duration_mins}
+              onChange={(event) => update("duration_mins", event.target.value)}
+            />
+          </div>
+        ));
+      case "interval": {
+        const intervals = [
+          { value: "weekly", label: "Weekly" },
+          { value: "monthly", label: "Monthly" },
+          { value: "quarterly", label: "Every 3 months" },
+          { value: "yearly", label: "Yearly" },
+          { value: "daily", label: "Daily" },
+        ];
+        const selected = form.recurring_interval || "monthly";
+        return flowQuestion("Bill every how often?", undefined, (
+          <div className="flex flex-wrap gap-1.5">
+            {intervals.map((entry) => (
+              <button
+                key={entry.value}
+                type="button"
+                aria-pressed={selected === entry.value}
+                onClick={() => { update("recurring_interval", entry.value); nextFlow(); }}
+                className={cn(
+                  "h-9 rounded-full px-3 text-[13px] font-medium",
+                  selected === entry.value
+                    ? "bg-brand-600 text-white"
+                    : "bg-surface-subtle text-ink-secondary",
+                )}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+        ));
+      }
+      case "name":
+        return flowQuestion("What's it called?", undefined, (
+          <TextInput
+            aria-label="Item name"
+            autoFocus
+            className={FLOW_INPUT}
+            placeholder={flowKind === "service" ? "Haircut, Tuition…" : "Masala chai, Notebook…"}
+            value={form.name}
+            onChange={(event) => update("name", event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter" && nameAnswered) { event.preventDefault(); nextFlow(); } }}
+          />
+        ));
+      case "price":
+        return flowQuestion("How should the price show?", undefined, (
+          <div className="space-y-3">
+            <div role="group" aria-label="Pricing mode" className="flex gap-1 rounded-xl bg-surface-subtle p-1">
+              {[
+                { value: "fixed", label: "Fixed" },
+                { value: "starts_from", label: "Starts from" },
+                { value: "ask_price", label: "Ask for price" },
+              ].map((entry) => (
+                <button
+                  key={entry.value}
+                  type="button"
+                  aria-pressed={form.pricing_mode === entry.value}
+                  onClick={() => update("pricing_mode", entry.value)}
+                  className={cn(
+                    "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
+                    form.pricing_mode === entry.value
+                      ? "bg-surface text-brand-700 shadow-card ring-1 ring-border-subtle"
+                      : "text-ink-secondary",
+                  )}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+            {form.pricing_mode !== "ask_price" ? (
+              <div className="grid grid-cols-2 gap-2">
+                <MoneyInput
+                  aria-label={form.pricing_mode === "starts_from" ? "Starting price" : "Price"}
+                  className="h-14 rounded-2xl text-xl"
+                  value={form.price}
+                  onChange={(event) => update("price", event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter" && priceAnswered) { event.preventDefault(); nextFlow(); } }}
+                />
+                {flowCompareOpen ? (
+                  <MoneyInput
+                    aria-label="Old price (compare at)"
+                    placeholder="Old price"
+                    className="h-14 rounded-2xl"
+                    value={form.compare}
+                    onChange={(event) => update("compare", event.target.value)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setFlowCompareOpen(true)}
+                    className="self-end pb-2 text-[13px] font-medium text-brand-700 underline"
+                  >
+                    + Add old price
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+                You quote the price when the request comes in.
+              </p>
+            )}
+            <p className="text-[12px] text-ink-muted">
+              Customers see:{" "}
+              <span className="font-medium text-ink-secondary">
+                {formatItemPriceLabel(form.pricing_mode, previewPricePaise || null)}
+              </span>
+              {showCompare ? (
+                <>
+                  <span className="ml-1.5 line-through">was {formatPaise(comparePaise)}</span>
+                  <span className="ml-1.5 rounded-full bg-positive-50 px-1.5 py-0.5 text-[11px] font-semibold text-positive-700">
+                    {Math.round((1 - previewPricePaise / comparePaise) * 100)}% off
+                  </span>
+                </>
+              ) : null}
+            </p>
+          </div>
+        ));
+      case "description":
+        return flowQuestion("Anything customers should know?", "This is the description customers read on your shop page — ingredients, what's included.", (
+          <TextArea
+            aria-label="Description"
+            placeholder="Size, ingredients, what's included…"
+            className="min-h-28 rounded-2xl border-transparent bg-surface-subtle px-4 py-3 text-base focus:border-brand-600 focus:bg-surface"
+            rows={3}
+            value={form.description}
+            onChange={(event) => update("description", event.target.value)}
+          />
+        ));
+      case "photos":
+        return flowQuestion("Add photos?", "Items with photos get more orders. You can add them later too.", photoPicker);
+      case "category": {
+        const selectedCategory = categories.find((entry) => entry.id === form.category_id);
+        return flowQuestion("Which category?", undefined, (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                aria-pressed={!form.category_id}
+                onClick={() => { update("category_id", ""); nextFlow(); }}
+                className={cn(
+                  "h-9 rounded-full px-3 text-[13px] font-medium",
+                  !form.category_id ? "bg-brand-600 text-white" : "bg-surface-subtle text-ink-secondary",
+                )}
+              >
+                No category
+              </button>
+              {categories.map((category) => (
+                <button
+                  key={category.id}
+                  type="button"
+                  aria-pressed={form.category_id === category.id}
+                  onClick={() => { update("category_id", category.id); nextFlow(); }}
+                  className={cn(
+                    "h-9 rounded-full px-3 text-[13px] font-medium",
+                    form.category_id === category.id ? "bg-brand-600 text-white" : "bg-surface-subtle text-ink-secondary",
+                  )}
+                >
+                  {category.name}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setCategoryFormOpen((current) => !current)}
+                className="h-9 rounded-full px-3 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+              >
+                + New category
+              </button>
+            </div>
+            {categoryFormOpen ? (
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <TextInput
+                    aria-label="New category name"
+                    autoFocus
+                    className="h-12 rounded-2xl border-transparent bg-surface-subtle px-4 focus:border-brand-600 focus:bg-surface"
+                    placeholder="e.g. Snacks"
+                    value={categoryName}
+                    onChange={(event) => setCategoryName(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createCategory(); } }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label="Cancel new category"
+                  onClick={() => { setCategoryFormOpen(false); setCategoryName(""); }}
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-surface-subtle text-ink-secondary transition hover:bg-surface-hover"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Add category"
+                  disabled={creatingCategory || !categoryName.trim()}
+                  onClick={async () => { await createCategory(); nextFlow(); }}
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-600 text-white transition disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {creatingCategory ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <Check className="h-5 w-5" />
+                  )}
+                </button>
+              </div>
+            ) : selectedCategory ? (
+              <p className="text-[12px] text-ink-muted">In {selectedCategory.name} — tap another to move it.</p>
+            ) : null}
+          </div>
+        ));
+      }
+      case "stock":
+        return flowQuestion("Keep stock count?", "Only if you count what's left. Most services can leave this off.", (
+          <div className="space-y-2">
+            <SwitchRow
+              label="Track stock"
+              hint={form.track_inventory ? "Stock goes down when you confirm an order and comes back if it is cancelled." : "Count what is left and get low-stock alerts."}
+              checked={form.track_inventory}
+              onChange={(next) => update("track_inventory", next)}
+            />
+            {form.track_inventory ? (
+              <TextInput
+                aria-label="Stock quantity"
+                placeholder="How many do you have?"
+                inputMode="numeric"
+                className={FLOW_INPUT}
+                value={form.stock_qty}
+                onChange={(event) => update("stock_qty", event.target.value)}
+              />
+            ) : null}
+          </div>
+        ));
+      default: // closing
+        return (
+          <div className="space-y-3 rounded-2xl border border-border-subtle bg-surface p-4 text-center">
+            <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-positive-50 text-positive-700">
+              <Check className="h-6 w-6" />
+            </span>
+            <h3 className="text-base font-semibold text-ink">That's enough to save.</h3>
+            <p className="text-[13px] text-ink-secondary">
+              Sizes &amp; options, add-ons, GST and buying cost can be added
+              anytime — tap this item later and choose Edit. Nothing is lost
+              by saving now.
+            </p>
+          </div>
+        );
+    }
+  };
+
+  const flowAnswers: Array<{ step: string; label: string; value: string; editable: boolean }> = [];
+  if (flowKind) {
+    flowAnswers.push({ step: "type", label: "Type", value: flowKind === "product" ? "Product" : "Service", editable: bothOffers });
+  }
+  if (flowKind === "service" && flowBooking) {
+    flowAnswers.push({
+      step: "booking",
+      label: "Booking",
+      value: flowBooking === "slot" ? "Appointment slots" : flowBooking === "plan" ? "Monthly subscription" : "Just enquire",
+      editable: slotsEnabled && plansEnabled,
+    });
+  }
+  if (form.item_kind === "slot" && Number(form.duration_mins) > 0) {
+    flowAnswers.push({ step: "duration", label: "Appointment", value: `${form.duration_mins} min`, editable: true });
+  }
+  if (form.item_kind === "plan") {
+    const label = { weekly: "Weekly", monthly: "Monthly", quarterly: "Every 3 months", yearly: "Yearly", daily: "Daily" }[form.recurring_interval || "monthly"] ?? "Monthly";
+    flowAnswers.push({ step: "interval", label: "Subscription", value: label, editable: true });
+  }
+  if (form.needs_date) {
+    flowAnswers.push({ step: "delivery-date", label: "Delivery / pickup", value: "Pick a date", editable: true });
+  }
+  if (nameAnswered) flowAnswers.push({ step: "name", label: "Name", value: form.name.trim(), editable: true });
+  if (priceAnswered) {
+    flowAnswers.push({
+      step: "price",
+      label: "Price",
+      value: form.pricing_mode === "ask_price" ? "Ask for price" : formatItemPriceLabel(form.pricing_mode, pricePaise || null),
+      editable: true,
+    });
+  }
+  if (form.description.trim()) {
+    const text = form.description.trim();
+    flowAnswers.push({ step: "description", label: "Description", value: text.length > 42 ? `${text.slice(0, 42)}…` : text, editable: true });
+  }
+  if (media.length > 0) {
+    flowAnswers.push({ step: "photos", label: "Photos", value: `${media.length} photo${media.length > 1 ? "s" : ""}`, editable: true });
+  }
+  if (form.category_id) {
+    const category = categories.find((entry) => entry.id === form.category_id);
+    if (category) flowAnswers.push({ step: "category", label: "Category", value: category.name, editable: true });
+  }
+  if (form.track_inventory) {
+    flowAnswers.push({ step: "stock", label: "Stock", value: form.stock_qty ? `${form.stock_qty} in stock` : "Tracking", editable: true });
+  }
+
+  const flowSummary = (
+    <div className="space-y-2.5" aria-live="polite">
+      <div className="flex items-center gap-2.5">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
+          <div
+            className="h-full rounded-full bg-brand-600 transition-all duration-300"
+            style={{ width: `${Math.round(((flowIndex + 1) / flowStepIds.length) * 100)}%` }}
+          />
+        </div>
+        <span className="shrink-0 text-[11px] font-medium tabular-nums text-ink-muted">
+          {flowIndex + 1}/{flowStepIds.length}
+        </span>
+      </div>
+      {flowAnswers.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {flowAnswers.map((answer) => {
+            const chip =
+              "inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-subtle py-1.5 pl-3 pr-2.5 text-[13px]";
+            const inner = (
+              <>
+                <span className="shrink-0 text-ink-muted">{answer.label}</span>
+                <span className="max-w-44 truncate font-medium text-ink">{answer.value}</span>
+                {answer.editable ? <Pencil className="h-3 w-3 shrink-0 text-ink-muted" /> : null}
+              </>
+            );
+            return answer.editable ? (
+              <button
+                key={answer.step}
+                type="button"
+                aria-label={`Edit ${answer.label}: ${answer.value}`}
+                onClick={() => setFlowStep(answer.step)}
+                className={`${chip} transition hover:bg-brand-50`}
+              >
+                {inner}
+              </button>
+            ) : (
+              <span key={answer.step} className={chip}>
+                {inner}
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const flowTouchX = useRef<number | null>(null);
+  const onFlowTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    flowTouchX.current = event.touches[0]?.clientX ?? null;
+  };
+  const onFlowTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    if (flowTouchX.current === null) return;
+    const dx = (event.changedTouches[0]?.clientX ?? 0) - flowTouchX.current;
+    flowTouchX.current = null;
+    // The photo strip scrolls itself — never hijack its horizontal swipes.
+    if ((event.target as HTMLElement).closest(".no-scrollbar")) return;
+    if (dx < -56 && !busy && stepCanContinue(currentFlowStep)) nextFlow();
+    else if (dx > 56 && flowIndex > 0) backFlow();
+  };
+
+  const flowFooter = (
+    <div className="flex items-center pt-1">
+      <span className="flex-1" />
+      <div className="flex items-center gap-2">
+        {flowIndex > 0 ? (
+          <button
+            type="button"
+            aria-label="Back"
+            disabled={busy}
+            onClick={backFlow}
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary transition hover:bg-surface-hover disabled:opacity-50"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+        ) : null}
+        {currentFlowStep !== "closing" ? (
+          <button
+            type="button"
+            aria-label="Continue"
+            disabled={busy || !stepCanContinue(currentFlowStep)}
+            onClick={nextFlow}
+            className={`grid h-12 w-12 shrink-0 place-items-center rounded-full transition disabled:cursor-not-allowed ${
+              mandatoryComplete
+                ? "bg-surface-subtle text-ink-secondary hover:bg-surface-hover disabled:opacity-70"
+                : "bg-brand-600 text-white hover:bg-brand-700 disabled:bg-surface-subtle disabled:text-ink-muted"
+            }`}
+          >
+            <ArrowRight className="h-5 w-5" />
+          </button>
+        ) : null}
+      </div>
+      <div className="flex flex-1 items-center justify-end">
+        {mandatoryComplete || currentFlowStep === "closing" ? (
+          <button
+            type="button"
+            disabled={busy || !mandatoryComplete}
+            onClick={() => void submit()}
+            className="h-12 shrink-0 rounded-full bg-brand-600 px-5 text-base font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+          >
+            {busy ? "Saving…" : "Save now"}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  const flowBody = (
+    <div
+      className="space-y-3 touch-pan-y"
+      onTouchStart={onFlowTouchStart}
+      onTouchEnd={onFlowTouchEnd}
+    >
+      {flowSummary}
+      {renderFlowStep()}
+      {flowFooter}
+      {error ? (
+        <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <AdaptiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={editing ? (detail?.name ?? "Edit item") : "Add Item"}
+      description={
+        editing
+          ? "Changes appear on your shop page right away."
+          : "A few quick questions — name and price are enough to save."
+      }
+      footer={
+        editing ? (
+          <Button
+            className="w-full"
+            size="lg"
+            loading={busy}
+            leading={saved ? <Check className="h-4 w-4" /> : undefined}
+            onClick={() => void submit()}
+          >
+            {saved ? "Saved" : "Save changes"}
+          </Button>
+        ) : undefined
+      }
+    >
+      {!editing ? (
+        flowBody
+      ) : editing && detailQuery.isLoading ? (
+        <p className="py-6 text-center text-sm text-ink-muted">Loading item…</p>
+      ) : editing && detailQuery.isError ? (
+        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+          {errorMessage(detailQuery.error)}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {photoPicker}
           <div
             role="group"
             aria-label="Visibility and highlights"

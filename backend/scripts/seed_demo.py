@@ -1307,7 +1307,13 @@ font-size="{44 if wide else 52}" font-weight="700" fill="#1c1917">{safe}</text>
 
 def check(response: httpx.Response, what: str) -> dict:
     if response.status_code >= 400:
-        raise RuntimeError(f"{what} failed [{response.status_code}]: {response.text[:400]}")
+        hint = ""
+        if response.status_code == 429:
+            hint = (
+                " Hint: auth registration is limited to 10/hour per IP on an external"
+                " API server; restart it or set AUTH_RATE_LIMIT_ENABLED=false when seeding."
+            )
+        raise RuntimeError(f"{what} failed [{response.status_code}]: {response.text[:400]}.{hint}")
     return response.json() if response.content else {}
 
 
@@ -2924,6 +2930,13 @@ async def main() -> None:
             for business in BUSINESSES
             if not args.only or business["slug"] == args.only
         ]
+        # The seeder registers one account per demo shop from a single
+        # in-process client, so the per-IP register limit (10/hour) would
+        # stop a full run at the 11th shop. Relax the limiter on this
+        # process's own app instance only; a deployed API server is a
+        # separate process and keeps its limits.
+        if get_settings().app_env != "production":
+            get_settings().auth_rate_limit_enabled = False
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
