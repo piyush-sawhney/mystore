@@ -1,26 +1,35 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
+  AlignLeft,
   ArrowLeft,
   ArrowRight,
   CalendarClock,
   Camera,
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   ImagePlus,
+  IndianRupee,
+  Layers,
   Loader2,
   MessageCircle,
   Package,
   Palette,
   Pencil,
+  Percent,
   Plus,
   Repeat,
   RotateCcw,
   Search,
   Share2,
   Star,
+  Store,
+  Tag,
   Trash2,
   Truck,
+  Wallet,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
@@ -29,13 +38,11 @@ import { Link } from "react-router-dom";
 import { api, errorMessage, uploadHeaders } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
-import { AccordionSection } from "../../components/ui/AccordionSection";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { LoadMore } from "../../components/ui/LoadMore";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { SectionTitle } from "../../components/ui/SectionTitle";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { StatusSwitch, SwitchRow } from "../../components/ui/Switches";
 import { UndoToast, type UndoToastState } from "../../components/ui/UndoToast";
@@ -1058,7 +1065,6 @@ function ItemSheet({
   const [mediaDirty, setMediaDirty] = useState(false);
   const [variants, setVariants] = useState<VariantDraft>(emptyVariantDraft);
   const [variantsDirty, setVariantsDirty] = useState(false);
-  const [optionsJustAdded, setOptionsJustAdded] = useState(false);
   const [modifierGroupIds, setModifierGroupIds] = useState<string[]>([]);
   const [modifiersDirty, setModifiersDirty] = useState(false);
   const [addonEditing, setAddonEditing] = useState<ModifierGroupListRow | "new" | null>(null);
@@ -1074,12 +1080,19 @@ function ItemSheet({
   const [trackCost, setTrackCost] = useState(false);
   const [variantCosts, setVariantCosts] = useState<Record<string, string>>({});
   const [addonCosts, setAddonCosts] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(false);
   // Create-flow (Q&A) state; edit mode ignores all of it.
   const [flowKind, setFlowKind] = useState<FlowKind | null>(null);
   const [flowBooking, setFlowBooking] = useState<FlowBooking | null>(null);
   const [flowStep, setFlowStep] = useState<string>("name");
   const [flowCompareOpen, setFlowCompareOpen] = useState(false);
+  // Edit-mode change tracking: snapshot of the loaded item, per-section dirty
+  // detection, and a flash highlight when jumping from the chip rail.
+  const [editSnapshot, setEditSnapshot] = useState<{
+    form: typeof emptyItemForm;
+    trackCost: boolean;
+    variantCosts: Record<string, string>;
+  } | null>(null);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({ basics: true });
 
   const MAX_PHOTOS = 4;
 
@@ -1087,7 +1100,6 @@ function ItemSheet({
     if (!open) return;
     setError("");
     setPendingDelete(false);
-    setSaved(false);
     if (!editing) {
       const kind = initialFlowKind(productsEnabled, servicesEnabled);
       const booking = kind === "service" ? initialFlowBooking(slotsEnabled, plansEnabled) : null;
@@ -1126,7 +1138,7 @@ function ItemSheet({
       return;
     }
     if (!detail) return;
-    setForm({
+    const nextForm = {
       name: detail.name,
       price: detail.base_price_paise != null ? paiseToRupees(detail.base_price_paise) : "",
       pricing_mode: detail.pricing_mode ?? "fixed",
@@ -1168,7 +1180,8 @@ function ItemSheet({
       daily_capacity:
         detail.daily_capacity_limit != null ? String(detail.daily_capacity_limit) : "",
       resource_id: detail.resource_id ?? "",
-    });
+    };
+    setForm(nextForm);
     setMedia(
       (detail.media ?? []).map((photo) => ({
         key: photo.media_key,
@@ -1208,10 +1221,12 @@ function ItemSheet({
       ] = paiseToRupees(variant.cost_price_paise);
     }
     setVariantCosts(seededVariantCosts);
-    setTrackCost(
+    const initialTrackCost =
       detail.cost_price_paise != null ||
-        Object.keys(seededVariantCosts).length > 0,
-    );
+      Object.keys(seededVariantCosts).length > 0;
+    setTrackCost(initialTrackCost);
+    setEditSnapshot({ form: nextForm, trackCost: initialTrackCost, variantCosts: seededVariantCosts });
+    setOpenSections({ basics: true });
     // Re-seed when the sheet opens or the fetched detail arrives, never on a
     // background refetch of the same item.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1515,7 +1530,12 @@ function ItemSheet({
       await queryClient.invalidateQueries();
       // Stay open so the merchant can keep tweaking and watching the shop;
       // only the close button leaves the sidebar.
-      if (editing) setSaved(true);
+      if (editing) {
+        setEditSnapshot({ form: { ...form }, trackCost, variantCosts: { ...variantCosts } });
+        setMediaDirty(false);
+        setVariantsDirty(false);
+        setModifiersDirty(false);
+      }
       else onOpenChange(false);
     } catch (err) {
       setError(errorMessage(err));
@@ -1571,6 +1591,146 @@ function ItemSheet({
       (!attachSearch.trim() ||
         group.name.toLowerCase().includes(attachSearch.trim().toLowerCase())),
   );
+
+  const addonCostsDirty = (modifierGroups ?? []).some((group) =>
+    group.options.some((option) => {
+      const value = addonCosts[option.id];
+      if (value === undefined) return false;
+      const next = value ? rupeesToPaise(value) : null;
+      return next !== (option.cost_price_paise ?? null);
+    }),
+  );
+  const snap = editSnapshot;
+  const sectionDirty = {
+    photos: mediaDirty,
+    shop:
+      !!snap &&
+      (form.visibility !== snap.form.visibility || form.is_featured !== snap.form.is_featured),
+    basics:
+      !!snap && (form.name !== snap.form.name || form.description !== snap.form.description),
+    price:
+      !!snap &&
+      (form.pricing_mode !== snap.form.pricing_mode ||
+        form.price !== snap.form.price ||
+        form.compare !== snap.form.compare),
+    gst:
+      !!snap &&
+      (form.tax_rate !== snap.form.tax_rate ||
+        form.hsn !== snap.form.hsn ||
+        form.tax_inclusive !== snap.form.tax_inclusive),
+    stock:
+      !!snap &&
+      (form.track_inventory !== snap.form.track_inventory ||
+        form.stock_qty !== snap.form.stock_qty ||
+        form.low_stock !== snap.form.low_stock ||
+        form.out_of_stock !== snap.form.out_of_stock ||
+        form.show_when_out_of_stock !== snap.form.show_when_out_of_stock),
+    category: !!snap && form.category_id !== snap.form.category_id,
+    type:
+      !!snap &&
+      (form.item_kind !== snap.form.item_kind ||
+        form.needs_date !== snap.form.needs_date ||
+        form.recurring_interval !== snap.form.recurring_interval ||
+        form.daily_capacity !== snap.form.daily_capacity ||
+        form.lead_time !== snap.form.lead_time ||
+        form.max_advance !== snap.form.max_advance ||
+        form.duration_mins !== snap.form.duration_mins ||
+        form.buffer !== snap.form.buffer ||
+        form.max_per_order !== snap.form.max_per_order ||
+        form.quantity_mode !== snap.form.quantity_mode ||
+        form.resource_id !== snap.form.resource_id),
+    variants: variantsDirty,
+    addons: modifiersDirty || addonCostsDirty,
+    cost:
+      !!snap &&
+      (form.cost_price !== snap.form.cost_price ||
+        trackCost !== snap.trackCost ||
+        JSON.stringify(variantCosts) !== JSON.stringify(snap.variantCosts)),
+  };
+  const dirtySectionCount = Object.values(sectionDirty).filter(Boolean).length;
+  const dirtyNames = (
+    Object.entries(sectionDirty) as Array<[keyof typeof sectionDirty, boolean]>
+  )
+    .filter(([, dirty]) => dirty)
+    .map(
+      ([key]) =>
+        ({
+          photos: "Photos",
+          shop: "Shop page",
+          basics: "Basics",
+          price: "Price",
+          gst: "GST",
+          stock: "Stock",
+          category: "Category",
+          type: "Type",
+          variants: "Options",
+          addons: "Add-ons",
+          cost: "Cost",
+        })[key],
+    );
+
+  const editSectionClass = (_id: string) =>
+    "scroll-mt-14 space-y-2.5 rounded-3xl border border-border-subtle bg-surface px-4 py-3 shadow-card transition-shadow";
+
+  const editSectionHead = (
+    id: string,
+    title: string,
+    dirty: boolean,
+    summary?: string,
+    collapsible = true,
+  ) => {
+    const SectionIcon = (
+      {
+        shop: Store,
+        basics: AlignLeft,
+        stock: Package,
+        price: IndianRupee,
+        gst: Percent,
+        category: Tag,
+        variants: Layers,
+        type: Layers,
+        booking: CalendarClock,
+        cost: Wallet,
+        addons: Plus,
+        danger: AlertTriangle,
+      } as const
+    )[id as "shop" | "basics" | "stock" | "price" | "gst" | "category" | "variants" | "type" | "booking" | "addons" | "cost" | "danger"];
+    const inner = (
+      <>
+        {SectionIcon ? (
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
+            <SectionIcon className="h-4 w-4" />
+          </span>
+        ) : null}
+        <span className="text-[15px] font-semibold text-ink">{title}</span>
+        {dirty ? (
+          <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" title="Unsaved changes" />
+        ) : null}
+        <span className="ml-auto flex items-center gap-2">
+          {summary ? (
+            <span className="max-w-44 truncate rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-ink-secondary">
+              {summary}
+            </span>
+          ) : null}
+          {collapsible ? (
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-subtle">
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 text-ink-muted transition-transform",
+                  openSections[id] && "rotate-180",
+                )}
+              />
+            </span>
+          ) : null}
+        </span>
+      </>
+    );
+    return collapsible ? (
+      <summary className="flex cursor-pointer list-none items-center gap-2">{inner}</summary>
+    ) : (
+      <div className="flex items-center gap-2">{inner}</div>
+    );
+  };
 
   const photoPicker = (
     <>
@@ -2263,19 +2423,6 @@ function ItemSheet({
           ? "Changes appear on your shop page right away."
           : "A few quick questions — name and price are enough to save."
       }
-      footer={
-        editing ? (
-          <Button
-            className="w-full"
-            size="lg"
-            loading={busy}
-            leading={saved ? <Check className="h-4 w-4" /> : undefined}
-            onClick={() => void submit()}
-          >
-            {saved ? "Saved" : "Save changes"}
-          </Button>
-        ) : undefined
-      }
     >
       {!editing ? (
         flowBody
@@ -2286,12 +2433,59 @@ function ItemSheet({
           {errorMessage(detailQuery.error)}
         </p>
       ) : (
-        <div className="space-y-3">
-          {photoPicker}
+        <div className="space-y-2.5">
+          {isArchived ? (
+            <div className="flex items-center gap-3 rounded-3xl border border-danger-200 bg-danger-50/60 p-4">
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-semibold text-danger-700">This item is archived</p>
+                <p className="text-[13px] text-danger-700">
+                  Hidden everywhere. Restore it to sell again.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                className="shrink-0 rounded-full"
+                leading={<RotateCcw className="h-4 w-4" />}
+                disabled={busy}
+                onClick={() => void restore()}
+              >
+                Restore
+              </Button>
+            </div>
+          ) : null}
+          {dirtySectionCount > 0 ? (
+            <div className="sticky top-2 z-10 flex items-center gap-2 rounded-full border border-border-subtle bg-surface/95 p-1.5 pl-3 shadow-card backdrop-blur">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+              <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
+                <span className="font-medium text-ink">
+                  {dirtySectionCount} unsaved change{dirtySectionCount > 1 ? "s" : ""}
+                </span>{" "}
+                · {dirtyNames.join(", ")}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void submit()}
+                className="h-9 shrink-0 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+              >
+                {busy ? "Saving…" : "Save now"}
+              </button>
+            </div>
+          ) : null}
+          <section id="edit-sec-photos" className={editSectionClass("photos")}>
+            {photoPicker}
+          </section>
+          <details id="edit-sec-shop" open={!!openSections.shop} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, shop: open })); }} className={editSectionClass("shop")}>
+            {editSectionHead("shop", 
+              "Shop page",
+              sectionDirty.shop,
+              form.visibility === "public" ? "Public" : form.visibility === "internal" ? "Internal" : "Archived",
+            )}
           <div
             role="group"
             aria-label="Visibility and highlights"
-            className="flex flex-wrap items-center gap-1.5"
+            className="space-y-3"
           >
             <div className="flex gap-0.5 rounded-full bg-surface-subtle p-0.5">
               {[
@@ -2388,12 +2582,25 @@ function ItemSheet({
               </span>
             ) : null}
           </div>
+          </details>
+          <details id="edit-sec-basics" open={!!openSections.basics} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, basics: open })); }} className={editSectionClass("basics")}>
+            {editSectionHead("basics", "Basics", sectionDirty.basics)}
           <TextInput
             label="Item name"
             autoFocus={!editing}
             value={form.name}
             onChange={(event) => update("name", event.target.value)}
           />
+          <TextArea
+            label="Description"
+            hint="optional · shown to customers"
+            rows={2}
+            value={form.description}
+            onChange={(event) => update("description", event.target.value)}
+          />
+          </details>
+          <details id="edit-sec-stock" open={!!openSections.stock} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, stock: open })); }} className={editSectionClass("stock")}>
+            {editSectionHead("stock", "Stock", sectionDirty.stock, form.track_inventory ? (form.stock_qty ? `${form.stock_qty} in stock` : "Tracking") : "Not tracked")}
           <div>
             <SwitchRow
               label="Keep stock"
@@ -2437,14 +2644,9 @@ function ItemSheet({
               </div>
             ) : null}
           </div>
-          <TextArea
-            label="Description"
-            hint="optional · shown to customers"
-            rows={2}
-            value={form.description}
-            onChange={(event) => update("description", event.target.value)}
-          />
-          <SectionTitle>Price</SectionTitle>
+          </details>
+          <details id="edit-sec-price" open={!!openSections.price} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, price: open })); }} className={editSectionClass("price")}>
+            {editSectionHead("price", "Price", sectionDirty.price, formatItemPriceLabel(form.pricing_mode, previewPricePaise || null))}
           <div
             role="group"
             aria-label="Pricing mode"
@@ -2506,8 +2708,10 @@ function ItemSheet({
             ) : null}
             {variantCount > 0 ? " · option prices override this" : ""}
           </p>
+          </details>
           {gstEnabled ? (
-            <>
+              <details id="edit-sec-gst" open={!!openSections.gst} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, gst: open })); }} className={editSectionClass("gst")}>
+                {editSectionHead("gst", "GST", sectionDirty.gst, form.tax_rate ? `${form.tax_rate}%` : "Not set")}
               <div className="grid grid-cols-2 gap-2">
                 <TextInput
                   label="GST rate (%)"
@@ -2537,8 +2741,10 @@ function ItemSheet({
                   />
                 </label>
               </div>
-            </>
+              </details>
           ) : null}
+          <details id="edit-sec-category" open={!!openSections.category} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, category: open })); }} className={editSectionClass("category")}>
+            {editSectionHead("category", "Category", sectionDirty.category, categories.find((entry) => entry.id === form.category_id)?.name ?? "None")}
           <Select
             label="Category"
             hint="optional"
@@ -2576,27 +2782,51 @@ function ItemSheet({
                   }}
                 />
               </div>
-              <Button
-                variant="secondary"
+              <button
+                type="button"
+                aria-label="Cancel new category"
                 onClick={() => {
                   setCategoryFormOpen(false);
                   setCategoryName("");
                 }}
+                className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-surface-subtle text-ink-secondary transition hover:bg-surface-hover"
               >
-                Cancel
-              </Button>
-              <Button
-                variant="secondary"
-                loading={creatingCategory}
-                disabled={!categoryName.trim()}
+                <X className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Add category"
+                disabled={creatingCategory || !categoryName.trim()}
                 onClick={() => void createCategory()}
+                className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-600 text-white transition disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Add
-              </Button>
+                {creatingCategory ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Check className="h-5 w-5" />
+                )}
+              </button>
             </div>
           ) : null}
-          <div className="space-y-2 rounded-xl border border-border-subtle bg-surface p-3">
-            <p className="text-[13px] font-medium text-ink-secondary">Item type</p>
+          </details>
+          <details
+            id="edit-sec-type"
+            open={!!openSections.type}
+            onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, type: open })); }}
+            className={editSectionClass("type")}
+          >
+            {editSectionHead(
+              "type",
+              "Item type",
+              sectionDirty.type,
+              form.item_kind === "slot"
+                ? "Time slot"
+                : form.item_kind === "plan"
+                  ? "Subscription"
+                  : productsEnabled
+                    ? "Product / service"
+                    : "Service",
+            )}
             <div
               role="group"
               aria-label="What are you selling?"
@@ -2702,12 +2932,15 @@ function ItemSheet({
                 <option value="daily">Daily</option>
               </Select>
             ) : null}
-          </div>
+          </details>
           {form.item_kind === "slot" ? (
-            <AccordionSection
-              title="Booking & time slots"
-              hint={form.duration_mins ? `${form.duration_mins} min` : "Needs duration"}
+            <details
+              id="edit-sec-booking"
+              open={!!openSections.booking}
+              onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, booking: open })); }}
+              className={editSectionClass("booking")}
             >
+              {editSectionHead("booking", "Booking & time slots", sectionDirty.type, form.duration_mins ? `${form.duration_mins} min` : "Needs duration")}
               {slotsEnabled ? (
                 <>
                   <TextInput
@@ -2785,46 +3018,59 @@ function ItemSheet({
                   to sell appointments and time slots.
                 </p>
               )}
-            </AccordionSection>
+            </details>
           ) : null}
-
-          {variants.axes.length === 0 ? (
-            <Button
-              variant="secondary"
-              className="w-full"
-              leading={<Plus className="h-4 w-4" />}
-              onClick={() => {
-                setVariants({ ...emptyVariantDraft, axes: [{ name: "", values: [""] }] });
-                setVariantsDirty(true);
-                setOptionsJustAdded(true);
-              }}
-            >
-              Add Options or Variants
-            </Button>
-          ) : (
-          <AccordionSection
-            title="Options or Variants"
-            hint={variantCount ? `${variantCount} prices` : undefined}
-            defaultOpen={optionsJustAdded}
+          <details
+            id="edit-sec-variants"
+            open={!!openSections.variants}
+            onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, variants: open })); }}
+            className={editSectionClass("variants")}
           >
-            <VariantEditor
-              value={variants}
-              onChange={(next) => {
-                setVariants(next);
-                setVariantsDirty(true);
-              }}
-              trackStock={form.track_inventory}
-            />
-          </AccordionSection>
-          )}
-
-          <AccordionSection
-            title="Add-ons"
-            hint={
-              modifierGroupIds.length ? `${modifierGroupIds.length} attached` : undefined
-            }
-            defaultOpen={addonEditing !== null || attachOpen}
+            {editSectionHead(
+              "variants",
+              "Options & variants",
+              sectionDirty.variants,
+              variants.axes.length > 0 ? `${variantCount} prices` : "None",
+            )}
+            {variants.axes.length === 0 ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-dashed border-border-strong bg-surface-subtle/50 px-3 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-ink">Sizes, colours or plans?</p>
+                  <p className="text-[13px] text-ink-secondary">
+                    Each option can have its own price{form.track_inventory ? " and stock" : ""}.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  className="shrink-0 rounded-full"
+                  leading={<Plus className="h-4 w-4" />}
+                  onClick={() => {
+                    setVariants({ ...emptyVariantDraft, axes: [{ name: "", values: [""] }] });
+                    setVariantsDirty(true);
+                    setOpenSections((prev) => ({ ...prev, variants: true }));
+                  }}
+                >
+                  Add options
+                </Button>
+              </div>
+            ) : (
+              <VariantEditor
+                value={variants}
+                onChange={(next) => {
+                  setVariants(next);
+                  setVariantsDirty(true);
+                }}
+                trackStock={form.track_inventory}
+              />
+            )}
+          </details>
+          <details
+            id="edit-sec-addons"
+            open={!!openSections.addons || addonEditing !== null || attachOpen}
+            onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, addons: open })); }}
+            className={editSectionClass("addons")}
           >
+            {editSectionHead("addons", "Add-ons", sectionDirty.addons, modifierGroupIds.length ? `${modifierGroupIds.length} attached` : "None")}
             {attachedGroups.length ? (
               <div className="space-y-1.5">
                 {attachedGroups.map((group) => (
@@ -2983,19 +3229,19 @@ function ItemSheet({
                 </Button>
               </div>
             )}
-          </AccordionSection>
+          </details>
 
 
 
 
           {membership?.role !== "staff" ? (
-            <div className="space-y-3 rounded-xl border border-border-subtle bg-surface p-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[15px] font-medium text-ink-secondary">Buying cost</p>
-                <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-                  {trackCost ? "On" : "Off"}
-                </span>
-              </div>
+            <details
+              id="edit-sec-cost"
+              open={!!openSections.cost}
+              onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, cost: open })); }}
+              className={editSectionClass("cost")}
+            >
+              {editSectionHead("cost", "Buying cost", sectionDirty.cost, trackCost ? "On" : "Off")}
               <SwitchRow
                 label="Track buying cost"
                 hint="What each item, option and add-on costs you - powers profit."
@@ -3117,7 +3363,7 @@ function ItemSheet({
                   ) : null}
                 </>
               ) : null}
-            </div>
+            </details>
           ) : null}
 
           {error ? (
@@ -3126,16 +3372,8 @@ function ItemSheet({
           {editing ? (
             <>
               {isArchived ? (
-                <div className="space-y-1">
-                  <Button
-                    variant="secondary"
-                    className="w-full"
-                    leading={<RotateCcw className="h-4 w-4" />}
-                    disabled={busy}
-                    onClick={() => void restore()}
-                  >
-                    Restore item
-                  </Button>
+                <div className="space-y-3 rounded-3xl border border-danger-200 bg-danger-50/50 p-4">
+                  {editSectionHead("danger", "Danger zone", false, undefined, false)}
                   <Button
                     variant="ghost"
                     className="w-full text-danger-700"

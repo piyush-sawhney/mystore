@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Package, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlignLeft, ArrowLeft, ArrowRight, Check, ChevronDown, Eye, EyeOff, Layers, Package, Pencil, Plus, Store, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
@@ -74,6 +74,12 @@ export function LocalItemsPage({
     visibility: false,
     stock: false,
   });
+  // Edit-mode change tracking (light version of the server sheet).
+  const [editSnapshot, setEditSnapshot] = useState<{
+    form: ItemForm;
+    variantsJson: string;
+  } | null>(null);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({ basics: true });
 
   const openAdd = () => {
     setEditing(null);
@@ -94,7 +100,19 @@ export function LocalItemsPage({
       stock: item.stockQty != null ? String(item.stockQty) : "",
       isPublic: item.isPublic,
     });
-    setVariants(draftFromItem(item));
+    const draft = draftFromItem(item);
+    setVariants(draft);
+    setEditSnapshot({
+      form: {
+        name: item.name,
+        price: String(item.pricePaise / 100),
+        trackStock: item.trackStock,
+        stock: item.stockQty != null ? String(item.stockQty) : "",
+        isPublic: item.isPublic,
+      },
+      variantsJson: JSON.stringify(draft),
+    });
+    setOpenSections({ basics: true });
     setError("");
     setOpen(true);
   };
@@ -134,9 +152,13 @@ export function LocalItemsPage({
           : null,
       })),
     };
-    if (editing) await updateItem(editing.id, input);
-    else await addItem(input);
-    setOpen(false);
+    if (editing) {
+      await updateItem(editing.id, input);
+      setEditSnapshot({ form: { ...form }, variantsJson: JSON.stringify(variants) });
+    } else {
+      await addItem(input);
+      setOpen(false);
+    }
   };
 
   // Create mode: short Q&A flow over the local field set. Name + price are
@@ -428,6 +450,61 @@ export function LocalItemsPage({
     </div>
   );
 
+  const localSnap = editSnapshot;
+  const sectionDirty = {
+    basics: !!localSnap && (form.name !== localSnap.form.name || form.price !== localSnap.form.price),
+    visibility: !!localSnap && form.isPublic !== localSnap.form.isPublic,
+    stock:
+      !!localSnap &&
+      (form.trackStock !== localSnap.form.trackStock || form.stock !== localSnap.form.stock),
+    variants: !!localSnap && JSON.stringify(variants) !== localSnap.variantsJson,
+  };
+  const dirtySectionCount = Object.values(sectionDirty).filter(Boolean).length;
+  const dirtyNames = (
+    Object.entries(sectionDirty) as Array<[keyof typeof sectionDirty, boolean]>
+  )
+    .filter(([, dirty]) => dirty)
+    .map(
+      ([key]) =>
+        ({ basics: "Basics", visibility: "Shop page", stock: "Stock", variants: "Options" })[key],
+    );
+
+  const editSectionClass = (_id: string) =>
+    "scroll-mt-14 space-y-2.5 rounded-3xl border border-border-subtle bg-surface px-4 py-3 shadow-card transition-shadow";
+
+  const editSectionHead = (id: string, title: string, dirty: boolean, summary?: string) => {
+    const SectionIcon = (
+      { basics: AlignLeft, visibility: Store, stock: Package, variants: Layers } as const
+    )[id as "basics" | "visibility" | "stock" | "variants"];
+    return (
+      <summary className="flex cursor-pointer list-none items-center gap-2">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
+          <SectionIcon className="h-4 w-4" />
+        </span>
+        <span className="text-[15px] font-semibold text-ink">{title}</span>
+        {dirty ? (
+          <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" title="Unsaved changes" />
+        ) : null}
+        <span className="ml-auto flex items-center gap-2">
+          {summary ? (
+            <span className="max-w-44 truncate rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-ink-secondary">
+              {summary}
+            </span>
+          ) : null}
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-subtle">
+            <ChevronDown
+              className={cn(
+                "h-4 w-4 text-ink-muted transition-transform",
+                openSections[id] && "rotate-180",
+              )}
+            />
+          </span>
+        </span>
+      </summary>
+    );
+  };
+
+  const localVariantCount = variantCombinations(parseVariantAxes(variants.axes)).length;
   const flowBody = (
     <div
       className="space-y-3 touch-pan-y"
@@ -502,6 +579,7 @@ export function LocalItemsPage({
             <div className="flex gap-2">
               <ConfirmButton
                 variant="danger"
+                className="flex-1"
                 leading={<Trash2 className="h-4 w-4" />}
                 confirmLabel="Tap to remove"
                 onConfirm={() => {
@@ -510,9 +588,6 @@ export function LocalItemsPage({
               >
                 Remove
               </ConfirmButton>
-              <Button className="flex-1" size="lg" onClick={() => void save()}>
-                Save Item
-              </Button>
             </div>
           ) : undefined
         }
@@ -520,7 +595,27 @@ export function LocalItemsPage({
         {!editing ? (
           flowBody
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
+          {dirtySectionCount > 0 ? (
+            <div className="sticky top-2 z-10 flex items-center gap-2 rounded-full border border-border-subtle bg-surface/95 p-1.5 pl-3 shadow-card backdrop-blur">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+              <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
+                <span className="font-medium text-ink">
+                  {dirtySectionCount} unsaved change{dirtySectionCount > 1 ? "s" : ""}
+                </span>{" "}
+                · {dirtyNames.join(", ")}
+              </span>
+              <button
+                type="button"
+                onClick={() => void save()}
+                className="h-9 shrink-0 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700"
+              >
+                Save now
+              </button>
+            </div>
+          ) : null}
+          <details id="edit-sec-basics" open={!!openSections.basics} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, basics: open })); }} className={editSectionClass("basics")}>
+            {editSectionHead("basics", "Basics", sectionDirty.basics, form.price.trim() ? `₹${form.price}` : undefined)}
           <TextInput
             label="Item name"
             autoFocus
@@ -534,6 +629,9 @@ export function LocalItemsPage({
             value={form.price}
             onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))}
           />
+          </details>
+          <details id="edit-sec-visibility" open={!!openSections.visibility} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, visibility: open })); }} className={editSectionClass("visibility")}>
+            {editSectionHead("visibility", "Shop page", sectionDirty.visibility, form.isPublic ? "Public" : "Only me")}
           <Segmented
             label="Show on shop page"
             value={form.isPublic ? "yes" : "no"}
@@ -545,6 +643,9 @@ export function LocalItemsPage({
               { value: "no", label: "Only me" },
             ]}
           />
+          </details>
+          <details id="edit-sec-stock" open={!!openSections.stock} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, stock: open })); }} className={editSectionClass("stock")}>
+            {editSectionHead("stock", "Stock", sectionDirty.stock, form.trackStock ? (form.stock ? `${form.stock} in stock` : "Tracking") : "Off")}
           <label className="flex min-h-11 items-center justify-between gap-2 text-[15px]">
             Track stock
             <input
@@ -568,10 +669,15 @@ export function LocalItemsPage({
             />
           ) : null}
 
-          <div className="rounded-xl border border-border-subtle p-3">
-            <p className="mb-2 text-base font-semibold">Options & variants</p>
+          </details>
+          <details id="edit-sec-variants" open={!!openSections.variants} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, variants: open })); }} className={editSectionClass("variants")}>
+            {editSectionHead("variants", 
+              "Options & variants",
+              sectionDirty.variants,
+              localVariantCount ? `${localVariantCount} options` : undefined,
+            )}
             <VariantEditor value={variants} onChange={setVariants} trackStock={form.trackStock} />
-          </div>
+          </details>
 
             {error ? (
               <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
