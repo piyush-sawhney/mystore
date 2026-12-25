@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Link, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { RequirePermission } from "./components/RequirePermission";
@@ -39,7 +39,7 @@ const OnboardingPage = lazy(() =>
 const WorkspaceShell = lazy(() =>
   import("./components/WorkspaceShell").then((m) => ({ default: m.WorkspaceShell })),
 );
-const HomePage = lazy(() => import("./features/workspace/HomePage").then((m) => ({ default: m.HomePage })));
+const TodayPage = lazy(() => import("./features/workspace/TodayPage").then((m) => ({ default: m.TodayPage })));
 const OrdersPage = lazy(() =>
   import("./features/workspace/OrdersPage").then((m) => ({ default: m.OrdersPage })),
 );
@@ -153,7 +153,9 @@ export function App() {
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/join/:token" element={<JoinPage />} />
             <Route path="/app" element={<WorkspaceShell />}>
-              <Route index element={<HomePage />} />
+              {/* Orders is the main page; Today is the summary at /app/today. */}
+              <Route index element={<Navigate to="/app/orders" replace />} />
+              <Route path="today" element={<TodayPage />} />
               <Route path="orders" element={<OrdersPage />} />
               <Route path="customers" element={<CustomersPage />} />
               <Route path="items" element={<ItemsPage />} />

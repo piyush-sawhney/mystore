@@ -126,5 +126,20 @@ export function problemFrom(error: unknown): Problem {
 
 export function errorMessage(error: unknown): string {
   const problem = problemFrom(error);
+  // Validation problems carry per-field errors; surface the first one so the
+  // merchant sees e.g. "content_length: Input should be less than or equal
+  // to 204800" instead of only the generic heading.
+  const fieldErrors = problem.errors;
+  if (Array.isArray(fieldErrors) && fieldErrors.length > 0) {
+    const first = fieldErrors[0] as { loc?: unknown; msg?: unknown };
+    const loc = Array.isArray(first.loc)
+      ? first.loc
+          .filter((part) => part !== "body")
+          .map(String)
+          .join(" ")
+      : "";
+    const msg = typeof first.msg === "string" ? first.msg : "";
+    if (msg) return loc ? `${loc}: ${msg}` : msg;
+  }
   return problem.detail || problem.title || "Something went wrong. Please retry.";
 }

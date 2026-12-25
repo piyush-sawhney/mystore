@@ -52,6 +52,7 @@ import { emptyAddress, formatAddress, cityFromLocationLabel, type AddressValue }
 import { APP_BASE_URL, APP_NAME } from "../../lib/brand";
 import { telLink, waLink } from "../../lib/customerLinks";
 import { formatCartSummary, formatPaise } from "../../lib/money";
+import { canonicalPhone, nationalPhone } from "../../lib/phone";
 import { formatSlotRange, groupSlotsByDay, timeZoneLabel } from "../../lib/slots";
 import { buildCustomerMessage } from "../../lib/templates";
 import { useAsync } from "../../lib/useAsync";
@@ -1762,7 +1763,7 @@ function RequestSheet({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           buyer_name: name.trim(),
-          buyer_phone: phone.trim(),
+          buyer_phone: canonicalPhone(phone),
           buyer_address: needAddress ? formatAddress(address) || null : null,
           customer_note: note || null,
           lines: cart.map((line) => ({
@@ -1797,7 +1798,7 @@ function RequestSheet({
           BUYER_KEY,
           JSON.stringify({
             name: name.trim(),
-            phone: phone.trim(),
+            phone: canonicalPhone(phone),
             ...(needAddress ? { address } : {}),
           }),
         );
@@ -1837,7 +1838,7 @@ function RequestSheet({
             disabled={
               !orderingOpen ||
               !name.trim() ||
-              phone.trim().length < 6 ||
+              nationalPhone(phone).length < 10 ||
               (needAddress &&
                 (!address.address_line1.trim() ||
                   !address.city.trim() ||
@@ -1945,9 +1946,14 @@ function RequestSheet({
           label="WhatsApp number"
           type="tel"
           inputMode="tel"
-          placeholder="+91 98111 22334"
-          value={phone}
-          onChange={(event) => setPhone(event.target.value)}
+          autoComplete="tel-national"
+          prefix="+91"
+          placeholder="98111 22334"
+          value={nationalPhone(phone)}
+          onChange={(event) => {
+            const national = nationalPhone(event.target.value);
+            setPhone(national.length >= 10 ? canonicalPhone(national) : national);
+          }}
         />
         {needAddress ? (
           <AddressFields

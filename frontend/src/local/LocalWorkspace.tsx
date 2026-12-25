@@ -15,19 +15,19 @@ import { Link, useNavigate } from "react-router-dom";
 import { AdaptiveSheet } from "../components/ui/AdaptiveSheet";
 import { Button } from "../components/ui/Button";
 import { ConfirmButton } from "../components/ui/ConfirmButton";
-import { TextInput } from "../components/ui/Field";
+import { PhoneInput, TextInput } from "../components/ui/Field";
 import { APP_NAME } from "../lib/brand";
 import { cn, initials } from "../lib/utils";
 import { LocalProvider, useLocal } from "./LocalProvider";
 import { LocalCustomersPage } from "./pages/LocalCustomersPage";
-import { LocalHomePage } from "./pages/LocalHomePage";
+import { LocalTodayPage } from "./pages/LocalTodayPage";
 import { LocalItemsPage } from "./pages/LocalItemsPage";
 import { LocalOrdersPage } from "./pages/LocalOrdersPage";
 
-type LocalTab = "home" | "orders" | "customers" | "items";
+type LocalTab = "today" | "orders" | "customers" | "items";
 
 const navItems = [
-  { key: "home", label: "Today", icon: Home },
+  { key: "today", label: "Today", icon: Home },
   { key: "orders", label: "Orders", icon: ListOrdered },
   { key: "items", label: "Items", icon: Package },
   { key: "customers", label: "Customers", icon: Users },
@@ -45,7 +45,7 @@ export function LocalWorkspace() {
 function LocalShell() {
   const navigate = useNavigate();
   const { shop, saveShop, clearAll, items, customers, orders } = useLocal();
-  const [tab, setTab] = useState<LocalTab>("home");
+  const [tab, setTab] = useState<LocalTab>("orders");
   const [intent, setIntent] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
@@ -181,12 +181,11 @@ function LocalShell() {
       </aside>
 
       <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-60 md:max-w-5xl md:px-8 md:pb-10">
-        {tab === "home" ? (
-          <LocalHomePage
-            onAddItem={() => go("items", "add")}
-            onAddCustomer={() => go("customers", "add")}
-            onNewOrder={() => go("orders", "create")}
+        {tab === "today" ? (
+          <LocalTodayPage
             onOpenOrders={() => go("orders")}
+            onOpenCustomers={() => go("customers")}
+            onOpenItems={() => go("items")}
             onEditShop={openShop}
             onSignIn={() => navigate("/login")}
           />
@@ -264,32 +263,6 @@ function LocalShell() {
         description={shop.name}
       >
         <div className="space-y-4">
-          <nav className="space-y-0.5" aria-label="Primary">
-            {navItems.map((entry) => (
-              <button
-                key={entry.key}
-                onClick={() => {
-                  go(entry.key);
-                  setMenuOpen(false);
-                }}
-                className={cn(
-                  "flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-[15px] font-medium transition-colors",
-                  tab === entry.key
-                    ? "bg-brand-50 text-brand-700"
-                    : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary",
-                )}
-              >
-                <entry.icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
-                <span className="flex-1 text-left">{entry.label}</span>
-                {badge[entry.key] ? (
-                  <span className="grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-[11px] font-semibold text-white">
-                    {badge[entry.key]}
-                  </span>
-                ) : null}
-              </button>
-            ))}
-          </nav>
-
           <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
             <button
               className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-surface-subtle"
@@ -363,11 +336,8 @@ function LocalShell() {
               setShopForm((current) => ({ ...current, name: event.target.value }))
             }
           />
-          <TextInput
+          <PhoneInput
             label="WhatsApp number"
-            type="tel"
-            inputMode="tel"
-            placeholder="+91 98111 22334"
             value={shopForm.whatsapp}
             onChange={(event) =>
               setShopForm((current) => ({ ...current, whatsapp: event.target.value }))

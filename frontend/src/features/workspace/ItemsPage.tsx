@@ -976,6 +976,33 @@ const emptyItemForm = {
 type FlowKind = "product" | "service";
 type FlowBooking = "slot" | "plan" | "simple";
 
+/** Autosaved create-flow draft (localStorage): survives closing the sheet. */
+interface ItemCreateDraft {
+  form: typeof emptyItemForm;
+  flowKind: FlowKind | null;
+  flowBooking: FlowBooking | null;
+  flowStep: string;
+  media: Array<{ key: string; thumbKey?: string; url: string }>;
+  savedAt: number;
+}
+
+const itemDraftKey = (merchantId: string) => `mystore:item-draft:${merchantId}`;
+const ITEM_DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function readItemDraft(merchantId: string): ItemCreateDraft | null {
+  try {
+    const raw = localStorage.getItem(itemDraftKey(merchantId));
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as ItemCreateDraft;
+    if (!draft || typeof draft.savedAt !== "number") return null;
+    if (Date.now() - draft.savedAt > ITEM_DRAFT_MAX_AGE_MS) return null;
+    if (!draft.form || typeof draft.form !== "object") return null;
+    return draft;
+  } catch {
+    return null;
+  }
+}
+
 /** Create-flow branch auto-answers from the onboarding offers choice. */
 function initialFlowKind(products: boolean, services: boolean): FlowKind | null {
   if (products && !services) return "product";
@@ -1093,6 +1120,8 @@ function ItemSheet({
     variantCosts: Record<string, string>;
   } | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({ basics: true });
+  const [draftRestored, setDraftRestored] = useState(false);
+  const draftKey = itemDraftKey(merchantId);
 
   const MAX_PHOTOS = 4;
 
@@ -1103,28 +1132,44 @@ function ItemSheet({
     if (!editing) {
       const kind = initialFlowKind(productsEnabled, servicesEnabled);
       const booking = kind === "service" ? initialFlowBooking(slotsEnabled, plansEnabled) : null;
-      setForm({
-        ...emptyItemForm,
-        category_id: defaultCategoryId ?? "",
-        item_kind: flowItemKind(kind, booking),
-      });
-      setFlowKind(kind);
-      setFlowBooking(booking);
+      // Autosave: resume an unfinished create-flow draft from this device.
+      const draft = readItemDraft(merchantId);
+      setDraftRestored(Boolean(draft));
+      setForm(
+        draft
+          ? {
+              ...emptyItemForm,
+              ...draft.form,
+              category_id: defaultCategoryId ?? draft.form.category_id ?? "",
+            }
+          : {
+              ...emptyItemForm,
+              category_id: defaultCategoryId ?? "",
+              item_kind: flowItemKind(kind, booking),
+            },
+      );
+      setFlowKind(draft?.flowKind ?? kind);
+      setFlowBooking(draft?.flowBooking ?? booking);
       setFlowCompareOpen(false);
       setFlowStep(
-        kind === null
-          ? "type"
-          : kind === "product"
-            ? "delivery-date"
-            : booking === null
-              ? "booking"
-              : booking === "slot"
-                ? "duration"
-                : booking === "plan"
-                  ? "interval"
-                  : "name",
+        draft?.flowStep ||
+          (kind === null
+            ? "type"
+            : kind === "product"
+              ? "delivery-date"
+              : booking === null
+                ? "booking"
+                : booking === "slot"
+                  ? "duration"
+                  : booking === "plan"
+                    ? "interval"
+                    : "name"),
       );
-      setMedia([]);
+      setMedia(
+        (draft?.media ?? []).filter(
+          (photo) => photo.key && photo.url && !photo.url.startsWith("blob:"),
+        ),
+      );
       setMediaDirty(false);
       setVariants(emptyVariantDraft);
       setVariantsDirty(false);
@@ -1232,6 +1277,28 @@ function ItemSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, itemId, detail?.id]);
 
+  // Autosave the create flow (debounced) so closing or reloading the sheet
+  // mid-entry resumes where the merchant left off. Cleared on save.
+  useEffect(() => {
+    if (!open || editing) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const draft: ItemCreateDraft = {
+          form,
+          flowKind,
+          flowBooking,
+          flowStep,
+          media: media.filter((photo) => !photo.url.startsWith("blob:")),
+          savedAt: Date.now(),
+        };
+        localStorage.setItem(draftKey, JSON.stringify(draft));
+      } catch {
+        /* storage full/unavailable: autosave is best-effort */
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [open, editing, form, flowKind, flowBooking, flowStep, media, draftKey]);
+
   useEffect(() => {
     if (!open || !modifierGroups) return;
     setAddonCosts((current) => {
@@ -1286,7 +1353,10 @@ function ItemSheet({
           await Promise.all([
             api.POST("/api/v1/m/{merchant_id}/catalog/presign", {
               params: { path: { merchant_id: merchantId } },
-              body: { content_type: "image/webp", content_length: blob.size },
+              body: {
+                content_type: blob.type === "image/jpeg" ? "image/jpeg" : "image/webp",
+                content_length: blob.size,
+              },
             }),
             api.POST("/api/v1/m/{merchant_id}/catalog/presign", {
               params: { path: { merchant_id: merchantId } },
@@ -1528,6 +1598,14 @@ function ItemSheet({
         if (costError) throw costError;
       }
       await queryClient.invalidateQueries();
+      if (!editing) {
+        try {
+          localStorage.removeItem(draftKey);
+        } catch {
+          /* best-effort */
+        }
+        setDraftRestored(false);
+      }
       // Stay open so the merchant can keep tweaking and watching the shop;
       // only the close button leaves the sidebar.
       if (editing) {
@@ -1971,7 +2049,7 @@ function ItemSheet({
           </div>,
         );
       case "duration":
-        return flowQuestion("How long is one appointment?", "Customers pick a start time; this is how long one booking lasts.", (
+        return flowQuestion("How long is one appointment?", "Required. Customers pick a start time; this is how long one booking lasts.", (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5">
               {[15, 30, 45, 60, 90].map((mins) => (
@@ -1993,6 +2071,7 @@ function ItemSheet({
             </div>
             <TextInput
               aria-label="Duration in minutes"
+              required
               placeholder="30"
               inputMode="numeric"
               className={FLOW_INPUT}
@@ -2032,9 +2111,10 @@ function ItemSheet({
         ));
       }
       case "name":
-        return flowQuestion("What's it called?", undefined, (
+        return flowQuestion("What's it called?", "Required.", (
           <TextInput
             aria-label="Item name"
+            required
             autoFocus
             className={FLOW_INPUT}
             placeholder={flowKind === "service" ? "Haircut, Tuition…" : "Masala chai, Notebook…"}
@@ -2044,7 +2124,7 @@ function ItemSheet({
           />
         ));
       case "price":
-        return flowQuestion("How should the price show?", undefined, (
+        return flowQuestion("How should the price show?", "Required, unless you pick Ask for price.", (
           <div className="space-y-3">
             <div role="group" aria-label="Pricing mode" className="flex gap-1 rounded-xl bg-surface-subtle p-1">
               {[
@@ -2072,6 +2152,7 @@ function ItemSheet({
               <div className="grid grid-cols-2 gap-2">
                 <MoneyInput
                   aria-label={form.pricing_mode === "starts_from" ? "Starting price" : "Price"}
+                  required={form.pricing_mode !== "ask_price"}
                   className="h-14 rounded-2xl text-xl"
                   value={form.price}
                   onChange={(event) => update("price", event.target.value)}
@@ -2159,13 +2240,15 @@ function ItemSheet({
                   {category.name}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => setCategoryFormOpen((current) => !current)}
-                className="h-9 rounded-full px-3 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-              >
-                + New category
-              </button>
+              {!form.category_id ? (
+                <button
+                  type="button"
+                  onClick={() => setCategoryFormOpen((current) => !current)}
+                  className="h-9 rounded-full px-3 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+                >
+                  + New category
+                </button>
+              ) : null}
             </div>
             {categoryFormOpen ? (
               <div className="flex items-end gap-2">
@@ -2387,7 +2470,7 @@ function ItemSheet({
         {mandatoryComplete || currentFlowStep === "closing" ? (
           <button
             type="button"
-            disabled={busy || !mandatoryComplete}
+            disabled={busy || uploading || !mandatoryComplete}
             onClick={() => void submit()}
             className="h-12 shrink-0 rounded-full bg-brand-600 px-5 text-base font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
           >
@@ -2405,6 +2488,11 @@ function ItemSheet({
       onTouchEnd={onFlowTouchEnd}
     >
       {flowSummary}
+      {draftRestored ? (
+        <p className="rounded-xl bg-brand-50 px-3 py-2 text-[13px] text-brand-700">
+          Draft restored — pick up where you left off. It clears when you save.
+        </p>
+      ) : null}
       {renderFlowStep()}
       {flowFooter}
       {error ? (
@@ -2465,7 +2553,7 @@ function ItemSheet({
               </span>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || uploading}
                 onClick={() => void submit()}
                 className="h-9 shrink-0 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
               >
@@ -2587,6 +2675,7 @@ function ItemSheet({
             {editSectionHead("basics", "Basics", sectionDirty.basics)}
           <TextInput
             label="Item name"
+            required
             autoFocus={!editing}
             value={form.name}
             onChange={(event) => update("name", event.target.value)}
@@ -2677,6 +2766,7 @@ function ItemSheet({
             <div className="grid grid-cols-2 gap-2">
               <MoneyInput
                 label={form.pricing_mode === "starts_from" ? "Starting price" : "Price"}
+                required
                 hint={form.pricing_mode === "starts_from" ? "estimate" : undefined}
                 value={form.price}
                 onChange={(event) => update("price", event.target.value)}
@@ -3213,13 +3303,15 @@ function ItemSheet({
               </div>
             ) : (
               <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  className="flex-1"
-                  onClick={() => setAttachOpen(true)}
-                >
-                  Attach add-ons
-                </Button>
+                {availableGroups.length ? (
+                  <Button
+                    variant="secondary"
+                    className="flex-1"
+                    onClick={() => setAttachOpen(true)}
+                  >
+                    Attach add-ons
+                  </Button>
+                ) : null}
                 <Button
                   variant="secondary"
                   className="flex-1"
@@ -3507,7 +3599,10 @@ function PageStyleSheet({
         "/api/v1/m/{merchant_id}/catalog/presign",
         {
           params: { path: { merchant_id: merchantId } },
-          body: { content_type: "image/webp", content_length: blob.size },
+          body: {
+            content_type: blob.type === "image/jpeg" ? "image/jpeg" : "image/webp",
+            content_length: blob.size,
+          },
         },
       );
       if (presignError || !presign) throw presignError ?? new Error("Upload unavailable");

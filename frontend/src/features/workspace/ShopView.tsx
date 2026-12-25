@@ -34,7 +34,6 @@ import {
   hoursByDay,
   type StoreItem,
 } from "../storefront/shopUi";
-import { SwitchRow } from "../../components/ui/Switches";
 import { useWorkspace, type ItemRow } from "./hooks";
 import { WeekHoursEditor } from "./settings/WeekHoursEditor";
 import { normalizeWeeklyHours, type DayHours } from "./settings/hours";
@@ -248,7 +247,10 @@ export function ShopView({
         "/api/v1/m/{merchant_id}/catalog/presign",
         {
           params: { path: { merchant_id: merchantId } },
-          body: { content_type: "image/webp", content_length: blob.size },
+          body: {
+            content_type: blob.type === "image/jpeg" ? "image/jpeg" : "image/webp",
+            content_length: blob.size,
+          },
         },
       );
       if (presignError || !presign) throw presignError ?? new Error("Upload unavailable");
@@ -645,36 +647,6 @@ export function ShopView({
 
         {editing ? (
           <div className="mt-3 space-y-4 rounded-sf-lg bg-sf-surface-container-low p-3">
-            <EditorSection title="Shop status">
-              <div className="space-y-1 rounded-sf-md bg-sf-surface px-3 py-1">
-                <SwitchRow
-                  label="Shop is live"
-                  hint="Customers can open your shop page."
-                  checked={isLive}
-                  tone={isLive ? "positive" : "danger"}
-                  onChange={(next) =>
-                    void saveStorefront(
-                      next
-                        ? { is_live: true }
-                        : { is_live: false, accepting_orders: false },
-                    )
-                  }
-                />
-                <SwitchRow
-                  label="Taking orders"
-                  hint={
-                    !isLive
-                      ? "Make the shop live first."
-                      : "Customers can send order requests."
-                  }
-                  checked={acceptingOrders}
-                  disabled={!isLive}
-                  tone={acceptingOrders ? "positive" : "attention"}
-                  onChange={(next) => void saveStorefront({ accepting_orders: next })}
-                />
-              </div>
-            </EditorSection>
-
             <EditorSection title="Look">
               <div className="flex flex-wrap items-center gap-2">
                 {(

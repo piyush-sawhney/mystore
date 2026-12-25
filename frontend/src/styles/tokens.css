@@ -180,6 +180,9 @@
   body {
     @apply bg-canvas font-sans text-ink-primary antialiased;
     min-height: 100dvh;
+    /* Guard against accidental horizontal scroll on narrow/phone widths
+       (clip, unlike hidden, does not break position: sticky). */
+    overflow-x: clip;
   }
 
   /* One-thumb ergonomics: 44px minimum touch targets. */

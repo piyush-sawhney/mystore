@@ -36,7 +36,7 @@ async def list_orders(
     ctx: WorkspaceDep,
     order_status: Annotated[
         str | None,
-        Query(pattern="^(requested|confirmed|in_progress|completed|declined|canceled)$"),
+        Query(pattern="^(requested|confirmed|in_progress|completed|declined|canceled|closed)$"),
     ] = None,
     payment_status: Annotated[
         str | None, Query(pattern="^(unpaid|partial|paid|overpaid)$")

@@ -23,6 +23,9 @@ export interface TodayQueue {
     today_bookings: number;
     due_recurring: number;
     open_tasks: number;
+    orders_today: number;
+    orders_today_closed: number;
+    orders_today_sales_paise: number;
   };
   pending_orders: Array<Record<string, unknown>>;
   unverified_claims: Array<Record<string, unknown>>;
@@ -381,16 +384,49 @@ export function useToday(merchantId: string, enabled = true) {
   });
 }
 
-export function useCashflow(merchantId: string, enabled = true) {
+export function useCashflow(
+  merchantId: string,
+  enabled = true,
+  range?: { dateFrom?: string; dateTo?: string },
+) {
   return useQuery({
-    queryKey: ["cashflow", merchantId],
+    queryKey: ["cashflow", merchantId, range?.dateFrom ?? "", range?.dateTo ?? ""],
     enabled: Boolean(merchantId) && enabled,
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/money/cashflow", {
-        params: { path: { merchant_id: merchantId } },
+        params: {
+          path: { merchant_id: merchantId },
+          query: {
+            ...(range?.dateFrom ? { date_from: range.dateFrom } : {}),
+            ...(range?.dateTo ? { date_to: range.dateTo } : {}),
+          },
+        },
       });
       if (error) throw error;
       return data as unknown as Cashflow;
+    },
+  });
+}
+
+export interface KhataSummary {
+  total_receivable_paise: number;
+  total_advances_held_paise: number;
+  customers_with_dues_count: number;
+  customers_with_advances_count: number;
+  customers_count: number;
+}
+
+/** Shop-wide Khata totals (the strip on Customers, also used on Today). */
+export function useKhataSummary(merchantId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["khata-summary", merchantId],
+    enabled: Boolean(merchantId) && enabled,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/m/{merchant_id}/khata/summary", {
+        params: { path: { merchant_id: merchantId } },
+      });
+      if (error) throw error;
+      return data as unknown as KhataSummary;
     },
   });
 }
@@ -571,10 +607,14 @@ export function useItems(
   enabled = true,
   search = "",
   pageSize = PAGE_SIZE,
+  queryOptions?: { staleTime?: number },
 ) {
   const query = useInfiniteQuery({
     queryKey: ["items", merchantId, search, pageSize],
     enabled: Boolean(merchantId) && enabled,
+    // Callers that must never show a stale total (e.g. the setup guide's
+    // first step) can opt out of the global 30s stale window.
+    ...(queryOptions?.staleTime !== undefined ? { staleTime: queryOptions.staleTime } : {}),
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
       const params: Record<string, string | number> = {
@@ -650,6 +690,14 @@ interface SettingsSummary {
     display_name?: string | null;
     slug?: string | null;
     feature_flags?: Record<string, unknown> | null;
+    settings?: {
+      setup_guide?: {
+        active?: boolean | null;
+        hours?: string | null;
+        payments?: string | null;
+        share?: string | null;
+      } | null;
+    } | null;
   } | null;
   storefront?: {
     location_label?: string | null;
@@ -675,11 +723,11 @@ interface SettingsSummary {
   } | null;
 }
 
-function useSettingsSummary(merchantId: string, enabled = true) {
+function useSettingsSummary(merchantId: string, enabled = true, staleTime?: number) {
   return useQuery({
     queryKey: ["settings", merchantId],
     enabled: Boolean(merchantId) && enabled,
-    staleTime: 5 * 60_000,
+    staleTime: staleTime ?? 5 * 60_000,
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/settings", {
         params: { path: { merchant_id: merchantId } },
@@ -697,8 +745,8 @@ export function useMessageTemplateOverrides(
   return data?.message_template_overrides ?? undefined;
 }
 
-export function useShopSetupSummary(merchantId: string, enabled = true) {
-  return useSettingsSummary(merchantId, enabled);
+export function useShopSetupSummary(merchantId: string, enabled = true, staleTime?: number) {
+  return useSettingsSummary(merchantId, enabled, staleTime);
 }
 
 export function useShopBranding(merchantId: string) {
@@ -750,9 +798,11 @@ export function useGstEnabled(merchantId: string): boolean {
 }
 
 /**
- * Open/closed for the day. "Closed" keeps the shop page online (customers can
- * still browse) but stops new order requests - unlike `is_live`, which
- * unpublishes the page entirely.
+ * The two quick-settings shop toggles:
+ * - Shop open (`is_live`): off unpublishes the shop page entirely.
+ * - Accepting orders: off keeps the page and menu visible but blocks new
+ *   order requests (e.g. during a rush). Closing the shop also switches
+ *   accepting off; reopening leaves it off until toggled back on.
  */
 export function useStoreStatus(merchantId: string) {
   const queryClient = useQueryClient();

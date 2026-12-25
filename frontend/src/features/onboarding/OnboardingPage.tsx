@@ -4,7 +4,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
-import { TextInput } from "../../components/ui/Field";
+import { PhoneInput, TextInput } from "../../components/ui/Field";
 import { PageSpinner } from "../../components/ui/PageSpinner";
 import { shopSetupGuideActiveKey } from "../../lib/setupGuide";
 import { cn } from "../../lib/utils";
@@ -175,12 +175,9 @@ export function OnboardingPage() {
             }
             required
           />
-          <TextInput
+          <PhoneInput
             label="WhatsApp number"
             name="whatsapp_number"
-            type="tel"
-            inputMode="tel"
-            placeholder="+91 98111 22334"
             value={form.whatsapp_number}
             onChange={(event) =>
               setForm((current) => ({ ...current, whatsapp_number: event.target.value }))

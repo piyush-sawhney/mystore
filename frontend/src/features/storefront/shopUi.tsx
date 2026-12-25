@@ -474,8 +474,9 @@ export function SfField({
   label,
   hint,
   className,
+  prefix,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string; prefix?: string }) {
   return (
     <div>
       {label ? (
@@ -484,13 +485,24 @@ export function SfField({
           {hint ? <span className="text-xs text-sf-outline">{hint}</span> : null}
         </div>
       ) : null}
-      <input
-        className={cn(
-          "h-14 w-full rounded-sf-md bg-sf-surface-container-low px-4 text-[16px] text-sf-on-surface outline-none transition placeholder:text-sf-outline focus:ring-2 focus:ring-sf-primary/20",
-          className,
-        )}
-        {...props}
-      />
+      <div className="relative">
+        {prefix ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[16px] font-medium text-sf-on-surface-variant"
+          >
+            {prefix}
+          </span>
+        ) : null}
+        <input
+          className={cn(
+            "h-14 w-full rounded-sf-md bg-sf-surface-container-low px-4 text-[16px] text-sf-on-surface outline-none transition placeholder:text-sf-outline focus:ring-2 focus:ring-sf-primary/20",
+            prefix && "pl-14",
+            className,
+          )}
+          {...props}
+        />
+      </div>
     </div>
   );
 }

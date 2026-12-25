@@ -5,10 +5,11 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { MoneyInput, Segmented, TextInput } from "../../components/ui/Field";
+import { MoneyInput, PhoneInput, Segmented, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { formatDateTime } from "../../lib/utils";
 import { rupeesToPaise } from "../../lib/money";
+import { canonicalPhone } from "../../lib/phone";
 import { useLocal } from "../LocalProvider";
 import type { LocalCustomer } from "../types";
 
@@ -156,7 +157,7 @@ export function LocalCustomersPage({
               {customer.phone ? (
                 <a
                   aria-label="Message on WhatsApp"
-                  href={`https://wa.me/${customer.phone.replace(/\D/g, "")}`}
+                  href={`https://wa.me/${canonicalPhone(customer.phone).replace(/\D/g, "")}`}
                   target="_blank"
                   rel="noreferrer"
                   className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
@@ -187,11 +188,9 @@ export function LocalCustomersPage({
             value={form.name}
             onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
           />
-          <TextInput
+          <PhoneInput
             label="WhatsApp number"
             hint="optional"
-            type="tel"
-            inputMode="tel"
             value={form.phone}
             onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
           />

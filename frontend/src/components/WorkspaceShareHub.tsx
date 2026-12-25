@@ -1,12 +1,15 @@
 import {
   ArrowLeft,
+  Check,
+  Copy,
   ExternalLink,
   MessageCircle,
   Package,
+  QrCode,
   Search,
-  Share2,
-  Sparkles,
+  ImagePlus,
 } from "lucide-react";
+import { QRCodeCanvas } from "qrcode.react";
 import { useState } from "react";
 
 import { AdaptiveSheet } from "./ui/AdaptiveSheet";
@@ -25,9 +28,10 @@ import { formatPaise } from "../lib/money";
 import { waShareLink } from "../lib/customerLinks";
 import { buildCustomerMessage } from "../lib/templates";
 import { useCopy } from "../lib/useCopy";
+import { cn } from "../lib/utils";
+import { StoreStatusControls } from "./StoreStatusControls";
 
 type ShareView = "menu" | "items";
-type PosterIntent = "today" | "status" | null;
 
 export function WorkspaceShareHub({
   open,
@@ -46,7 +50,9 @@ export function WorkspaceShareHub({
 }) {
   const [view, setView] = useState<ShareView>("menu");
   const [search, setSearch] = useState("");
-  const [posterIntent, setPosterIntent] = useState<PosterIntent>(null);
+  const [posterOpen, setPosterOpen] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+  const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
   const { copied, copy } = useCopy();
   const templateOverrides = useMessageTemplateOverrides(merchantId);
   const { logoUrl, tagline } = useShopBranding(merchantId);
@@ -61,7 +67,7 @@ export function WorkspaceShareHub({
     refetch: refetchItems,
   } = useItems(
     merchantId,
-    open || posterIntent !== null,
+    open || posterOpen,
     search,
   );
   const publicItems = (itemData?.items ?? []).filter((item) => item.visibility === "public");
@@ -69,20 +75,23 @@ export function WorkspaceShareHub({
     name: item.name,
     priceLabel: posterPrice(item),
   }));
-  const availability = !shopLive
-    ? "Shop page is currently closed"
+  const status = !shopLive
+    ? { label: "Shop page closed", tone: "bg-danger-700" }
     : acceptingOrders
-      ? "Open for orders today"
-      : "Browsing is open · Orders are paused";
+      ? { label: "Open for orders today", tone: "bg-positive-700" }
+      : { label: "Browsing open · orders paused", tone: "bg-attention-600" };
+  const availability = status.label;
+  const canNativeShare = typeof navigator !== "undefined" && "share" in navigator;
 
   const close = () => {
     onOpenChange(false);
     setView("menu");
     setSearch("");
+    setShowQr(false);
   };
-  const openPoster = (intent: Exclude<PosterIntent, null>) => {
+  const openPoster = () => {
     close();
-    window.setTimeout(() => setPosterIntent(intent), 0);
+    window.setTimeout(() => setPosterOpen(true), 0);
   };
   const shopMessage = buildCustomerMessage(
     "storefront_share",
@@ -93,6 +102,20 @@ export function WorkspaceShareHub({
     },
     templateOverrides,
   );
+  const nativeShare = async () => {
+    try {
+      await navigator.share({ title: shopName, text: shopMessage, url: shopUrl });
+    } catch {
+      /* user dismissed the share sheet */
+    }
+  };
+  const copyText = async (text: string, itemId?: string) => {
+    await copy(text);
+    if (itemId) {
+      setCopiedItemId(itemId);
+      window.setTimeout(() => setCopiedItemId(null), 2000);
+    }
+  };
 
   return (
     <>
@@ -102,40 +125,119 @@ export function WorkspaceShareHub({
           if (!nextOpen) {
             setView("menu");
             setSearch("");
+            setShowQr(false);
           }
           onOpenChange(nextOpen);
         }}
         title={view === "menu" ? "Share your shop" : "Share an item"}
         description={
           view === "menu"
-            ? "Choose what you want to share."
-            : "Select an item to send its shop link on WhatsApp."
+            ? "Send your shop link on WhatsApp, or make a poster."
+            : "Select an item to send its shop link."
         }
       >
         {view === "menu" ? (
           <div className="space-y-3">
-            <p className="break-all rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
-              {shopUrl}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                className="flex-1"
-                onClick={() => void copy(shopUrl)}
-              >
-                {copied ? "Link copied" : "Copy shop link"}
-              </Button>
+            {/* Shop identity + live status */}
+            <div className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
+              <div className="flex items-center gap-3">
+                {logoUrl ? (
+                  <img
+                    src={logoUrl}
+                    alt=""
+                    className="h-11 w-11 shrink-0 rounded-xl object-cover"
+                  />
+                ) : (
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-[15px] font-semibold text-brand-700">
+                    {shopName.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-semibold">{shopName}</p>
+                  <p className="truncate text-[13px] text-ink-muted">
+                    {tagline || "Your shop page"}
+                  </p>
+                </div>
+                <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-subtle px-2 py-1 text-[11px] font-medium text-ink-secondary">
+                  <span className={cn("h-2 w-2 rounded-full", status.tone)} />
+                  {status.label}
+                </span>
+              </div>
+              {!shopLive || !acceptingOrders ? (
+                <div className="mt-3 rounded-xl border border-border-subtle bg-surface-subtle/60">
+                  <StoreStatusControls merchantId={merchantId} />
+                </div>
+              ) : null}
+            </div>
+
+            {/* Send the link */}
+            <div className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
+              <div className="flex items-center gap-2">
+                <p className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary" title={shopUrl}>
+                  {shopUrl.replace(/^https?:\/\//, "")}
+                </p>
+                <Button
+                  variant="secondary"
+                  className="h-9 min-h-9 px-2.5 text-[13px]"
+                  leading={
+                    copied ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )
+                  }
+                  onClick={() => void copyText(shopUrl)}
+                >
+                  {copied ? "Copied" : "Copy"}
+                </Button>
+              </div>
               <a
                 href={waShareLink(shopMessage)}
                 target="_blank"
                 rel="noreferrer"
-                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-whatsapp-600 px-3 text-[13px] font-medium text-white"
+                className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-whatsapp-600 px-4 text-[15px] font-medium text-white hover:bg-whatsapp-700"
               >
-                <MessageCircle className="h-4 w-4" />
-                WhatsApp
+                <MessageCircle className="h-5 w-5" /> Send on WhatsApp
               </a>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {canNativeShare ? (
+                  <Button variant="secondary" className="h-9 min-h-9 px-2.5 text-[13px]" onClick={() => void nativeShare()}>
+                    Share…
+                  </Button>
+                ) : (
+                  <Button variant="secondary" className="h-9 min-h-9 px-2.5 text-[13px]" onClick={() => void copyText(shopUrl)}>
+                    Copy link
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  className="h-9 min-h-9 px-2.5 text-[13px]"
+                  leading={<QrCode className="h-3.5 w-3.5" />}
+                  aria-pressed={showQr}
+                  onClick={() => setShowQr((value) => !value)}
+                >
+                  QR code
+                </Button>
+                <a
+                  href={shopUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2 text-[13px] font-medium hover:bg-surface-subtle"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> Preview
+                </a>
+              </div>
+              {showQr ? (
+                <div className="mt-3 flex flex-col items-center gap-2 rounded-xl bg-surface-subtle p-4">
+                  <QRCodeCanvas value={shopUrl} size={168} level="M" marginSize={2} />
+                  <p className="text-center text-[12px] text-ink-muted">
+                    Customers scan this to open your shop page.
+                  </p>
+                </div>
+              ) : null}
             </div>
 
+            {/* One item */}
             <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
               <SettingsRow
                 icon={<Package className="h-4 w-4" />}
@@ -143,58 +245,32 @@ export function WorkspaceShareHub({
                 description="Choose an item and share its link on WhatsApp"
                 onClick={() => setView("items")}
               />
-              <button
-                type="button"
-                onClick={() => openPoster("today")}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-subtle"
-              >
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
-                  <Share2 className="h-4 w-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-semibold leading-tight text-ink-primary">
-                    Share Today&apos;s Card
+            </div>
+
+            {/* Promote */}
+            <div>
+              <h3 className="px-1 pb-1.5 text-[11px] font-semibold tracking-wide text-ink-muted">
+                PROMOTE
+              </h3>
+              <div className="divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+                <button
+                  type="button"
+                  onClick={openPoster}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-subtle"
+                >
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
+                    <ImagePlus className="h-4 w-4" />
                   </span>
-                  <span className="mt-0.5 block text-[12px] leading-snug text-ink-muted">
-                    Preview and share your shop card
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-semibold leading-tight text-ink-primary">
+                      Create a shop poster
+                    </span>
+                    <span className="mt-0.5 block text-[12px] leading-snug text-ink-muted">
+                      Counter QR poster or WhatsApp status card — pick a style inside
+                    </span>
                   </span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openPoster("status")}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-subtle"
-              >
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
-                  <Sparkles className="h-4 w-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-semibold leading-tight text-ink-primary">
-                    Share WhatsApp Status
-                  </span>
-                  <span className="mt-0.5 block text-[12px] leading-snug text-ink-muted">
-                    Create a branded status card automatically
-                  </span>
-                </span>
-              </button>
-              <a
-                href={shopUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-subtle"
-              >
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
-                  <ExternalLink className="h-4 w-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-semibold leading-tight text-ink-primary">
-                    Open my page
-                  </span>
-                  <span className="mt-0.5 block text-[12px] leading-snug text-ink-muted">
-                    Preview your shop as customers see it
-                  </span>
-                </span>
-              </a>
+                </button>
+              </div>
             </div>
           </div>
         ) : (
@@ -232,29 +308,58 @@ export function WorkspaceShareHub({
               <div className="space-y-2">
                 {publicItems.map((item) => {
                   const itemUrl = `${window.location.origin}/${shopSlug}/i/${item.slug}`;
+                  const itemCopied = copiedItemId === item.id;
                   return (
-                    <a
+                    <div
                       key={item.id}
-                      href={waShareLink(`Check out ${item.name} at ${shopName}: ${itemUrl}`)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex min-h-12 items-center gap-3 rounded-xl border border-border-subtle px-3 py-2 hover:bg-surface-subtle"
+                      className="flex items-center gap-2 rounded-xl border border-border-subtle px-3 py-2"
                     >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[14px] font-medium text-ink-primary">
-                          {item.name}
+                      {item.primary_media_url ? (
+                        <img
+                          src={item.primary_media_url}
+                          alt=""
+                          className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                        />
+                      ) : (
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-surface-subtle text-[13px] font-semibold text-ink-muted">
+                          {item.name.slice(0, 1).toUpperCase()}
                         </span>
-                        {item.base_price_paise != null ? (
-                          <span className="block text-[12px] text-ink-muted">
-                            {formatPaise(item.base_price_paise)}
+                      )}
+                      <a
+                        href={waShareLink(`Check out ${item.name} at ${shopName}: ${itemUrl}`)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex min-w-0 flex-1 items-center gap-2"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px] font-medium">
+                            {item.name}
                           </span>
-                        ) : null}
-                      </span>
-                      <span className="flex items-center gap-1 text-[12px] font-medium text-whatsapp-700">
-                        <MessageCircle className="h-4 w-4" />
-                        Share
-                      </span>
-                    </a>
+                          {item.base_price_paise != null ? (
+                            <span className="block text-[12px] text-ink-muted">
+                              {formatPaise(item.base_price_paise)}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-whatsapp-700">
+                          <MessageCircle className="h-4 w-4" />
+                          Share
+                        </span>
+                      </a>
+                      <button
+                        type="button"
+                        aria-label={`Copy link for ${item.name}`}
+                        title="Copy item link"
+                        className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-ink-secondary hover:bg-surface-subtle"
+                        onClick={() => void copyText(itemUrl, item.id)}
+                      >
+                        {itemCopied ? (
+                          <Check className="h-4 w-4 text-positive-700" />
+                        ) : (
+                          <Copy className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -277,16 +382,15 @@ export function WorkspaceShareHub({
       </AdaptiveSheet>
 
       <PosterGeneratorModal
-        open={posterIntent !== null}
+        open={posterOpen}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen) setPosterIntent(null);
+          if (!nextOpen) setPosterOpen(false);
         }}
         shopName={shopName}
         shopSlug={shopSlug}
         tagline={tagline || availability}
         items={posterItems}
         logoUrl={logoUrl}
-        initialKind={posterIntent === "status" ? "status" : "standee"}
       />
     </>
   );

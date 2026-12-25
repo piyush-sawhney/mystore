@@ -93,6 +93,7 @@ export function WorkspaceNavContent({
   onShare,
   onImportLocal,
   onNavigate,
+  showPrimary = false,
 }: {
   merchantId: string;
   adminConsoleUrl: string;
@@ -101,6 +102,8 @@ export function WorkspaceNavContent({
   onShare: () => void;
   onImportLocal: () => void;
   onNavigate?: () => void;
+  /** Desktop rail only: the mobile drawer must not repeat the bottom bar. */
+  showPrimary?: boolean;
 }) {
   const { user, membership, signOut } = useAuth();
   const { data: today } = useToday(merchantId);
@@ -120,9 +123,10 @@ export function WorkspaceNavContent({
         </div>
       ) : null}
 
+      {showPrimary ? (
       <Section title="Shop">
         <nav className="space-y-0.5" aria-label="Primary">
-          <NavRow to="/app" label="Today" icon={Home} end onNavigate={onNavigate} />
+          <NavRow to="/app/today" label="Today" icon={Home} end onNavigate={onNavigate} />
           <NavRow
             to="/app/orders"
             label="Orders"
@@ -140,6 +144,7 @@ export function WorkspaceNavContent({
           <NavRow to="/app/money" label="Money" icon={Wallet} onNavigate={onNavigate} />
         </nav>
       </Section>
+      ) : null}
 
       <Section title="More work">
         <nav className="space-y-0.5" aria-label="More work">

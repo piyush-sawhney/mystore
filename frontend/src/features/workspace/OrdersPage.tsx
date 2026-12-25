@@ -1,22 +1,27 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Trash2, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { BadgeCheck, Download, Plus, Search, Trash2, UserRound } from "lucide-react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 
 import { api, errorMessage } from "../../api/client";
+import { InstallAppAction } from "../../components/InstallAppAction";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { MoneyInput, PhoneInput, Select, TextInput } from "../../components/ui/Field";
 import { LoadMore } from "../../components/ui/LoadMore";
 import { SlotPicker } from "../../components/ui/SlotPicker";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { APP_NAME } from "../../lib/brand";
 import { copy } from "../../lib/copy";
+import { isStandalone, useInstallPrompt } from "../../lib/install";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
-import { cn, formatDateTime } from "../../lib/utils";
+import { cn, formatDateTime, titleCase } from "../../lib/utils";
 import { OrderDetailSheet } from "./OrderDetailSheet";
+import { ShopSetupGuide } from "./ShopSetupGuide";
+import { useOrderActions } from "./orderActions";
 import {
   useCustomerQuery,
   useCustomers,
@@ -24,6 +29,7 @@ import {
   useItems,
   useOrderActivity,
   useOrders,
+  useToday,
   useWorkspace,
   type CustomerRow,
   type ModifierGroupRow,
@@ -35,6 +41,7 @@ const fulfilmentFilters = [
   { key: "requested", label: "Requests" },
   { key: "confirmed", label: "Active" },
   { key: "completed", label: "Done" },
+  { key: "closed", label: "Cancelled" },
 ] as const;
 
 /** Start of the chosen quick range, as an ISO timestamp. */
@@ -49,17 +56,22 @@ function rangeStart(range: string): string | undefined {
 }
 
 export function OrdersPage() {
-  const { merchantId } = useWorkspace();
+  const { merchantId, openShare } = useWorkspace();
+  const { canInstall, install } = useInstallPrompt();
+  const [installed, setInstalled] = useState(false);
+  const showInstallBanner = !installed && !isStandalone();
   const { params, update } = useWorkspaceParams();
-  const navigate = useNavigate();
   const rawFilter = params.get("filter");
   // Legacy deep links: ?filter=unpaid turns the payment toggle on,
-  // ?filter=claims now lives on Today.
-  useEffect(() => {
-    if (rawFilter === "claims") navigate("/app", { replace: true });
-  }, [rawFilter, navigate]);
+  // ?filter=claims opens the claims section (see below).
+  const claimsOpen = params.get("claims") === "1" || rawFilter === "claims";
+  const setClaimsOpen = (open: boolean) =>
+    update((next) => {
+      setParam(next, "claims", open ? "1" : null);
+      if (next.get("filter") === "claims") next.delete("filter");
+    });
   const fulfilment =
-    rawFilter && ["requested", "confirmed", "completed"].includes(rawFilter)
+    rawFilter && ["requested", "confirmed", "completed", "closed"].includes(rawFilter)
       ? rawFilter
       : "all";
   const setFulfilment = (value: string) =>
@@ -72,7 +84,11 @@ export function OrdersPage() {
       if (next.get("filter") === "unpaid") next.delete("filter");
     });
   const [query, setQuery] = useState("");
-  const [range, setRange] = useState("all");
+  const rangeParam = params.get("range");
+  const range =
+    rangeParam && ["today", "7d", "30d"].includes(rangeParam) ? rangeParam : "all";
+  const setRange = (value: string) =>
+    update((next) => setParam(next, "range", value === "all" ? null : value));
   const [source, setSource] = useState("all");
   const selected = params.get("order");
   const setSelected = (id: string | null) =>
@@ -91,6 +107,7 @@ export function OrdersPage() {
       source: source === "all" ? undefined : (source as "storefront" | "workspace"),
     },
   );
+  const { data: today } = useToday(merchantId);
   const orderActivity = useOrderActivity(
     merchantId,
     data?.items.find((order) => order.source === "storefront")?.id ?? null,
@@ -106,6 +123,7 @@ export function OrdersPage() {
     if (key === "confirmed") return counts.active;
     if (key === "unpaid") return counts.unpaid;
     if (key === "completed") return counts.completed;
+    if (key === "closed") return counts.closed;
     return undefined;
   };
 
@@ -124,6 +142,62 @@ export function OrdersPage() {
           </Button>
         }
       />
+      {showInstallBanner ? (
+        <div className="flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50/50 p-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface text-brand-700">
+            <Download className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold">Install {APP_NAME}</span>
+            <span className="block text-[13px] text-ink-secondary">
+              Quick access from your home screen — works offline too.
+            </span>
+          </span>
+          <InstallAppAction
+            canInstall={canInstall}
+            install={async () => {
+              const accepted = await install();
+              if (accepted) setInstalled(true);
+              return accepted;
+            }}
+            className="shrink-0 px-3 text-xs"
+          />
+        </div>
+      ) : null}
+      <ShopSetupGuide key={merchantId} merchantId={merchantId} onShare={openShare} />
+      {today && (today.counts.pending_orders > 0 || today.counts.unverified_claims > 0) ? (
+        <div className="space-y-2">
+          {today.counts.pending_orders > 0 ? (
+            <button
+              onClick={() => setFulfilment("requested")}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-attention-200 bg-attention-50 px-3 py-2.5 text-left text-[13px] font-medium text-attention-700"
+            >
+              <span>
+                {today.counts.pending_orders}{" "}
+                {today.counts.pending_orders === 1 ? "new request" : "new requests"} waiting
+                to confirm
+              </span>
+              <span className="underline">View</span>
+            </button>
+          ) : null}
+          {today.counts.unverified_claims > 0 ? (
+            <button
+              onClick={() => setClaimsOpen(true)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-attention-200 bg-attention-50 px-3 py-2.5 text-left text-[13px] font-medium text-attention-700"
+            >
+              <span>
+                {today.counts.unverified_claims}{" "}
+                {today.counts.unverified_claims === 1 ? "payment" : "payments"} marked paid —
+                verify receipt
+              </span>
+              <span className="underline">Verify</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {claimsOpen ? (
+        <ClaimsSection merchantId={merchantId} onClose={() => setClaimsOpen(false)} />
+      ) : null}
       {orderActivity.isError ? (
         <p
           role="status"
@@ -349,6 +423,94 @@ function emptyBillLine(): BillLine {
   };
 }
 
+/** Payment claims awaiting verification (opened from Today / attention strip). */
+function ClaimsSection({
+  merchantId,
+  onClose,
+}: {
+  merchantId: string;
+  onClose: () => void;
+}) {
+  const { data: today } = useToday(merchantId);
+  const actions = useOrderActions(merchantId);
+  const claims = today?.unverified_claims ?? [];
+
+  return (
+    <section className="rounded-2xl border border-attention-200 bg-attention-50 p-3">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="flex items-center gap-1.5 text-[15px] font-semibold text-attention-700">
+          <BadgeCheck className="h-4 w-4" /> {copy.customerMarkedPaid}
+          {today ? (
+            <span className="text-sm font-normal">({today.counts.unverified_claims})</span>
+          ) : null}
+        </h2>
+        <button
+          onClick={onClose}
+          className="min-h-9 px-2 text-[13px] font-medium text-attention-700 underline"
+        >
+          Close
+        </button>
+      </div>
+      {claims.length === 0 ? (
+        <p className="px-2 pb-2 text-[15px] text-attention-700">
+          Nothing to check. All clear!
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {claims.map((claim) => (
+            <li key={String(claim.id)} className="rounded-xl bg-surface p-3 shadow-card">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-[15px] font-medium">{String(claim.order_number)}</p>
+                  <p className="text-[13px] text-ink-secondary">
+                    {titleCase(String(claim.payment_mode))}
+                    {claim.utr_reference ? ` · UTR ${String(claim.utr_reference)}` : ""}
+                  </p>
+                </div>
+                <MoneyAmount paise={Number(claim.amount_paise)} />
+              </div>
+              <div className="mt-2 flex gap-2">
+                <Button
+                  variant="secondary"
+                  className="h-9 min-h-9 flex-1 text-[13px]"
+                  loading={actions.claimBusy === `${String(claim.id)}:reject`}
+                  onClick={() =>
+                    void actions.decideClaim(
+                      String(claim.order_id),
+                      String(claim.id),
+                      "reject",
+                    )
+                  }
+                >
+                  Not received
+                </Button>
+                <Button
+                  className="h-9 min-h-9 flex-1 text-[13px]"
+                  loading={actions.claimBusy === `${String(claim.id)}:verify`}
+                  onClick={() =>
+                    void actions.decideClaim(
+                      String(claim.order_id),
+                      String(claim.id),
+                      "verify",
+                    )
+                  }
+                >
+                  Verify received
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {actions.error ? (
+        <p className="mt-2 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+          {actions.error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 function NewBillSheet({
   open,
   onOpenChange,
@@ -556,11 +718,9 @@ function NewBillSheet({
             value={buyerName}
             onChange={(event) => setBuyerName(event.target.value)}
           />
-          <TextInput
+          <PhoneInput
             label="WhatsApp"
             hint="optional"
-            type="tel"
-            inputMode="tel"
             value={buyerPhone}
             onChange={(event) => setBuyerPhone(event.target.value)}
           />

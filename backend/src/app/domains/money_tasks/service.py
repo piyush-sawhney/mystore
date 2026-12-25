@@ -1069,6 +1069,21 @@ async def today_queue(
             (ctx.merchant_id,),
         )
     ).fetchone()
+    orders_today = await (
+        await ctx.conn.execute(
+            """
+            SELECT
+                count(*) AS c,
+                count(*) FILTER (WHERE order_status IN ('declined', 'canceled')) AS closed,
+                COALESCE(SUM(grand_total_paise) FILTER (
+                    WHERE order_status IN ('confirmed', 'in_progress', 'completed')), 0)
+                    AS sales_paise
+            FROM orders
+            WHERE merchant_id = %s AND created_at >= %s AND created_at < %s
+            """,
+            (ctx.merchant_id, start_utc, end_utc),
+        )
+    ).fetchone()
     bookings = await (
         await ctx.conn.execute(
             """
@@ -1163,6 +1178,11 @@ async def today_queue(
             "today_bookings": int(bookings["c"] if bookings else 0),
             "due_recurring": int(recurring["c"] if recurring else 0),
             "open_tasks": int(task_count["c"] if task_count else 0),
+            "orders_today": int(orders_today["c"] if orders_today else 0),
+            "orders_today_closed": int(orders_today["closed"] if orders_today else 0),
+            "orders_today_sales_paise": int(
+                orders_today["sales_paise"] if orders_today else 0
+            ),
         },
         "pending_orders": [dict(row) for row in order_items],
         "unverified_claims": [dict(row) for row in claim_items],

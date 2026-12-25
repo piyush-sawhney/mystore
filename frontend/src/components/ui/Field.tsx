@@ -1,12 +1,14 @@
 import { Check, Eye, EyeOff } from "lucide-react";
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState } from "react";
 import type {
+  ChangeEvent,
   InputHTMLAttributes,
   KeyboardEvent,
   ReactNode,
   TextareaHTMLAttributes,
 } from "react";
 
+import { canonicalPhone, nationalPhone } from "../../lib/phone";
 import { cn } from "../../lib/utils";
 
 const control =
@@ -18,15 +20,22 @@ export function Label({
   children,
   htmlFor,
   hint,
+  required,
 }: {
   children: ReactNode;
   htmlFor?: string;
   hint?: string;
+  required?: boolean;
 }) {
   return (
     <div className="mb-1 flex items-baseline justify-between gap-2">
       <label htmlFor={htmlFor} className="text-[13px] font-medium text-ink-secondary">
         {children}
+        {required ? (
+          <span className="ml-0.5 font-semibold text-danger-700" title="Required">
+            *
+          </span>
+        ) : null}
       </label>
       {hint ? <span className="text-xs text-ink-muted">{hint}</span> : null}
     </div>
@@ -38,17 +47,75 @@ export function TextInput({
   hint,
   id,
   className,
+  required,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string }) {
   const inputId = id ?? props.name;
   return (
     <div>
       {label ? (
-        <Label htmlFor={inputId} hint={hint}>
+        <Label htmlFor={inputId} hint={hint} required={required}>
           {label}
         </Label>
       ) : null}
-      <input id={inputId} className={cn(control, "h-11", className)} {...props} />
+      <input id={inputId} required={required} className={cn(control, "h-11", className)} {...props} />
+    </div>
+  );
+}
+
+/**
+ * Phone input with a fixed +91 country-code prefix. Shows only the national
+ * number (stored +91… values are stripped for display) and emits the
+ * canonical +91… value once a full national number is typed; partial input
+ * is emitted as bare national digits so typing/backspacing feels natural.
+ * The backend also normalizes, so either form is accepted on submit.
+ */
+export function PhoneInput({
+  label,
+  hint,
+  id,
+  className,
+  required,
+  value,
+  onChange,
+  placeholder,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string }) {
+  const inputId = id ?? props.name;
+  return (
+    <div>
+      {label ? (
+        <Label htmlFor={inputId} hint={hint} required={required}>
+          {label}
+        </Label>
+      ) : null}
+      <div className="relative">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[15px] font-medium text-ink-secondary"
+        >
+          +91
+        </span>
+        <input
+          id={inputId}
+          required={required}
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel-national"
+          placeholder={placeholder ?? "98111 22334"}
+          className={cn(control, "h-11 pl-12", className)}
+          value={nationalPhone(String(value ?? ""))}
+          onChange={(event) => {
+            const national = nationalPhone(event.target.value);
+            const next = national.length >= 10 ? canonicalPhone(national) : national;
+            onChange?.({
+              ...event,
+              target: { ...event.target, value: next },
+            } as ChangeEvent<HTMLInputElement>);
+          }}
+          {...props}
+        />
+      </div>
     </div>
   );
 }
@@ -58,13 +125,14 @@ export function MoneyInput({
   hint,
   id,
   className,
+  required,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string }) {
   const inputId = id ?? props.name;
   return (
     <div>
       {label ? (
-        <Label htmlFor={inputId} hint={hint}>
+        <Label htmlFor={inputId} hint={hint} required={required}>
           {label}
         </Label>
       ) : null}
@@ -74,6 +142,7 @@ export function MoneyInput({
         </span>
         <input
           id={inputId}
+          required={required}
           inputMode="decimal"
           className={cn(control, "h-12 pl-8 text-lg font-semibold tabular-nums", className)}
           {...props}
@@ -125,17 +194,18 @@ export function TextArea({
   hint,
   id,
   className,
+  required,
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label?: string; hint?: string }) {
   const inputId = id ?? props.name;
   return (
     <div>
       {label ? (
-        <Label htmlFor={inputId} hint={hint}>
+        <Label htmlFor={inputId} hint={hint} required={required}>
           {label}
         </Label>
       ) : null}
-      <textarea id={inputId} className={cn(control, "min-h-20 py-2", className)} {...props} />
+      <textarea id={inputId} required={required} className={cn(control, "min-h-20 py-2", className)} {...props} />
     </div>
   );
 }

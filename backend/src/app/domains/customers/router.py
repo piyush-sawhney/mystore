@@ -83,6 +83,16 @@ async def archive_customer(ctx: WorkspaceDep, customer_id: uuid.UUID) -> dict:
     return await service.archive_customer(ctx, customer_id)
 
 
+@router.post("/customers/{customer_id}/restore", response_model=CustomerOut)
+async def restore_customer(ctx: WorkspaceDep, customer_id: uuid.UUID) -> dict:
+    return await service.restore_customer(ctx, customer_id)
+
+
+@router.delete("/customers/{customer_id}/permanent")
+async def delete_customer_permanent(ctx: WorkspaceDep, customer_id: uuid.UUID) -> dict:
+    return await service.delete_customer_permanent(ctx, customer_id)
+
+
 @router.post("/customers/{customer_id}/block", response_model=CustomerOut)
 async def block_customer(
     ctx: WorkspaceDep, customer_id: uuid.UUID, payload: BlockRequest

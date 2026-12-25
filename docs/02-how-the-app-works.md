@@ -128,8 +128,9 @@ mindmap
 | `/login`, `/signup` | Sign in / create account | Anyone |
 | `/onboarding` | Create the shop (name + WhatsApp number) | New owner |
 | `/join/:token` | Accept a helper invite | Invited person |
-| `/app` | Home counter: today's cash, pending requests, quick actions. Opens in **local mode** (no account) with an optional sign-in. | Everyone |
-| `/app/orders` | Orders, requests, unpaid, claims | Team |
+| `/app` | Redirects to `/app/orders` (the main page). Opens in **local mode** (no account) with an optional sign-in. | Everyone |
+| `/app/today` | Today summary: tappable count cards (pending requests, claims, today's orders/sales, meetings, active/unpaid, dues) that deep-link to the work screens | Team |
+| `/app/orders` | Orders (main page): requests/active/done/cancelled, unpaid toggle, claims section, new bills | Team |
 | `/app/customers` | Khata: dues, advances, statements | Team |
 | `/app/items` | Catalog + "my business page" share card | Team |
 | `/app/money` | Expenses and cash ledger, with an owner-only Finance tab (profit, GST, categories) | Team (Finance tab owner-only) |

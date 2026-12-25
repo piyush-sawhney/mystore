@@ -101,6 +101,13 @@ class OrderCreate(BaseModel):
             raise ValueError("percent discount_value is in basis points (max 10000)")
         return value
 
+    @field_validator("buyer_phone")
+    @classmethod
+    def _phone(cls, value: str | None) -> str | None:
+        from app.security import normalize_phone
+
+        return normalize_phone(value) if value else None
+
     @field_validator("buyer_gstin")
     @classmethod
     def _gstin(cls, value: str | None) -> str | None:
@@ -119,6 +126,13 @@ class OrderCreate(BaseModel):
 class OrderUpdate(BaseModel):
     buyer_name: str | None = Field(default=None, max_length=120)
     buyer_phone: str | None = None
+
+    @field_validator("buyer_phone")
+    @classmethod
+    def _phone(cls, value: str | None) -> str | None:
+        from app.security import normalize_phone
+
+        return normalize_phone(value) if value else None
     buyer_address: str | None = None
     buyer_company_name: str | None = Field(default=None, max_length=160)
     buyer_gstin: str | None = None

@@ -86,9 +86,31 @@ export async function compressImage(
     context.drawImage(image, 0, 0, width, height);
 
     // Safari may not encode WebP; fall back to JPEG rather than failing.
-    const blob =
-      (await toBlob(canvas, mimeType, quality)) ??
-      (await toBlob(canvas, "image/jpeg", quality));
+    const encode = async (canvasToEncode: HTMLCanvasElement, q: number) =>
+      (await toBlob(canvasToEncode, mimeType, q)) ??
+      (await toBlob(canvasToEncode, "image/jpeg", q));
+
+    // The presign endpoint caps uploads at 200 KB, but a full-resolution
+    // camera photo at 1280px/q0.82 is routinely 250-500 KB. Step quality
+    // down - then dimensions - until the blob fits, mirroring compressOgThumb.
+    const MAX_BYTES = 190 * 1024;
+    let blob = await encode(canvas, quality);
+    for (const q of [0.7, 0.58, 0.48, 0.4]) {
+      if (!blob || blob.size <= MAX_BYTES || q >= quality) continue;
+      blob = await encode(canvas, q);
+    }
+    if (blob && blob.size > MAX_BYTES) {
+      for (const smaller of [1024, 800, 640]) {
+        if (smaller >= Math.max(width, height)) continue;
+        const scaleDown = smaller / Math.max(width, height);
+        const smallCanvas = document.createElement("canvas");
+        smallCanvas.width = Math.max(1, Math.round(width * scaleDown));
+        smallCanvas.height = Math.max(1, Math.round(height * scaleDown));
+        smallCanvas.getContext("2d")?.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+        blob = await encode(smallCanvas, 0.6);
+        if (blob && blob.size <= MAX_BYTES) break;
+      }
+    }
     if (!blob) throw new Error("Could not process that image");
 
     return { blob, width, height };

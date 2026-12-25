@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { MoneyInput, PhoneInput, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { copy } from "../../lib/copy";
@@ -327,11 +327,9 @@ export function LocalOrdersPage({
                   setCustomerForm((current) => ({ ...current, name: event.target.value }))
                 }
               />
-              <TextInput
+              <PhoneInput
                 label="WhatsApp number"
                 hint="optional"
-                type="tel"
-                inputMode="tel"
                 value={customerForm.phone}
                 onChange={(event) =>
                   setCustomerForm((current) => ({ ...current, phone: event.target.value }))

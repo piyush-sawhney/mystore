@@ -115,6 +115,42 @@ def _value(column: str, value: Any) -> Any:
     return value
 
 
+# Shop setup guide ("tutorial") state lives in merchants.settings so it
+# survives sign-out/sign-in and device changes; it is only cleared once the
+# owner marks it done (active=false), never by local session state.
+_SETUP_GUIDE_CHOICES: dict[str, frozenset[str]] = {
+    "hours": frozenset({"skipped"}),
+    "payments": frozenset({"skipped"}),
+    "share": frozenset({"shared", "skipped"}),
+}
+
+
+def clean_setup_guide_patch(raw: Any) -> dict[str, Any]:
+    """Keep only recognised setup-guide keys/values from a settings patch."""
+    if not isinstance(raw, dict):
+        return {}
+    cleaned: dict[str, Any] = {}
+    if isinstance(raw.get("active"), bool):
+        cleaned["active"] = raw["active"]
+    for key, allowed in _SETUP_GUIDE_CHOICES.items():
+        if raw.get(key) in allowed:
+            cleaned[key] = raw[key]
+    return cleaned
+
+
+def merge_setup_guide(settings: dict[str, Any] | None, patch: Any) -> dict[str, Any]:
+    """Return settings with a sanitised setup_guide patch merged in."""
+    merged = dict(settings or {})
+    cleaned = clean_setup_guide_patch(patch)
+    if cleaned:
+        guide = dict(merged.get("setup_guide") or {}) if isinstance(
+            merged.get("setup_guide"), dict
+        ) else {}
+        guide.update(cleaned)
+        merged["setup_guide"] = guide
+    return merged
+
+
 async def _update_row(
     conn: AsyncConnection,
     table: str,
@@ -270,6 +306,21 @@ async def create_onboarding(
                 # Materialize the solo schedule pool right away so the
                 # Schedule page and first slot item have somewhere to book.
                 await ensure_default_resource(conn, merchant_id)
+        # Start the shop setup guide server-side so it survives sign-out,
+        # sign-in and device changes until the owner marks it done.
+        settings_row = await (
+            await conn.execute(
+                "SELECT settings FROM merchants WHERE id = %s FOR UPDATE",
+                (merchant_id,),
+            )
+        ).fetchone()
+        await conn.execute(
+            "UPDATE merchants SET settings = %s WHERE id = %s",
+            (
+                Jsonb(merge_setup_guide((settings_row or {}).get("settings"), {"active": True})),
+                merchant_id,
+            ),
+        )
         merchant = await (
             await conn.execute(
                 "SELECT id, slug, display_name FROM merchants WHERE id = %s", (merchant_id,)
@@ -406,7 +457,13 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
     templates_payload = payload.get("message_templates") or {}
 
     if merchant_payload:
-        ctx.require("merchant.core.write")
+        # A patch carrying only setup-guide state is tutorial progress, not a
+        # merchant-core edit: managers (who run the shop day to day) may save
+        # it with storefront.write so the guide survives across devices.
+        guide_only = set(merchant_payload) == {"settings"} and isinstance(
+            merchant_payload.get("settings"), dict
+        ) and set(merchant_payload["settings"]) <= {"setup_guide"}
+        ctx.require("storefront.write" if guide_only else "merchant.core.write")
         values = {
             key: value
             for key, value in merchant_payload.items()
@@ -417,6 +474,15 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
             current_flags = dict(ctx.merchant.get("feature_flags") or {})
             current_flags.update(values["feature_flags"])
             values["feature_flags"] = current_flags
+        if "settings" in values:
+            # Merge instead of replacing, so a setup-guide patch never drops
+            # message-template overrides (and vice versa).
+            merged_settings = dict(ctx.merchant.get("settings") or {})
+            incoming = values["settings"] if isinstance(values["settings"], dict) else {}
+            for key, value in incoming.items():
+                if key != "setup_guide":
+                    merged_settings[key] = value
+            values["settings"] = merge_setup_guide(merged_settings, incoming.get("setup_guide"))
         await _update_row(
             ctx.conn, "merchants", key_column="id", key_value=ctx.merchant_id, values=values
         )

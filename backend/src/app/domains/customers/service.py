@@ -338,6 +338,67 @@ async def archive_customer(ctx: WorkspaceContext, customer_id: uuid.UUID) -> dic
     return {"message": "Customer archived."}
 
 
+async def restore_customer(ctx: WorkspaceContext, customer_id: uuid.UUID) -> dict[str, Any]:
+    ctx.require("customers.write")
+    customer = await _customer_row(ctx.conn, customer_id)
+    await _assert_not_merged(customer)
+    if customer["lifecycle_status"] == "archived":
+        await ctx.conn.execute(
+            "UPDATE customers SET lifecycle_status = 'active' WHERE id = %s", (customer_id,)
+        )
+    return await _customer_row(ctx.conn, customer_id)
+
+
+async def delete_customer_permanent(
+    ctx: WorkspaceContext, customer_id: uuid.UUID
+) -> dict[str, Any]:
+    """Permanently remove an archived customer with no history.
+
+    Khata entries are append-only and orders/recurring plans reference the
+    customer with ON DELETE RESTRICT, so a customer who has ever transacted
+    keeps the archived profile (with its history) instead of being deleted.
+    Tasks are the one exception: their FK is ON DELETE SET NULL.
+    """
+    ctx.require("customers.write")
+    customer = await _customer_row(ctx.conn, customer_id, for_update=True)
+    await _assert_not_merged(customer)
+    if customer["lifecycle_status"] != "archived":
+        raise AppError(
+            409,
+            "CUSTOMER_NOT_ARCHIVED",
+            "Archive the customer first",
+            "Only an archived customer can be deleted permanently.",
+        )
+    has_history = await (
+        await ctx.conn.execute(
+            """
+            SELECT
+                EXISTS (SELECT 1 FROM customer_ledger_entries WHERE customer_id = %s) AS ledger,
+                EXISTS (SELECT 1 FROM orders WHERE customer_id = %s) AS orders,
+                EXISTS (SELECT 1 FROM recurring_plans WHERE customer_id = %s) AS plans,
+                EXISTS (SELECT 1 FROM customers WHERE merged_into_customer_id = %s) AS merged_in
+            """,
+            (customer_id, customer_id, customer_id, customer_id),
+        )
+    ).fetchone()
+    if (
+        int(customer["balance_paise"]) != 0
+        or has_history["ledger"]
+        or has_history["orders"]
+        or has_history["plans"]
+        or has_history["merged_in"]
+    ):
+        raise AppError(
+            409,
+            "CUSTOMER_DELETE_BLOCKED",
+            "Customer has history",
+            "This customer has orders or khata history, so it cannot be deleted "
+            "permanently. Keep it archived to preserve the record.",
+        )
+    await ctx.conn.execute("DELETE FROM customers WHERE id = %s", (customer_id,))
+    return {"message": "Customer deleted permanently."}
+
+
 async def block_customer(
     ctx: WorkspaceContext, customer_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any]:

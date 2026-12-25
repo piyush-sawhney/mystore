@@ -20,7 +20,7 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
-import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { MoneyInput, PhoneInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { LoadMore } from "../../components/ui/LoadMore";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
@@ -352,6 +352,9 @@ export function CustomersPage() {
                   {customer.is_blocked ? (
                     <StatusBadge status="blocked" tone="danger" label="Blocked" />
                   ) : null}
+                  {customer.lifecycle_status === "archived" ? (
+                    <StatusBadge status="archived" label="Archived" />
+                  ) : null}
                 </span>
                 <span className="block truncate text-[13px] text-ink-secondary">
                   {customer.phone || "No phone"}
@@ -647,11 +650,9 @@ function AddCustomerSheet({
             ))}
           </Select>
         ) : null}
-        <TextInput
+        <PhoneInput
           label="WhatsApp number"
           hint="optional"
-          type="tel"
-          inputMode="tel"
           value={form.phone}
           onChange={(event) => {
             setContactPhones([]);
@@ -1053,6 +1054,45 @@ function CustomerSheet({
     }
   };
 
+  const restore = async () => {
+    if (!customer) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/customers/{customer_id}/restore",
+        { params: { path: { merchant_id: merchantId, customer_id: customer.id } } },
+      );
+      if (apiError) throw apiError;
+      setSnapshot(data as unknown as CustomerRow);
+      await queryClient.invalidateQueries();
+      await ledger.refetch();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deletePermanently = async () => {
+    if (!customer) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.DELETE(
+        "/api/v1/m/{merchant_id}/customers/{customer_id}/permanent",
+        { params: { path: { merchant_id: merchantId, customer_id: customer.id } } },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const balance = Number(
     ledger.data?.pages[0]?.customer.balance_paise ?? current?.balance_paise ?? 0,
   );
@@ -1417,11 +1457,9 @@ function CustomerSheet({
                     setProfile((previous) => ({ ...previous, name: event.target.value }))
                   }
                 />
-                <TextInput
+                <PhoneInput
                   label="WhatsApp number"
                   hint="optional"
-                  type="tel"
-                  inputMode="tel"
                   value={profile.phone}
                   onChange={(event) =>
                     setProfile((previous) => ({ ...previous, phone: event.target.value }))
@@ -1456,36 +1494,64 @@ function CustomerSheet({
 
             <div className="rounded-xl border border-border-subtle p-3">
               <p className="mb-2 text-[13px] font-medium text-ink-secondary">Manage</p>
-              <div className="flex flex-wrap items-center gap-2">
-                {canBlock ? (
-                  <Button
-                    variant="secondary"
-                    loading={busy}
-                    disabled={!current?.phone}
-                    onClick={() => void toggleBlock()}
-                  >
-                    {current?.is_blocked ? "Unblock customer" : "Block customer"}
-                  </Button>
-                ) : null}
-                {canWrite ? (
-                  <ConfirmButton
-                    variant="danger"
-                    confirmLabel="Tap again to archive"
-                    onConfirm={() => void archive()}
-                  >
-                    Archive
-                  </ConfirmButton>
-                ) : null}
-              </div>
-              <p className="mt-1.5 text-xs text-ink-muted">
-                Blocking stops new khata charges. Archiving hides the customer from the
-                active list and keeps the history.
-              </p>
-              {!current?.phone ? (
-                <p className="mt-1 text-xs text-attention-700">
-                  Add a phone number to block this customer.
-                </p>
-              ) : null}
+              {current?.lifecycle_status === "archived" ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canWrite ? (
+                      <Button variant="secondary" loading={busy} onClick={() => void restore()}>
+                        Restore customer
+                      </Button>
+                    ) : null}
+                    {canWrite ? (
+                      <ConfirmButton
+                        variant="danger"
+                        confirmLabel="Tap again to delete permanently"
+                        onConfirm={() => void deletePermanently()}
+                      >
+                        Delete permanently
+                      </ConfirmButton>
+                    ) : null}
+                  </div>
+                  <p className="mt-1.5 text-xs text-ink-muted">
+                    This customer is archived and hidden from the active list. Restore
+                    brings it back. Delete permanently removes it for good - available
+                    only when it has no orders or khata history.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canBlock ? (
+                      <Button
+                        variant="secondary"
+                        loading={busy}
+                        disabled={!current?.phone}
+                        onClick={() => void toggleBlock()}
+                      >
+                        {current?.is_blocked ? "Unblock customer" : "Block customer"}
+                      </Button>
+                    ) : null}
+                    {canWrite ? (
+                      <ConfirmButton
+                        variant="danger"
+                        confirmLabel="Tap again to archive"
+                        onConfirm={() => void archive()}
+                      >
+                        Archive
+                      </ConfirmButton>
+                    ) : null}
+                  </div>
+                  <p className="mt-1.5 text-xs text-ink-muted">
+                    Blocking stops new khata charges. Archiving hides the customer from
+                    the active list and keeps the history.
+                  </p>
+                  {!current?.phone ? (
+                    <p className="mt-1 text-xs text-attention-700">
+                      Add a phone number to block this customer.
+                    </p>
+                  ) : null}
+                </>
+              )}
             </div>
 
             {error ? (

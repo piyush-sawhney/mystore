@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Check, ExternalLink, Share2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
+import { api } from "../../api/client";
 import { Button } from "../../components/ui/Button";
 import { normalizeWeeklyHours } from "./settings/hours";
 import { useItems, useShopSetupSummary } from "./hooks";
@@ -21,20 +23,36 @@ export function ShopSetupGuide({
   merchantId: string;
   onShare: () => void;
 }) {
-  const [active, setActive] = useState(
+  const queryClient = useQueryClient();
+  // The guide is persisted server-side (merchant settings.setup_guide) so
+  // signing out and back in - or switching device - never loses it. It only
+  // disappears once every tracked step is done and that done state is saved.
+  // localStorage remains as a fallback for shops created before server-side
+  // persistence existed; their state migrates up on first sight (below).
+  const [localActive, setLocalActive] = useState(
     () => localStorage.getItem(shopSetupGuideActiveKey(merchantId)) === "1",
   );
-  const [hoursSkipped, setHoursSkipped] = useState(
+  const [localHoursSkipped, setLocalHoursSkipped] = useState(
     () => localStorage.getItem(shopSetupGuideStepKey(merchantId, "hours")) === "skipped",
   );
-  const [paymentsSkipped, setPaymentsSkipped] = useState(
+  const [localPaymentsSkipped, setLocalPaymentsSkipped] = useState(
     () => localStorage.getItem(shopSetupGuideStepKey(merchantId, "payments")) === "skipped",
   );
-  const [shareChoice, setShareChoice] = useState(
+  const [localShareChoice, setLocalShareChoice] = useState(
     () => localStorage.getItem(shopSetupGuideStepKey(merchantId, "share")),
   );
-  const setup = useShopSetupSummary(merchantId, active);
-  const items = useItems(merchantId, active, "", 1);
+  const [markedDoneLocally, setMarkedDoneLocally] = useState(false);
+  // staleTime 0: step completion must reflect the server right after the
+  // merchant acts elsewhere (e.g. creates their first item on the Items
+  // page), not whenever the shared 30s/5min query cache last refreshed.
+  const setup = useShopSetupSummary(merchantId, true, 0);
+  const serverGuide = setup.data?.merchant?.settings?.setup_guide ?? undefined;
+  const serverActive = serverGuide?.active ?? undefined;
+  const active =
+    markedDoneLocally || serverActive === false ? false : (serverActive ?? localActive);
+  const items = useItems(merchantId, Boolean(localActive || serverActive), "", 1, {
+    staleTime: 0,
+  });
   const data = setup.data;
   const hoursConfigured =
     Object.keys(normalizeWeeklyHours(data?.storefront?.weekly_hours)).length > 0;
@@ -45,6 +63,9 @@ export function ShopSetupGuide({
       data?.storefront?.description?.trim() ||
       data?.storefront?.shop_notice?.trim(),
   );
+  const hoursSkipped = localHoursSkipped || serverGuide?.hours === "skipped";
+  const paymentsSkipped = localPaymentsSkipped || serverGuide?.payments === "skipped";
+  const shareChoice = serverGuide?.share ?? localShareChoice;
   const paymentsDone = Boolean(data?.finance?.upi_id?.trim()) || paymentsSkipped;
   const shareFinished = shareChoice === "shared" || shareChoice === "skipped";
   const steps: SetupStep[] = [
@@ -84,11 +105,57 @@ export function ShopSetupGuide({
   const isReady = setup.isSuccess && items.isSuccess;
   const [continueToShare, setContinueToShare] = useState(false);
 
+  const persistGuide = useCallback(
+    (patch: Record<string, unknown>) => {
+      void (async () => {
+        const { error } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
+          params: { path: { merchant_id: merchantId } },
+          body: { merchant: { settings: { setup_guide: patch } } },
+        });
+        // A failed save (e.g. no permission) keeps the localStorage fallback
+        // for this device; the guide itself stays up until it is done.
+        if (!error) {
+          await queryClient.invalidateQueries({ queryKey: ["settings", merchantId] });
+        }
+      })();
+    },
+    [merchantId, queryClient],
+  );
+
+  // Migrate pre-server-persistence shops: a localStorage-only guide is saved
+  // to the merchant settings once, so it survives sign-out from then on.
+  const migratedRef = useRef(false);
+  useEffect(() => {
+    if (migratedRef.current || !setup.isSuccess || serverGuide || !localActive) return;
+    migratedRef.current = true;
+    persistGuide({
+      active: true,
+      ...(localHoursSkipped ? { hours: "skipped" } : {}),
+      ...(localPaymentsSkipped ? { payments: "skipped" } : {}),
+      ...(localShareChoice ? { share: localShareChoice } : {}),
+    });
+  }, [
+    localActive,
+    localHoursSkipped,
+    localPaymentsSkipped,
+    localShareChoice,
+    persistGuide,
+    serverGuide,
+    setup.isSuccess,
+  ]);
+
+  // The guide goes away only when marked done: every tracked step complete.
+  // That done state is saved server-side, so it stays gone after sign-out.
+  const markedDoneRef = useRef(false);
   useEffect(() => {
     if (!active || !isReady || completed !== trackedSteps.length) return;
+    if (markedDoneRef.current) return;
+    markedDoneRef.current = true;
     localStorage.removeItem(shopSetupGuideActiveKey(merchantId));
-    setActive(false);
-  }, [active, completed, isReady, merchantId, trackedSteps.length]);
+    setLocalActive(false);
+    setMarkedDoneLocally(true);
+    persistGuide({ active: false });
+  }, [active, completed, isReady, merchantId, persistGuide, trackedSteps.length]);
 
   if (!active) return null;
 
@@ -131,13 +198,15 @@ export function ShopSetupGuide({
 
   const skipStep = (step: "hours" | "payments") => {
     localStorage.setItem(shopSetupGuideStepKey(merchantId, step), "skipped");
-    if (step === "hours") setHoursSkipped(true);
-    else setPaymentsSkipped(true);
+    if (step === "hours") setLocalHoursSkipped(true);
+    else setLocalPaymentsSkipped(true);
+    persistGuide({ [step]: "skipped" });
   };
 
   const finishSharing = (choice: "shared" | "skipped") => {
     localStorage.setItem(shopSetupGuideStepKey(merchantId, "share"), choice);
-    setShareChoice(choice);
+    setLocalShareChoice(choice);
+    persistGuide({ share: choice });
   };
 
   return (

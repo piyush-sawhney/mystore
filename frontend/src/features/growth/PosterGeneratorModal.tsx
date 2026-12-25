@@ -279,7 +279,7 @@ export function PosterGeneratorModal({
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title={kind === "status" ? "Share WhatsApp Status" : "Share your shop"}
+      title="Create shop poster"
       description={
         kind === "status"
           ? "Your branded status image is ready. Choose WhatsApp Status in the share menu."
@@ -300,8 +300,8 @@ export function PosterGeneratorModal({
         <div className="flex gap-1.5">
           {(
             [
-              ["standee", "Counter QR"],
-              ["status", "Status card"],
+              ["standee", "Counter poster"],
+              ["status", "WhatsApp status"],
             ] as const
           ).map(([value, label]) => (
             <button

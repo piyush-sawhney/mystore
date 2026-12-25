@@ -92,6 +92,24 @@ async def test_owner_shop_flow_end_to_end() -> None:
                 response = await client.get(path, headers=headers)
                 assert response.status_code == 200, (path, response.text)  # noqa: PLR2004
 
+            today = await client.get(
+                f"/api/v1/m/{merchant_id}/tasks/today", headers=headers
+            )
+            assert today.status_code == 200, today.text
+            today_counts = today.json()["counts"]
+            assert today_counts["orders_today"] == 0
+            assert today_counts["orders_today_closed"] == 0
+            assert today_counts["orders_today_sales_paise"] == 0
+
+            closed = await client.get(
+                f"/api/v1/m/{merchant_id}/orders",
+                headers=headers,
+                params={"order_status": "closed"},
+            )
+            assert closed.status_code == 200, closed.text
+            assert closed.json()["items"] == []
+            assert closed.json()["counts"]["closed"] == 0
+
             storefront = await client.get(f"/api/v1/public/s/{slug}")
             assert storefront.status_code == 200  # noqa: PLR2004
             assert storefront.json()["merchant"]["slug"] == slug

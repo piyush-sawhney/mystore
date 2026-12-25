@@ -2,6 +2,7 @@ import { ArrowLeft, X } from "lucide-react";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
+import { sheetFocusCapture } from "../../lib/focusScroll";
 import { cn } from "../../lib/utils";
 
 /**
@@ -70,7 +71,11 @@ export function PublicSheet({
             ) : null}
           </div>
         </header>
-        <div className="mx-auto min-h-0 w-full max-w-2xl flex-1 overflow-y-auto px-4 py-4">
+        <div
+          data-sheet-scroll=""
+          className="mx-auto min-h-0 w-full max-w-2xl flex-1 overflow-y-auto px-4 py-4"
+          onFocusCapture={(event) => sheetFocusCapture(event.currentTarget, event.target)}
+        >
           {children}
         </div>
         {footer ? (
@@ -136,7 +141,13 @@ export function PublicSheet({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
+        <div
+          data-sheet-scroll=""
+          className="min-h-0 flex-1 overflow-y-auto px-5 pb-4"
+          onFocusCapture={(event) => sheetFocusCapture(event.currentTarget, event.target)}
+        >
+          {children}
+        </div>
         {footer ? (
           <div
             className={cn(

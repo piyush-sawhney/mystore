@@ -4836,6 +4836,118 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/customers/{customer_id}/restore": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Restore Customer",
+        "operationId": "restore_customer_api_v1_m__merchant_id__customers__customer_id__restore_post",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Customer Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/m/{merchant_id}/customers/{customer_id}/permanent": {
+      "delete": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Delete Customer Permanent",
+        "operationId": "delete_customer_permanent_api_v1_m__merchant_id__customers__customer_id__permanent_delete",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Customer Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Customer Permanent Api V1 M  Merchant Id  Customers  Customer Id  Permanent Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/customers/{customer_id}/block": {
       "post": {
         "tags": [
@@ -5325,7 +5437,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^(requested|confirmed|in_progress|completed|declined|canceled)$"
+                  "pattern": "^(requested|confirmed|in_progress|completed|declined|canceled|closed)$"
                 },
                 {
                   "type": "null"

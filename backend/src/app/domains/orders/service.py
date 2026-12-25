@@ -1317,7 +1317,9 @@ async def list_orders(
 ) -> dict[str, Any]:
     clauses = ["merchant_id = %s"]
     params: list[Any] = [ctx.merchant_id]
-    if order_status:
+    if order_status == "closed":
+        clauses.append("order_status IN ('declined', 'canceled')")
+    elif order_status:
         clauses.append("order_status = %s")
         params.append(order_status)
     if payment_status:
@@ -2465,7 +2467,10 @@ async def list_recurring_plans(
     where = " AND ".join(clauses)
     rows = await (
         await ctx.conn.execute(
-            f"SELECT * FROM recurring_plans WHERE {where} ORDER BY next_due_date ASC, id ASC LIMIT %s OFFSET %s",
+            f"SELECT r.*, c.name AS customer_name FROM recurring_plans r "
+            f"LEFT JOIN customers c ON c.id = r.customer_id "
+            f"WHERE {where.replace('merchant_id', 'r.merchant_id').replace('status =', 'r.status =')} "
+            f"ORDER BY r.next_due_date ASC, r.id ASC LIMIT %s OFFSET %s",
             [*params, limit, offset],
         )
     ).fetchall()

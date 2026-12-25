@@ -20,6 +20,7 @@ import { api } from "../api/client";
 import { ImportLocalData, useLocalImportSummary } from "../local/ImportLocalData";
 import { AdaptiveSheet } from "./ui/AdaptiveSheet";
 import { WorkspaceNavContent } from "./WorkspaceNavContent";
+import { StoreStatusControls } from "./StoreStatusControls";
 import { LocalWorkspace } from "../local/LocalWorkspace";
 import {
   useShopSetupSummary,
@@ -43,7 +44,7 @@ const queryClient = new QueryClient({
 /** Mobile bottom-bar tabs. Orders sits raised in the centre; Schedule and
  * Tasks live in the sidebar (top-left logo) instead of competing for space. */
 const tabNav = [
-  { to: "/app", label: "Today", icon: Home, end: true },
+  { to: "/app/today", label: "Today", icon: Home, end: true },
   { to: "/app/items", label: "Items", icon: Package },
   { to: "/app/customers", label: "Customers", icon: Users },
   { to: "/app/money", label: "Money", icon: Wallet },
@@ -300,11 +301,12 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             hasLocalData={localSummary !== null}
             onShare={() => setShareOpen(true)}
             onImportLocal={() => setImportOpen(true)}
+            showPrimary
           />
         </div>
       </aside>
 
-      <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-60 md:max-w-5xl md:px-8 md:pb-10">
+      <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-60 md:w-auto md:max-w-5xl md:px-8 md:pb-10">
         {user && !user.email_verified ? <EmailVerificationBanner /> : null}
         {user ? <UpiChangeBanner merchantId={merchantId} /> : null}
         <Outlet context={{ merchantId, openShare: () => setShareOpen(true) }} />
@@ -469,91 +471,6 @@ function AppBadge({ merchantId, queued }: { merchantId: string; queued: number }
     (today?.counts.pending_orders ?? 0) + (today?.counts.unverified_claims ?? 0);
   useAppBadge(pending + queued);
   return null;
-}
-
-/**
- * Shop visibility and order availability controls for quick settings.
- */
-function StoreStatusControls({ merchantId }: { merchantId: string }) {
-  const { membership } = useAuth();
-  const {
-    shopLive,
-    acceptingOrders,
-    toggleShopLive,
-    toggleAcceptingOrders,
-    busy,
-  } = useStoreStatus(merchantId);
-  const canToggle = membership?.role === "owner" || membership?.role === "manager";
-  if (!canToggle) return null;
-
-  return (
-    <div className="space-y-3 p-3">
-      <p className="text-[13px] font-semibold text-ink-primary">Shop status</p>
-      <div className="space-y-2">
-        <StoreStatusSwitch
-          label="Shop is open"
-          hint="Customers can open your shop page."
-          checked={shopLive}
-          disabled={busy}
-          onChange={() => void toggleShopLive()}
-        />
-        <StoreStatusSwitch
-          label="Accepting orders"
-          hint={
-            shopLive
-              ? "Customers can send order requests."
-              : "Make the shop open first."
-          }
-          checked={acceptingOrders}
-          disabled={busy || !shopLive}
-          onChange={() => void toggleAcceptingOrders()}
-        />
-      </div>
-    </div>
-  );
-}
-
-function StoreStatusSwitch({
-  label,
-  hint,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  hint: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={onChange}
-      className="flex min-h-11 w-full items-center justify-between gap-3 text-left disabled:opacity-60"
-    >
-      <span>
-        <span className="block text-[13px] text-ink-primary">{label}</span>
-        <span className="block text-[12px] text-ink-muted">{hint}</span>
-      </span>
-      <span
-        className={cn(
-          "relative h-5 w-9 shrink-0 rounded-full transition-colors",
-          checked ? "bg-positive-700" : "bg-border-strong",
-        )}
-      >
-        <span
-          className={cn(
-            "absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform",
-            checked && "translate-x-4",
-          )}
-        />
-      </span>
-    </button>
-  );
 }
 
 function ShopStatusLight({ merchantId }: { merchantId: string }) {

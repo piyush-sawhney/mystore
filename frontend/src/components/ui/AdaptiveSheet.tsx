@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { sheetFocusCapture } from "../../lib/focusScroll";
 import { cn } from "../../lib/utils";
 
 export interface AdaptiveSheetProps {
@@ -64,7 +65,11 @@ export function AdaptiveSheet({
               <X className="h-5 w-5" />
             </Dialog.Close>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 safe-bottom">
+          <div
+            data-sheet-scroll=""
+            className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 safe-bottom"
+            onFocusCapture={(event) => sheetFocusCapture(event.currentTarget, event.target)}
+          >
             {children}
           </div>
           {footer ? (

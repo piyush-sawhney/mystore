@@ -25,7 +25,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { InstallAppAction } from "../../components/InstallAppAction";
 import { AccordionSection } from "../../components/ui/AccordionSection";
 import { Button } from "../../components/ui/Button";
-import { Select, TextArea, TextInput } from "../../components/ui/Field";
+import { PhoneInput, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
@@ -76,8 +76,6 @@ export function SettingsPage() {
     tagline: "",
     description: "",
     whatsapp_number: "",
-    is_live: true,
-    accepting_orders: true,
     address_display: "locality",
     show_hours: true,
     location_label: "",
@@ -144,8 +142,6 @@ export function SettingsPage() {
       tagline: String(storefront.tagline ?? ""),
       description: String(storefront.description ?? ""),
       whatsapp_number: String(storefront.whatsapp_number ?? ""),
-      is_live: Boolean(storefront.is_live ?? true),
-      accepting_orders: Boolean(storefront.accepting_orders ?? true),
       address_display: String(
         storefront.address_display ??
           (storefront.show_full_address ? "full" : "locality"),
@@ -167,13 +163,11 @@ export function SettingsPage() {
       invoice_prefix: String(finance.invoice_prefix ?? "INV"),
       templates: { ...(data.message_template_overrides ?? {}) },
     };
-    // A header shop-status toggle invalidates this query. If the merchant has
-    // unsaved edits on this page, keep them and only take the server's new
-    // open/closed value rather than wiping the whole form.
+    // A quick-settings shop-status toggle invalidates this query. If the
+    // merchant has unsaved edits on this page, keep them rather than wiping
+    // the whole form with the server copy.
     const current = formRef.current;
-    const next = dirtyRef.current
-      ? { ...current, accepting_orders: loaded.accepting_orders }
-      : loaded;
+    const next = dirtyRef.current ? current : loaded;
     setForm(next);
     setInitialForm(JSON.stringify(next));
   }, [settings.data]);
@@ -238,8 +232,6 @@ export function SettingsPage() {
           tagline: form.tagline || null,
           description: form.description || null,
           whatsapp_number: form.whatsapp_number || null,
-          is_live: form.is_live,
-          accepting_orders: form.accepting_orders,
           show_full_address: form.address_display === "full",
           address_display: form.address_display as
             | "full"
@@ -462,10 +454,8 @@ export function SettingsPage() {
           value={form.display_name}
           onChange={(event) => update("display_name", event.target.value)}
         />
-        <TextInput
+        <PhoneInput
           label="WhatsApp number"
-          type="tel"
-          inputMode="tel"
           value={form.whatsapp_number}
           onChange={(event) => update("whatsapp_number", event.target.value)}
         />
@@ -512,18 +502,11 @@ export function SettingsPage() {
         title="Shop page"
         description="What customers see when they open your link"
       >
-        <ToggleRow
-          label="Shop page is live"
-          hint="Off hides the whole page"
-          checked={form.is_live}
-          onChange={(value) => update("is_live", value)}
-        />
-        <ToggleRow
-          label="Accepting orders"
-          hint="Off keeps the page up but stops new requests"
-          checked={form.accepting_orders}
-          onChange={(value) => update("accepting_orders", value)}
-        />
+        <p className="rounded-xl bg-surface-subtle px-3 py-2.5 text-[13px] text-ink-secondary">
+          Shop open/closed and accepting orders are quick toggles — use{" "}
+          <span className="font-medium text-ink-primary">Shop status</span> in the sidebar
+          menu (or the status light at the top) to switch them anytime.
+        </p>
         <TextArea
           label="Description"
           hint="shown under your tagline"
