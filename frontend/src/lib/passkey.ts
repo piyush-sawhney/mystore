@@ -31,15 +31,47 @@ function encodeB64Url(buffer: ArrayBuffer | null): string | null {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+export class PasskeyError extends Error {
+  code?: string;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = "PasskeyError";
+    this.code = code;
+  }
+}
+
 function friendlyError(err: unknown): Error {
   if (err instanceof DOMException && err.name === "NotAllowedError") {
-    return new Error("Passkey prompt was cancelled or timed out.");
+    return new PasskeyError("Passkey prompt was cancelled or timed out.");
   }
   if (err instanceof DOMException && err.name === "InvalidStateError") {
-    return new Error("This device already has a passkey for this account.");
+    return new PasskeyError("This device already has a passkey for this account.");
+  }
+  if (err && typeof err === "object" && "code" in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string") {
+      return new PasskeyError(errorMessage(err), code);
+    }
   }
   if (err instanceof Error) return err;
-  return new Error(errorMessage(err));
+  return new PasskeyError(errorMessage(err));
+}
+
+/** True when this browser can create a passkey backed by device biometrics/PIN. */
+export async function canRegisterPasskey(): Promise<boolean> {
+  if (!PASSKEY_SUPPORTED) return false;
+  const check = (
+    window.PublicKeyCredential as typeof PublicKeyCredential & {
+      isUserVerifyingPlatformAuthenticatorAvailable?: () => Promise<boolean>;
+    }
+  ).isUserVerifyingPlatformAuthenticatorAvailable;
+  if (typeof check !== "function") return true;
+  try {
+    return await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+  } catch {
+    return false;
+  }
 }
 
 function serialise(credential: PublicKeyCredential): Record<string, unknown> {
@@ -100,7 +132,7 @@ function requestOptions(options: Record<string, unknown>): PublicKeyCredentialRe
   return prepared as unknown as PublicKeyCredentialRequestOptions;
 }
 
-export async function registerPasskey(name?: string): Promise<void> {
+export async function registerPasskey(name?: string, password?: string): Promise<void> {
   try {
     const { data, error } = await api.POST("/api/v1/auth/passkey/register/options");
     if (error || !data) throw error ?? new Error("Could not start passkey setup.");
@@ -113,6 +145,7 @@ export async function registerPasskey(name?: string): Promise<void> {
         challenge_id: data.challenge_id,
         credential: serialise(credential),
         name: name || null,
+        password: password || null,
       },
     });
     if (verifyError) throw verifyError;
@@ -146,7 +179,7 @@ export async function loginWithPasskey(): Promise<PasskeyLoginResult> {
       return { mfaRequired: true, challengeToken: result.challenge_token };
     }
     if (!("access_token" in result)) throw new Error("Passkey sign-in failed.");
-    tokenStore.set(result.access_token, result.refresh_token);
+    tokenStore.set(result.access_token);
     return { mfaRequired: false, challengeToken: null };
   } catch (err) {
     throw friendlyError(err);

@@ -73,14 +73,14 @@ export function MonthCalendarView({
 
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
+      <div className="spatial-card rounded-2xl p-3 shadow-e3">
         <div className="mb-2 flex items-center justify-between gap-2">
           <button
             type="button"
             aria-label="Previous month"
             title="Previous month"
             onClick={() => changeMonth(-1)}
-            className="grid h-8 w-8 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+            className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full text-ink-secondary"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -95,7 +95,7 @@ export function MonthCalendarView({
               <button
                 type="button"
                 onClick={goToday}
-                className="shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700"
+                className="spatial-badge shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-brand-700"
               >
                 Today
               </button>
@@ -106,7 +106,7 @@ export function MonthCalendarView({
             aria-label="Next month"
             title="Next month"
             onClick={() => changeMonth(1)}
-            className="grid h-8 w-8 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+            className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full text-ink-secondary"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -139,7 +139,7 @@ export function MonthCalendarView({
                 className={cn(
                   "relative flex h-11 flex-col items-center justify-center rounded-xl text-[13px] font-medium tabular-nums transition",
                   active
-                    ? "bg-brand-600 text-white shadow-card"
+                    ? "spatial-key spatial-key-primary shadow-e3"
                     : busy
                       ? "text-ink-primary hover:bg-surface-subtle"
                       : "text-ink-muted/70 hover:bg-surface-subtle",
@@ -171,7 +171,7 @@ export function MonthCalendarView({
         </div>
 
         {summary.error ? (
-          <p className="mt-2 rounded-xl bg-danger-50 px-3 py-2 text-[12px] text-danger-700">
+          <p className="spatial-banner mt-2 rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[12px] text-danger-700">
             {errorMessage(summary.error)}
           </p>
         ) : null}
@@ -191,7 +191,7 @@ export function MonthCalendarView({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
+      <div className="spatial-card rounded-2xl p-3 shadow-e3">
         <div className="mb-2 flex items-center justify-between gap-2">
           <p className="text-[13px] font-semibold">{selectedLabel}</p>
           <button

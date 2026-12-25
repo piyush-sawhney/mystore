@@ -60,7 +60,7 @@ export function AdminSecurityCard() {
             onChange={(event) => setPassword(event.target.value)}
           />
           {error ? (
-            <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+            <p role="alert" className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
               {error}
             </p>
           ) : null}

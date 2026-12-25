@@ -24,7 +24,7 @@ export function RequirePermission({
       <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
         <ShieldAlert className="h-5 w-5" />
       </span>
-      <h1 className="mt-3 text-xl font-semibold tracking-tight">
+      <h1 className="spatial-title mt-3 text-xl font-semibold">
         You don't have access to this screen
       </h1>
       <p className="mt-1 text-[15px] text-ink-secondary">
@@ -32,7 +32,7 @@ export function RequirePermission({
       </p>
       <Link
         to="/app"
-        className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-600 px-4 text-[15px] font-medium text-ink-inverse"
+        className="mt-4 inline-flex min-h-11 items-center justify-center spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-ink-inverse"
       >
         Back to Home
       </Link>

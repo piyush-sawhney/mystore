@@ -39,15 +39,15 @@ export function ResetPasswordPage() {
     <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-10">
       <form
         onSubmit={submit}
-        className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-5 shadow-card"
+        className="w-full max-w-sm spatial-card rounded-2xl p-5 shadow-e3"
       >
         <h1 className="mb-1 text-base font-semibold">Choose a new password</h1>
         {!token ? (
-          <p className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+          <p className="spatial-banner mt-3 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
             This reset link is missing its token. Request a new link.
           </p>
         ) : done ? (
-          <p className="mt-3 rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+          <p className="mt-3 spatial-inset rounded-xl px-3 py-2 text-[13px] text-ink-secondary">
             Password updated. You can now sign in with the new password.
           </p>
         ) : (
@@ -78,7 +78,7 @@ export function ResetPasswordPage() {
             {error ? (
               <p
                 role="alert"
-                className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+                className="spatial-banner mt-3 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700"
               >
                 {error}
               </p>

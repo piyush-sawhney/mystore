@@ -3,13 +3,11 @@ import {
   Check,
   Contact,
   GitMerge,
-  Loader2,
   MessageCircle,
   Phone,
   Plus,
   Search,
   UserRound,
-  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -22,7 +20,8 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
-import { MoneyInput, PhoneInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { MoneyInput, PhoneInput, SearchInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { Chip } from "../../components/ui/Chip";
 import { LoadMore } from "../../components/ui/LoadMore";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
@@ -131,7 +130,6 @@ export function CustomersPage() {
   const tab = tabs.some((entry) => entry.key === tabParam) ? tabParam! : "all";
   const setTab = (value: string) =>
     update((next) => setParam(next, "tab", value === "all" ? null : value));
-  const [sort, setSort] = useState<string>("recent");
   const [selected, setSelected] = useState<CustomerRow | null>(null);
   const [mergeMode, setMergeMode] = useState(false);
   const [mergePicked, setMergePicked] = useState<CustomerRow[]>([]);
@@ -148,7 +146,6 @@ export function CustomersPage() {
     merchantId,
     search,
     tab,
-    sort,
   );
   const customerParam = params.get("customer");
   const { data: linkedCustomer } = useCustomerQuery(merchantId, customerParam);
@@ -267,32 +264,15 @@ export function CustomersPage() {
       />
 
       {/* Search + quick filters: first thing on the page, sticky on scroll. */}
-      <div className="sticky top-14 z-20 -mx-4 space-y-2 bg-canvas/95 px-4 py-2 backdrop-blur md:top-0">
-        <div className="relative">
-          {isFetching || searchText.trim() !== search ? (
-            <Loader2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-muted" />
-          ) : (
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-          )}
-          <input
-            type="search"
-            aria-label="Search customers"
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-            placeholder="Search name or phone"
-            className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-10 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
-          />
-          {searchText ? (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={() => setSearchText("")}
-              className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          ) : null}
-        </div>
+      <div className="spatial-glass sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 space-y-2 border-x-0 border-t-0 px-4 py-2 md:top-0">
+        <SearchInput
+          aria-label="Search customers"
+          value={searchText}
+          onChange={(event) => setSearchText(event.target.value)}
+          onClear={() => setSearchText("")}
+          loading={isFetching || searchText.trim() !== search}
+          placeholder="Search name or phone"
+        />
 
         <div
           className="no-scrollbar flex gap-2 overflow-x-auto"
@@ -307,29 +287,22 @@ export function CustomersPage() {
             const attention =
               entry.key === "dues" && !active && duesCount > 0 && Boolean(summary);
             return (
-              <button
+              <Chip
                 key={entry.key}
-                type="button"
-                aria-pressed={active}
+                active={active}
+                tone={attention ? "attention" : "default"}
                 onClick={() => setTab(entry.key)}
-                className={
-                  active
-                    ? "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                    : attention
-                      ? "min-h-9 shrink-0 rounded-full border border-attention-200 bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700"
-                      : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
-                }
               >
                 {entry.label}
                 {count ? ` (${count})` : ""}
-              </button>
+              </Chip>
             );
           })}
         </div>
       </div>
 
       {summary ? (
-        <div className="grid grid-cols-3 divide-x divide-border-subtle rounded-2xl border border-border-subtle bg-surface shadow-card">
+        <div className="spatial-card grid grid-cols-3 divide-x divide-border-subtle rounded-2xl">
           <button
             type="button"
             aria-pressed={tab === "all"}
@@ -381,37 +354,19 @@ export function CustomersPage() {
         </div>
       ) : null}
 
-      {/* Count on the left, sort on the same row. */}
-      <div className="flex items-center justify-between gap-2 px-1">
-        {data ? (
-          <p className="text-[13px] text-ink-secondary" role="status">
-            {data.total} {data.total === 1 ? "customer" : "customers"}
-            {search || tab !== "all" ? " found" : ""}
-          </p>
-        ) : (
-          <span />
-        )}
-        <div className="w-32 shrink-0">
-          <Select
-            aria-label="Sort customers"
-            value={sort}
-            onChange={(event) => setSort(event.target.value)}
-            className="h-9 rounded-full px-2 text-[13px]"
-          >
-            <option value="recent">Recent</option>
-            <option value="name">Name</option>
-            <option value="dues">Dues</option>
-            <option value="advances">Advance</option>
-          </Select>
-        </div>
-      </div>
+      {data ? (
+        <p className="px-1 text-[13px] text-ink-secondary" role="status">
+          {data.total} {data.total === 1 ? "customer" : "customers"}
+          {search || tab !== "all" ? " found" : ""}
+        </p>
+      ) : null}
 
       {isLoading && (data?.items.length ?? 0) === 0 ? (
         <div className="space-y-2" aria-label="Loading customers">
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="h-[76px] animate-pulse rounded-2xl border border-border-subtle bg-surface"
+              className="h-[76px] animate-pulse spatial-card rounded-2xl"
             />
           ))}
         </div>
@@ -419,7 +374,7 @@ export function CustomersPage() {
 
       {!isLoading && (data?.items.length ?? 0) === 0 && !hasNext ? (
         search.trim() || tab !== "all" ? (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+          <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
             <Search className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
             <p className="text-base font-semibold">{copy.empty.search.title}</p>
             <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.search.body}</p>
@@ -435,7 +390,7 @@ export function CustomersPage() {
             </Button>
           </div>
         ) : (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+          <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
             <UserRound className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
             <p className="text-base font-semibold">{copy.empty.customers.title}</p>
             <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.customers.body}</p>
@@ -512,7 +467,7 @@ export function CustomersPage() {
             <li key={customer.id}>
               <div
                 className={cn(
-                  "flex items-center gap-2 rounded-2xl border bg-surface p-3 shadow-card",
+                  "spatial-card flex items-center gap-2 rounded-2xl border p-3",
                   mergeMode && picked
                     ? "border-brand-600 ring-1 ring-brand-200"
                     : "border-border-subtle",
@@ -591,7 +546,7 @@ export function CustomersPage() {
       />
 
       {mergeMode ? (
-        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-2 rounded-2xl border border-border-subtle bg-surface/95 p-2 shadow-sheet backdrop-blur md:bottom-4">
+        <div className="spatial-glass sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-2 rounded-2xl p-2 shadow-e5 md:bottom-4">
           <p className="flex-1 px-2 text-[13px] text-ink-secondary">
             {mergePicked.length === 0
               ? "Pick two customers to merge"
@@ -837,7 +792,7 @@ function AddCustomerSheet({
           <AddressFields value={address} onChange={setAddress} compact />
         ) : null}
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
       </div>
     </AdaptiveSheet>
@@ -950,12 +905,12 @@ function MergeCustomerSheet({
             </button>
           );
         })}
-        <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+        <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
           The other profile is archived. Its balance, orders and notes move into the one
           you keep. This cannot be undone.
         </p>
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
       </div>
     </AdaptiveSheet>
@@ -1424,7 +1379,7 @@ function CustomerSheet({
       description={current?.phone ?? undefined}
     >
       <div className="space-y-3 pb-2">
-        <div className="rounded-xl bg-surface-subtle p-3 text-center">
+        <div className="spatial-inset rounded-xl p-3 text-center">
           <p className="text-[13px] text-ink-secondary">
             {balance > 0 ? copy.pendingDue : balance < 0 ? copy.advance : "Settled"}
           </p>
@@ -1464,7 +1419,7 @@ function CustomerSheet({
         ) : null}
 
         {balance > 0 && canCreateTask ? (
-          <div className="rounded-xl border border-border-subtle p-3">
+          <div className="spatial-card rounded-xl p-3">
             {followUpAdded ? (
               <p className="text-sm text-positive-700">
                 Follow-up added to Tasks.
@@ -1503,7 +1458,7 @@ function CustomerSheet({
                   </Button>
                 </div>
                 {followUpError ? (
-                  <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+                  <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
                     {followUpError}
                   </p>
                 ) : null}
@@ -1524,7 +1479,7 @@ function CustomerSheet({
           </div>
         ) : null}
 
-        <div className="flex gap-1 rounded-xl bg-surface-subtle p-1">
+        <div className="spatial-tray flex gap-1 rounded-xl p-1">
           {detailTabs.map((entry) => (
             <button
               key={entry.key}
@@ -1533,7 +1488,7 @@ function CustomerSheet({
               className={cn(
                 "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
                 tab === entry.key
-                  ? "bg-surface text-ink-primary shadow-card"
+                  ? "bg-surface text-ink-primary shadow-e3"
                   : "text-ink-secondary hover:text-ink-primary",
               )}
             >
@@ -1551,7 +1506,7 @@ function CustomerSheet({
                 </Button>
               ) : null
             ) : (
-            <div className="rounded-xl border border-border-subtle p-3">
+            <div className="spatial-card rounded-xl p-3">
               <p className="mb-2 text-[12px] text-ink-muted">
                 For money received or given outside an order. Payments against a
                 specific order are logged from that order.
@@ -1645,7 +1600,7 @@ function CustomerSheet({
             )}
 
             {error ? (
-              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+              <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
             ) : null}
 
             <div>
@@ -1666,8 +1621,8 @@ function CustomerSheet({
                     onClick={() => setEntryFilter(entry.key)}
                     className={
                       entryFilter === entry.key
-                        ? "min-h-8 rounded-full bg-brand-50 px-3 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200"
-                        : "min-h-8 rounded-full border border-border-subtle px-3 text-[12px] text-ink-secondary"
+                        ? "spatial-chip min-h-11 rounded-full bg-brand-50 px-3 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200"
+                        : "spatial-chip min-h-11 rounded-full border border-border-subtle px-3 text-[12px] text-ink-secondary"
                     }
                   >
                     {entry.label}
@@ -1757,17 +1712,17 @@ function CustomerSheet({
           <div className="space-y-2">
             {stats ? (
               <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-xl border border-border-subtle p-2.5">
+                <div className="spatial-card rounded-xl p-2.5">
                   <p className="text-xs text-ink-secondary">Orders</p>
                   <p className="text-lg font-semibold tabular-nums">{stats.order_count}</p>
                 </div>
-                <div className="rounded-xl border border-border-subtle p-2.5">
+                <div className="spatial-card rounded-xl p-2.5">
                   <p className="text-xs text-ink-secondary">Order value</p>
                   <p className="text-[13px] font-semibold tabular-nums">
                     {formatPaise(stats.total_value_paise)}
                   </p>
                 </div>
-                <div className="rounded-xl border border-border-subtle p-2.5">
+                <div className="spatial-card rounded-xl p-2.5">
                   <p className="text-xs text-ink-secondary">Paid</p>
                   <p className="text-[13px] font-semibold tabular-nums">
                     {formatPaise(stats.paid_paise)}
@@ -1792,7 +1747,7 @@ function CustomerSheet({
                       <Link
                         to={`/app/orders?order=${order.id}`}
                         onClick={onClose}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface px-3 py-2.5 hover:bg-surface-subtle/40"
+                        className="spatial-card flex items-center justify-between gap-2 rounded-xl px-3 py-2.5"
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-[14px] font-medium">
@@ -1822,7 +1777,7 @@ function CustomerSheet({
                 <Link
                   to={`/app/orders?customer=${customer?.id}`}
                   onClick={onClose}
-                  className="flex min-h-11 items-center justify-between rounded-xl border border-border-subtle px-3 text-[14px] font-medium hover:bg-surface-subtle"
+                  className="spatial-row flex min-h-11 items-center justify-between rounded-xl border border-border-subtle px-3 text-[14px] font-medium"
                 >
                   View all {customerOrders.data?.total} orders &amp; bills
                   <span aria-hidden="true">→</span>
@@ -1833,7 +1788,7 @@ function CustomerSheet({
         ) : null}
 
         {tab === "notes" ? (
-          <div className="space-y-2 rounded-xl border border-border-subtle p-3">
+          <div className="spatial-card space-y-2 rounded-xl p-3">
             <TextArea
               label="Customer note"
               hint="team only"
@@ -1866,14 +1821,14 @@ function CustomerSheet({
               Save note
             </Button>
             {error ? (
-              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+              <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
             ) : null}
           </div>
         ) : null}
 
         {tab === "profile" ? (
           <div className="space-y-3">
-            <div className="rounded-xl border border-border-subtle p-3">
+            <div className="spatial-card rounded-xl p-3">
               <p className="mb-2 text-[13px] font-medium text-ink-secondary">Details</p>
               <div className="space-y-2">
                 <TextInput
@@ -1951,7 +1906,7 @@ function CustomerSheet({
             </div>
 
             {customerAddress ? (
-              <div className="rounded-xl border border-border-subtle p-3">
+              <div className="spatial-card rounded-xl p-3">
                 <p className="mb-2 text-[13px] font-medium text-ink-secondary">Address</p>
                 <AddressFields value={address} onChange={setAddress} compact />
                 <Button
@@ -1965,7 +1920,7 @@ function CustomerSheet({
               </div>
             ) : null}
 
-            <div className="rounded-xl border border-border-subtle p-3">
+            <div className="spatial-card rounded-xl p-3">
               <p className="mb-2 text-[13px] font-medium text-ink-secondary">Manage</p>
               {current?.lifecycle_status === "archived" ? (
                 <>
@@ -2039,7 +1994,7 @@ function CustomerSheet({
             </div>
 
             {error ? (
-              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+              <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
             ) : null}
           </div>
         ) : null}

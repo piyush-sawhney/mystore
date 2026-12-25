@@ -410,7 +410,7 @@ export function OrderEditSheet({
           <SectionTitle hint={`${lines.length} ${lines.length === 1 ? "item" : "items"}`}>
             Items
           </SectionTitle>
-          <div className="rounded-xl border border-border-subtle">
+          <div className="spatial-card rounded-xl">
             {lines.map((line) => (
               <div
                 key={line.key}
@@ -487,7 +487,7 @@ export function OrderEditSheet({
             ))}
           </div>
           {!canEditLines ? (
-            <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+            <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
               This order has a custom-priced item. Ask a manager to edit the items.
             </p>
           ) : (
@@ -586,7 +586,7 @@ export function OrderEditSheet({
                     const target = Math.round(base / step) * step;
                     setRoundOff(paiseToRupees(target - base));
                   }}
-                  className="min-h-9 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary hover:bg-surface-subtle"
+                  className="spatial-chip min-h-11 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary hover:bg-surface-subtle"
                 >
                   {label}
                 </button>
@@ -768,7 +768,7 @@ export function OrderEditSheet({
         </section>
 
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
       </div>
     </AdaptiveSheet>

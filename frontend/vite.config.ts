@@ -37,8 +37,8 @@ export default defineConfig(({ mode }) => {
           name: appName,
           short_name: appName,
           description: "Your shop, your customers, your page - all in one place.",
-          theme_color: "#FAF8F5",
-          background_color: "#FAF8F5",
+          theme_color: "#ffffff",
+          background_color: "#ffffff",
           display: "standalone",
           start_url: "/app",
           icons: [

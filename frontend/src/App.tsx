@@ -102,20 +102,20 @@ const AdminAuditPage = lazy(() =>
 function NotFoundPage() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-canvas px-6 text-center">
-      <p className="text-5xl font-semibold tracking-tight">404</p>
+      <p className="spatial-title text-5xl font-semibold">404</p>
       <p className="text-[15px] text-ink-secondary">
         This page does not exist, or the link has changed.
       </p>
       <div className="mt-2 flex gap-2">
         <Link
           to="/"
-          className="inline-flex min-h-11 items-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium hover:bg-surface-subtle"
+          className="spatial-key spatial-key-secondary inline-flex min-h-11 items-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium hover:bg-surface-subtle"
         >
           Go home
         </Link>
         <Link
           to="/app"
-          className="inline-flex min-h-11 items-center rounded-xl bg-brand-600 px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+          className="inline-flex min-h-11 items-center spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white hover:bg-brand-700"
         >
           Open the app
         </Link>

@@ -89,7 +89,7 @@ export function SchedulesManager({ merchantId }: { merchantId: string }) {
         </Button>
       </div>
       {error ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
     </div>
   );
@@ -154,7 +154,7 @@ function ScheduleRow({
   };
 
   return (
-    <div className="rounded-xl border border-border-subtle px-3 py-2">
+    <div className="spatial-card rounded-xl px-3 py-2">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{resource.name}</span>
         <span className="shrink-0 text-[11px] text-ink-muted">

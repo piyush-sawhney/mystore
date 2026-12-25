@@ -428,7 +428,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
         <p className="flex items-center gap-1.5 text-[13px] font-medium uppercase tracking-wide text-brand-700">
           <ShieldCheck className="h-4 w-4" /> Legal
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight md:text-4xl">{doc.title}</h1>
+        <h1 className="spatial-title mt-2 text-3xl font-semibold md:text-4xl">{doc.title}</h1>
         <p className="mt-3 text-[17px] leading-relaxed text-ink-secondary">{doc.summary}</p>
         <p className="mt-2 text-[13px] text-ink-muted">Last updated: {LEGAL.lastUpdated}</p>
 
@@ -436,7 +436,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
           <div className="mt-6 grid gap-3 sm:grid-cols-2">
             <a
               href={`mailto:${LEGAL.supportEmail}`}
-              className="flex items-start gap-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card hover:border-brand-200"
+              className="flex items-start gap-3 spatial-card rounded-2xl p-4 shadow-e3 hover:border-brand-200"
             >
               <Mail className="mt-0.5 h-5 w-5 text-brand-600" />
               <span>
@@ -447,7 +447,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
             {LEGAL.supportPhone ? (
               <a
                 href={`tel:${LEGAL.supportPhone}`}
-                className="flex items-start gap-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card hover:border-brand-200"
+                className="flex items-start gap-3 spatial-card rounded-2xl p-4 shadow-e3 hover:border-brand-200"
               >
                 <Phone className="mt-0.5 h-5 w-5 text-brand-600" />
                 <span>
@@ -456,7 +456,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
                 </span>
               </a>
             ) : null}
-            <div className="flex items-start gap-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card sm:col-span-2">
+            <div className="flex items-start gap-3 spatial-card rounded-2xl p-4 shadow-e3 sm:col-span-2">
               <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand-600" />
               <span>
                 <span className="block text-[13px] text-ink-muted">Registered office</span>
@@ -470,7 +470,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
         <article className="mt-8 space-y-7">
           {doc.sections.map((section) => (
             <section key={section.heading}>
-              <h2 className="text-lg font-semibold tracking-tight">{section.heading}</h2>
+              <h2 className="spatial-title text-lg font-semibold">{section.heading}</h2>
               {section.paragraphs?.map((paragraph) => (
                 <p key={paragraph} className="mt-2 text-[15px] leading-relaxed text-ink-secondary">
                   {paragraph}

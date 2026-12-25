@@ -87,8 +87,9 @@ def test_index_injects_runtime_config_title_and_admin_host(tmp_path: Path) -> No
     page = _index_html(settings)
 
     assert "<title>Stage Store</title>" in page
-    assert "window.__APP_CONFIG__=" in page
+    assert 'id="mystore-runtime-config"' in page
+    assert 'type="application/json"' in page
     assert '"supportEmail":"help@stage.example.com"' in page
     assert 'name="mystore-admin-host"' in page
-    # The config must be defined before the SPA bundle can read it.
-    assert page.index("window.__APP_CONFIG__") < page.index("/assets/app.js")
+    # The config must be readable before the SPA bundle runs.
+    assert page.index('id="mystore-runtime-config"') < page.index("/assets/app.js")

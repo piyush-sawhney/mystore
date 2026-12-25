@@ -38,17 +38,17 @@ export function SettingsSection({
   return (
     <section
       id={id}
-      className="overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card"
+      className="overflow-hidden spatial-card rounded-2xl shadow-e3"
     >
       <button
         type="button"
         aria-expanded={expanded}
         onClick={toggleOpen}
-        className="flex w-full items-center gap-3 px-4 py-3 text-left"
+        className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-inset"
       >
         <span
           className={cn(
-            "grid h-9 w-9 shrink-0 place-items-center rounded-xl transition-colors",
+            "spatial-icon-tile grid h-9 w-9 shrink-0 place-items-center rounded-xl transition-colors",
             expanded ? "bg-brand-50 text-brand-700" : "bg-surface-subtle text-ink-secondary",
           )}
         >
@@ -63,21 +63,19 @@ export function SettingsSection({
           ) : null}
         </span>
         {hint ? (
-          <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+          <span className="spatial-badge shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-ink-muted">
             {hint}
           </span>
         ) : null}
         {toggle ? (
           <span
             aria-hidden
-            className={cn(
-              "relative h-6 w-10 shrink-0 rounded-full transition-colors",
-              toggle.checked ? "bg-brand-600" : "bg-border-strong",
-            )}
+            data-checked={toggle.checked || undefined}
+            className="spatial-switch-track relative h-6 w-10 shrink-0 rounded-full"
           >
             <span
               className={cn(
-                "absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-card transition-transform",
+                "spatial-switch-thumb absolute left-0.5 top-0.5 h-5 w-5 rounded-full",
                 toggle.checked && "translate-x-4",
               )}
             />

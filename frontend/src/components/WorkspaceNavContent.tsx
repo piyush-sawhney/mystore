@@ -27,7 +27,7 @@ import { InstallAppAction } from "./InstallAppAction";
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title}>
-      <h3 className="px-1 pb-1.5 text-[11px] font-semibold tracking-wide text-ink-muted">
+      <h3 className="spatial-caption px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
         {title}
       </h3>
       {children}
@@ -38,7 +38,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Badge({ count }: { count: number }) {
   if (!count) return null;
   return (
-    <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-[11px] font-semibold text-white">
+    <span className="spatial-badge ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-white">
       {count}
     </span>
   );
@@ -68,8 +68,8 @@ function NavRow({
         cn(
           "flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-[15px] font-medium transition-colors",
           isActive
-            ? "bg-brand-50 text-brand-700"
-            : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary",
+            ? "spatial-inset text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+            : "spatial-tab-item text-ink-secondary hover:text-ink-primary outline-none focus-visible:ring-2 focus-visible:ring-brand-200",
         )
       }
     >
@@ -120,7 +120,7 @@ export function WorkspaceNavContent({
   return (
     <div className="space-y-4">
       {statusControls ? (
-        <div className="rounded-xl border border-border-subtle bg-surface-subtle/60">
+        <div className="spatial-inset rounded-xl">
           {statusControls}
         </div>
       ) : null}
@@ -168,7 +168,7 @@ export function WorkspaceNavContent({
       ) : null}
 
       <Section title="Manage">
-        <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+        <div className="spatial-card divide-y divide-border-subtle overflow-hidden rounded-2xl">
           <SettingsRow
             to="/app/settings"
             onClick={onNavigate}
@@ -198,7 +198,7 @@ export function WorkspaceNavContent({
       </Section>
 
       <Section title="Share & actions">
-        <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+        <div className="spatial-card divide-y divide-border-subtle overflow-hidden rounded-2xl">
           <SettingsRow
             icon={<Share2 className="h-4 w-4" />}
             label="Share & promote"
@@ -210,7 +210,7 @@ export function WorkspaceNavContent({
           />
           {showInstall ? (
             <div className="flex items-center gap-2 px-3 py-2.5">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
+              <span className="spatial-icon-tile grid h-9 w-9 shrink-0 place-items-center rounded-xl text-ink-secondary">
                 <Download className="h-4 w-4" />
               </span>
               <span className="min-w-0 flex-1">

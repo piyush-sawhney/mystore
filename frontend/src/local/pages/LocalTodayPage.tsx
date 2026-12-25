@@ -28,17 +28,17 @@ function SummaryCard({
       type="button"
       onClick={onClick}
       className={cn(
-        "h-full rounded-2xl border p-3.5 text-left shadow-card transition-colors",
+        "spatial-card h-full rounded-2xl border p-3.5 text-left transition-transform active:translate-y-px",
         tone === "attention"
           ? "border-attention-200 bg-attention-50 text-attention-700"
           : "border-border-subtle bg-surface text-ink-primary hover:border-border-strong",
       )}
     >
-      <span className="flex min-w-0 items-center gap-1.5 text-[12px] leading-tight font-medium">
+      <span className="spatial-caption flex min-w-0 items-center gap-1.5 text-[12px] font-semibold leading-tight text-ink-secondary">
         <span className="shrink-0">{icon}</span>
         <span className="truncate">{label}</span>
       </span>
-      <span className="mt-1.5 block text-[26px] leading-none font-semibold tabular-nums">
+      <span className="spatial-title mt-1.5 block text-[26px] font-semibold leading-none tabular-nums">
         {value}
       </span>
       {sub ? (
@@ -76,13 +76,13 @@ export function LocalTodayPage({
   return (
     <div className="space-y-4">
       <header className="pt-1">
-        <p className="text-[13px] text-ink-secondary">{shop.name}</p>
-        <h1 className="text-xl font-semibold tracking-tight">Namaste! Your counter is ready.</h1>
+        <p className="spatial-caption text-[13px] font-medium text-ink-secondary">{shop.name}</p>
+        <h1 className="spatial-title text-xl font-semibold">Namaste! Your counter is ready.</h1>
       </header>
 
       {!shop.whatsapp ? (
         <button
-          className="flex w-full items-center justify-between rounded-2xl border border-brand-200 bg-brand-50 p-4 text-left"
+          className="spatial-card flex w-full items-center justify-between rounded-2xl border border-brand-200 bg-brand-50 p-4 text-left transition-transform active:translate-y-px"
           onClick={onEditShop}
         >
           <span>
@@ -98,7 +98,7 @@ export function LocalTodayPage({
       ) : null}
 
       <section className="space-y-2">
-        <h2 className="text-[13px] font-medium text-ink-secondary">Needs attention</h2>
+        <h2 className="spatial-label">Needs attention</h2>
         <div className="grid grid-cols-2 gap-2">
           <SummaryCard
             icon={<ReceiptText className="h-4 w-4" />}
@@ -124,7 +124,7 @@ export function LocalTodayPage({
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-[13px] font-medium text-ink-secondary">Today at the shop</h2>
+        <h2 className="spatial-label">Today at the shop</h2>
         <div className="grid grid-cols-2 gap-2">
           <SummaryCard
             icon={<Wallet className="h-4 w-4" />}
@@ -143,7 +143,7 @@ export function LocalTodayPage({
         </div>
       </section>
 
-      <section className="rounded-2xl border border-border-subtle bg-surface-subtle/60 p-4">
+      <section className="spatial-card rounded-2xl-subtle/60 p-4">
         <p className="flex items-center gap-2 text-[13px] font-medium text-ink-secondary">
           <WifiOff className="h-4 w-4" /> Saved on this device
         </p>

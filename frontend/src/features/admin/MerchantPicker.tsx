@@ -23,11 +23,11 @@ export function MerchantPicker({
 
   if (merchantId) {
     return (
-      <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-border-strong bg-surface px-3 text-[13px]">
+      <div className="spatial-key spatial-key-secondary flex min-h-11 items-center justify-between gap-2 rounded-xl border border-border-strong bg-surface px-3 text-[13px]">
         <span className="truncate">{selectedName ?? `shop ${merchantId.slice(0, 8)}…`}</span>
         <button
           aria-label="Clear shop filter"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-subtle hover:text-ink-primary"
+          className="spatial-icon-key grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-muted hover:text-ink-primary"
           onClick={() => {
             onChange("");
             setSelectedName(null);
@@ -51,7 +51,7 @@ export function MerchantPicker({
         aria-label="Filter audit by shop"
       />
       {open ? (
-        <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-border-subtle bg-surface py-1 shadow-card">
+        <ul className="spatial-menu absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl py-1">
           {isFetching && !results ? (
             <li className="px-3 py-2 text-[13px] text-ink-muted">Searching…</li>
           ) : results && results.length > 0 ? (
@@ -59,7 +59,7 @@ export function MerchantPicker({
               <li key={merchant.id}>
                 <button
                   type="button"
-                  className="w-full px-3 py-2 text-left hover:bg-surface-subtle"
+                  className="spatial-row w-full px-3 py-2 text-left"
                   onClick={() => {
                     setSelectedName(merchant.display_name);
                     onChange(merchant.id);

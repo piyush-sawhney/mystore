@@ -72,7 +72,7 @@ export function SlotPicker({
   const zone = timeZoneLabel(timezone);
   if (value) {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-lg bg-brand-50 px-2 py-1">
+      <div className="flex items-center justify-between gap-2 rounded-lg bg-brand-50 px-2 py-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.8)] ring-1 ring-brand-200">
         <span className="text-[11px] font-medium text-brand-700">
           {formatDateTime(value.startsAt, timezone)}
         </span>
@@ -117,7 +117,7 @@ export function SlotPicker({
             key={slot.starts_at}
             type="button"
             onClick={() => onChange({ startsAt: slot.starts_at, endsAt: slot.ends_at })}
-            className="rounded-full border border-border-strong bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle"
+            className="spatial-chip rounded-full px-2 py-0.5 text-[11px] font-medium text-ink-secondary"
           >
             {formatSlotRange(slot.starts_at, slot.session_ends_at ?? slot.ends_at, timezone)}
           </button>

@@ -56,7 +56,7 @@ export function JoinPage() {
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-canvas px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+      <div className="w-full max-w-sm spatial-card rounded-2xl p-6 text-center shadow-e3">
         {preview.isLoading ? <p className="text-sm text-ink-muted">Opening invite…</p> : null}
         {preview.error || (!preview.isLoading && !preview.data) ? (
           <>
@@ -80,7 +80,7 @@ export function JoinPage() {
               </div>
             )}
             <p className="text-[13px] text-ink-secondary">You are invited to join</p>
-            <h1 className="text-xl font-semibold tracking-tight">
+            <h1 className="spatial-title text-xl font-semibold">
               {preview.data.merchant_display_name}
             </h1>
             <div className="mt-2 flex items-center justify-center gap-2">
@@ -97,7 +97,7 @@ export function JoinPage() {
               </p>
             ) : null}
             {error ? (
-              <p className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+              <p className="spatial-banner mt-3 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
                 {error}
               </p>
             ) : null}

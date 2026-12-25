@@ -4,13 +4,15 @@ import { Fingerprint, Trash2 } from "lucide-react";
 
 import { api, errorMessage } from "../../../api/client";
 import { Button } from "../../../components/ui/Button";
-import { TextInput } from "../../../components/ui/Field";
-import { PASSKEY_SUPPORTED, registerPasskey } from "../../../lib/passkey";
+import { PasswordInput, TextInput } from "../../../components/ui/Field";
+import { PASSKEY_SUPPORTED, PasskeyError, registerPasskey } from "../../../lib/passkey";
 
 /** Passkey management for the signed-in owner (account-level, not shop-level). */
 export function PasskeySettings() {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [needsPassword, setNeedsPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -31,12 +33,26 @@ export function PasskeySettings() {
     setError("");
     setNotice("");
     try {
-      await registerPasskey(name.trim() || undefined);
+      await registerPasskey(
+        name.trim() || undefined,
+        needsPassword ? password : undefined,
+      );
       setName("");
+      setPassword("");
+      setNeedsPassword(false);
       setNotice("Passkey added. You can sign in or confirm UPI changes with it.");
       await queryClient.invalidateQueries({ queryKey: ["passkeys"] });
     } catch (err) {
-      setError(errorMessage(err));
+      if (err instanceof PasskeyError && err.code === "STEPUP_PASSWORD_REQUIRED") {
+        setNeedsPassword(true);
+        setError("Enter your account password to confirm, then try again.");
+      } else if (err instanceof PasskeyError && err.code === "STEPUP_PASSWORD_UNAVAILABLE") {
+        setError("Confirm with your authenticator code by signing in again, then add a passkey.");
+      } else if (err instanceof PasskeyError && err.code === "STEPUP_REQUIRED") {
+        setError("Sign in again to confirm it's you, then add a passkey.");
+      } else {
+        setError(errorMessage(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -67,23 +83,23 @@ export function PasskeySettings() {
         password on this device, and confirms UPI ID changes.
       </p>
       {error ? (
-        <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+        <p role="alert" className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
           {error}
         </p>
       ) : null}
       {notice ? (
-        <p className="rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">{notice}</p>
+        <p className="spatial-banner rounded-xl bg-positive-50 border-positive-200 px-3 py-2 text-[13px] text-positive-700">{notice}</p>
       ) : null}
       {rows.length > 0 ? (
         <ul className="space-y-2">
           {rows.map((row) => (
             <li
               key={row.id}
-              className="flex items-center gap-2 rounded-xl border border-border-subtle px-3 py-2"
+              className="spatial-card flex items-center gap-2 rounded-xl px-3 py-2"
             >
               <Fingerprint className="h-4 w-4 shrink-0 text-ink-muted" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] text-ink">
+                <span className="block truncate text-[14px] text-ink-primary">
                   {row.name || "Passkey"}
                 </span>
                 <span className="block text-[12px] text-ink-muted">
@@ -106,16 +122,23 @@ export function PasskeySettings() {
           ))}
         </ul>
       ) : null}
-      <div className="flex items-end gap-2">
-        <div className="min-w-0 flex-1">
-          <TextInput
-            label="Name (optional)"
-            placeholder="This phone"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
+      <div className="space-y-3">
+        <TextInput
+          label="Name (optional)"
+          placeholder="This phone"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        {needsPassword ? (
+          <PasswordInput
+            label="Account password"
+            name="passkey_password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
           />
-        </div>
-        <Button type="button" disabled={busy} onClick={() => void add()}>
+        ) : null}
+        <Button type="button" disabled={busy} loading={busy} onClick={() => void add()}>
           Add passkey
         </Button>
       </div>

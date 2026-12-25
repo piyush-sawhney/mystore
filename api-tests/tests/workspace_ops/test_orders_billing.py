@@ -47,9 +47,15 @@ def test_order_flow_stock_khata_payment_and_invoice_lock(
     ).json()
     assert payment["status"] == "verified"
 
+    # The payment POST returns before its transaction commits (FastAPI
+    # teardown), so poll until the committed payment_status is visible.
     paid = parse(
         OrderOut,
-        owner.client.get(f"/api/v1/m/{owner.merchant_id}/orders/{order.id}", expected=200),
+        owner.client.wait_for(
+            "GET",
+            f"/api/v1/m/{owner.merchant_id}/orders/{order.id}",
+            lambda body: body.get("payment_status") == "paid",
+        ),
     )
     assert paid.payment_status == "paid"
     assert paid.paid_paise == 20000

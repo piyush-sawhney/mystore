@@ -142,7 +142,7 @@ export function TeamPage() {
         {team.data?.active_seats ?? 0} of {team.data?.max_active_seats ?? 1} seats used
       </p>
       {error ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
 
       {created ? (
@@ -153,7 +153,7 @@ export function TeamPage() {
         />
       ) : null}
 
-      <section className="rounded-2xl border border-border-subtle bg-surface shadow-card">
+      <section className="spatial-card rounded-2xl shadow-e3">
         <h2 className="border-b border-border-subtle px-4 py-3 text-base font-semibold">People</h2>
         <ul className="divide-y divide-border-subtle">
           {(team.data?.members ?? []).map((member) => (
@@ -196,7 +196,7 @@ export function TeamPage() {
         </ul>
       </section>
 
-      <section className="rounded-2xl border border-border-subtle bg-surface shadow-card">
+      <section className="spatial-card rounded-2xl shadow-e3">
         <h2 className="border-b border-border-subtle px-4 py-3 text-base font-semibold">
           Invites
         </h2>
@@ -223,7 +223,7 @@ export function TeamPage() {
                       aria-label="New link"
                       disabled={busy === invite.id}
                       onClick={() => void regenerate(invite.id)}
-                      className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+                      className="spatial-icon-key grid h-11 w-11 place-items-center rounded-full text-ink-secondary"
                     >
                       <RefreshCw className="h-4 w-4" />
                     </button>
@@ -381,7 +381,7 @@ function CreateInviteSheet({
           onChange={(event) => setLabel(event.target.value)}
         />
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
       </div>
     </AdaptiveSheet>

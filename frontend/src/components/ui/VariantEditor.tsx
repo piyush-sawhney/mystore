@@ -105,7 +105,7 @@ export function VariantEditor({
   };
 
   const bulkRow = (
-    <div className="flex items-center gap-1.5 rounded-lg border border-dashed border-border-strong px-2.5 py-1.5">
+    <div className="flex items-center gap-1.5 rounded-lg spatial-inset border border-dashed border-border-strong px-2.5 py-1.5">
       <span className="min-w-0 flex-1 text-[12px] text-ink-secondary">
         Same price for all
       </span>
@@ -142,7 +142,7 @@ export function VariantEditor({
   return (
     <div className="space-y-3">
       {value.axes.length === 0 ? (
-        <div className="rounded-xl bg-surface-subtle/70 p-3 text-[13px] text-ink-secondary">
+        <div className="spatial-inset rounded-xl p-3 text-[13px] text-ink-secondary">
           <p className="font-medium text-ink-primary">
             Does this come in sizes, packs or flavours?
           </p>
@@ -164,7 +164,7 @@ export function VariantEditor({
                     ],
                   })
                 }
-                className="rounded-full bg-surface px-3 py-1 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200 hover:bg-brand-50"
+                className="spatial-chip rounded-full px-3 py-1 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200" data-active="true"
               >
                 + {preset.name}
               </button>
@@ -173,7 +173,7 @@ export function VariantEditor({
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
+      <div className="spatial-card overflow-hidden rounded-xl">
         {value.axes.map((axis, index) => (
           <div key={index} className="space-y-2 border-b border-border-subtle p-3">
             <div className="flex items-center gap-2">
@@ -208,7 +208,7 @@ export function VariantEditor({
               {axis.values.map((choice, choiceIndex) => (
                 <span
                   key={choiceIndex}
-                  className="inline-flex h-8 items-center gap-1 rounded-full bg-brand-50 pl-3 pr-1 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200"
+                  className="spatial-chip inline-flex h-8 items-center gap-1 rounded-full pl-3 pr-1 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200" data-active="true"
                 >
                   <input
                     aria-label={`Option ${index + 1} value ${choiceIndex + 1}`}
@@ -243,7 +243,7 @@ export function VariantEditor({
                         ),
                       })
                     }
-                    className="grid h-6 w-6 place-items-center rounded-full hover:bg-brand-200/60 disabled:opacity-30"
+                    className="spatial-icon-key grid h-6 w-6 place-items-center rounded-full disabled:opacity-30"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -255,7 +255,7 @@ export function VariantEditor({
                   updateAxis(index, { values: [...axis.values, ""] });
                   setFocusTarget({ axis: index, choice: axis.values.length });
                 }}
-                className="inline-flex h-8 items-center gap-1 rounded-full border border-dashed border-border-strong px-3 text-[12px] font-medium text-ink-secondary hover:bg-surface-subtle"
+                className="inline-flex h-8 items-center gap-1 rounded-full spatial-inset border border-dashed border-border-strong px-3 text-[12px] font-medium text-ink-secondary hover:bg-surface-subtle"
               >
                 <Plus className="h-3 w-3" /> Add value
               </button>
@@ -335,7 +335,7 @@ export function VariantEditor({
               </p>
             </div>
             {combinations.length > 100 ? (
-              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+              <p className="spatial-banner rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
                 Too many combinations ({combinations.length}). The limit is 100 - remove
                 some values.
               </p>

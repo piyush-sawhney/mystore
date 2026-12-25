@@ -14,6 +14,7 @@ from app.db.context import apply_context, auth_transaction
 from app.email import password_reset_email
 from app.errors import AppError
 from app.middleware.rbac import permissions_for
+from app.password_policy import ensure_password_allowed
 from app.security import (
     MFA_CHALLENGE_TTL_SECONDS,
     create_access_token,
@@ -69,6 +70,7 @@ def _tokens(
             "email_verified": user_row.get("email_verified_at") is not None,
             "is_platform_admin": bool(user_row.get("is_platform_admin")),
             "mfa_enabled": user_row.get("totp_enabled_at") is not None,
+            "has_passkey": bool(user_row.get("has_passkey", False)),
         },
     }
 
@@ -78,7 +80,10 @@ async def _load_user(conn: AsyncConnection, user_id: uuid.UUID) -> dict[str, Any
         await conn.execute(
             """
             SELECT id, full_name, primary_email, primary_phone, is_platform_admin,
-                   status, email_verified_at, totp_enabled_at
+                   status, email_verified_at, totp_enabled_at,
+                   EXISTS (
+                       SELECT 1 FROM user_passkeys p WHERE p.user_id = users.id
+                   ) AS has_passkey
             FROM users
             WHERE id = %s
             """,
@@ -193,6 +198,72 @@ async def verify_account_password_strict(
         )
 
 
+PASSKEY_ENROLLMENT_FRESH_SESSION_SECONDS = 10 * 60
+
+
+async def require_passkey_enrollment_step_up(
+    conn: AsyncConnection,
+    *,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    session_mfa_verified: bool,
+    password: str | None,
+) -> None:
+    """Require fresh proof before adding a passkey (a login factor).
+
+    A passkey added from a stolen, long-lived session would otherwise keep
+    working after the owner signs out. Accepted proofs: the account password,
+    an MFA-verified session, or a session created in the last 10 minutes (so
+    the post-login enrollment prompt does not ask for the password again).
+    """
+    password_row = await (
+        await conn.execute(
+            "SELECT credential_hash FROM user_identities "
+            "WHERE user_id = %s AND provider = 'email_password'",
+            (user_id,),
+        )
+    ).fetchone()
+    has_password = bool(password_row and password_row["credential_hash"])
+    if password:
+        if not has_password:
+            raise AppError(
+                409,
+                "STEPUP_PASSWORD_UNAVAILABLE",
+                "Password sign-in not available",
+                "Confirm with an authenticator code instead.",
+            )
+        if not verify_password(password, password_row["credential_hash"]):
+            raise AppError(
+                401, "INVALID_CREDENTIALS", "Wrong password", "Enter your current password."
+            )
+        return
+    if session_mfa_verified:
+        return
+    if session_id is not None:
+        session_row = await (
+            await conn.execute(
+                "SELECT created_at FROM user_sessions WHERE id = %s", (session_id,)
+            )
+        ).fetchone()
+        if session_row is not None:
+            age = (datetime.now(UTC) - session_row["created_at"]).total_seconds()
+            if 0 <= age <= PASSKEY_ENROLLMENT_FRESH_SESSION_SECONDS:
+                return
+    if has_password:
+        raise AppError(
+            409,
+            "STEPUP_PASSWORD_REQUIRED",
+            "Confirm it's you",
+            "Enter your password to add a passkey.",
+        )
+    raise AppError(
+        409,
+        "STEPUP_REQUIRED",
+        "Confirm it's you",
+        "Sign in again with two-factor authentication, then add a passkey.",
+    )
+
+
 async def has_passkeys(conn: AsyncConnection, user_id: uuid.UUID) -> bool:
     row = await (
         await conn.execute(
@@ -290,6 +361,7 @@ async def register_user(
     user_agent: str | None = None,
 ) -> dict[str, Any]:
     normalized_email = email.strip().lower()
+    await ensure_password_allowed(password, settings, email=normalized_email)
     password_hash = hash_password(password)
     try:
         async with auth_transaction(pool) as conn:
@@ -431,10 +503,19 @@ async def google_login(
     async with auth_transaction(pool) as conn:
         row = await (
             await conn.execute(
-                "SELECT app.upsert_google_user(%s, %s, %s) AS user_id",
+                "SELECT user_id, outcome FROM app.upsert_google_user(%s, %s, %s)",
                 (email, sub, claims.get("name") or email.split("@")[0]),
             )
         ).fetchone()
+        if row is None or row["outcome"] == "unverified_conflict":
+            raise AppError(
+                409,
+                "GOOGLE_ACCOUNT_UNVERIFIED",
+                "Confirm this account first",
+                "An account with this email already exists and is not verified yet. "
+                "Sign in with your password and verify your email, or use another "
+                "Google account.",
+            )
         user_id = row["user_id"]
         await apply_context(conn, mode="auth", user_id=user_id)
         user = await _load_user(conn, user_id)
@@ -653,8 +734,11 @@ async def prepare_password_reset(
     return email.strip().lower(), subject, text
 
 
-async def reset_password(pool: Any, *, token: str, new_password: str) -> None:
+async def reset_password(
+    pool: Any, settings: Settings, *, token: str, new_password: str
+) -> uuid.UUID:
     """Consume a reset token, set the new password and revoke all sessions."""
+    await ensure_password_allowed(new_password, settings)
     credential_hash = hash_password(new_password)
     async with auth_transaction(pool) as conn:
         row = await (
@@ -670,11 +754,67 @@ async def reset_password(pool: Any, *, token: str, new_password: str) -> None:
             "Reset link expired",
             "This link is invalid or has expired. Request a new one.",
         )
+    return row["user_id"]
 
 
 async def logout_session(pool: Any, *, session_id: uuid.UUID, user_id: uuid.UUID) -> None:
     async with auth_transaction(pool, user_id=user_id) as conn:
         await conn.execute("SELECT app.revoke_user_session(%s)", (session_id,))
+
+
+async def list_sessions(
+    pool: Any, *, user_id: uuid.UUID, current_session_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    async with auth_transaction(pool, user_id=user_id) as conn:
+        rows = await (
+            await conn.execute(
+                """
+                SELECT id, device_label, mfa_verified, created_at, last_used_at, expires_at
+                FROM user_sessions
+                WHERE user_id = %s
+                  AND revoked_at IS NULL
+                  AND expires_at > now()
+                ORDER BY last_used_at DESC
+                """,
+                (user_id,),
+            )
+        ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "device_label": row["device_label"],
+            "mfa_verified": bool(row["mfa_verified"]),
+            "current": row["id"] == current_session_id,
+            "created_at": row["created_at"],
+            "last_used_at": row["last_used_at"],
+            "expires_at": row["expires_at"],
+        }
+        for row in rows
+    ]
+
+
+async def revoke_session(
+    pool: Any, *, user_id: uuid.UUID, session_id: uuid.UUID
+) -> bool:
+    async with auth_transaction(pool, user_id=user_id) as conn:
+        row = await (
+            await conn.execute(
+                "SELECT app.revoke_user_session_for_user(%s, %s) AS removed",
+                (user_id, session_id),
+            )
+        ).fetchone()
+        return bool(row and row["removed"])
+
+
+async def revoke_all_sessions(pool: Any, *, user_id: uuid.UUID) -> int:
+    async with auth_transaction(pool, user_id=user_id) as conn:
+        row = await (
+            await conn.execute(
+                "SELECT app.revoke_all_user_sessions(%s) AS removed",
+                (user_id,),
+            )
+        ).fetchone()
+        return int(row["removed"]) if row else 0
 
 
 async def load_me(
@@ -702,6 +842,7 @@ async def load_me(
                 "email_verified": user["email_verified_at"] is not None,
                 "is_platform_admin": bool(user["is_platform_admin"]),
                 "mfa_enabled": user["totp_enabled_at"] is not None,
+                "has_passkey": bool(user.get("has_passkey", False)),
             },
             "session_mfa_verified": session_mfa_verified,
             "memberships": [

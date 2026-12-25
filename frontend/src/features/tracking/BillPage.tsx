@@ -135,7 +135,7 @@ export function BillPage() {
         </Link>
         <button
           onClick={() => window.print()}
-          className="flex h-10 items-center gap-1.5 rounded-xl bg-brand-600 px-4 text-[13px] font-medium text-white"
+          className="flex h-10 items-center gap-1.5 spatial-key spatial-key-primary rounded-xl px-4 text-[13px] font-medium text-white"
         >
           <Printer className="h-4 w-4" /> Print / Save PDF
         </button>
@@ -257,7 +257,7 @@ export function BillPage() {
             href={data.merchant.google_review_url}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card"
+            className="flex items-center justify-between gap-3 spatial-card rounded-2xl p-4 shadow-e3"
           >
             <span>
               <span className="block text-[15px] font-medium">Loved our service?</span>
@@ -271,7 +271,7 @@ export function BillPage() {
 
         <button
           onClick={() => void share()}
-          className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border-strong bg-surface text-[13px] font-medium"
+          className="spatial-key spatial-key-secondary flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border-strong bg-surface text-[13px] font-medium"
         >
           {linkCopied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
           {linkCopied ? "Link copied" : "Share bill"}

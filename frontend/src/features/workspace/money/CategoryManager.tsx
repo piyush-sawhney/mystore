@@ -74,7 +74,7 @@ export function CategoryManager({ merchantId }: { merchantId: string }) {
   };
 
   return (
-    <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+    <section className="spatial-card rounded-2xl p-4 shadow-e3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Expense categories</h2>
         <Button
@@ -90,7 +90,7 @@ export function CategoryManager({ merchantId }: { merchantId: string }) {
         active ones - rename, pause or add your own here.
       </p>
       {error ? (
-        <p className="mb-2 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+        <p className="spatial-banner mb-2 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
           {error}
         </p>
       ) : null}
@@ -251,7 +251,7 @@ function AddCategorySheet({
           <option value="non_operating">Personal (owner)</option>
         </Select>
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
             {error}
           </p>
         ) : null}

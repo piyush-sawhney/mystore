@@ -27,7 +27,7 @@ export function UndoToast({
   return (
     <div
       role="status"
-      className="fixed inset-x-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl bg-ink-primary px-4 py-2.5 text-ink-inverse shadow-sheet md:bottom-6"
+      className="spatial-toast fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-ink-inverse md:bottom-6"
     >
       <span className="text-[15px]">{state.message}</span>
       {state.onUndo ? (

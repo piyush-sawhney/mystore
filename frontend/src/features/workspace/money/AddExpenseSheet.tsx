@@ -129,7 +129,7 @@ export function AddExpenseSheet({
     >
       <div className="space-y-3">
         {canAddIncome ? (
-          <div className="flex gap-1 rounded-xl bg-surface-subtle p-1">
+          <div className="spatial-tray flex gap-1 rounded-xl p-1">
             {(["expense", "other_income"] as const).map((value) => (
               <button
                 key={value}
@@ -140,7 +140,7 @@ export function AddExpenseSheet({
                 }}
                 className={
                   entryType === value
-                    ? "min-h-9 flex-1 rounded-lg bg-surface text-[13px] font-medium shadow-card"
+                    ? "min-h-9 flex-1 rounded-lg bg-surface text-[13px] font-medium shadow-e3"
                     : "min-h-9 flex-1 rounded-lg text-[13px] text-ink-secondary"
                 }
               >
@@ -173,8 +173,8 @@ export function AddExpenseSheet({
                   onClick={() => setCategoryId(category.id)}
                   className={
                     categoryId === category.id
-                      ? "min-h-9 rounded-full bg-brand-50 px-3 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                      : "min-h-9 rounded-full border border-border-subtle bg-surface px-3 text-[13px] text-ink-secondary"
+                      ? "spatial-chip min-h-11 rounded-full bg-brand-50 px-3 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+                      : "spatial-chip min-h-11 rounded-full border border-border-subtle bg-surface px-3 text-[13px] text-ink-secondary"
                   }
                 >
                   {category.name}
@@ -225,7 +225,7 @@ export function AddExpenseSheet({
             </option>
           ))}
         </Select>
-        <details className="rounded-xl border border-border-subtle p-3">
+        <details className="spatial-card rounded-xl p-3">
           <summary className="cursor-pointer text-[13px] text-ink-secondary">
             Add bill note / party
           </summary>
@@ -267,7 +267,7 @@ export function AddExpenseSheet({
           </div>
         </details>
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
       </div>
     </AdaptiveSheet>

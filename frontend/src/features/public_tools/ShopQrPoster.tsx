@@ -22,7 +22,7 @@ export function ShopQrPoster() {
   const url = `${APP_BASE_URL}/${cleanSlug || "your-shop"}`;
 
   const inputClass =
-    "mt-1 h-11 w-full rounded-xl border border-border-subtle bg-surface px-3 text-[15px] outline-none focus:ring-2 focus:ring-brand-200";
+    "spatial-field mt-1 h-11 w-full rounded-xl px-3 text-[15px] outline-none";
 
   return (
     <div className="min-h-dvh bg-canvas px-4 py-8 text-ink-primary">
@@ -35,7 +35,7 @@ export function ShopQrPoster() {
             Create your shop
           </Link>
         </header>
-        <h1 className="mt-8 text-3xl font-semibold tracking-tight">
+        <h1 className="spatial-title mt-8 text-3xl font-semibold">
           Free shop QR poster
         </h1>
         <p className="mt-2 text-[15px] text-ink-secondary">
@@ -43,7 +43,7 @@ export function ShopQrPoster() {
           your phone - nothing is uploaded.
         </p>
 
-        <div className="mt-6 grid gap-4 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card sm:grid-cols-[1fr_auto]">
+        <div className="mt-6 grid gap-4 spatial-card rounded-2xl p-4 shadow-e3 sm:grid-cols-[1fr_auto]">
           <div className="space-y-3">
             <label className="block text-[13px] text-ink-secondary">
               Shop name
@@ -51,7 +51,7 @@ export function ShopQrPoster() {
             </label>
             <label className="block text-[13px] text-ink-secondary">
               Shop link (slug)
-              <div className="mt-1 flex items-center rounded-xl border border-border-subtle bg-surface pl-3 text-[13px] text-ink-muted">
+              <div className="spatial-field mt-1 flex items-center rounded-xl pl-3 text-[13px] text-ink-muted">
                 <span className="shrink-0">{APP_DOMAIN.replace(/^https?:\/\//, "")}/</span>
                 <input
                   className="h-11 min-w-0 flex-1 bg-transparent px-1 text-[15px] text-ink-primary outline-none"
@@ -74,7 +74,7 @@ export function ShopQrPoster() {
               Create poster
             </Button>
           </div>
-          <div className="flex flex-col items-center justify-center gap-2 rounded-xl bg-surface-subtle p-4">
+          <div className="flex flex-col items-center justify-center gap-2 spatial-inset rounded-xl p-4">
             <QRCodeCanvas value={url} size={144} level="M" marginSize={2} />
             <p className="max-w-[10rem] break-all text-center text-[11px] text-ink-muted">
               {url.replace(/^https?:\/\//, "")}

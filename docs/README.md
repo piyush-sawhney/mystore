@@ -36,7 +36,7 @@ where a picture is clearer than a paragraph.
 | [Payments](reference/payments.md) | How does Razorpay billing work, and how do I test it in sandbox? |
 | [Testing](reference/testing.md) | How do I know it still works? |
 | [Login security](reference/auth-security.md) | Is signup/login secure? What is still missing? |
-| [Design system](reference/design-system.md) | What do the colours and type sizes mean? |
+| [Design system](reference/design-system.md) | Spatial Layers: glass/depth materials, elevation, colours, type and controls. |
 | [PWA roadmap](reference/pwa-roadmap.md) | Which native-feeling features exist, and what comes next? |
 | [Highlighted shares](reference/highlighted-shares.md) | How do "Share picks" links and their WhatsApp previews work? |
 | [Message templates](reference/message-templates.md) | Which WhatsApp / SMS texts are sent, with which placeholders and defaults? |

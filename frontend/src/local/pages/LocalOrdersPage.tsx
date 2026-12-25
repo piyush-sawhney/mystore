@@ -1,10 +1,12 @@
-import { ListOrdered, Minus, Plus, ReceiptText, Search, Trash2, X } from "lucide-react";
+import { ListOrdered, Minus, Plus, ReceiptText, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { MoneyInput, PhoneInput, Select, TextInput } from "../../components/ui/Field";
+import { Chip } from "../../components/ui/Chip";
+import { EmptyStateCard } from "../../components/ui/EmptyStateCard";
+import { MoneyInput, PhoneInput, SearchInput, Select, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { copy } from "../../lib/copy";
@@ -173,41 +175,23 @@ export function LocalOrdersPage({
         }
       />
 
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-        <input
-          type="search"
-          aria-label="Search orders and bills"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search name, phone, bill no, item…"
-          className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-10 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
-        />
-        {search ? (
-          <button
-            type="button"
-            aria-label="Clear search"
-            onClick={() => setSearch("")}
-            className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        ) : null}
-      </div>
+      <SearchInput
+        aria-label="Search orders and bills"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        onClear={() => setSearch("")}
+        placeholder="Search name, phone, bill no, item…"
+      />
 
       <div className="flex gap-2">
         {filters.map((entry) => (
-          <button
+          <Chip
             key={entry.key}
+            active={filter === entry.key}
             onClick={() => setFilter(entry.key)}
-            className={
-              filter === entry.key
-                ? "min-h-9 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                : "min-h-9 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
-            }
           >
             {entry.label}
-          </button>
+          </Chip>
         ))}
         <button
           type="button"
@@ -215,8 +199,8 @@ export function LocalOrdersPage({
           onClick={() => setDueOnly((value) => !value)}
           className={
             dueOnly
-              ? "min-h-9 rounded-full bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
-              : "min-h-9 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+              ? "spatial-chip spatial-chip-attention min-h-9 rounded-full border-attention-200 bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
+              : "spatial-chip min-h-11 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
           }
         >
           Due
@@ -224,34 +208,31 @@ export function LocalOrdersPage({
       </div>
 
       {visible.length === 0 ? (
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
-          <ListOrdered className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
-          <p className="text-base font-semibold">
-            {orders.length ? "No orders or bills match this filter." : copy.empty.orders.title}
-          </p>
-          <p className="mt-1 text-[15px] text-ink-secondary">
-            {orders.length
+        <EmptyStateCard
+          icon={<ListOrdered className="h-6 w-6" />}
+          title={orders.length ? "No orders or bills match this filter." : copy.empty.orders.title}
+          body={
+            orders.length
               ? "Try another status filter to see your other orders and bills."
-              : copy.empty.orders.body}
-          </p>
-          {hasActiveFilters ? (
-            <Button
-              variant="secondary"
-              className="mt-4"
-              onClick={() => {
-                setSearch("");
-                setDueOnly(false);
-                setFilter("all");
-              }}
-            >
-              Show all orders
-            </Button>
-          ) : (
-            <Button className="mt-4" onClick={() => setCreateOpen(true)}>
-              {copy.empty.orders.cta}
-            </Button>
-          )}
-        </div>
+              : copy.empty.orders.body
+          }
+          action={
+            hasActiveFilters ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSearch("");
+                  setDueOnly(false);
+                  setFilter("all");
+                }}
+              >
+                Show all orders
+              </Button>
+            ) : (
+              <Button onClick={() => setCreateOpen(true)}>{copy.empty.orders.cta}</Button>
+            )
+          }
+        />
       ) : null}
 
       <ul className="space-y-2">
@@ -260,7 +241,7 @@ export function LocalOrdersPage({
           return (
             <li
               key={order.id}
-              className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card"
+              className="spatial-card rounded-2xl p-3 shadow-e3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -381,7 +362,7 @@ export function LocalOrdersPage({
             <option value="__new">＋ New customer</option>
           </Select>
           {customerFormOpen ? (
-            <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-subtle/50 p-3">
+            <div className="spatial-inset space-y-2 rounded-xl p-3">
               <TextInput
                 label="Name"
                 autoFocus
@@ -424,7 +405,7 @@ export function LocalOrdersPage({
               {items.map((item) => (
                 <li
                   key={item.id}
-                  className="flex items-center gap-2 rounded-xl border border-border-subtle p-2"
+                  className="spatial-card flex items-center gap-2 rounded-xl p-2"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[15px] font-medium">{item.name}</p>
@@ -477,7 +458,7 @@ export function LocalOrdersPage({
               New item
             </Button>
             {newItemOpen || items.length === 0 ? (
-              <div className="mt-2 space-y-2 rounded-xl border border-border-subtle bg-surface-subtle/50 p-3">
+              <div className="spatial-inset mt-2 space-y-2 rounded-xl p-3">
                 <p className="text-[13px] font-medium text-ink-secondary">
                   Create an item and add it to this bill
                 </p>
@@ -511,7 +492,7 @@ export function LocalOrdersPage({
           </div>
 
           {lines.length > 0 ? (
-            <div className="rounded-xl bg-surface-subtle p-2.5">
+            <div className="spatial-inset rounded-xl p-2.5">
               <p className="mb-1 text-[13px] font-medium text-ink-secondary">This bill</p>
               <ul className="space-y-1.5">
                 {lines.map((line, index) => (
@@ -529,7 +510,7 @@ export function LocalOrdersPage({
                     <div className="flex items-center gap-1">
                       <button
                         aria-label="Decrease"
-                        className="grid h-8 w-8 place-items-center rounded-full bg-surface"
+                        className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full"
                         onClick={() =>
                           setLines((current) =>
                             current
@@ -547,7 +528,7 @@ export function LocalOrdersPage({
                       </span>
                       <button
                         aria-label="Increase"
-                        className="grid h-8 w-8 place-items-center rounded-full bg-surface"
+                        className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full"
                         onClick={() =>
                           setLines((current) =>
                             current.map((row, rowIndex) =>
@@ -560,7 +541,7 @@ export function LocalOrdersPage({
                       </button>
                       <button
                         aria-label="Remove line"
-                        className="grid h-8 w-8 place-items-center rounded-full text-danger-700"
+                        className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full text-danger-700"
                         onClick={() =>
                           setLines((current) => current.filter((_, rowIndex) => rowIndex !== index))
                         }

@@ -64,7 +64,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-tight",
+        "spatial-badge inline-flex items-center rounded-full border px-2.5 py-0.5 leading-tight",
         tones[resolved],
         className,
       )}

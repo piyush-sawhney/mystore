@@ -50,7 +50,7 @@ export function DateStripBar({
           aria-label="Previous week"
           title="Previous week"
           onClick={() => shiftWeek(-7)}
-          className="grid h-8 w-8 place-items-center rounded-full text-ink-muted hover:bg-surface-subtle"
+          className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full text-ink-muted"
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
@@ -62,7 +62,7 @@ export function DateStripBar({
             <button
               type="button"
               onClick={() => onChange(today)}
-              className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700"
+              className="spatial-badge rounded-full bg-brand-50 px-2 py-0.5 text-brand-700"
             >
               Today
             </button>
@@ -73,7 +73,7 @@ export function DateStripBar({
           aria-label="Next week"
           title="Next week"
           onClick={() => shiftWeek(7)}
-          className="grid h-8 w-8 place-items-center rounded-full text-ink-muted hover:bg-surface-subtle"
+          className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full text-ink-muted"
         >
           <ChevronRight className="h-4 w-4" />
         </button>
@@ -97,8 +97,8 @@ export function DateStripBar({
               className={cn(
                 "flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl transition",
                 active
-                  ? "bg-brand-600 text-white shadow-card"
-                  : "border border-border-subtle bg-surface text-ink-secondary hover:bg-surface-subtle",
+                  ? "spatial-key spatial-key-primary shadow-e3"
+                  : "spatial-chip text-ink-secondary",
               )}
             >
               <span className="text-[11px] font-medium uppercase leading-none">

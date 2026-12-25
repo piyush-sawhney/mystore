@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_ttl_seconds: int = 15 * 60
     refresh_token_ttl_seconds: int = 30 * 24 * 60 * 60
+    # The long-lived refresh token is carried in an HttpOnly cookie so frontend
+    # JavaScript (and therefore an XSS payload) can never read it.
+    refresh_cookie_name: str = "mystore_refresh"
+    refresh_cookie_secure: bool | None = None
     google_client_id: str | None = None
     # Key material for encrypting TOTP secrets at rest. Unset = derive from
     # JWT_SECRET; set it explicitly if you ever rotate the JWT secret.
@@ -76,11 +80,17 @@ class Settings(BaseSettings):
     auth_register_ip_per_hour: int = 10
     auth_refresh_ip_per_minute: int = 60
     auth_google_ip_per_minute: int = 20
+    auth_passkey_ip_per_minute: int = 20
     auth_password_reset_ip_per_hour: int = 5
     auth_password_reset_email_per_hour: int = 3
     auth_verify_resend_ip_per_hour: int = 10
     auth_mfa_ip_per_minute: int = 10
     auth_mfa_user_per_minute: int = 5
+
+    # Breached-password check (Have I Been Pwned k-anonymity range API).
+    # Fail-open: a network problem must never block signup or password reset.
+    password_breach_check_enabled: bool = True
+    password_breach_timeout_seconds: float = 2.0
 
     # Soft email verification. Keep true in production; test deployments that
     # cannot read the mailbox can disable it.
@@ -183,6 +193,14 @@ class Settings(BaseSettings):
         setup; production refuses to start without an explicit key.
         """
         return self.field_encryption_key or self.jwt_secret
+
+    @property
+    def refresh_cookie_secure_resolved(self) -> bool:
+        if self.refresh_cookie_secure is not None:
+            return self.refresh_cookie_secure
+        return self.app_env == "production" or self.public_base_url.lower().startswith(
+            "https://"
+        )
 
     @property
     def webauthn_rp_id_resolved(self) -> str:

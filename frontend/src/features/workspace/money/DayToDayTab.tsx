@@ -104,7 +104,7 @@ export function DayToDayTab({
       ) : null}
 
       {canCashflow && cashflow.data ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 spatial-inset rounded-xl px-3 py-2 text-[13px] text-ink-secondary">
           <span>
             Khata collected{" "}
             <MoneyAmount paise={cashflow.data.khata_net_collected_paise} tone="positive" size="sm" />
@@ -121,7 +121,7 @@ export function DayToDayTab({
       ) : null}
 
       {canCashflow && !canFinance && expenseRows.length ? (
-        <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+        <section className="spatial-card rounded-2xl p-4 shadow-e3">
           <h2 className="mb-2 text-base font-semibold">Where money went</h2>
           <ul className="space-y-1.5">
             {expenseRows.map((row) => (
@@ -164,8 +164,8 @@ export function DayToDayTab({
                 }}
                 className={
                   showVoided
-                    ? "min-h-8 rounded-full bg-brand-50 px-3 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200"
-                    : "min-h-8 rounded-full border border-border-subtle px-3 text-[12px] font-medium text-ink-secondary"
+                    ? "spatial-chip min-h-11 rounded-full bg-brand-50 px-3 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200"
+                    : "spatial-chip min-h-11 rounded-full border border-border-subtle px-3 text-[12px] font-medium text-ink-secondary"
                 }
               >
                 Voided entries
@@ -234,7 +234,7 @@ export function DayToDayTab({
               return (
                 <li
                   key={entry.id}
-                  className="rounded-xl border border-border-subtle bg-surface px-3 py-2.5 shadow-card"
+                  className="spatial-card rounded-xl px-3 py-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -293,7 +293,7 @@ export function DayToDayTab({
                     </div>
                   </div>
                   {voidingId === entry.id ? (
-                    <div className="mt-2 space-y-2 rounded-xl bg-surface-subtle p-2">
+                    <div className="mt-2 space-y-2 spatial-inset rounded-xl p-2">
                       <TextInput
                         label="Reason for voiding"
                         placeholder="Wrong amount entered"
@@ -303,7 +303,7 @@ export function DayToDayTab({
                       {voidError ? (
                         <p
                           role="alert"
-                          className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+                          className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700"
                         >
                           {voidError}
                         </p>
@@ -342,7 +342,7 @@ export function DayToDayTab({
           />
         </section>
       ) : (
-        <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+        <section className="spatial-card rounded-2xl p-4 shadow-e3">
           <h2 className="text-base font-semibold">Record what you spend</h2>
           <p className="mt-1 text-[15px] text-ink-secondary">
             Expenses you add reach the owner right away. Only owners and managers can see

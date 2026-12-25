@@ -4,6 +4,7 @@ import {
   Info,
   ListOrdered,
   LogIn,
+  Menu,
   Package,
   Settings,
   Users,
@@ -13,9 +14,11 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { AdaptiveSheet } from "../components/ui/AdaptiveSheet";
+import { BottomTabBar } from "../components/ui/BottomTabBar";
 import { Button } from "../components/ui/Button";
 import { ConfirmButton } from "../components/ui/ConfirmButton";
 import { PhoneInput, TextInput } from "../components/ui/Field";
+import { SwitchRow } from "../components/ui/Switches";
 import { APP_NAME } from "../lib/brand";
 import { cn, initials } from "../lib/utils";
 import { LocalProvider, useLocal } from "./LocalProvider";
@@ -90,14 +93,14 @@ function LocalShell() {
         "relative flex min-h-11 items-center gap-2 rounded-xl text-[13px] font-medium transition-colors",
         compact ? "flex-1 flex-col justify-center gap-0.5 rounded-lg py-1" : "px-3 text-[15px]",
         tab === key
-          ? "bg-brand-50 text-brand-700"
-          : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary",
+          ? "spatial-inset text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+          : "spatial-tab-item text-ink-secondary hover:text-ink-primary outline-none focus-visible:ring-2 focus-visible:ring-brand-200",
       )}
     >
       <Icon className={compact ? "h-5 w-5" : "h-[18px] w-[18px]"} strokeWidth={1.75} />
       <span>{label}</span>
       {badge[key] ? (
-        <span className="absolute right-1.5 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-attention-700 px-1 text-[11px] font-semibold text-white">
+        <span className="spatial-badge absolute right-1.5 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-attention-700 px-1 text-white">
           {badge[key]}
         </span>
       ) : null}
@@ -107,22 +110,22 @@ function LocalShell() {
   return (
     <div className="min-h-dvh bg-canvas">
       <header className="sticky top-0 z-30 safe-top md:hidden">
-        <div className="flex h-14 items-center justify-between border-b border-border-subtle bg-surface px-4">
+        <div className="spatial-topbar flex h-14 items-center justify-between px-4">
           <button
             aria-label="Open menu"
             aria-expanded={menuOpen}
-            className="flex min-h-11 min-w-11 items-center gap-1.5 text-left"
+            className="flex min-h-11 min-w-0 items-center gap-1.5 text-left"
             onClick={() => setMenuOpen(true)}
           >
-            <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-50 text-xs font-semibold text-brand-700">
+            <span className="spatial-inset grid h-8 w-8 place-items-center rounded-full text-xs font-semibold text-brand-700">
               {initials(shop.name)}
             </span>
-            <span className="max-w-[9rem] truncate text-base font-semibold">{shop.name}</span>
-            <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+            <span className="spatial-title max-w-[9rem] truncate text-base font-semibold text-ink-primary">{shop.name}</span>
+            <span className="spatial-badge rounded-full bg-surface-subtle px-2 py-0.5 text-ink-muted">
               Local
             </span>
           </button>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <Button
               variant="secondary"
               className="h-9 min-h-9 rounded-full px-3 text-[13px]"
@@ -132,7 +135,7 @@ function LocalShell() {
             </Button>
             <button
               aria-label="About the app and free tools"
-              className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+              className="spatial-icon-key grid h-11 w-11 place-items-center rounded-full text-ink-secondary"
               onClick={() => navigate("/tools")}
             >
               <Info className="h-5 w-5" strokeWidth={1.75} />
@@ -144,9 +147,9 @@ function LocalShell() {
         </div>
       </header>
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border-subtle bg-surface md:flex">
+      <aside className="spatial-sheet spatial-rail fixed inset-y-3 left-3 z-30 hidden w-60 flex-col rounded-[var(--radius-sheet)] md:flex">
         <div className="flex items-center gap-2 px-4 py-5">
-          <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700">
+          <span className="spatial-inset grid h-9 w-9 place-items-center rounded-full text-sm font-semibold text-brand-700">
             {initials(shop.name)}
           </span>
           <div className="min-w-0">
@@ -159,7 +162,7 @@ function LocalShell() {
           <div className="my-2 border-t border-border-subtle" />
           <button
             onClick={() => navigate("/login")}
-            className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-[15px] text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary"
+            className="spatial-tab-item flex min-h-11 items-center gap-2 rounded-xl px-3 text-[15px] text-ink-secondary outline-none hover:text-ink-primary focus-visible:ring-2 focus-visible:ring-brand-200"
           >
             Sign in to sync
           </button>
@@ -167,7 +170,7 @@ function LocalShell() {
         <div className="px-3 pb-4">
           <button
             onClick={openShop}
-            className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-[15px] text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary"
+            className="spatial-tab-item flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-[15px] text-ink-secondary outline-none hover:text-ink-primary focus-visible:ring-2 focus-visible:ring-brand-200"
           >
             <Settings className="h-[18px] w-[18px]" strokeWidth={1.75} /> Shop settings
           </button>
@@ -180,7 +183,7 @@ function LocalShell() {
         </div>
       </aside>
 
-      <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-60 md:max-w-5xl md:px-8 md:pb-10">
+      <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-64 md:max-w-5xl md:px-8 md:pb-10">
         {tab === "today" ? (
           <LocalTodayPage
             onOpenOrders={() => go("orders")}
@@ -199,7 +202,7 @@ function LocalShell() {
         ) : null}
       </main>
 
-      <footer className="mx-auto w-full max-w-2xl px-4 pb-24 pt-4 text-center text-[13px] text-ink-muted md:ml-60 md:max-w-5xl md:px-8 md:pb-8">
+      <footer className="mx-auto w-full max-w-2xl px-4 pb-24 pt-4 text-center text-[13px] text-ink-muted md:ml-64 md:max-w-5xl md:px-8 md:pb-8">
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
           <Link to="/" className="hover:text-ink-secondary">
             About {APP_NAME}
@@ -225,25 +228,19 @@ function LocalShell() {
         </button>
       </footer>
 
-      <nav
-        aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
-      >
-        <div className="relative flex h-16 items-stretch justify-around px-2">
+      <BottomTabBar>
           {navButton(navItems[0], true)}
           {navButton(navItems[2], true)}
           <div className="relative flex flex-1 flex-col items-center justify-end pb-1.5">
             <button
               aria-label="Orders"
               onClick={() => go("orders")}
-              className={cn(
-                "absolute -top-6 grid h-14 w-14 place-items-center rounded-full text-white shadow-sheet ring-4 ring-surface transition-colors",
-                tab === "orders" ? "bg-brand-700" : "bg-brand-600 hover:bg-brand-700",
-              )}
+              data-active={tab === "orders" || undefined}
+              className="spatial-orb absolute -top-6 grid h-14 w-14 place-items-center rounded-full ring-4 ring-white/80 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
             >
               <ListOrdered className="h-6 w-6" strokeWidth={1.75} />
               {badge.orders ? (
-                <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-[11px] font-semibold text-white ring-2 ring-surface">
+                <span className="spatial-badge absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-white ring-2 ring-surface">
                   {badge.orders}
                 </span>
               ) : null}
@@ -251,8 +248,22 @@ function LocalShell() {
             <span className="text-[11px] font-medium text-ink-secondary">Orders</span>
           </div>
           {navButton(navItems[3], true)}
-        </div>
-      </nav>
+          <button
+            type="button"
+            aria-label="Menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(true)}
+            className={cn(
+              "relative flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand-200",
+              menuOpen
+                ? "spatial-inset text-brand-700"
+                : "spatial-tab-item text-ink-secondary hover:text-ink-primary",
+            )}
+          >
+            <Menu className="h-5 w-5" strokeWidth={1.75} />
+            <span>Menu</span>
+          </button>
+      </BottomTabBar>
 
       {/* Sidebar behind the top-left logo (mobile). Desktop sees the rail. */}
       <AdaptiveSheet
@@ -263,9 +274,9 @@ function LocalShell() {
         description={shop.name}
       >
         <div className="space-y-4">
-          <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+          <div className="divide-y divide-border-subtle overflow-hidden spatial-card rounded-2xl shadow-e3">
             <button
-              className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-surface-subtle"
+              className="spatial-row flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-inset"
               onClick={() => {
                 setMenuOpen(false);
                 window.setTimeout(openShop, 0);
@@ -283,7 +294,7 @@ function LocalShell() {
               <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" />
             </button>
             <button
-              className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-surface-subtle"
+              className="spatial-row flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-inset"
               onClick={() => {
                 setMenuOpen(false);
                 navigate("/login");
@@ -343,26 +354,17 @@ function LocalShell() {
               setShopForm((current) => ({ ...current, whatsapp: event.target.value }))
             }
           />
-          <label className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border-subtle px-3">
-            <span>
-              <span className="block text-[15px]">Save customer addresses</span>
-              <span className="block text-[12px] text-ink-muted">
-                Off hides address fields for customers
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              className="h-5 w-5 shrink-0 accent-[var(--color-brand-600)]"
+          <div className="spatial-card rounded-xl px-3">
+            <SwitchRow
+              label="Save customer addresses"
+              hint="Off hides address fields for customers"
               checked={shopForm.customerAddress}
-              onChange={(event) =>
-                setShopForm((current) => ({
-                  ...current,
-                  customerAddress: event.target.checked,
-                }))
+              onChange={(checked) =>
+                setShopForm((current) => ({ ...current, customerAddress: checked }))
               }
             />
-          </label>
-          <div className="rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
+          </div>
+          <div className="spatial-inset rounded-xl p-3 text-[13px] text-ink-secondary">
             {items.length} items · {customers.length} customers · {orders.length} orders saved
             here.
           </div>

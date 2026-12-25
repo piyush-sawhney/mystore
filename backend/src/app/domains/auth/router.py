@@ -3,8 +3,10 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
 
+from app.auth_audit import record_auth_event
+from app.config import Settings
 from app.db.context import auth_transaction
 from app.domains.auth import passkeys, service
 from app.domains.auth.schemas import (
@@ -27,15 +29,60 @@ from app.domains.auth.schemas import (
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SessionListResponse,
     TokenResponse,
     VerifyEmailRequest,
 )
 from app.email import send_email
 from app.email_verification import deliver_verification, verify_email
+from app.errors import AppError
 from app.middleware.auth import AuthUser, require_user
 from app.rate_limit import enforce_auth_rate_limit, enforce_mfa_rate_limit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+REFRESH_COOKIE_PATH = "/api/v1/auth"
+
+
+def _set_refresh_cookie(response: Response, settings: Settings, refresh_token: str) -> None:
+    response.set_cookie(
+        key=settings.refresh_cookie_name,
+        value=refresh_token,
+        max_age=settings.refresh_token_ttl_seconds,
+        path=REFRESH_COOKIE_PATH,
+        httponly=True,
+        secure=settings.refresh_cookie_secure_resolved,
+        samesite="lax",
+    )
+
+
+def _clear_refresh_cookie(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        key=settings.refresh_cookie_name,
+        path=REFRESH_COOKIE_PATH,
+        httponly=True,
+        secure=settings.refresh_cookie_secure_resolved,
+        samesite="lax",
+    )
+
+
+async def _audit(
+    request: Request,
+    event: str,
+    *,
+    user_id: uuid.UUID | None = None,
+    email: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    await record_auth_event(
+        request.app.state.pools.runtime,
+        event=event,
+        user_id=user_id,
+        email=email,
+        client_ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+        metadata=metadata,
+    )
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
@@ -43,6 +90,7 @@ async def register(
     request: Request,
     payload: RegisterRequest,
     background_tasks: BackgroundTasks,
+    response: Response,
 ) -> dict:
     await enforce_auth_rate_limit(request, "register")
     result = await service.register_user(
@@ -64,50 +112,115 @@ async def register(
         request.app.state.settings,
         result["user"]["id"],
     )
+    _set_refresh_cookie(response, request.app.state.settings, result["refresh_token"])
+    await _audit(
+        request, "register", user_id=result["user"]["id"], email=payload.email
+    )
     return result
 
 
 @router.post("/login", response_model=TokenResponse | MfaChallengeResponse)
-async def login(request: Request, payload: LoginRequest) -> dict:
+async def login(request: Request, payload: LoginRequest, response: Response) -> dict:
     await enforce_auth_rate_limit(request, "login", email=payload.email)
-    return await service.login_user(
-        request.app.state.pools.runtime,
-        request.app.state.settings,
+    try:
+        result = await service.login_user(
+            request.app.state.pools.runtime,
+            request.app.state.settings,
+            email=payload.email,
+            password=payload.password,
+            device_label=payload.device_label,
+        )
+    except AppError as exc:
+        await _audit(
+            request,
+            "login_failed",
+            email=payload.email,
+            metadata={"provider": "email_password", "code": exc.code},
+        )
+        raise
+    if result.get("refresh_token"):
+        _set_refresh_cookie(response, request.app.state.settings, result["refresh_token"])
+    await _audit(
+        request,
+        "login",
+        user_id=result.get("user", {}).get("id"),
         email=payload.email,
-        password=payload.password,
-        device_label=payload.device_label,
+        metadata={"mfa_required": bool(result.get("mfa_required"))},
     )
+    return result
 
 
 @router.post("/google", response_model=TokenResponse | MfaChallengeResponse)
-async def google(request: Request, payload: GoogleLoginRequest) -> dict:
+async def google(request: Request, payload: GoogleLoginRequest, response: Response) -> dict:
     await enforce_auth_rate_limit(request, "google")
-    return await service.google_login(
-        request.app.state.pools.runtime,
-        request.app.state.settings,
-        id_token=payload.id_token,
-        device_label=payload.device_label,
+    try:
+        result = await service.google_login(
+            request.app.state.pools.runtime,
+            request.app.state.settings,
+            id_token=payload.id_token,
+            device_label=payload.device_label,
+        )
+    except AppError as exc:
+        await _audit(
+            request,
+            "login_failed",
+            metadata={"provider": "google", "code": exc.code},
+        )
+        raise
+    if result.get("refresh_token"):
+        _set_refresh_cookie(response, request.app.state.settings, result["refresh_token"])
+    await _audit(
+        request,
+        "login",
+        user_id=result.get("user", {}).get("id"),
+        metadata={
+            "provider": "google",
+            "mfa_required": bool(result.get("mfa_required")),
+        },
     )
+    return result
 
 
 @router.post("/passkey/login/options", response_model=PasskeyOptionsResponse)
 async def passkey_login_options(request: Request) -> dict:
-    await enforce_auth_rate_limit(request, "google")
+    await enforce_auth_rate_limit(request, "passkey")
     return await passkeys.passkey_login_options(
         request.app.state.pools.runtime, request.app.state.settings
     )
 
 
 @router.post("/passkey/login", response_model=TokenResponse | MfaChallengeResponse)
-async def passkey_login(request: Request, payload: PasskeyLoginRequest) -> dict:
-    await enforce_auth_rate_limit(request, "google")
-    return await passkeys.passkey_login(
-        request.app.state.pools.runtime,
-        request.app.state.settings,
-        challenge_id=payload.challenge_id,
-        credential=payload.credential,
-        device_label=payload.device_label,
+async def passkey_login(
+    request: Request, payload: PasskeyLoginRequest, response: Response
+) -> dict:
+    await enforce_auth_rate_limit(request, "passkey")
+    try:
+        result = await passkeys.passkey_login(
+            request.app.state.pools.runtime,
+            request.app.state.settings,
+            challenge_id=payload.challenge_id,
+            credential=payload.credential,
+            device_label=payload.device_label,
+        )
+    except AppError as exc:
+        await _audit(
+            request,
+            "login_failed",
+            metadata={"provider": "passkey", "code": exc.code},
+        )
+        raise
+    if result.get("refresh_token"):
+        _set_refresh_cookie(response, request.app.state.settings, result["refresh_token"])
+    await _audit(
+        request,
+        "login",
+        user_id=result.get("user", {}).get("id"),
+        metadata={
+            "provider": "passkey",
+            "mfa_required": bool(result.get("mfa_required")),
+        },
     )
+    return result
 
 
 @router.post("/passkey/register/options", response_model=PasskeyOptionsResponse)
@@ -137,6 +250,15 @@ async def passkey_register(
         challenge_id=payload.challenge_id,
         credential=payload.credential,
         name=payload.name,
+        session_id=user.session_id,
+        session_mfa_verified=user.session_mfa_verified,
+        password=payload.password,
+    )
+    await _audit(
+        request,
+        "passkey_added",
+        user_id=user.user_id,
+        metadata={"name": payload.name},
     )
     return {"message": "Passkey added to this account."}
 
@@ -163,34 +285,55 @@ async def passkey_remove(
         request.app.state.pools.runtime, user_id=user.user_id, passkey_id=passkey_id
     )
     if not removed:
-        from app.errors import AppError
-
         raise AppError(404, "PASSKEY_NOT_FOUND", "Passkey not found", "It may be gone.")
+    await _audit(
+        request,
+        "passkey_removed",
+        user_id=user.user_id,
+        metadata={"passkey_id": str(passkey_id)},
+    )
     return {"message": "Passkey removed."}
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh(request: Request, payload: RefreshRequest) -> dict:
+async def refresh(request: Request, payload: RefreshRequest, response: Response) -> dict:
     await enforce_auth_rate_limit(request, "refresh")
-    return await service.refresh_session(
+    settings = request.app.state.settings
+    token = payload.refresh_token or request.cookies.get(settings.refresh_cookie_name)
+    if not token:
+        raise AppError(401, "REFRESH_INVALID", "Session expired", "Sign in again.")
+    result = await service.refresh_session(
         request.app.state.pools.runtime,
-        request.app.state.settings,
-        refresh_token=payload.refresh_token,
+        settings,
+        refresh_token=token,
         device_label=payload.device_label,
     )
+    _set_refresh_cookie(response, settings, result["refresh_token"])
+    return result
 
 
 @router.post("/mfa/verify", response_model=TokenResponse)
-async def mfa_verify(request: Request, payload: MfaVerifyRequest) -> dict:
+async def mfa_verify(request: Request, payload: MfaVerifyRequest, response: Response) -> dict:
     """Second login step when the account has an authenticator enrolled."""
     await enforce_mfa_rate_limit(request)
-    return await service.verify_mfa_login(
-        request.app.state.pools.runtime,
-        request.app.state.settings,
-        challenge_token=payload.challenge_token,
-        code=payload.code,
-        device_label=payload.device_label,
+    try:
+        result = await service.verify_mfa_login(
+            request.app.state.pools.runtime,
+            request.app.state.settings,
+            challenge_token=payload.challenge_token,
+            code=payload.code,
+            device_label=payload.device_label,
+        )
+    except AppError as exc:
+        await _audit(request, "mfa_verify_failed", metadata={"code": exc.code})
+        raise
+    _set_refresh_cookie(response, request.app.state.settings, result["refresh_token"])
+    await _audit(
+        request,
+        "mfa_verify",
+        user_id=result.get("user", {}).get("id"),
     )
+    return result
 
 
 @router.post("/mfa/setup", response_model=MfaSetupResponse)
@@ -199,11 +342,13 @@ async def mfa_setup(
     user: Annotated[AuthUser, Depends(require_user)],
 ) -> dict:
     await enforce_mfa_rate_limit(request, str(user.user_id))
-    return await service.start_mfa_setup(
+    result = await service.start_mfa_setup(
         request.app.state.pools.runtime,
         request.app.state.settings,
         user_id=user.user_id,
     )
+    await _audit(request, "mfa_setup_started", user_id=user.user_id)
+    return result
 
 
 @router.post("/mfa/enable", response_model=MfaEnableResponse)
@@ -213,7 +358,7 @@ async def mfa_enable(
     user: Annotated[AuthUser, Depends(require_user)],
 ) -> dict:
     await enforce_mfa_rate_limit(request, str(user.user_id))
-    return await service.enable_mfa(
+    result = await service.enable_mfa(
         request.app.state.pools.runtime,
         request.app.state.settings,
         user_id=user.user_id,
@@ -221,6 +366,8 @@ async def mfa_enable(
         code=payload.code,
         password=payload.password,
     )
+    await _audit(request, "mfa_enabled", user_id=user.user_id)
+    return result
 
 
 @router.post("/mfa/disable", response_model=MessageResponse)
@@ -237,6 +384,7 @@ async def mfa_disable(
         code=payload.code,
         password=payload.password,
     )
+    await _audit(request, "mfa_disabled", user_id=user.user_id)
     return {"message": "Two-factor authentication disabled."}
 
 
@@ -258,17 +406,25 @@ async def forgot_password(
     if prepared is not None:
         to, subject, text = prepared
         background_tasks.add_task(send_email, settings, to=to, subject=subject, text=text)
+    await _audit(
+        request,
+        "password_reset_requested",
+        email=payload.email,
+        metadata={"email_sent": prepared is not None},
+    )
     return {"message": "If that email has an account, a reset link is on its way."}
 
 
 @router.post("/password/reset", response_model=MessageResponse)
 async def reset_password(request: Request, payload: ResetPasswordRequest) -> dict:
     await enforce_auth_rate_limit(request, "password_reset_submit")
-    await service.reset_password(
+    user_id = await service.reset_password(
         request.app.state.pools.runtime,
+        request.app.state.settings,
         token=payload.token,
         new_password=payload.new_password,
     )
+    await _audit(request, "password_reset", user_id=user_id)
     return {"message": "Password updated. Sign in with the new password."}
 
 
@@ -285,6 +441,7 @@ async def resend_email_verification(
         request.app.state.settings,
         user.user_id,
     )
+    await _audit(request, "email_verification_resent", user_id=user.user_id)
     return {"message": "If your email is not verified yet, a new link is on its way."}
 
 
@@ -292,18 +449,76 @@ async def resend_email_verification(
 async def confirm_email(request: Request, payload: VerifyEmailRequest) -> dict:
     await enforce_auth_rate_limit(request, "verify_submit")
     await verify_email(request.app.state.pools.runtime, token=payload.token)
+    await _audit(request, "email_verified")
     return {"message": "Email verified."}
 
 
 @router.post("/logout", response_model=MessageResponse)
 async def logout(
     request: Request,
+    response: Response,
     user: Annotated[AuthUser, Depends(require_user)],
 ) -> dict:
     await service.logout_session(
         request.app.state.pools.runtime, session_id=user.session_id, user_id=user.user_id
     )
+    _clear_refresh_cookie(response, request.app.state.settings)
+    await _audit(request, "logout", user_id=user.user_id)
     return {"message": "Signed out."}
+
+
+@router.get("/sessions", response_model=SessionListResponse)
+async def sessions(
+    request: Request,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    rows = await service.list_sessions(
+        request.app.state.pools.runtime,
+        user_id=user.user_id,
+        current_session_id=user.session_id,
+    )
+    return {"sessions": rows}
+
+
+@router.delete("/sessions/{session_id}", response_model=MessageResponse)
+async def session_remove(
+    request: Request,
+    response: Response,
+    session_id: uuid.UUID,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    removed = await service.revoke_session(
+        request.app.state.pools.runtime, user_id=user.user_id, session_id=session_id
+    )
+    if not removed:
+        raise AppError(
+            404, "SESSION_NOT_FOUND", "Session not found", "It may already be signed out."
+        )
+    if session_id == user.session_id:
+        _clear_refresh_cookie(response, request.app.state.settings)
+    await _audit(
+        request,
+        "session_revoked",
+        user_id=user.user_id,
+        metadata={"session_id": str(session_id), "current": session_id == user.session_id},
+    )
+    return {"message": "Session signed out."}
+
+
+@router.post("/logout-all", response_model=MessageResponse)
+async def logout_all(
+    request: Request,
+    response: Response,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    removed = await service.revoke_all_sessions(
+        request.app.state.pools.runtime, user_id=user.user_id
+    )
+    _clear_refresh_cookie(response, request.app.state.settings)
+    await _audit(
+        request, "logout_all", user_id=user.user_id, metadata={"sessions": removed}
+    )
+    return {"message": "Signed out from all devices."}
 
 
 @router.get("/me", response_model=MeResponse)

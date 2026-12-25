@@ -49,11 +49,11 @@ function MfaPage({
 }) {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-md rounded-2xl border border-border-subtle bg-surface p-5 shadow-card">
+      <div className="w-full max-w-md spatial-card rounded-2xl p-5 shadow-e3">
         <span className="mb-3 grid h-11 w-11 place-items-center rounded-full bg-brand-50 text-brand-700">
           <ShieldCheck className="h-5 w-5" />
         </span>
-        <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+        <h1 className="spatial-title text-lg font-semibold">{title}</h1>
         {subtitle ? <p className="mb-3 text-[13px] text-ink-secondary">{subtitle}</p> : null}
         {children}
       </div>
@@ -107,7 +107,7 @@ function MfaSetup({ onDone }: { onDone: () => void }) {
         title="Recovery codes"
         subtitle="Save these somewhere safe. Each one works once if you lose your phone."
       >
-        <pre className="grid grid-cols-2 gap-1 rounded-xl bg-surface-subtle p-3 font-mono text-[13px]">
+        <pre className="grid grid-cols-2 gap-1 spatial-inset rounded-xl p-3 font-mono text-[13px]">
           {recoveryCodes.map((entry) => (
             <span key={entry}>{entry}</span>
           ))}
@@ -145,13 +145,13 @@ function MfaSetup({ onDone }: { onDone: () => void }) {
         </>
       ) : (
         <form onSubmit={enable} className="space-y-3">
-          <div className="flex justify-center rounded-xl bg-surface-subtle p-3">
+          <div className="flex justify-center spatial-inset rounded-xl p-3">
             <QRCodeSVG value={setup.otpauth_uri} size={176} level="M" marginSize={1} />
           </div>
           <p className="text-center text-[13px] text-ink-secondary">
             Can't scan? Enter this key:
           </p>
-          <p className="break-all rounded-xl bg-surface-subtle px-3 py-2 text-center font-mono text-[12px]">
+          <p className="break-all spatial-inset rounded-xl px-3 py-2 text-center font-mono text-[12px]">
             {setup.secret}
           </p>
           <TextInput
@@ -171,7 +171,7 @@ function MfaSetup({ onDone }: { onDone: () => void }) {
             onChange={(event) => setPassword(event.target.value)}
           />
           {error ? (
-            <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+            <p role="alert" className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
               {error}
             </p>
           ) : null}
@@ -181,7 +181,7 @@ function MfaSetup({ onDone }: { onDone: () => void }) {
         </form>
       )}
       {!setup && error ? (
-        <p role="alert" className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+        <p role="alert" className="spatial-banner mt-3 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
           {error}
         </p>
       ) : null}

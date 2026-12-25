@@ -1,56 +1,83 @@
 @import "tailwindcss";
 
 @theme {
-  /* === Surfaces (Warm Paper Hierarchy) === */
-  --color-canvas: #faf8f5;
+  /* === Surfaces — white canvas, soft neutral layers (Spatial Layers) === */
+  --color-canvas: #ffffff;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f3efe8;
-  --color-surface-hover: #ece6dc;
-  --color-overlay: rgb(28 25 23 / 0.45);
+  --color-surface-subtle: #f5f7fa;
+  --color-surface-hover: #eceff4;
+  --color-overlay: rgb(15 23 42 / 0.42);
 
-  /* === Ink (Warm Stone - never harsh black) === */
-  --color-ink-primary: #1c1917;
-  --color-ink-secondary: #57534e;
-  --color-ink-muted: #78716c;
+  /* Layer tints shared by the spatial-* recipes */
+  --color-layer: #ffffff;
+  --color-layer-deep: #eef1f5;
+  --color-layer-edge: #dfe4ec;
+
+  /* === Ink — graphite scale (never pure black) === */
+  --color-ink-primary: #11151c;
+  --color-ink-secondary: #475063;
+  --color-ink-muted: #7c8698;
   --color-ink-inverse: #ffffff;
 
   /* === Borders & dividers === */
-  --color-border-subtle: #e7e2d8;
-  --color-border-strong: #d6cfc2;
+  --color-border-subtle: #e4e7ed;
+  --color-border-strong: #c9d0dc;
 
-  /* === Brand primary (deep slate-teal, distinct from WhatsApp green) === */
-  --color-brand-600: #0f5c5c;
-  --color-brand-700: #0b4646;
-  --color-brand-50: #edf7f6;
-  --color-brand-200: #b8dfdc;
+  /* === Brand primary — midnight indigo-slate (default accent) === */
+  --color-brand-50: #eef2f8;
+  --color-brand-100: #dbe4f0;
+  --color-brand-200: #b7c6dd;
+  --color-brand-600: #2f446e;
+  --color-brand-700: #22345a;
 
   /* === Semantic tokens (never decorative) === */
-  --color-positive-700: #15803d;
   --color-positive-50: #ecfdf3;
-  --color-positive-200: #bbf7d0;
+  --color-positive-200: #a6f4c5;
+  --color-positive-600: #039855;
+  --color-positive-700: #067647;
 
+  --color-whatsapp-50: #f0fdf4;
+  --color-whatsapp-200: #bbf7d0;
   --color-whatsapp-600: #16a34a;
   --color-whatsapp-700: #15803d;
-  --color-whatsapp-50: #f0fdf4;
 
-  --color-attention-700: #b45309;
-  --color-attention-50: #fffbeb;
-  --color-attention-200: #fde68a;
+  --color-attention-50: #fffaeb;
+  --color-attention-200: #fedf89;
+  --color-attention-600: #dc6803;
+  --color-attention-700: #b54708;
 
-  --color-danger-700: #b91c1c;
-  --color-danger-50: #fef2f2;
-  --color-danger-200: #fecaca;
+  --color-danger-50: #fef3f2;
+  --color-danger-200: #fecdca;
+  --color-danger-600: #d92d20;
+  --color-danger-700: #b42318;
+  --color-danger-800: #912018;
 
   /* === Typography === */
   --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont,
     "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
   --font-devanagari: "Noto Sans Devanagari", system-ui, sans-serif;
 
-  /* === Radii & elevation === */
-  --radius-card: 1rem;
-  --radius-control: 0.75rem;
-  --shadow-card: 0 1px 2px rgb(28 25 23 / 0.04);
-  --shadow-sheet: 0 -8px 30px rgb(28 25 23 / 0.12);
+  /* === Shape & elevation — continuous curves, layered light ===
+   * Depth hierarchy: 1 inset rail, 2 controls, 3 cards, 4 floating glass,
+   * 5 sheets. Shadow names live in Tailwind's --shadow-* namespace so the
+   * generated utilities (shadow-e1 …) stay available in JSX. */
+  --radius-control: 0.875rem;
+  --radius-card: 1.25rem;
+  --radius-sheet: 1.75rem;
+
+  --shadow-inset: inset 0 2px 6px rgb(15 23 42 / 0.10), inset 0 -1px 0 rgb(255 255 255 / 0.9);
+  --shadow-e1: 0 1px 2px rgb(15 23 42 / 0.06), 0 2px 6px -2px rgb(15 23 42 / 0.10);
+  --shadow-e2: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 1px 2px rgb(15 23 42 / 0.08), 0 6px 14px -6px rgb(15 23 42 / 0.20);
+  --shadow-e3: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 2px rgb(15 23 42 / 0.06), 0 10px 24px -12px rgb(15 23 42 / 0.22);
+  --shadow-e4: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 4px 12px rgb(15 23 42 / 0.10), 0 22px 40px -16px rgb(15 23 42 / 0.30);
+  --shadow-e5: inset 1px 0 0 rgb(255 255 255 / 0.9), -12px 0 40px rgb(15 23 42 / 0.18), 0 24px 60px -20px rgb(15 23 42 / 0.30);
+  --shadow-pressed: inset 0 2px 6px rgb(15 23 42 / 0.20), inset 0 -1px 0 rgb(255 255 255 / 0.3);
+
+  /* === Motion === */
+  --duration-fast: 160ms;
+  --duration-base: 220ms;
+  --duration-slow: 320ms;
+  --ease-spatial: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* === Safe areas === */
   --spacing-safe-top: env(safe-area-inset-top, 0px);
@@ -58,21 +85,21 @@
 }
 
 /* ---------------------------------------------------------------------------
- * Public storefront - a separate Material 3 (Material You) theme.
- * The workspace keeps the warm-paper system above; the customer-facing shop
- * uses these tonal roles, 28px shapes and elevation. Nothing here leaks into
- * the app because only storefront components consume the `sf-*` utilities.
+ * Public storefront palette (`sf-*`).
+ * Same Spatial Layers materials as the workspace (see spatial.css `spatial-sf-*`),
+ * in a cooler customer-facing ink. Only storefront/sheet components consume
+ * the `sf-*` utilities, so nothing leaks into the workspace.
  * ------------------------------------------------------------------------- */
 @theme {
   --font-display: "Outfit", "Inter Variable", Inter, -apple-system, BlinkMacSystemFont,
     "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
 
-  /* Primary - deep heritage green */
-  --color-sf-primary: #1f4b39;
+  /* Primary - midnight indigo-slate (default accent) */
+  --color-sf-primary: #2f446e;
   --color-sf-on-primary: #ffffff;
-  --color-sf-primary-container: #d5e8db;
-  --color-sf-on-primary-container: #062015;
-  --color-sf-inverse-primary: #a9ceb9;
+  --color-sf-primary-container: #dbe4f0;
+  --color-sf-on-primary-container: #101c33;
+  --color-sf-inverse-primary: #a9bde0;
 
   /* Secondary - quiet neutral for notices and highlights */
   --color-sf-secondary: #5c5c66;
@@ -81,12 +108,12 @@
   --color-sf-on-secondary-container: #1c1c21;
 
   /* Tertiary - brass */
-  --color-sf-tertiary: #8c6a2f;
+  --color-sf-tertiary: #6b5f45;
   --color-sf-on-tertiary: #ffffff;
-  --color-sf-tertiary-container: #f5e6c9;
+  --color-sf-tertiary-container: #ece5d3;
   --color-sf-on-tertiary-container: #291c02;
 
-  /* Surfaces - crisp neutral canvas (no warm paper on the public side) */
+  /* Surfaces - crisp white canvas (same base as the workspace) */
   --color-sf-surface: #ffffff;
   --color-sf-surface-dim: #f4f4f5;
   --color-sf-surface-container-lowest: #ffffff;
@@ -107,69 +134,94 @@
   --color-sf-error-container: #ffdad6;
   --color-sf-on-error-container: #410002;
 
-  /* Shape scale - tighter than the workspace's paper cards */
+  /* Shape scale - tighter than the workspace's floating panels */
   --radius-sf-xs: 0.5rem;
   --radius-sf-sm: 0.625rem;
   --radius-sf-md: 0.875rem;
   --radius-sf-lg: 1.125rem;
   --radius-sf-xl: 1.5rem;
 
-  /* Tonal elevation */
-  --shadow-sf-1: 0 1px 2px rgb(17 17 19 / 0.05), 0 1px 3px 1px rgb(17 17 19 / 0.03);
-  --shadow-sf-2: 0 1px 2px rgb(17 17 19 / 0.06), 0 2px 6px 2px rgb(17 17 19 / 0.05);
-  --shadow-sf-3: 0 4px 8px 3px rgb(17 17 19 / 0.07), 0 1px 3px rgb(17 17 19 / 0.08);
+  /* Layered elevation — same Spatial Layers scale in storefront ink */
+  --shadow-sf-1: 0 1px 2px rgb(17 17 19 / 0.05), 0 4px 10px -4px rgb(17 17 19 / 0.12);
+  --shadow-sf-2: 0 2px 5px rgb(17 17 19 / 0.07), 0 10px 20px -8px rgb(17 17 19 / 0.18);
+  --shadow-sf-3: 0 4px 10px rgb(17 17 19 / 0.08), 0 18px 34px -10px rgb(17 17 19 / 0.24);
+  --shadow-sf-inset: inset 0 2px 5px rgb(17 17 19 / 0.07), inset 0 -1px 0 #fff;
 }
 
 @layer base {
+  /* Glass, ambient light and elevation aliases. Kept outside @theme so they
+     are always emitted as plain custom properties for spatial.css. */
+  :root {
+    --color-glass: rgb(255 255 255 / 0.72);
+    --color-glass-strong: rgb(255 255 255 / 0.88);
+    --color-glass-border: rgb(255 255 255 / 0.65);
+    --color-glass-edge: rgb(15 23 42 / 0.08);
+    --glass-blur: 20px;
+    --glass-blur-strong: 24px;
+    --glass-saturate: 160%;
+    --ambient-light:
+      radial-gradient(1100px 700px at 8% -10%, rgb(47 68 110 / 0.08), transparent 62%),
+      radial-gradient(900px 620px at 100% 0%, rgb(148 163 184 / 0.14), transparent 58%),
+      radial-gradient(900px 700px at 50% 115%, rgb(148 163 184 / 0.10), transparent 60%);
+  }
+
   /* -------------------------------------------------------------------------
    * Curated storefront accents. Exactly five presets - no hex picker.
-   * Each block also remaps the Material storefront primary roles so the
+   * Each block also remaps the storefront primary roles so the
    * chosen accent reaches the customer page, not just the workspace.
    * ----------------------------------------------------------------------- */
+  /* Professional neutral accents. Keys are persisted by the backend
+     (Literal teal/terracotta/forest/indigo/maroon) and must not change;
+     only the labels and colours are tuned here and in shopUi.tsx. */
   [data-accent="teal"] {
-    --color-brand-600: #0f5c5c;
-    --color-brand-700: #0b4646;
-    --color-brand-50: #edf7f6;
-    --color-brand-200: #b8dfdc;
-    --color-sf-primary: #0f5c5c;
-    --color-sf-primary-container: #edf7f6;
-    --color-sf-on-primary-container: #06211f;
+    --color-brand-50: #eef2f8;
+    --color-brand-100: #dbe4f0;
+    --color-brand-200: #b7c6dd;
+    --color-brand-600: #2f446e;
+    --color-brand-700: #22345a;
+    --color-sf-primary: #2f446e;
+    --color-sf-primary-container: #eef2f8;
+    --color-sf-on-primary-container: #101c33;
   }
   [data-accent="terracotta"] {
-    --color-brand-600: #9a3412;
-    --color-brand-700: #7c2d12;
-    --color-brand-50: #fff7ed;
-    --color-brand-200: #fed7aa;
-    --color-sf-primary: #9a3412;
-    --color-sf-primary-container: #fff7ed;
-    --color-sf-on-primary-container: #2b1105;
+    --color-brand-50: #f3f0eb;
+    --color-brand-100: #e4ddd2;
+    --color-brand-200: #c9bda9;
+    --color-brand-600: #4a4238;
+    --color-brand-700: #372f28;
+    --color-sf-primary: #4a4238;
+    --color-sf-primary-container: #f3f0eb;
+    --color-sf-on-primary-container: #201b16;
   }
   [data-accent="forest"] {
-    --color-brand-600: #166534;
-    --color-brand-700: #14532d;
-    --color-brand-50: #f0fdf4;
-    --color-brand-200: #bbf7d0;
-    --color-sf-primary: #166534;
-    --color-sf-primary-container: #f0fdf4;
-    --color-sf-on-primary-container: #052e16;
+    --color-brand-50: #edf2ef;
+    --color-brand-100: #d5e1da;
+    --color-brand-200: #b3c6ba;
+    --color-brand-600: #33463d;
+    --color-brand-700: #26362e;
+    --color-sf-primary: #33463d;
+    --color-sf-primary-container: #edf2ef;
+    --color-sf-on-primary-container: #14221c;
   }
   [data-accent="indigo"] {
-    --color-brand-600: #3730a3;
-    --color-brand-700: #312e81;
-    --color-brand-50: #eef2ff;
-    --color-brand-200: #c7d2fe;
-    --color-sf-primary: #3730a3;
-    --color-sf-primary-container: #eef2ff;
-    --color-sf-on-primary-container: #1e1b4b;
+    --color-brand-50: #eef0f4;
+    --color-brand-100: #dde2ea;
+    --color-brand-200: #b9c1d0;
+    --color-brand-600: #232936;
+    --color-brand-700: #171d28;
+    --color-sf-primary: #232936;
+    --color-sf-primary-container: #eef0f4;
+    --color-sf-on-primary-container: #10141d;
   }
   [data-accent="maroon"] {
-    --color-brand-600: #881337;
-    --color-brand-700: #6b0f2b;
-    --color-brand-50: #fff1f2;
-    --color-brand-200: #fecdd3;
-    --color-sf-primary: #881337;
-    --color-sf-primary-container: #fff1f2;
-    --color-sf-on-primary-container: #4c0519;
+    --color-brand-50: #f3eef1;
+    --color-brand-100: #e6d3db;
+    --color-brand-200: #c9a9b6;
+    --color-brand-600: #4b2e3d;
+    --color-brand-700: #38222e;
+    --color-sf-primary: #4b2e3d;
+    --color-sf-primary-container: #f3eef1;
+    --color-sf-on-primary-container: #221218;
   }
 
   html {
@@ -179,6 +231,8 @@
 
   body {
     @apply bg-canvas font-sans text-ink-primary antialiased;
+    background-image: var(--ambient-light);
+    background-repeat: no-repeat;
     min-height: 100dvh;
     /* Guard against accidental horizontal scroll on narrow/phone widths
        (clip, unlike hidden, does not break position: sticky). */
@@ -215,7 +269,8 @@
 }
 
 @utility pb-nav {
-  padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+  /* Clears the floating tab pill plus the raised Orders orb. */
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 @utility tabular {

@@ -182,7 +182,7 @@ export function ShopSetupGuide({
 
   if (!setup.isSuccess || !items.isSuccess) {
     return (
-      <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+      <section className="spatial-card rounded-2xl p-4 shadow-e3">
         <h2 className="text-[15px] font-semibold">Getting your setup guide…</h2>
       </section>
     );
@@ -208,7 +208,7 @@ export function ShopSetupGuide({
   };
 
   return (
-    <section className="rounded-2xl border border-brand-200 bg-surface p-4 shadow-card">
+    <section className="spatial-card rounded-2xl border border-brand-200 p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold">Set up your shop</h2>
@@ -266,7 +266,7 @@ export function ShopSetupGuide({
           </li>
         ))}
       </ol>
-      <div className="mt-4 rounded-xl bg-surface-subtle p-3">
+      <div className="mt-4 spatial-inset rounded-xl p-3">
         {currentStepId === "item" ? (
           <>
             <h3 className="text-[13px] font-semibold">Create your first item or service</h3>

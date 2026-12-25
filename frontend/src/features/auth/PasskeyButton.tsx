@@ -41,7 +41,7 @@ export function PasskeyButton({
         type="button"
         onClick={() => void run()}
         disabled={busy}
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-border-subtle bg-surface text-[15px] font-medium text-ink disabled:opacity-60"
+        className="spatial-key spatial-key-secondary flex h-11 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-medium text-ink-primary outline-none focus-visible:ring-2 focus-visible:ring-brand-200 disabled:opacity-60"
       >
         <Fingerprint className="h-5 w-5" />
         {busy ? "Waiting for passkey…" : "Sign in with passkey"}

@@ -84,19 +84,19 @@ export function AuthPage() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-10">
       <div className="mb-6 text-center">
-        <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-brand-600 text-xl font-semibold text-white">
+        <div className="spatial-key spatial-key-primary mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl text-xl font-semibold">
           ₹
         </div>
-        <h1 className="text-xl font-semibold tracking-tight">{copy.appName}</h1>
+        <h1 className="spatial-title text-xl font-semibold text-ink-primary">{copy.appName}</h1>
         <p className="mt-1 text-[15px] text-ink-secondary">{copy.tagline}</p>
       </div>
 
       {challenge ? (
         <form
           onSubmit={submitCode}
-          className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-5 shadow-card"
+          className="w-full max-w-sm spatial-card rounded-2xl p-5 shadow-e3"
         >
-          <h2 className="mb-1 text-base font-semibold">Two-factor check</h2>
+          <h2 className="spatial-title mb-1 text-base font-semibold text-ink-primary">Two-factor check</h2>
           <p className="mb-4 text-[13px] text-ink-secondary">
             Enter the 6-digit code from Google Authenticator, or one of your recovery
             codes.
@@ -115,7 +115,7 @@ export function AuthPage() {
           {error ? (
             <p
               role="alert"
-              className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+              className="spatial-banner mt-3 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700"
             >
               {error}
             </p>
@@ -139,7 +139,7 @@ export function AuthPage() {
       ) : (
       <form
         onSubmit={submit}
-        className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-5 shadow-card"
+        className="w-full max-w-sm spatial-card rounded-2xl p-5 shadow-e3"
       >
         <h2 className="mb-4 text-base font-semibold">
           {mode === "login" ? "Welcome back" : "Create your shop"}
@@ -208,7 +208,7 @@ export function AuthPage() {
           />
           {mode === "register" && (
             <>
-              <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+              <p className="spatial-inset rounded-xl px-3 py-2 text-[13px] text-ink-secondary">
                 You'll add your shop's phone number in the next step.
               </p>
               <label className="flex items-start gap-2 text-[13px] text-ink-secondary">
@@ -237,7 +237,7 @@ export function AuthPage() {
         {error ? (
           <p
             role="alert"
-            className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+            className="spatial-banner mt-3 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700"
           >
             {error}
           </p>

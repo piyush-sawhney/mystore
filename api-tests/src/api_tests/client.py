@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import httpx
@@ -168,6 +168,33 @@ class ApiClient:
                 return response
             if time.monotonic() >= deadline:
                 raise ApiError(self._describe(response, 0))
+            time.sleep(interval)
+
+    def wait_for(
+        self,
+        method: str,
+        path: str,
+        predicate: Callable[[Any], bool],
+        *,
+        timeout: float = 5.0,
+        interval: float = 0.1,
+        **kwargs: RequestKwargs,
+    ) -> httpx.Response:
+        """Poll a read endpoint until its JSON body satisfies ``predicate``.
+
+        Same commit-after-response hazard as :meth:`wait_for_status`, for
+        assertions on body fields that a just-committed write updates
+        (e.g. an order's ``payment_status`` after recording a payment).
+        Returns the last response on timeout so the caller's assertion
+        reports the observed state.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            response = self.request(method, path, expected=None, **kwargs)
+            if response.status_code == 200 and predicate(response.json()):
+                return response
+            if time.monotonic() >= deadline:
+                return response
             time.sleep(interval)
 
     # -- diagnostics --------------------------------------------------------

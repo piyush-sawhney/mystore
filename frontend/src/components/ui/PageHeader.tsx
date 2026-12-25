@@ -2,6 +2,8 @@ import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { IconButton } from "./Button";
+
 /**
  * One predictable header for every workspace screen: optional back arrow,
  * title (+ subtitle) and the screen's primary actions on the right.
@@ -32,17 +34,12 @@ export function PageHeader({
     <div className="flex items-start justify-between gap-2 pt-2">
       <div className="flex min-w-0 items-center gap-1">
         {back ? (
-          <button
-            aria-label="Back"
-            title="Back"
-            onClick={goBack}
-            className="-ml-2 grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
-          >
+          <IconButton label="Back" onClick={goBack} className="-ml-1 rounded-full">
             <ChevronLeft className="h-5 w-5" />
-          </button>
+          </IconButton>
         ) : null}
         <div className="min-w-0">
-          <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="spatial-title truncate text-xl font-semibold text-ink-primary">{title}</h1>
           {subtitle ? (
             <p className="truncate text-[13px] text-ink-secondary">{subtitle}</p>
           ) : null}

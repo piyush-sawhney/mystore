@@ -66,22 +66,35 @@ def test_auth_and_validation_errors_are_problem_documents(api: ApiClient) -> Non
 
 
 def test_refresh_rotates_and_rejects_a_replayed_token(api: ApiClient, run_id: str, cleanup) -> None:
-    _, _, tokens = _register(api, run_id)
-    first_refresh = tokens.refresh_token
-
-    rotated = parse(
-        TokenResponse,
-        api.post(
-            "/api/v1/auth/refresh",
-            json={"refresh_token": first_refresh},
-            expected=200,
-        ),
+    email = f"refresh-{run_id}-{uuid.uuid4().hex[:6]}@example.com"
+    response = api.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": PASSWORD,
+            "full_name": "Refresh Tester",
+            "phone": "+9198" + str(uuid.uuid4().int)[:8],
+        },
+        expected=201,
     )
-    assert rotated.refresh_token != first_refresh
+    tokens = parse(TokenResponse, response)
+    assert "refresh_token" not in response.json()
+    first_refresh = response.cookies.get("mystore_refresh")
+    assert first_refresh
+    set_cookie = response.headers.get("set-cookie", "")
+    assert "HttpOnly" in set_cookie
 
-    replay = api.post(
+    # No refresh token in the body: the HttpOnly cookie carries it.
+    rotated_response = api.post("/api/v1/auth/refresh", json={}, expected=200)
+    rotated = parse(TokenResponse, rotated_response)
+    assert rotated_response.cookies.get("mystore_refresh") not in (None, first_refresh)
+
+    replay_client = api.fork()
+    cleanup.add(replay_client.close)
+    replay = replay_client.post(
         "/api/v1/auth/refresh",
-        json={"refresh_token": first_refresh},
+        json={},
+        headers={"Cookie": f"mystore_refresh={first_refresh}"},
         expected=401,
     )
     assert problem(replay).code == "REFRESH_INVALID"
@@ -90,6 +103,34 @@ def test_refresh_rotates_and_rejects_a_replayed_token(api: ApiClient, run_id: st
     cleanup.add(client.close)
     cleanup.add(client.post, "/api/v1/auth/logout", expected={200, 401})
     client.get("/api/v1/auth/me", expected=200)
+
+
+def test_sessions_list_and_sign_out_all(api: ApiClient, run_id: str, cleanup) -> None:
+    email, _, tokens = _register(api, run_id)
+    client = api.fork(tokens.access_token)
+    cleanup.add(client.close)
+    cleanup.add(client.post, "/api/v1/auth/logout", expected={200, 401})
+
+    # A second device signs in to the same account.
+    second = api.fork()
+    cleanup.add(second.close)
+    second.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": PASSWORD},
+        expected=200,
+    )
+
+    listed = client.get("/api/v1/auth/sessions", expected=200).json()
+    assert len(listed["sessions"]) >= 2
+    assert sum(1 for row in listed["sessions"] if row["current"]) == 1
+
+    other_id = next(row["id"] for row in listed["sessions"] if not row["current"])
+    client.delete(f"/api/v1/auth/sessions/{other_id}", expected=200)
+    after = client.get("/api/v1/auth/sessions", expected=200).json()
+    assert all(row["id"] != other_id for row in after["sessions"])
+
+    client.post("/api/v1/auth/logout-all", expected=200)
+    client.get("/api/v1/auth/me", expected=401)
 
 
 def test_logout_revokes_the_access_token(api: ApiClient, run_id: str) -> None:

@@ -197,7 +197,7 @@ export function DailyTimelineView({
       <DateStripBar value={day} onChange={onDayChange} />
 
       <div className="flex items-center justify-between gap-2">
-        <h2 className="min-w-0 truncate text-base font-semibold">{formatDate(`${day}T00:00`)}</h2>
+        <h2 className="spatial-title min-w-0 truncate text-base font-semibold text-ink-primary">{formatDate(`${day}T00:00`)}</h2>
         <Button
           variant="secondary"
           leading={<CalendarPlus className="h-4 w-4" />}
@@ -208,11 +208,11 @@ export function DailyTimelineView({
       </div>
 
       {error ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        <p className="spatial-banner rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
 
       {moved ? (
-        <div className="flex items-center gap-2 rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">
+        <div className="spatial-banner flex items-center gap-2 rounded-xl border border-positive-200 bg-positive-50 px-3 py-2 text-[13px] text-positive-700">
           <span className="min-w-0 flex-1">Moved.</span>
           <button
             type="button"
@@ -225,7 +225,7 @@ export function DailyTimelineView({
             type="button"
             aria-label="Dismiss"
             onClick={() => setMoved(null)}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-positive-50/60"
+            className="spatial-icon-key grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-secondary"
           >
             <X className="h-4 w-4" />
           </button>
@@ -255,7 +255,7 @@ export function DailyTimelineView({
       ) : null}
 
       {!schedule.isLoading && !schedule.error && entries.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border-strong p-6 text-center">
+        <div className="rounded-2xl spatial-inset border border-dashed border-border-strong p-6 text-center">
           <Clock className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
           <p className="text-[15px] font-medium">Nothing booked</p>
           <p className="mt-1 text-[13px] text-ink-secondary">
@@ -295,7 +295,7 @@ export function DailyTimelineView({
                   </div>
                   <button
                     onClick={() => openMove(entry.booking)}
-                    className="min-w-0 flex-1 rounded-xl border border-border-subtle bg-surface p-3 text-left shadow-card hover:border-border-strong"
+                    className="spatial-card min-w-0 flex-1 rounded-xl p-3 text-left hover:border-border-strong"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="truncate text-[15px] font-medium">
@@ -328,7 +328,7 @@ export function DailyTimelineView({
                   <div className="w-14 shrink-0 pt-2 text-right text-[11px] font-medium tabular-nums text-ink-muted">
                     {timeLabel(entry.block.starts_at)}
                   </div>
-                  <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-border-subtle bg-surface-subtle p-3">
+                  <div className="spatial-inset flex min-w-0 flex-1 items-center gap-2 rounded-xl p-3">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[14px] font-medium">
                         {entry.block.block_note || "Blocked"}
@@ -341,7 +341,7 @@ export function DailyTimelineView({
                       aria-label="Remove block"
                       disabled={busy}
                       onClick={() => void removeBlock(entry.block.id)}
-                      className="grid h-9 w-9 place-items-center rounded-full text-ink-muted hover:bg-surface"
+                      className="spatial-icon-key grid h-9 w-9 place-items-center rounded-full text-ink-muted"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -413,7 +413,7 @@ export function DailyTimelineView({
       >
         {move ? (
           <div className="space-y-3 pb-2">
-            <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+            <p className="spatial-inset rounded-xl px-3 py-2 text-[13px] text-ink-secondary">
               Currently {formatDateTime(move.starts_at)}
             </p>
             <TextInput
@@ -429,7 +429,7 @@ export function DailyTimelineView({
               onChange={(event) => setMoveMinutes(event.target.value)}
             />
             {error ? (
-              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+              <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
                 {error}
               </p>
             ) : null}

@@ -46,6 +46,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { AddressFields } from "../../components/ui/AddressFields";
 import { PublicSheet } from "../../components/ui/PublicSheet";
+import { StatusLight } from "../../components/ui/StatusLight";
 import { SlotCalendar } from "../../components/ui/SlotCalendar";
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
 import { emptyAddress, formatAddress, cityFromLocationLabel, type AddressValue } from "../../lib/address";
@@ -331,7 +332,7 @@ export function StorefrontPage() {
           </p>
           <a
             href={APP_BASE_URL || "/"}
-            className="mt-5 inline-flex h-11 items-center rounded-full bg-sf-primary px-6 text-sm font-semibold text-sf-on-primary"
+            className="spatial-sf-key spatial-sf-filled mt-5 inline-flex h-11 items-center rounded-full px-6 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
           >
             Create your own shop page
           </a>
@@ -352,29 +353,32 @@ export function StorefrontPage() {
   return (
     <div
       data-accent={storefront.storefront_accent ?? "teal"}
-      className="min-h-dvh bg-sf-surface pb-28 font-sans text-sf-on-surface"
+      className="spatial-canvas min-h-dvh bg-sf-surface pb-28 font-sans text-sf-on-surface"
     >
-      <header className="sticky top-0 z-30 bg-sf-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-4">
+      <header className="spatial-topbar sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between gap-2 px-4 md:max-w-4xl md:px-6 lg:max-w-5xl">
           <button
             type="button"
             aria-label="Shop info and menu"
             onClick={() => setMenuOpen(true)}
-            className="grid h-10 w-10 place-items-center rounded-full text-sf-on-surface transition hover:bg-sf-surface-container-low"
+            className="spatial-icon-key grid h-11 w-11 place-items-center rounded-full text-sf-on-surface"
           >
             <Menu className="h-5 w-5" />
           </button>
+          <span className="hidden min-w-0 flex-1 truncate text-center font-display text-base font-semibold text-sf-on-surface md:block">
+            {merchant.display_name}
+          </span>
           <button
             type="button"
             aria-label={cartCount > 0 ? `Cart, ${cartCount} items` : "Cart"}
             onClick={() => {
               if (cartCount > 0) setRequestOpen(true);
             }}
-            className="relative grid h-10 w-10 place-items-center rounded-full text-sf-on-surface transition hover:bg-sf-surface-container-low"
+            className="spatial-icon-key relative grid h-11 w-11 place-items-center rounded-full text-sf-on-surface"
           >
             <ShoppingCart className="h-5 w-5" />
             {cartCount > 0 ? (
-              <span className="absolute right-0 top-0 grid h-5 min-w-5 place-items-center rounded-full bg-sf-primary px-1 text-[11px] font-semibold text-sf-on-primary">
+              <span className="spatial-sf-key spatial-sf-filled absolute right-0 top-0 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-semibold">
                 {cartCount}
               </span>
             ) : null}
@@ -382,7 +386,7 @@ export function StorefrontPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-2xl px-4 pt-1">
+      <div className="mx-auto w-full max-w-2xl px-4 pt-1 md:max-w-4xl md:px-6 lg:max-w-5xl">
         <div className="flex items-center gap-3">
           {storefront.logo_url ? (
             <img
@@ -393,7 +397,7 @@ export function StorefrontPage() {
           ) : null}
           <div className="min-w-0">
             <p className="text-[13px] leading-none text-sf-on-surface-variant">Welcome to</p>
-            <h1 className="mt-1 truncate font-display text-[30px] font-semibold leading-none tracking-[-0.02em] text-sf-on-surface">
+            <h1 className="mt-1 truncate font-display text-[30px] font-semibold leading-none tracking-[-0.02em] text-sf-on-surface md:text-4xl">
               {merchant.display_name}
             </h1>
           </div>
@@ -409,11 +413,11 @@ export function StorefrontPage() {
               closed ? "text-sf-error" : "text-sf-primary",
             )}
           >
-            <span
-              className={cn(
-                "h-1.5 w-1.5 rounded-full",
-                closed ? "bg-sf-error" : "bg-sf-primary",
-              )}
+            <StatusLight
+              tone={closed ? "danger" : "positive"}
+              label={closed ? "Shop closed" : "Taking orders"}
+              pulse={closed}
+              className="h-3.5 w-3.5"
             />
             {closed ? "Closed" : "Taking orders"}
           </span>
@@ -439,7 +443,7 @@ export function StorefrontPage() {
           <img
             src={storefront.banner_url}
             alt=""
-            className="mt-3 h-36 w-full rounded-sf-lg object-cover"
+            className="mt-3 h-36 w-full rounded-sf-lg object-cover md:h-56"
           />
         ) : null}
 
@@ -464,7 +468,7 @@ export function StorefrontPage() {
                 href={link.url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex h-8 items-center rounded-full bg-sf-surface-container-low px-3 text-[13px] font-medium text-sf-primary transition hover:bg-sf-surface-container"
+                className="inline-flex min-h-11 items-center rounded-full bg-sf-surface-container-low px-3 text-[13px] font-medium text-sf-primary transition hover:bg-sf-surface-container"
               >
                 {link.label}
               </a>
@@ -472,7 +476,7 @@ export function StorefrontPage() {
           </div>
         ) : null}
 
-        <div className="mt-3 flex h-11 items-center gap-3 rounded-full bg-sf-surface-container-low px-4 transition focus-within:ring-2 focus-within:ring-sf-primary/20">
+        <div className="spatial-sf-field mt-3 flex h-11 items-center gap-3 rounded-full px-4 transition focus-within:ring-2 focus-within:ring-sf-primary/25">
           <Search className="h-4 w-4 shrink-0 text-sf-on-surface-variant" />
           <input
             type="search"
@@ -486,7 +490,7 @@ export function StorefrontPage() {
             <button
               aria-label="Clear search"
               onClick={() => setSearch("")}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-sf-on-surface-variant transition hover:bg-sf-surface-container-highest"
+              className="spatial-icon-key grid h-9 w-9 shrink-0 place-items-center rounded-full text-sf-on-surface-variant"
             >
               <X className="h-4 w-4" />
             </button>
@@ -494,18 +498,18 @@ export function StorefrontPage() {
         </div>
       </div>
 
-      <main className="mx-auto max-w-2xl pb-4">
+      <main className="mx-auto w-full max-w-2xl pb-4 md:max-w-4xl lg:max-w-5xl">
         {highlightedItems.length ? (
           <section className="pt-6">
-            <h2 className="px-4 font-display text-lg font-semibold tracking-tight">
+            <h2 className="spatial-title px-4 font-display text-lg font-semibold md:px-6">
               {highlighted.length ? highlightLabel : "Highlighted"}
             </h2>
-            <div className="no-scrollbar mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1">
+            <div className="no-scrollbar mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 md:grid md:grid-cols-4 md:overflow-visible md:px-6 lg:grid-cols-5">
               {highlightedItems.map((item) => (
                 <button
                   key={item.id}
                   onClick={() => setActiveItem(item)}
-                  className="w-36 shrink-0 snap-start text-left"
+                  className="w-36 shrink-0 snap-start text-left md:w-auto"
                 >
                   <span className="relative block aspect-square w-full overflow-hidden rounded-sf-lg bg-sf-surface-container-low">
                     {item.media[0] ? (
@@ -539,10 +543,10 @@ export function StorefrontPage() {
         ) : null}
 
         <section className="pt-6">
-          <h2 className="px-4 font-display text-lg font-semibold tracking-tight">
+          <h2 className="spatial-title px-4 font-display text-lg font-semibold md:px-6">
             Shop by category
           </h2>
-          <div className="mt-3 flex gap-2 overflow-x-auto px-4">
+          <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto px-4 pb-1 md:flex-wrap md:overflow-visible md:px-6">
             <SfChip selected={category === "all"} onClick={() => setCategory("all")}>
               All
             </SfChip>
@@ -559,22 +563,22 @@ export function StorefrontPage() {
         </section>
 
         {closed && !awayActive ? (
-          <p className="mx-4 mt-4 flex items-start gap-2 rounded-sf-md bg-sf-secondary-container px-3.5 py-2.5 text-[13px] font-medium text-sf-on-secondary-container">
+          <p className="mx-4 mt-4 flex items-start gap-2 rounded-sf-md bg-sf-secondary-container px-3.5 py-2.5 text-[13px] font-medium text-sf-on-secondary-container md:mx-6">
             <Clock className="mt-0.5 h-4 w-4 shrink-0" />
             This shop is closed right now, so new orders are paused. You can still browse.
           </p>
         ) : null}
         {storefront.away_until ? (
-          <p className="mx-4 mt-4 flex items-start gap-2 rounded-sf-md bg-sf-secondary-container px-3.5 py-2.5 text-[13px] font-medium text-sf-on-secondary-container">
+          <p className="mx-4 mt-4 flex items-start gap-2 rounded-sf-md bg-sf-secondary-container px-3.5 py-2.5 text-[13px] font-medium text-sf-on-secondary-container md:mx-6">
             <Clock className="mt-0.5 h-4 w-4 shrink-0" /> Away until{" "}
             {formatDate(storefront.away_until)}
             {storefront.away_note ? ` · ${storefront.away_note}` : ""}
           </p>
         ) : null}
 
-        <section className="px-4 pt-6">
+        <section className="px-4 pt-6 md:px-6">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="font-display text-lg font-semibold tracking-tight">
+            <h2 className="spatial-title font-display text-lg font-semibold">
               {search.trim() || category !== "all" ? "Results" : "All products"}
             </h2>
             <span className="text-[12px] text-sf-outline">
@@ -624,7 +628,7 @@ export function StorefrontPage() {
                     )}
                     target="_blank"
                     rel="noreferrer"
-                    className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-whatsapp-600 px-4 text-[13px] font-semibold text-white"
+                    className="mt-4 inline-flex h-11 items-center gap-1.5 rounded-full bg-whatsapp-600 px-4 text-[13px] font-semibold text-white"
                   >
                     <MessageCircle className="h-4 w-4" /> Ask on WhatsApp
                   </a>
@@ -632,7 +636,7 @@ export function StorefrontPage() {
               </div>
             )
           ) : (
-            <ul className={cn("mt-3 grid gap-3", isGrid ? "grid-cols-2" : "sm:grid-cols-2")}>
+            <ul className={cn("mt-3 grid gap-3", isGrid ? "grid-cols-2 md:grid-cols-3 lg:grid-cols-4" : "sm:grid-cols-2 lg:grid-cols-3")}>
               {items.map((item) => (
                 <li key={item.id}>
                   <ItemCard
@@ -651,14 +655,14 @@ export function StorefrontPage() {
         {lastOrder ? (
           <a
             href={lastOrder}
-            className="mx-4 mt-6 inline-flex items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 py-2 text-[13px] font-medium text-sf-primary"
+            className="mx-4 mt-6 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 py-2 text-[13px] font-medium text-sf-primary md:mx-6"
           >
             Track your last order <ArrowRight className="h-3.5 w-3.5" />
           </a>
         ) : null}
 
         {lastCart.length > 0 && !orderAgainDismissed && data ? (
-          <div className="mx-4 mt-4 rounded-xl border border-sf-outline-variant bg-sf-surface-container-low px-3 py-1.5">
+          <div className="mx-4 mt-4 rounded-xl border border-sf-outline-variant bg-sf-surface-container-low px-3 py-1.5 md:mx-6">
             <div className="flex items-center gap-1">
               <button
                 onClick={orderAgain}
@@ -683,7 +687,7 @@ export function StorefrontPage() {
           </div>
         ) : null}
 
-        <div className="px-4 pt-8">
+        <div className="px-4 pt-8 md:px-6">
           <PlatformBrandingFooter surface="storefront" merchantSlug={merchant.slug} />
         </div>
       </main>
@@ -692,7 +696,7 @@ export function StorefrontPage() {
         <div className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button
             onClick={() => setRequestOpen(true)}
-            className="mx-auto flex h-16 w-full max-w-2xl items-center justify-between gap-3 rounded-full bg-sf-primary pl-5 pr-2 text-sf-on-primary shadow-sf-3 transition active:scale-[0.99]"
+            className="spatial-sf-key spatial-sf-filled mx-auto flex h-16 w-full max-w-2xl items-center justify-between gap-3 rounded-full pl-5 pr-2 shadow-sf-3 outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 md:max-w-4xl lg:max-w-5xl"
           >
             <span className="min-w-0 text-left">
               <span className="block text-[12px] font-medium opacity-90">
@@ -748,14 +752,14 @@ export function StorefrontPage() {
               )}
               target="_blank"
               rel="noreferrer"
-              className="flex h-10 items-center gap-1.5 rounded-full bg-whatsapp-600 px-4 text-[13px] font-semibold text-white"
+              className="flex h-11 items-center gap-1.5 rounded-full bg-whatsapp-600 px-4 text-[13px] font-semibold text-white"
             >
               <MessageCircle className="h-4 w-4" /> WhatsApp
             </a>
             {storefront.whatsapp_number ? (
               <a
                 href={telLink(storefront.whatsapp_number)}
-                className="flex h-10 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant"
+                className="flex h-11 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant"
               >
                 <Phone className="h-4 w-4" /> Call
               </a>
@@ -765,7 +769,7 @@ export function StorefrontPage() {
                 href={storefront.maps_url}
                 target="_blank"
                 rel="noreferrer"
-                className="flex h-10 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant"
+                className="flex h-11 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant"
               >
                 <MapPin className="h-4 w-4" /> Directions
               </a>
@@ -773,7 +777,7 @@ export function StorefrontPage() {
             <button
               type="button"
               onClick={() => shareShop(merchant.display_name)}
-              className="flex h-10 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant"
+              className="flex h-11 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant"
             >
               <Share2 className="h-4 w-4" /> {shopShared ? "Link copied" : "Share"}
             </button>
@@ -1154,7 +1158,7 @@ function ItemSheet({
           <div className="flex gap-2">
             <SfButton
               variant="outlined"
-              className="flex-1"
+              className="flex-1 px-4"
               disabled={!orderingOpen}
               onClick={() => {
                 if (!canAdd) {
@@ -1167,7 +1171,7 @@ function ItemSheet({
               Add to cart
             </SfButton>
             <SfButton
-              className="flex-1"
+              className="flex-1 px-4"
               disabled={!orderingOpen}
               onClick={() => {
                 if (!canAdd) {
@@ -1197,7 +1201,7 @@ function ItemSheet({
                 if (!node || !node.clientWidth) return;
                 setActiveMedia(Math.round(node.scrollLeft / node.clientWidth));
               }}
-              className="no-scrollbar -mx-4 -mt-4 mb-3 flex snap-x snap-mandatory overflow-x-auto rounded-b-sf-xl bg-sf-surface-container-low"
+              className={cn("no-scrollbar mb-3 flex snap-x snap-mandatory overflow-x-auto rounded-b-sf-xl bg-sf-surface-container-low", asPage ? "-mx-4 -mt-4" : "-mx-5")}
             >
               {item.media.map((media) => (
                 <div key={media.id} className="w-full shrink-0 snap-center">
@@ -1238,14 +1242,14 @@ function ItemSheet({
           </div>
         ) : (
           /* No photo yet: a branded tile instead of a blank gap. */
-          <div className="-mx-4 -mt-4 mb-3 grid aspect-[4/3] max-h-[30dvh] w-[calc(100%+2rem)] place-items-center overflow-hidden rounded-b-sf-xl bg-gradient-to-br from-sf-primary-container via-sf-surface-container-low to-sf-tertiary-container">
+          <div className={cn("mb-3 grid aspect-[4/3] max-h-[30dvh] place-items-center overflow-hidden rounded-b-sf-xl bg-gradient-to-br from-sf-primary-container via-sf-surface-container-low to-sf-tertiary-container", asPage ? "-mx-4 -mt-4 w-[calc(100%+2rem)]" : "-mx-5 w-[calc(100%+2.5rem)]")}>
             <span className="font-display text-6xl font-semibold text-sf-on-primary-container/50">
               {item.name.slice(0, 1).toUpperCase()}
             </span>
           </div>
         )}
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="font-display text-[30px] font-semibold leading-none tracking-tight tabular-nums">
+          <span className="spatial-title font-display text-[30px] font-semibold leading-none tabular-nums">
             {fromPrice != null
               ? `From ${formatPaise(fromPrice)}`
               : hasPrice
@@ -1352,9 +1356,9 @@ function ItemSheet({
                       disabled={soldOut}
                       onClick={() => setVariantId(entry.id)}
                       className={cn(
-                        "min-h-10 rounded-full border px-4 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40",
+                        "min-h-11 rounded-full border px-4 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40",
                         variantId === entry.id
-                          ? "border-transparent bg-sf-primary text-sf-on-primary shadow-sf-1"
+                          ? "spatial-sf-filled border-transparent shadow-sf-1"
                           : "border-sf-outline-variant/70 text-sf-on-surface-variant hover:bg-sf-surface-container-high",
                       )}
                     >
@@ -1485,7 +1489,7 @@ function ItemSheet({
                     Times in {timeZoneLabel(timezone)}
                   </p>
                 ) : null}
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {(activeSlotDay?.slots ?? []).map((entry) => {
                     const range = formatSlotRange(
                       entry.starts_at,
@@ -1545,7 +1549,7 @@ function ItemSheet({
               value={preferredDate}
               min={todayIso}
               onChange={(event) => setPreferredDate(event.target.value)}
-              className="h-11 w-full rounded-sf-sm border border-sf-outline-variant/60 bg-sf-surface px-3 text-[15px] text-sf-on-surface"
+              className="spatial-sf-field h-11 w-full rounded-sf-sm px-3 text-[15px] text-sf-on-surface"
             />
             <div className="mt-2 flex flex-wrap gap-2">
               {WINDOW_OPTIONS.map((option) => {
@@ -1560,9 +1564,9 @@ function ItemSheet({
                     disabled={soldOut}
                     onClick={() => setPreferredWindow(option.value)}
                     className={cn(
-                      "min-h-10 rounded-full border px-3 text-[13px] font-medium transition disabled:opacity-40",
+                      "spatial-sf-chip min-h-10 rounded-full px-3 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 disabled:opacity-40",
                       preferredWindow === option.value
-                        ? "border-transparent bg-sf-primary text-sf-on-primary shadow-sf-1"
+                        ? "spatial-sf-filled border-transparent shadow-sf-1"
                         : "border-sf-outline-variant/70 text-sf-on-surface-variant hover:bg-sf-surface-container-high",
                     )}
                   >
@@ -1595,7 +1599,7 @@ function ItemSheet({
               value={preferredDate}
               min={todayIso}
               onChange={(event) => setPreferredDate(event.target.value)}
-              className="h-11 w-full rounded-sf-sm border border-sf-outline-variant/60 bg-sf-surface px-3 text-[15px] text-sf-on-surface"
+              className="spatial-sf-field h-11 w-full rounded-sf-sm px-3 text-[15px] text-sf-on-surface"
             />
             <p className="mt-1 text-[11px] text-sf-outline">
               Optional - the shop confirms your first bill date.
@@ -1656,7 +1660,7 @@ function ItemSheet({
                   key={entry.id}
                   type="button"
                   onClick={() => onRelated?.(entry)}
-                  className="w-32 shrink-0 overflow-hidden rounded-sf-md bg-sf-surface-container-low text-left"
+                  className="w-32 shrink-0 overflow-hidden rounded-sf-md bg-sf-surface-container-low text-left md:w-36"
                 >
                   {entry.media[0] ? (
                     <img
@@ -1908,7 +1912,7 @@ function RequestSheet({
                   aria-label={`One less ${line.item.name}`}
                   disabled={line.qty <= 1}
                   onClick={() => updateQty(line.key, -1)}
-                  className="grid h-10 w-10 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container transition active:scale-95 disabled:opacity-40"
+                  className="spatial-sf-key grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 disabled:opacity-40"
                 >
                   <Minus className="h-3.5 w-3.5" />
                 </button>
@@ -1918,14 +1922,14 @@ function RequestSheet({
                 <button
                   aria-label={`One more ${line.item.name}`}
                   onClick={() => updateQty(line.key, 1)}
-                  className="grid h-10 w-10 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container transition active:scale-95"
+                  className="spatial-sf-key grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
                 <button
                   aria-label={`Remove ${line.item.name}`}
                   onClick={() => removeLine(line.key)}
-                  className="ml-auto grid h-10 w-10 place-items-center rounded-full text-sf-error transition hover:bg-sf-error-container"
+                  className="spatial-icon-key ml-auto grid h-11 w-11 place-items-center rounded-full text-sf-error"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -1988,7 +1992,7 @@ function RequestSheet({
 function StorefrontSkeleton() {
   return (
     <div className="min-h-dvh bg-sf-surface px-4 pt-[max(1rem,env(safe-area-inset-top))]">
-      <div className="mx-auto max-w-2xl animate-pulse space-y-4">
+      <div className="mx-auto max-w-2xl animate-pulse space-y-4 md:max-w-4xl lg:max-w-5xl">
         <div className="rounded-sf-xl bg-sf-surface-container-low p-5">
           <div className="flex items-center gap-4">
             <div className="h-16 w-16 rounded-sf-lg bg-sf-surface-container-high" />

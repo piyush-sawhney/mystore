@@ -31,14 +31,14 @@ export function ThermalPrintButton({ className }: { className?: string }) {
         id="thermal-width"
         value={width}
         onChange={(event) => setWidth(event.target.value as "58" | "80")}
-        className="h-11 rounded-xl border border-border-subtle bg-surface px-2 text-[13px]"
+        className="spatial-field h-11 rounded-xl border border-border-subtle bg-surface px-2 text-[13px]"
       >
         <option value="58">58mm</option>
         <option value="80">80mm</option>
       </select>
       <button
         onClick={print}
-        className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-3 text-[13px] font-medium hover:bg-surface-subtle"
+        className="spatial-key spatial-key-secondary inline-flex h-11 items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-3 text-[13px] font-medium hover:bg-surface-subtle"
       >
         <Printer className="h-4 w-4" /> Print Slip
       </button>

@@ -89,9 +89,9 @@ export function SfChip({
       onClick={onClick}
       aria-pressed={selected}
       className={cn(
-        "flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium transition",
+        "spatial-sf-chip flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40",
         selected
-          ? "bg-sf-primary text-sf-on-primary shadow-sf-1"
+          ? "spatial-sf-filled text-sf-on-primary shadow-sf-1"
           : "bg-sf-surface-container-low text-sf-on-surface-variant hover:bg-sf-surface-container-high",
       )}
     >
@@ -146,16 +146,13 @@ export function SfButton({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40",
-        variant === "filled" &&
-          "bg-sf-primary text-sf-on-primary shadow-sf-1 hover:bg-sf-primary/90",
-        variant === "tonal" &&
-          "bg-sf-secondary-container text-sf-on-secondary-container hover:bg-sf-secondary-container/80",
-        variant === "outlined" &&
-          "border border-sf-outline text-sf-primary hover:bg-sf-primary/5",
+        "spatial-sf-key inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold outline-none disabled:cursor-not-allowed disabled:opacity-40",
+        variant === "filled" && "spatial-sf-filled shadow-sf-1",
+        variant === "tonal" && "spatial-sf-tonal bg-sf-secondary-container text-sf-on-secondary-container",
+        variant === "outlined" && "spatial-sf-outlined border-sf-outline text-sf-primary",
         variant === "text" && "text-sf-primary hover:bg-sf-primary/5",
         variant === "elevated" &&
-          "bg-sf-surface-container-lowest text-sf-primary shadow-sf-1 hover:shadow-sf-2",
+          "spatial-sf-outlined bg-sf-surface-container-lowest text-sf-primary shadow-sf-1 hover:shadow-sf-2",
         className,
       )}
       {...props}
@@ -220,7 +217,7 @@ export function ItemCard({
       <div className="flex h-full flex-col text-left">
         <div
           className={cn(
-            "relative aspect-square w-full overflow-hidden rounded-sf-lg bg-sf-surface-container-low",
+            "relative aspect-square w-full overflow-hidden rounded-sf-lg bg-sf-surface-container-low shadow-sf-1 ring-1 ring-sf-outline-variant/60",
             archived && "ring-2 ring-sf-error/50",
           )}
         >
@@ -248,7 +245,7 @@ export function ItemCard({
                 type="button"
                 aria-label={`Open ${item.name}`}
                 onClick={() => onOpen(item)}
-                className="grid h-9 w-9 place-items-center rounded-full bg-sf-primary text-sf-on-primary shadow-sf-1 transition active:scale-95"
+                className="spatial-sf-key spatial-sf-filled grid h-11 w-11 place-items-center rounded-full shadow-sf-1 outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -279,7 +276,7 @@ export function ItemCard({
   return (
     <div
       className={cn(
-        "flex h-full w-full items-center gap-3 rounded-sf-lg bg-sf-surface-container-low p-3 text-left transition hover:bg-sf-surface-container",
+        "flex h-full w-full items-center gap-3 rounded-sf-lg bg-sf-surface-container-lowest p-3 text-left shadow-sf-1 ring-1 ring-sf-outline-variant/60 transition hover:bg-sf-surface-container-low",
         archived && "bg-sf-error-container/10 ring-2 ring-sf-error/50",
       )}
     >
@@ -319,7 +316,7 @@ export function ItemCard({
               </span>
             ) : null}
             {optionBadge ? (
-              <span className="rounded-full bg-sf-surface-container-high px-2 py-0.5 text-[11px] font-semibold text-sf-on-surface-variant">
+              <span className="spatial-badge rounded-full bg-sf-surface-container-high px-2 py-0.5 text-sf-on-surface-variant">
                 {optionBadge}
               </span>
             ) : null}
@@ -347,10 +344,10 @@ export function ItemCard({
           aria-label={soldOut ? `Ask about ${item.name}` : `Open ${item.name}`}
           onClick={() => onOpen(item)}
           className={cn(
-            "grid h-11 w-11 shrink-0 place-items-center rounded-full transition hover:scale-105",
+            "spatial-sf-key grid h-11 w-11 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40",
             soldOut
               ? "bg-sf-surface-container-highest text-sf-on-surface-variant"
-              : "bg-sf-primary text-sf-on-primary",
+              : "spatial-sf-filled text-sf-on-primary",
           )}
         >
           {soldOut ? <MessageCircle className="h-4 w-4" /> : <Plus className="h-5 w-5" />}
@@ -368,30 +365,30 @@ function QuickAdd({ qty, onChange }: { qty: number; onChange: (delta: number) =>
         type="button"
         aria-label="Add to cart"
         onClick={() => onChange(1)}
-        className="grid h-9 w-9 place-items-center rounded-full bg-sf-primary text-sf-on-primary shadow-sf-1 transition active:scale-95"
+        className="spatial-sf-key spatial-sf-filled grid h-11 w-11 place-items-center rounded-full shadow-sf-1 outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
       >
-        <Plus className="h-4 w-4" />
+        <Plus className="h-5 w-5" />
       </button>
     );
   }
   return (
-    <div className="flex items-center gap-0.5 rounded-full bg-sf-primary p-0.5 text-sf-on-primary shadow-sf-1">
+    <div className="spatial-sf-key spatial-sf-filled flex items-center gap-0.5 rounded-full p-0.5 shadow-sf-1">
       <button
         type="button"
         aria-label="Remove one"
         onClick={() => onChange(-1)}
-        className="grid h-8 w-8 place-items-center rounded-full transition active:scale-95"
+        className="grid h-10 w-10 place-items-center rounded-full transition active:scale-95"
       >
-        <Minus className="h-3.5 w-3.5" />
+        <Minus className="h-4 w-4" />
       </button>
       <span className="min-w-5 text-center text-[13px] font-semibold tabular-nums">{qty}</span>
       <button
         type="button"
         aria-label="Add one"
         onClick={() => onChange(1)}
-        className="grid h-8 w-8 place-items-center rounded-full transition active:scale-95"
+        className="grid h-10 w-10 place-items-center rounded-full transition active:scale-95"
       >
-        <Plus className="h-3.5 w-3.5" />
+        <Plus className="h-4 w-4" />
       </button>
     </div>
   );
@@ -496,7 +493,7 @@ export function SfField({
         ) : null}
         <input
           className={cn(
-            "h-14 w-full rounded-sf-md bg-sf-surface-container-low px-4 text-[16px] text-sf-on-surface outline-none transition placeholder:text-sf-outline focus:ring-2 focus:ring-sf-primary/20",
+            "spatial-sf-field h-14 w-full rounded-sf-md px-4 text-[16px] text-sf-on-surface transition placeholder:text-sf-outline",
             prefix && "pl-14",
             className,
           )}
@@ -523,7 +520,7 @@ export function SfTextArea({
       ) : null}
       <textarea
         className={cn(
-          "min-h-24 w-full rounded-sf-md bg-sf-surface-container-low px-4 py-3 text-[16px] text-sf-on-surface outline-none transition placeholder:text-sf-outline focus:ring-2 focus:ring-sf-primary/20",
+          "spatial-sf-field min-h-24 w-full rounded-sf-md px-4 py-3 text-[16px] text-sf-on-surface transition placeholder:text-sf-outline",
           className,
         )}
         {...props}
@@ -533,11 +530,11 @@ export function SfTextArea({
 }
 
 export const ACCENT_PRESETS = [
-  { value: "teal", label: "Teal", color: "#0F5C5C" },
-  { value: "terracotta", label: "Terracotta", color: "#9A3412" },
-  { value: "forest", label: "Forest", color: "#166534" },
-  { value: "indigo", label: "Indigo", color: "#3730A3" },
-  { value: "maroon", label: "Maroon", color: "#881337" },
+  { value: "teal", label: "Midnight Slate", color: "#2F446E" },
+  { value: "terracotta", label: "Taupe", color: "#4A4238" },
+  { value: "forest", label: "Deep Sage", color: "#33463D" },
+  { value: "indigo", label: "Graphite", color: "#232936" },
+  { value: "maroon", label: "Plum Graphite", color: "#4B2E3D" },
 ] as const;
 
 export type AccentPreset = (typeof ACCENT_PRESETS)[number]["value"];

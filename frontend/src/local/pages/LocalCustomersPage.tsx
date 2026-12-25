@@ -1,11 +1,14 @@
-import { MessageCircle, Plus, Search, UserRound } from "lucide-react";
+import { MessageCircle, Plus, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { MoneyInput, PhoneInput, Segmented, TextInput } from "../../components/ui/Field";
+import { Banner } from "../../components/ui/Banner";
+import { Chip } from "../../components/ui/Chip";
+import { EmptyStateCard } from "../../components/ui/EmptyStateCard";
+import { MoneyInput, PhoneInput, SearchInput, Segmented, TextInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { formatDateTime } from "../../lib/utils";
 import { rupeesToPaise } from "../../lib/money";
@@ -78,54 +81,40 @@ export function LocalCustomersPage({
         }
       />
 
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search name or phone"
-          className="h-11 w-full rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
-        />
-      </div>
+      <SearchInput
+        aria-label="Search customers"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        onClear={() => setSearch("")}
+        placeholder="Search name or phone"
+      />
 
       <div className="flex gap-2">
         {tabs.map((entry) => (
-          <button
-            key={entry.key}
-            onClick={() => setTab(entry.key)}
-            className={
-              tab === entry.key
-                ? "min-h-9 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                : "min-h-9 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
-            }
-          >
+          <Chip key={entry.key} active={tab === entry.key} onClick={() => setTab(entry.key)}>
             {entry.label}
-          </button>
+          </Chip>
         ))}
       </div>
 
       {visible.length === 0 ? (
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
-          <UserRound className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
-          <p className="text-base font-semibold">No customers yet</p>
-          <p className="mt-1 text-[15px] text-ink-secondary">
-            All clear! No pending dues right now.
-          </p>
-          <Button className="mt-4" onClick={openAdd}>
-            Add Customer
-          </Button>
-        </div>
+        <EmptyStateCard
+          icon={<UserRound className="h-6 w-6" />}
+          title="No customers yet"
+          body="All clear! No pending dues right now."
+          action={<Button onClick={openAdd}>Add Customer</Button>}
+        />
       ) : null}
 
       <ul className="space-y-2">
         {visible.map((customer) => (
           <li key={customer.id}>
-            <div className="flex items-center gap-2 rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
+            <div className="flex items-center gap-2 spatial-card rounded-2xl p-3 shadow-e3">
               <button
-                className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
                 onClick={() => setSelectedId(customer.id)}
               >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-subtle text-sm font-semibold text-ink-secondary">
+                <span className="spatial-inset grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold text-brand-700">
                   {customer.name.slice(0, 1).toUpperCase()}
                 </span>
                 <span className="min-w-0 flex-1">
@@ -160,7 +149,7 @@ export function LocalCustomersPage({
                   href={`https://wa.me/${canonicalPhone(customer.phone).replace(/\D/g, "")}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
+                  className="spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
                 >
                   <MessageCircle className="h-5 w-5" />
                 </a>
@@ -206,7 +195,7 @@ export function LocalCustomersPage({
             />
           ) : null}
           {error ? (
-            <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+            <Banner tone="danger">{error}</Banner>
           ) : null}
         </div>
       </AdaptiveSheet>
@@ -267,7 +256,7 @@ function CustomerDetailSheet({
     >
       {customer ? (
         <div className="space-y-3 pb-2">
-          <div className="rounded-xl bg-surface-subtle p-3 text-center">
+          <div className="spatial-inset rounded-xl p-3 text-center">
             <p className="text-[13px] text-ink-secondary">
               {customer.balancePaise > 0
                 ? "Pending Due"
@@ -292,7 +281,7 @@ function CustomerDetailSheet({
             <ContactActions phone={customer.phone} name={customer.name} />
           ) : null}
 
-          <div className="rounded-xl border border-border-subtle p-3">
+          <div className="spatial-inset rounded-xl p-3">
             <p className="mb-2 text-[12px] text-ink-muted">
               For money received or given outside an order. Payments against a
               specific order are marked paid on that order.
@@ -333,7 +322,7 @@ function CustomerDetailSheet({
           </div>
 
           {showAddress ? (
-            <div className="rounded-xl border border-border-subtle p-3">
+            <div className="spatial-inset rounded-xl p-3">
               <p className="mb-1 text-[13px] font-medium text-ink-secondary">Address</p>
               <div className="flex gap-2">
                 <TextInput
@@ -355,7 +344,7 @@ function CustomerDetailSheet({
               {customer.entries.map((entry) => (
                 <li
                   key={entry.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3 py-2"
+                  className="spatial-card flex items-center justify-between gap-2 rounded-lg px-3 py-2"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-[13px] font-medium capitalize">

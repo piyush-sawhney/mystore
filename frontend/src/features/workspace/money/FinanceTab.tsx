@@ -85,11 +85,11 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between rounded-xl border border-border-subtle bg-surface px-2 py-1">
+      <div className="spatial-card flex items-center justify-between rounded-xl px-2 py-1">
         <button
           type="button"
           aria-label="Previous month"
-          className="grid h-10 w-10 place-items-center rounded-lg text-ink-secondary hover:bg-surface-subtle"
+          className="spatial-icon-key grid h-10 w-10 place-items-center rounded-lg text-ink-secondary"
           onClick={() => setMonth((value) => shiftMonth(value, -1))}
         >
           <ChevronLeft className="h-4 w-4" />
@@ -122,12 +122,12 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
       />
 
       {profit.error ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
           {errorMessage(profit.error)}
         </p>
       ) : null}
 
-      <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+      <section className="spatial-card rounded-2xl p-4 shadow-e3">
         <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
           <TrendingUp className="h-4 w-4 text-positive-700" /> Estimated profit
         </h2>
@@ -147,7 +147,7 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
         </p>
       </section>
 
-      <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+      <section className="spatial-card rounded-2xl p-4 shadow-e3">
         <h2 className="mb-1 text-base font-semibold">How profit adds up</h2>
         <Line label="Sales (without GST)" paise={p?.accepted_sales_net_paise} />
         <Line label="Buying cost of items sold" paise={-Math.abs(Number(p?.cogs_paise ?? 0))} />
@@ -163,7 +163,7 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
       </section>
 
       {showGst ? (
-        <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+        <section className="spatial-card rounded-2xl p-4 shadow-e3">
           <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
             <ReceiptText className="h-4 w-4 text-ink-secondary" /> GST this month
           </h2>
@@ -183,7 +183,7 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
         </section>
       ) : null}
 
-      <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+      <section className="spatial-card rounded-2xl p-4 shadow-e3">
         <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
           <Wallet className="h-4 w-4 text-ink-secondary" /> Cash this month
         </h2>
@@ -210,7 +210,7 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
         ) : null}
       </section>
 
-      <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+      <section className="spatial-card rounded-2xl p-4 shadow-e3">
         <h2 className="mb-2 text-base font-semibold">Where money went</h2>
         {Object.entries(c?.expense_breakdown ?? {}).map(([kind, row]) => (
           <Line
@@ -241,7 +241,7 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
           </p>
         )}
         {hasDrawings ? (
-          <div className="mt-2 rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
+          <div className="mt-2 spatial-inset rounded-xl p-3 text-[13px] text-ink-secondary">
             <p className="font-medium text-ink-primary">Owner drawings</p>
             <p className="mt-1 flex justify-between">
               <span>Money taken out</span>
@@ -260,7 +260,7 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
 
       <CategoryManager merchantId={merchantId} />
 
-      <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+      <div className="divide-y divide-border-subtle overflow-hidden spatial-card rounded-2xl shadow-e3">
         {canManageBilling ? (
           <SettingsRow
             to="/app/billing"
@@ -284,7 +284,7 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
         />
       </div>
       {exportError ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
           {exportError}
         </p>
       ) : null}
@@ -331,7 +331,7 @@ function MiniStat({
   tone?: "default" | "positive" | "due";
 }) {
   return (
-    <div className="rounded-xl bg-surface-subtle p-2">
+    <div className="spatial-inset rounded-xl p-2">
       <p className="text-xs text-ink-secondary">{label}</p>
       <MoneyAmount paise={paise} tone={tone} size="sm" className="mt-0.5 block" />
     </div>

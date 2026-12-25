@@ -15,8 +15,8 @@ const tones: Record<Tone, string> = {
 const sizes: Record<Size, string> = {
   sm: "text-[13px] font-semibold",
   md: "text-[15px] font-semibold",
-  lg: "text-lg font-semibold",
-  hero: "text-2xl sm:text-3xl font-semibold tracking-tight",
+  lg: "spatial-caption text-lg font-semibold",
+  hero: "spatial-title text-2xl sm:text-3xl font-semibold",
 };
 
 export interface MoneyAmountProps {

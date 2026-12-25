@@ -20,6 +20,9 @@ import { useAuth } from "../auth/AuthProvider";
 import { api } from "../api/client";
 import { ImportLocalData, useLocalImportSummary } from "../local/ImportLocalData";
 import { AdaptiveSheet } from "./ui/AdaptiveSheet";
+import { Banner } from "./ui/Banner";
+import { StatusLight, StatusLightPill } from "./ui/StatusLight";
+import { BottomTabBar } from "./ui/BottomTabBar";
 import { WorkspaceNavContent } from "./WorkspaceNavContent";
 import { StoreStatusControls } from "./StoreStatusControls";
 import { LocalWorkspace } from "../local/LocalWorkspace";
@@ -84,8 +87,8 @@ function navItem(
             ? "flex-1 flex-col justify-center gap-0.5 rounded-lg py-1"
             : "px-3 text-[15px]",
           isActive
-            ? "bg-brand-50 text-brand-700"
-            : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary",
+            ? "spatial-inset text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+            : "spatial-tab-item text-ink-secondary hover:text-ink-primary outline-none focus-visible:ring-2 focus-visible:ring-brand-200",
         )
       }
     >
@@ -101,22 +104,13 @@ function BottomNav({ merchantId }: { merchantId: string }) {
   const ordersBadge =
     (today?.counts.pending_orders ?? 0) + (today?.counts.unverified_claims ?? 0);
   return (
-    <nav
-      aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
-    >
-      <div className="relative flex h-16 items-stretch justify-around px-2">
+    <BottomTabBar>
         {tabNav.slice(0, 2).map((entry) => navItem(entry, true))}
         <div className="relative flex flex-1 flex-col items-center justify-end pb-1.5">
           <NavLink
             to="/app/orders"
             aria-label={ordersBadge ? `Orders, ${ordersBadge} needing attention` : "Orders"}
-            className={({ isActive }) =>
-              cn(
-                "absolute -top-6 grid h-14 w-14 place-items-center rounded-full text-white shadow-sheet ring-4 ring-surface transition-colors",
-                isActive ? "bg-brand-700" : "bg-brand-600 hover:bg-brand-700",
-              )
-            }
+            className="spatial-orb absolute -top-6 grid h-14 w-14 place-items-center rounded-full ring-4 ring-white/80 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
           >
             <ListOrdered className="h-6 w-6" strokeWidth={1.75} />
             {ordersBadge ? (
@@ -128,8 +122,7 @@ function BottomNav({ merchantId }: { merchantId: string }) {
           <span className="text-[11px] font-medium text-ink-secondary">Orders</span>
         </div>
         {tabNav.slice(2).map((entry) => navItem(entry, true))}
-      </div>
-    </nav>
+    </BottomTabBar>
   );
 }
 
@@ -210,14 +203,14 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
     <div className="min-h-dvh bg-canvas">
       {/* Mobile top bar */}
       <header className="sticky top-0 z-30 safe-top md:hidden">
-        <div className="flex h-14 items-center justify-between border-b border-border-subtle bg-surface px-4">
+        <div className="spatial-topbar flex h-14 items-center justify-between px-4">
           <button
             aria-label="Open menu"
             aria-expanded={menuOpen}
-            className="flex min-h-11 min-w-11 items-center gap-1.5 text-left"
+            className="flex min-h-11 min-w-0 items-center gap-1.5 text-left"
             onClick={() => setMenuOpen((open) => !open)}
           >
-            <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-50 text-xs font-semibold text-brand-700">
+            <span className="spatial-inset grid h-8 w-8 place-items-center rounded-full text-xs font-semibold text-brand-700">
               {initials(membership?.display_name ?? "My Store")}
             </span>
             <span
@@ -228,12 +221,12 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             </span>
             <ChevronDown className="h-4 w-4 text-ink-muted" />
           </button>
-          <div className="flex items-center gap-1">
-            <ShopStatusLight merchantId={merchantId} />
+          <div className="flex shrink-0 items-center gap-1">
+            <ShopStatusLight merchantId={merchantId} withLabel />
             <button
               aria-label="Share my shop page"
               title="Share my shop page"
-              className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+              className="spatial-icon-key grid h-11 w-11 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
               onClick={() => setShareOpen(true)}
             >
               <Share2 className="h-5 w-5" strokeWidth={1.75} />
@@ -244,7 +237,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
                   aria-label="Founder console"
                   title="Founder console"
                   to={ADMIN_CONSOLE_URL}
-                  className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+                  className="spatial-icon-key grid h-11 w-11 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
                 >
                   <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
                 </Link>
@@ -253,7 +246,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
                   aria-label="Founder console"
                   title="Founder console"
                   href={ADMIN_CONSOLE_URL}
-                  className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+                  className="spatial-icon-key grid h-11 w-11 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
                 >
                   <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
                 </a>
@@ -264,7 +257,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
         {(!online || queued > 0) && (
           <div
             aria-live="polite"
-            className="flex items-center gap-2 bg-attention-50 px-4 py-1.5 text-xs text-attention-700"
+            className="spatial-banner flex items-center gap-2 rounded-none border-x-0 bg-attention-50 px-4 py-1.5 text-xs text-attention-700"
           >
             {online ? (
               <CloudUpload className="h-3.5 w-3.5" />
@@ -280,18 +273,21 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       </header>
 
       {/* Desktop rail: same nav content as the mobile drawer, always visible. */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border-subtle bg-surface md:flex">
+      <aside className="spatial-sheet spatial-rail fixed inset-y-3 left-3 z-30 hidden w-60 flex-col rounded-[var(--radius-sheet)] md:flex">
         <div className="flex items-center gap-2 px-4 py-5">
-          <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700">
+          <span className="spatial-inset grid h-9 w-9 place-items-center rounded-full text-sm font-semibold text-brand-700">
             {initials(membership?.display_name ?? "My Store")}
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-semibold">
               {membership?.display_name ?? "My Store"}
             </p>
-            <p className="truncate text-xs capitalize text-ink-muted">
-              {membership?.role ?? ""}
-            </p>
+            <div className="flex items-center gap-1.5">
+              <ShopStatusLight merchantId={merchantId} />
+              <p className="truncate text-xs capitalize text-ink-muted">
+                {membership?.role ?? ""}
+              </p>
+            </div>
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
@@ -307,7 +303,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
         </div>
       </aside>
 
-      <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-60 md:w-auto md:max-w-5xl md:px-8 md:pb-10">
+      <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-64 md:w-auto md:max-w-5xl md:px-8 md:pb-10">
         {user && !user.email_verified ? <EmailVerificationBanner /> : null}
         {user ? <UpiChangeBanner merchantId={merchantId} /> : null}
         <Outlet context={{ merchantId, openShare: () => setShareOpen(true) }} />
@@ -374,7 +370,7 @@ function EmailVerificationBanner() {
     }
   };
   return (
-    <div className="mb-3 flex items-start gap-2 rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+    <Banner tone="attention" className="mb-3 flex items-start gap-2">
       <MailWarning className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="flex-1">
         Verify your email to take payments or invite team members.
@@ -387,7 +383,7 @@ function EmailVerificationBanner() {
           {sent ? "Link sent" : busy ? "Sending…" : "Resend link"}
         </button>
       </div>
-    </div>
+    </Banner>
   );
 }
 
@@ -425,7 +421,7 @@ function UpiChangeBanner({ merchantId }: { merchantId: string }) {
   };
 
   return (
-    <div className="mb-3 rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+    <Banner tone="attention" className="mb-3">
       {finance.upi_qr_paused ? (
         <p>
           UPI QR is paused by a safety check.{" "}
@@ -458,7 +454,7 @@ function UpiChangeBanner({ merchantId }: { merchantId: string }) {
           .
         </p>
       )}
-    </div>
+    </Banner>
   );
 }
 
@@ -474,21 +470,27 @@ function AppBadge({ merchantId, queued }: { merchantId: string; queued: number }
   return null;
 }
 
-function ShopStatusLight({ merchantId }: { merchantId: string }) {
+function ShopStatusLight({
+  merchantId,
+  withLabel = false,
+}: {
+  merchantId: string;
+  /** Mobile header shows a short Open / Closed label; the rail uses the lamp only. */
+  withLabel?: boolean;
+}) {
   // Two lights only: open (green) or closed (red) — the one shop toggle.
   const { shopOpen } = useStoreStatus(merchantId);
   const closed = !shopOpen;
-  const color = closed ? "bg-danger-700 ring-danger-200" : "bg-positive-700 ring-positive-200";
   const label = closed ? "Shop closed" : "Shop open";
-
+  if (!withLabel) {
+    return <StatusLight tone={closed ? "danger" : "positive"} label={label} pulse={closed} />;
+  }
   return (
-    <span
-      role="img"
-      aria-label={label}
-      title={label}
-      className="grid h-11 w-7 shrink-0 place-items-center"
-    >
-      <span aria-hidden="true" className={cn("h-3 w-3 rounded-full ring-2 ring-offset-2 ring-offset-surface", color)} />
-    </span>
+    <StatusLightPill
+      tone={closed ? "danger" : "positive"}
+      label={label}
+      text={closed ? "Closed" : "Open"}
+      pulse={closed}
+    />
   );
 }

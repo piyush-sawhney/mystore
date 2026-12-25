@@ -1,4 +1,4 @@
-import { Check, Eye, EyeOff } from "lucide-react";
+import { Check, Eye, EyeOff, Loader2, Search, X } from "lucide-react";
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState } from "react";
 import type {
   ChangeEvent,
@@ -12,9 +12,7 @@ import { canonicalPhone, nationalPhone } from "../../lib/phone";
 import { cn } from "../../lib/utils";
 
 const control =
-  "w-full rounded-xl border border-border-strong bg-surface px-3 text-[15px] text-ink-primary " +
-  "placeholder:text-ink-muted outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200 " +
-  "disabled:cursor-not-allowed disabled:bg-surface-subtle";
+  "spatial-field w-full px-3 text-[15px] outline-none disabled:cursor-not-allowed";
 
 export function Label({
   children,
@@ -29,7 +27,7 @@ export function Label({
 }) {
   return (
     <div className="mb-1 flex items-baseline justify-between gap-2">
-      <label htmlFor={htmlFor} className="text-[13px] font-medium text-ink-secondary">
+      <label htmlFor={htmlFor} className="spatial-label">
         {children}
         {required ? (
           <span className="ml-0.5 font-semibold text-danger-700" title="Required">
@@ -182,7 +180,7 @@ export function PasswordInput({
           aria-label={visible ? "Hide password" : "Show password"}
           aria-pressed={visible}
           onClick={() => setVisible((value) => !value)}
-          className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-ink-muted hover:text-ink-primary"
+          className="spatial-icon-key absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-ink-muted hover:text-ink-primary"
         >
           {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </button>
@@ -396,7 +394,7 @@ export function Select({
         <ul
           id={listId}
           role="listbox"
-          className="mt-1 max-h-56 overflow-y-auto rounded-xl border border-border-subtle bg-surface py-1 shadow-card"
+          className="spatial-menu mt-1 max-h-56 overflow-y-auto rounded-xl py-1"
         >
           {filtered.length === 0 ? (
             <li className="px-3 py-2 text-[13px] text-ink-muted">No matches</li>
@@ -410,9 +408,9 @@ export function Select({
                   disabled={option.disabled}
                   onMouseEnter={() => setHighlight(index)}
                   onClick={() => choose(option)}
+                  data-highlighted={index === highlight || undefined}
                   className={cn(
-                    "flex w-full items-center gap-1.5 px-3 py-2 text-left text-[14px] disabled:opacity-40",
-                    index === highlight && "bg-surface-subtle",
+                    "spatial-option flex w-full items-center gap-1.5 px-3 py-2 text-left text-[14px] disabled:opacity-40",
                     option.value === value ? "font-medium text-brand-700" : "text-ink-primary",
                   )}
                 >
@@ -444,22 +442,84 @@ export function Segmented<T extends string>({
   return (
     <div>
       {label ? <Label>{label}</Label> : null}
-      <div className="flex gap-1 rounded-xl bg-surface-subtle p-1">
+      <div className="spatial-tray flex gap-1 rounded-xl p-1">
         {options.map((option) => (
           <button
             key={option.value}
             type="button"
             onClick={() => onChange(option.value)}
+            data-active={value === option.value || undefined}
             className={cn(
-              "min-h-9 flex-1 rounded-lg px-3 text-[13px] font-medium transition-colors",
-              value === option.value
-                ? "bg-surface text-ink-primary shadow-card"
-                : "text-ink-secondary hover:text-ink-primary",
+              "spatial-segment min-h-11 flex-1 rounded-lg px-3 text-[13px] font-medium",
+              value !== option.value && "text-ink-secondary hover:text-ink-primary",
             )}
           >
             {option.label}
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+
+export function SearchInput({
+  label,
+  hint,
+  id,
+  className,
+  value,
+  onChange,
+  onClear,
+  loading = false,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & {
+  label?: string;
+  hint?: string;
+  onClear?: () => void;
+  loading?: boolean;
+}) {
+  const inputId = id ?? props.name;
+  const hasValue = String(value ?? "").length > 0;
+  return (
+    <div>
+      {label ? (
+        <Label htmlFor={inputId} hint={hint}>
+          {label}
+        </Label>
+      ) : null}
+      <div className="relative">
+        {loading ? (
+          <Loader2
+            aria-hidden
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-muted"
+          />
+        ) : (
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+          />
+        )}
+        <input
+          id={inputId}
+          type="search"
+          aria-busy={loading || undefined}
+          value={value}
+          onChange={onChange}
+          className={cn(control, "h-11 pl-9", hasValue && "pr-11", className)}
+          {...props}
+        />
+        {hasValue && onClear ? (
+          <button
+            type="button"
+            aria-label="Clear search"
+            title="Clear search"
+            onClick={onClear}
+            className="spatial-icon-key absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-ink-muted hover:text-ink-primary"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : null}
       </div>
     </div>
   );

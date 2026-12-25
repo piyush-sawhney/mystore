@@ -5,7 +5,9 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { Banner } from "../../components/ui/Banner";
 import { MoneyInput, Segmented, TextInput } from "../../components/ui/Field";
+import { SwitchRow } from "../../components/ui/Switches";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import {
   VariantEditor,
@@ -206,35 +208,36 @@ export function LocalItemsPage({
       onClick={onPick}
       aria-pressed={selected}
       className={cn(
-        "flex w-full items-start gap-3 rounded-3xl border p-4 text-left transition active:scale-[0.99]",
+        "spatial-card flex w-full items-start gap-3 rounded-2xl border p-4 text-left transition-transform active:translate-y-px",
         selected
-          ? "border-brand-600 bg-brand-50/60"
-          : "border-border-subtle bg-surface hover:bg-surface-subtle",
+          ? "border-brand-600 bg-brand-50/60 ring-1 ring-brand-200"
+          : "border-border-subtle",
       )}
     >
       <span
         className={cn(
           "grid h-11 w-11 shrink-0 place-items-center rounded-2xl",
-          selected ? "bg-brand-600 text-white" : "bg-surface-subtle text-ink-secondary",
+          selected
+            ? "spatial-key spatial-key-primary"
+            : "spatial-icon-tile text-ink-secondary",
         )}
       >
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-base font-semibold text-ink">{title}</span>
+        <span className="block text-base font-semibold text-ink-primary">{title}</span>
         <span className="block text-sm text-ink-secondary">{hint}</span>
       </span>
       {selected ? <Check className="mt-1 h-4 w-4 shrink-0 text-brand-700" /> : null}
     </button>
   );
 
-  const FLOW_INPUT =
-    "h-14 rounded-2xl border-transparent bg-surface-subtle px-4 text-lg focus:border-brand-600 focus:bg-surface";
+  const FLOW_INPUT = "spatial-field h-14 rounded-2xl px-4 text-lg";
 
   const flowQuestion = (title: string, helper: string | undefined, children: ReactNode) => (
-    <div className="space-y-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-card">
+    <div className="spatial-card space-y-4 rounded-2xl p-5">
       <div>
-        <h3 className="text-xl font-semibold tracking-tight text-ink">{title}</h3>
+        <h3 className="text-xl font-semibold tracking-tight text-ink-primary">{title}</h3>
         {helper ? <p className="mt-1 text-sm text-ink-secondary">{helper}</p> : null}
       </div>
       {children}
@@ -329,11 +332,11 @@ export function LocalItemsPage({
         ));
       case "closing":
         return (
-          <div className="space-y-3 rounded-2xl border border-border-subtle bg-surface p-4 text-center">
-            <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-positive-50 text-positive-700">
+          <div className="spatial-card space-y-3 rounded-2xl p-4 text-center">
+            <span className="spatial-icon-tile mx-auto grid h-12 w-12 place-items-center rounded-full border-positive-200 bg-positive-50 text-positive-700">
               <Check className="h-6 w-6" />
             </span>
-            <h3 className="text-base font-semibold text-ink">That's enough to save.</h3>
+            <h3 className="text-base font-semibold text-ink-primary">That's enough to save.</h3>
             <p className="text-[13px] text-ink-secondary">
               Sizes &amp; options can be added anytime — tap this item later and
               choose Edit. Nothing is lost by saving now.
@@ -363,7 +366,7 @@ export function LocalItemsPage({
   const flowSummary = (
     <div className="space-y-2.5" aria-live="polite">
       <div className="flex items-center gap-2.5">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
+        <div className="spatial-inset h-2 flex-1 overflow-hidden rounded-full">
           <div
             className="h-full rounded-full bg-brand-600 transition-all duration-300"
             style={{ width: `${Math.round(((flowIndex + 1) / flowSteps.length) * 100)}%` }}
@@ -381,10 +384,10 @@ export function LocalItemsPage({
               type="button"
               aria-label={`Edit ${answer.label}: ${answer.value}`}
               onClick={() => setFlowStep(answer.step)}
-              className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface-subtle py-1.5 pl-3 pr-2.5 text-[13px] transition hover:bg-brand-50"
+              className="spatial-chip inline-flex max-w-full items-center gap-1.5 rounded-full py-1.5 pl-3 pr-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
             >
               <span className="shrink-0 text-ink-muted">{answer.label}</span>
-              <span className="max-w-44 truncate font-medium text-ink">{answer.value}</span>
+              <span className="max-w-44 truncate font-medium text-ink-primary">{answer.value}</span>
               <Pencil className="h-3 w-3 shrink-0 text-ink-muted" />
             </button>
           ))}
@@ -414,7 +417,7 @@ export function LocalItemsPage({
             type="button"
             aria-label="Back"
             onClick={backFlow}
-            className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary transition hover:bg-surface-hover"
+            className="spatial-icon-key grid h-12 w-12 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -425,10 +428,10 @@ export function LocalItemsPage({
             aria-label="Continue"
             disabled={!stepCanContinue}
             onClick={nextFlow}
-            className={`grid h-12 w-12 shrink-0 place-items-center rounded-full transition disabled:cursor-not-allowed ${
+            className={`grid h-12 w-12 shrink-0 place-items-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-brand-200 disabled:cursor-not-allowed ${
               mandatoryComplete
-                ? "bg-surface-subtle text-ink-secondary hover:bg-surface-hover disabled:opacity-70"
-                : "bg-brand-600 text-white hover:bg-brand-700 disabled:bg-surface-subtle disabled:text-ink-muted"
+                ? "spatial-icon-key text-ink-secondary disabled:opacity-70"
+                : "spatial-orb disabled:opacity-50"
             }`}
           >
             <ArrowRight className="h-5 w-5" />
@@ -441,7 +444,7 @@ export function LocalItemsPage({
             type="button"
             disabled={!mandatoryComplete}
             onClick={() => void save()}
-            className="h-12 shrink-0 rounded-full bg-brand-600 px-5 text-base font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+            className="spatial-key spatial-key-primary h-12 shrink-0 rounded-full px-5 text-base font-semibold disabled:opacity-60"
           >
             Save now
           </button>
@@ -470,7 +473,7 @@ export function LocalItemsPage({
     );
 
   const editSectionClass = (_id: string) =>
-    "scroll-mt-14 space-y-2.5 rounded-3xl border border-border-subtle bg-surface px-4 py-3 shadow-card transition-shadow";
+    "spatial-card scroll-mt-14 space-y-2.5 rounded-2xl px-4 py-3 transition-shadow";
 
   const editSectionHead = (id: string, title: string, dirty: boolean, summary?: string) => {
     const SectionIcon = (
@@ -478,20 +481,20 @@ export function LocalItemsPage({
     )[id as "basics" | "visibility" | "stock" | "variants"];
     return (
       <summary className="flex cursor-pointer list-none items-center gap-2">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
+        <span className="spatial-icon-tile grid h-8 w-8 shrink-0 place-items-center rounded-xl text-ink-secondary">
           <SectionIcon className="h-4 w-4" />
         </span>
-        <span className="text-[15px] font-semibold text-ink">{title}</span>
+        <span className="text-[15px] font-semibold text-ink-primary">{title}</span>
         {dirty ? (
-          <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" title="Unsaved changes" />
+          <span className="h-2 w-2 shrink-0 rounded-full bg-attention-600" title="Unsaved changes" />
         ) : null}
         <span className="ml-auto flex items-center gap-2">
           {summary ? (
-            <span className="max-w-44 truncate rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-ink-secondary">
+            <span className="spatial-badge max-w-44 truncate rounded-full bg-surface-subtle px-2.5 py-1 text-ink-secondary">
               {summary}
             </span>
           ) : null}
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-subtle">
+          <span className="spatial-inset grid h-7 w-7 shrink-0 place-items-center rounded-full">
             <ChevronDown
               className={cn(
                 "h-4 w-4 text-ink-muted transition-transform",
@@ -515,9 +518,7 @@ export function LocalItemsPage({
       {renderFlowStep()}
       {flowFooter}
       {error ? (
-        <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
-          {error}
-        </p>
+        <Banner tone="danger">{error}</Banner>
       ) : null}
     </div>
   );
@@ -534,7 +535,7 @@ export function LocalItemsPage({
       />
 
       {items.length === 0 ? (
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+        <div className="spatial-card rounded-2xl p-6 text-center">
           <Package className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
           <p className="text-base font-semibold">No items yet</p>
           <p className="mt-1 text-[15px] text-ink-secondary">
@@ -550,10 +551,10 @@ export function LocalItemsPage({
         {items.map((item) => (
           <li key={item.id}>
             <button
-              className="flex w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface p-3 text-left shadow-card"
+              className="spatial-card flex w-full items-center gap-3 rounded-2xl p-3 text-left"
               onClick={() => openEdit(item)}
             >
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-surface-subtle text-sm font-semibold text-ink-muted">
+              <span className="spatial-icon-tile grid h-12 w-12 shrink-0 place-items-center rounded-xl text-sm font-semibold text-brand-700">
                 {item.name.slice(0, 1).toUpperCase()}
               </span>
               <span className="min-w-0 flex-1">
@@ -597,10 +598,10 @@ export function LocalItemsPage({
         ) : (
           <div className="space-y-2.5">
           {dirtySectionCount > 0 ? (
-            <div className="sticky top-2 z-10 flex items-center gap-2 rounded-full border border-border-subtle bg-surface/95 p-1.5 pl-3 shadow-card backdrop-blur">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+            <div className="spatial-glass sticky top-2 z-10 flex items-center gap-2 rounded-full p-1.5 pl-3 shadow-e3">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-attention-600" />
               <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
-                <span className="font-medium text-ink">
+                <span className="font-medium text-ink-primary">
                   {dirtySectionCount} unsaved change{dirtySectionCount > 1 ? "s" : ""}
                 </span>{" "}
                 · {dirtyNames.join(", ")}
@@ -646,17 +647,11 @@ export function LocalItemsPage({
           </details>
           <details id="edit-sec-stock" open={!!openSections.stock} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, stock: open })); }} className={editSectionClass("stock")}>
             {editSectionHead("stock", "Stock", sectionDirty.stock, form.trackStock ? (form.stock ? `${form.stock} in stock` : "Tracking") : "Off")}
-          <label className="flex min-h-11 items-center justify-between gap-2 text-[15px]">
-            Track stock
-            <input
-              type="checkbox"
-              className="h-5 w-5 accent-[var(--color-brand-600)]"
-              checked={form.trackStock}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, trackStock: event.target.checked }))
-              }
-            />
-          </label>
+          <SwitchRow
+            label="Track stock"
+            checked={form.trackStock}
+            onChange={(checked) => setForm((current) => ({ ...current, trackStock: checked }))}
+          />
           {form.trackStock ? (
             <TextInput
               label="Stock quantity"
@@ -680,7 +675,7 @@ export function LocalItemsPage({
           </details>
 
             {error ? (
-              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+              <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
             ) : null}
           </div>
         )}

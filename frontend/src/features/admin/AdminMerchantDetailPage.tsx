@@ -61,7 +61,7 @@ function Feedback({ message }: { message: string | null }) {
   return (
     <p
       role="status"
-      className="rounded-xl border border-positive-200 bg-positive-50 px-3 py-2 text-[13px] text-positive-700"
+      className="spatial-banner rounded-xl border border-positive-200 bg-positive-50 px-3 py-2 text-[13px] text-positive-700"
     >
       {message}
     </p>
@@ -73,7 +73,7 @@ function FormError({ error }: { error: unknown }) {
   return (
     <p
       role="alert"
-      className="rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+      className="spatial-banner rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
     >
       {errorMessage(error)}
     </p>

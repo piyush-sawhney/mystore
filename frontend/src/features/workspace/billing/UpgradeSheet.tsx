@@ -60,7 +60,7 @@ function Stepper({
   pricePaise: number;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle p-3">
+    <div className="spatial-card flex items-center justify-between gap-3 rounded-xl p-3">
       <div className="min-w-0">
         <p className="text-[15px] font-medium">{label}</p>
         <p className="text-[13px] text-ink-secondary">{hint}</p>
@@ -76,7 +76,7 @@ function Stepper({
           aria-label={`Remove ${label}`}
           disabled={value <= 0}
           onClick={() => onChange(Math.max(0, value - 1))}
-          className="grid h-11 w-11 place-items-center rounded-full border border-border-subtle text-ink-secondary disabled:opacity-40"
+          className="spatial-icon-key grid h-11 w-11 place-items-center rounded-full text-ink-secondary"
         >
           <Minus className="h-4 w-4" />
         </button>
@@ -86,7 +86,7 @@ function Stepper({
           aria-label={`Add ${label}`}
           disabled={value >= max}
           onClick={() => onChange(Math.min(max, value + 1))}
-          className="grid h-11 w-11 place-items-center rounded-full border border-border-subtle text-ink-secondary disabled:opacity-40"
+          className="spatial-icon-key grid h-11 w-11 place-items-center rounded-full text-ink-secondary"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -252,7 +252,7 @@ export function UpgradeSheet({
         order_id: checkout.razorpay_order_id ?? undefined,
         prefill: checkout.prefill,
         notes: checkout.notes,
-        theme: { color: "#0F5C5C" },
+        theme: { color: "#2F446E" },
         retry: { enabled: true },
         modal: {
           ondismiss: () => setNotice("Checkout closed. No payment was recorded."),
@@ -280,13 +280,13 @@ export function UpgradeSheet({
     >
       <div className="space-y-4 pb-2">
         {notice ? (
-          <p className="rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">{notice}</p>
+          <p className="spatial-banner rounded-xl border border-positive-200 bg-positive-50 px-3 py-2 text-[13px] text-positive-700">{notice}</p>
         ) : null}
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
 
-        <div className="inline-flex rounded-full border border-border-subtle bg-surface p-1 text-[13px] font-medium">
+        <div className="spatial-tray inline-flex rounded-full p-1 text-[13px] font-medium">
           {(["quarterly", "yearly"] as const).map((value) => (
             <button
               key={value}
@@ -348,7 +348,7 @@ export function UpgradeSheet({
           />
         </div>
 
-        <div className="space-y-1.5 rounded-xl bg-surface-subtle p-3 text-[15px]">
+        <div className="space-y-1.5 spatial-inset rounded-xl p-3 text-[15px]">
           <div className="flex justify-between">
             <span className="text-ink-secondary">Subtotal</span>
             <MoneyAmount paise={subtotal} />

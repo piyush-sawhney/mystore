@@ -237,8 +237,8 @@ export function ItemsPage() {
         ? "min-h-9 shrink-0 rounded-full bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
         : tone === "neutral"
           ? "min-h-9 shrink-0 rounded-full bg-surface-subtle px-3.5 text-[13px] font-medium text-ink-primary ring-1 ring-border-strong"
-          : "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-      : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary";
+          : "spatial-chip min-h-11 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+      : "spatial-chip min-h-11 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary";
 
   return (
     <div
@@ -341,7 +341,7 @@ export function ItemsPage() {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search items"
-            className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
+            className="h-11 w-full appearance-none spatial-field rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none"
           />
         </div>
 
@@ -378,7 +378,7 @@ export function ItemsPage() {
         {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
         {!isLoading && allItems.length === 0 && !hasNext ? (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+          <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
             <Package className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
             <p className="text-base font-semibold">{copy.empty.items.title}</p>
             <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.items.body}</p>
@@ -389,7 +389,7 @@ export function ItemsPage() {
         ) : null}
 
         {!isLoading && allItems.length > 0 && visibleItems.length === 0 && !hasNext ? (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+          <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
             <p className="text-base font-semibold">
               {filter.kind === "archived"
                 ? "No archived items"
@@ -441,7 +441,7 @@ export function ItemsPage() {
         {!isLoading && allItems.length > 0 && filter.kind !== "archived" ? (
           <button
             onClick={() => openAdd()}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong bg-surface/60 px-3 py-4 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle"
+            className="flex w-full items-center justify-center gap-2 rounded-2xl spatial-inset border border-dashed border-border-strong bg-surface/60 px-3 py-4 text-[15px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle"
           >
             <Plus className="h-5 w-5" /> Add item
           </button>
@@ -571,7 +571,7 @@ export function ItemsPage() {
           </div>
 
           {highlightUrl ? (
-            <p className="break-all rounded-xl bg-surface-subtle p-2 text-xs text-ink-secondary">
+            <p className="break-all spatial-inset rounded-xl p-2 text-xs text-ink-secondary">
               {highlightUrl}
             </p>
           ) : null}
@@ -625,12 +625,12 @@ function ShareItemBody({
   return (
     <div className="space-y-3 pb-2">
       {item.visibility !== "public" ? (
-        <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+        <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
           This item is {item.visibility === "archived" ? "archived" : "hidden"}. The link
           only works for customers once it is public.
         </p>
       ) : null}
-      <p className="break-all rounded-xl bg-surface-subtle p-3 text-[15px] text-ink-secondary">
+      <p className="break-all spatial-inset rounded-xl p-3 text-[15px] text-ink-secondary">
         {itemUrl}
       </p>
       <a
@@ -753,7 +753,7 @@ function ItemCard({
   return (
     <li
       className={cn(
-        "rounded-2xl border border-border-subtle bg-surface p-3 shadow-card transition-colors hover:border-border-strong",
+        "spatial-card rounded-2xl p-3 shadow-e3 transition-colors hover:border-border-strong",
         item.visibility === "archived" && "opacity-70",
       )}
     >
@@ -769,7 +769,7 @@ function ItemCard({
             className="h-12 w-12 shrink-0 rounded-xl object-cover"
           />
         ) : (
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-surface-subtle text-sm font-semibold text-ink-muted">
+          <span className="grid h-12 w-12 shrink-0 place-items-center spatial-inset rounded-xl text-sm font-semibold text-ink-muted">
             {item.name.slice(0, 1).toUpperCase()}
           </span>
         )}
@@ -1748,7 +1748,7 @@ function ItemSheet({
     );
 
   const editSectionClass = (_id: string) =>
-    "scroll-mt-14 space-y-2.5 rounded-3xl border border-border-subtle bg-surface px-4 py-3 shadow-card transition-shadow";
+    "spatial-card scroll-mt-14 space-y-2.5 rounded-2xl px-4 py-3 transition-shadow";
 
   const editSectionHead = (
     id: string,
@@ -1776,17 +1776,17 @@ function ItemSheet({
     const inner = (
       <>
         {SectionIcon ? (
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
+          <span className="grid h-8 w-8 shrink-0 place-items-center spatial-inset rounded-xl text-ink-secondary">
             <SectionIcon className="h-4 w-4" />
           </span>
         ) : null}
-        <span className="text-[15px] font-semibold text-ink">{title}</span>
+        <span className="text-[15px] font-semibold text-ink-primary">{title}</span>
         {dirty ? (
-          <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" title="Unsaved changes" />
+          <span className="h-2 w-2 shrink-0 rounded-full bg-attention-600" title="Unsaved changes" />
         ) : null}
         <span className="ml-auto flex items-center gap-2">
           {summary ? (
-            <span className="max-w-44 truncate rounded-full bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-ink-secondary">
+            <span className="spatial-badge max-w-44 truncate rounded-full bg-surface-subtle px-2.5 py-1 text-ink-secondary">
               {summary}
             </span>
           ) : null}
@@ -1850,7 +1850,7 @@ function ItemSheet({
                     title="Take a photo"
                     disabled={uploading}
                     onClick={() => cameraRef.current?.click()}
-                    className="grid h-20 w-20 shrink-0 snap-start place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary disabled:opacity-50"
+                    className="grid h-20 w-20 shrink-0 snap-start place-items-center rounded-xl spatial-inset border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary disabled:opacity-50"
                   >
                     <span className="flex flex-col items-center gap-1">
                       {uploading ? (
@@ -1867,7 +1867,7 @@ function ItemSheet({
                     title="Choose photos"
                     disabled={uploading}
                     onClick={() => fileRef.current?.click()}
-                    className="grid h-20 w-20 shrink-0 snap-start place-items-center rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary disabled:opacity-50"
+                    className="grid h-20 w-20 shrink-0 snap-start place-items-center rounded-xl spatial-inset border border-dashed border-border-strong bg-surface-subtle/50 text-ink-secondary disabled:opacity-50"
                   >
                     <span className="flex flex-col items-center gap-1">
                       {uploading ? (
@@ -1983,7 +1983,7 @@ function ItemSheet({
       onClick={onPick}
       aria-pressed={selected}
       className={cn(
-        "flex w-full items-start gap-3 rounded-3xl border p-4 text-left transition active:scale-[0.99]",
+        "flex w-full items-start gap-3 rounded-2xl border p-4 text-left transition active:scale-[0.99]",
         selected
           ? "border-brand-600 bg-brand-50/60"
           : "border-border-subtle bg-surface hover:bg-surface-subtle",
@@ -1998,7 +1998,7 @@ function ItemSheet({
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-base font-semibold text-ink">{title}</span>
+        <span className="block text-base font-semibold text-ink-primary">{title}</span>
         <span className="block text-sm text-ink-secondary">{hint}</span>
       </span>
       {selected ? <Check className="mt-1 h-4 w-4 shrink-0 text-brand-700" /> : null}
@@ -2014,9 +2014,9 @@ function ItemSheet({
     children: ReactNode,
     required?: boolean,
   ) => (
-    <div className="space-y-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-card">
+    <div className="spatial-card space-y-4 rounded-2xl p-5">
       <div>
-        <h3 className="text-xl font-semibold tracking-tight text-ink">
+        <h3 className="spatial-title text-xl font-semibold text-ink-primary">
           {title}
           {required ? (
             <span className="ml-0.5 font-semibold text-danger-700" title="Required">
@@ -2135,7 +2135,7 @@ function ItemSheet({
       case "price":
         return flowQuestion("How should the price show?", "Pick Ask for price when the price depends on the job.", (
           <div className="space-y-3">
-            <div role="group" aria-label="Pricing mode" className="flex gap-1 rounded-xl bg-surface-subtle p-1">
+            <div role="group" aria-label="Pricing mode" className="spatial-tray flex gap-1 rounded-xl p-1">
               {[
                 { value: "fixed", label: "Fixed" },
                 { value: "starts_from", label: "Starts from" },
@@ -2149,7 +2149,7 @@ function ItemSheet({
                   className={cn(
                     "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
                     form.pricing_mode === entry.value
-                      ? "bg-surface text-brand-700 shadow-card ring-1 ring-border-subtle"
+                      ? "bg-surface text-brand-700 shadow-e3 ring-1 ring-border-subtle"
                       : "text-ink-secondary",
                   )}
                 >
@@ -2186,7 +2186,7 @@ function ItemSheet({
                 )}
               </div>
             ) : (
-              <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+              <p className="spatial-inset rounded-xl px-3 py-2 text-[13px] text-ink-secondary">
                 You quote the price when the request comes in.
               </p>
             )}
@@ -2323,11 +2323,11 @@ function ItemSheet({
         ));
       default: // closing
         return (
-          <div className="space-y-3 rounded-2xl border border-border-subtle bg-surface p-4 text-center">
+          <div className="space-y-3 spatial-card rounded-2xl p-4 text-center">
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-positive-50 text-positive-700">
               <Check className="h-6 w-6" />
             </span>
-            <h3 className="text-base font-semibold text-ink">That's enough to save.</h3>
+            <h3 className="text-base font-semibold text-ink-primary">That's enough to save.</h3>
             <p className="text-[13px] text-ink-secondary">
               Sizes &amp; options, add-ons, GST and buying cost can be added
               anytime — tap this item later and choose Edit. Nothing is lost
@@ -2405,7 +2405,7 @@ function ItemSheet({
             const inner = (
               <>
                 <span className="shrink-0 text-ink-muted">{answer.label}</span>
-                <span className="max-w-44 truncate font-medium text-ink">{answer.value}</span>
+                <span className="max-w-44 truncate font-medium text-ink-primary">{answer.value}</span>
                 {answer.editable ? <Pencil className="h-3 w-3 shrink-0 text-ink-muted" /> : null}
               </>
             );
@@ -2498,14 +2498,14 @@ function ItemSheet({
     >
       {flowSummary}
       {draftRestored ? (
-        <p className="rounded-xl bg-brand-50 px-3 py-2 text-[13px] text-brand-700">
+        <p className="spatial-banner rounded-xl bg-brand-50 border-brand-200 px-3 py-2 text-[13px] text-brand-700">
           Draft restored — pick up where you left off. It clears when you save.
         </p>
       ) : null}
       {renderFlowStep()}
       {flowFooter}
       {error ? (
-        <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        <p role="alert" className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
     </div>
   );
@@ -2526,13 +2526,13 @@ function ItemSheet({
       ) : editing && detailQuery.isLoading ? (
         <p className="py-6 text-center text-sm text-ink-muted">Loading item…</p>
       ) : editing && detailQuery.isError ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
           {errorMessage(detailQuery.error)}
         </p>
       ) : (
         <div className="space-y-2.5">
           {isArchived ? (
-            <div className="flex items-center gap-3 rounded-3xl border border-danger-200 bg-danger-50/60 p-4">
+            <div className="flex items-center gap-3 rounded-2xl border border-danger-200 bg-danger-50/60 p-4">
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-semibold text-danger-700">This item is archived</p>
                 <p className="text-[13px] text-danger-700">
@@ -2552,10 +2552,10 @@ function ItemSheet({
             </div>
           ) : null}
           {dirtySectionCount > 0 ? (
-            <div className="sticky top-2 z-10 flex items-center gap-2 rounded-full border border-border-subtle bg-surface/95 p-1.5 pl-3 shadow-card backdrop-blur">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+            <div className="spatial-glass sticky top-2 z-10 flex items-center gap-2 rounded-full p-1.5 pl-3 shadow-e3">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-attention-600" />
               <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
-                <span className="font-medium text-ink">
+                <span className="font-medium text-ink-primary">
                   {dirtySectionCount} unsaved change{dirtySectionCount > 1 ? "s" : ""}
                 </span>{" "}
                 · {dirtyNames.join(", ")}
@@ -2608,10 +2608,10 @@ function ItemSheet({
                     form.visibility !== entry.value
                       ? "text-ink-secondary hover:text-ink-primary"
                       : entry.value === "public"
-                        ? "bg-brand-50 text-brand-700 shadow-card ring-1 ring-brand-200"
+                        ? "bg-brand-50 text-brand-700 shadow-e3 ring-1 ring-brand-200"
                         : entry.value === "internal"
-                          ? "bg-attention-50 text-attention-700 shadow-card ring-1 ring-attention-200"
-                          : "bg-danger-50 text-danger-700 shadow-card ring-1 ring-danger-200",
+                          ? "bg-attention-50 text-attention-700 shadow-e3 ring-1 ring-attention-200"
+                          : "bg-danger-50 text-danger-700 shadow-e3 ring-1 ring-danger-200",
                   )}
                 >
                   {entry.label}
@@ -2711,7 +2711,7 @@ function ItemSheet({
               onChange={(next) => update("track_inventory", next)}
             />
             {form.track_inventory ? (
-              <div className="mt-1 space-y-2 rounded-xl bg-surface-subtle/50 p-2.5">
+              <div className="mt-1 space-y-2 spatial-inset rounded-xl p-2.5">
                 {variants.axes.length > 0 ? (
                   <p className="text-[12px] text-ink-secondary">
                     Stock is tracked per option in Options or Variants below.
@@ -2734,7 +2734,7 @@ function ItemSheet({
                   </div>
                 )}
                 {Number(form.stock_qty) < 0 ? (
-                  <p className="rounded-xl bg-danger-50 px-3 py-2 text-[12px] text-danger-700">
+                  <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[12px] text-danger-700">
                     Oversold - you have {form.stock_qty} in stock. Accepted orders can take
                     stock below zero; restock or adjust it when you can.
                   </p>
@@ -2748,7 +2748,7 @@ function ItemSheet({
           <div
             role="group"
             aria-label="Pricing mode"
-            className="flex gap-1 rounded-xl bg-surface-subtle p-1"
+            className="spatial-tray flex gap-1 rounded-xl p-1"
           >
             {[
               { value: "fixed", label: "Fixed" },
@@ -2763,7 +2763,7 @@ function ItemSheet({
                 className={cn(
                   "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
                   form.pricing_mode === entry.value
-                    ? "bg-surface text-brand-700 shadow-card ring-1 ring-border-subtle"
+                    ? "bg-surface text-brand-700 shadow-e3 ring-1 ring-border-subtle"
                     : "text-ink-secondary",
                 )}
               >
@@ -2788,7 +2788,7 @@ function ItemSheet({
               />
             </div>
           ) : (
-            <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+            <p className="spatial-inset rounded-xl px-3 py-2 text-[13px] text-ink-secondary">
               You quote the price when the request comes in.
             </p>
           )}
@@ -2931,7 +2931,7 @@ function ItemSheet({
             <div
               role="group"
               aria-label="What are you selling?"
-              className="flex gap-1 rounded-xl bg-surface-subtle p-1"
+              className="spatial-tray flex gap-1 rounded-xl p-1"
             >
               {[
                 {
@@ -2954,7 +2954,7 @@ function ItemSheet({
                     className={cn(
                       "min-h-10 flex-1 rounded-lg px-1 text-[12px] font-medium leading-tight transition-colors",
                       form.item_kind === entry.value
-                        ? "bg-surface text-brand-700 shadow-card ring-1 ring-border-subtle"
+                        ? "bg-surface text-brand-700 shadow-e3 ring-1 ring-border-subtle"
                         : "text-ink-secondary",
                     )}
                   >
@@ -3134,9 +3134,9 @@ function ItemSheet({
               variants.axes.length > 0 ? `${variantCount} prices` : "None",
             )}
             {variants.axes.length === 0 ? (
-              <div className="flex items-center gap-3 rounded-2xl border border-dashed border-border-strong bg-surface-subtle/50 px-3 py-3">
+              <div className="flex items-center gap-3 rounded-2xl spatial-inset border border-dashed border-border-strong bg-surface-subtle/50 px-3 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ink">Sizes, colours or plans?</p>
+                  <p className="text-sm font-medium text-ink-primary">Sizes, colours or plans?</p>
                   <p className="text-[13px] text-ink-secondary">
                     Each option can have its own price{form.track_inventory ? " and stock" : ""}.
                   </p>
@@ -3228,7 +3228,7 @@ function ItemSheet({
             )}
 
             {addonEditing ? (
-              <div className="rounded-xl border border-border-subtle bg-surface p-2.5">
+              <div className="spatial-card rounded-xl p-2.5">
                 <div className="flex items-center justify-between gap-2 pb-1.5">
                   <p className="min-w-0 truncate text-[13px] font-medium text-ink-secondary">
                     {addonEditing === "new" ? "New add-on" : `Editing ${addonEditing.name}`}
@@ -3255,7 +3255,7 @@ function ItemSheet({
                 />
               </div>
             ) : attachOpen ? (
-              <div className="space-y-1.5 rounded-xl border border-border-subtle p-2">
+              <div className="spatial-card space-y-1.5 rounded-xl p-2">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[13px] font-medium text-ink-secondary">
                     Attach add-ons
@@ -3268,7 +3268,7 @@ function ItemSheet({
                       setAttachOpen(false);
                       setAttachSearch("");
                     }}
-                    className="grid h-8 w-8 place-items-center rounded-full text-ink-secondary transition hover:bg-surface-subtle"
+                    className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full text-ink-secondary"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -3476,12 +3476,12 @@ function ItemSheet({
           ) : null}
 
           {error ? (
-            <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+            <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
           ) : null}
           {editing ? (
             <>
               {isArchived ? (
-                <div className="space-y-3 rounded-3xl border border-danger-200 bg-danger-50/50 p-4">
+                <div className="space-y-3 rounded-2xl border border-danger-200 bg-danger-50/50 p-4">
                   {editSectionHead("danger", "Danger zone", false, undefined, false)}
                   <Button
                     variant="ghost"
@@ -3751,7 +3751,7 @@ function PageStyleSheet({
           <p className="mb-1.5 text-[13px] font-medium text-ink-secondary">Cover banner</p>
           {bannerKey ? (
             <div className="flex items-center gap-2">
-              <span className="flex-1 truncate rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+              <span className="flex-1 truncate spatial-inset rounded-xl px-3 py-2 text-[13px] text-ink-secondary">
                 {bannerKey}
               </span>
               <Button variant="secondary" onClick={() => setBannerKey(null)}>
@@ -3762,7 +3762,7 @@ function PageStyleSheet({
             <button
               type="button"
               onClick={() => bannerRef.current?.click()}
-              className="flex h-16 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-surface-subtle/50 text-[13px] text-ink-secondary"
+              className="flex h-16 w-full items-center justify-center gap-2 rounded-xl spatial-inset border border-dashed border-border-strong bg-surface-subtle/50 text-[13px] text-ink-secondary"
             >
               {uploading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -3787,7 +3787,7 @@ function PageStyleSheet({
         </div>
 
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
       </div>
     </AdaptiveSheet>

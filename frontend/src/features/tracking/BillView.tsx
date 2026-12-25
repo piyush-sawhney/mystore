@@ -77,7 +77,7 @@ export function BillView(props: BillViewProps) {
   const showAggregateCharges =
     charges.length === 0 && (props.extraChargesTotalPaise ?? 0) > 0;
   return (
-    <article className="print-sheet mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-5 text-[13px] shadow-card print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
+    <article className="print-sheet mx-auto max-w-md spatial-card rounded-2xl p-5 text-[13px] shadow-e3 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
       <header className="border-b border-border-strong pb-3 text-center">
         {props.logoUrl ? (
           <img
@@ -101,10 +101,10 @@ export function BillView(props: BillViewProps) {
           <div
             className={
               props.orderStatus === "cancelled"
-                ? "mt-2 inline-block rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-left text-danger-700"
+                ? "spatial-banner mt-2 inline-block rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-left text-danger-700"
                 : props.orderStatus === "accepted"
-                  ? "mt-2 inline-block rounded-xl border border-positive-200 bg-positive-50 px-3 py-2 text-left text-positive-700"
-                  : "mt-2 inline-block rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-left text-attention-700"
+                  ? "spatial-banner mt-2 inline-block rounded-xl border border-positive-200 bg-positive-50 px-3 py-2 text-left text-positive-700"
+                  : "spatial-banner mt-2 inline-block rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-left text-attention-700"
             }
           >
             <p className="text-xs font-bold uppercase tracking-wide">
@@ -268,7 +268,7 @@ export function BillView(props: BillViewProps) {
                   <p className="text-[11px] text-ink-muted">{props.upiQrLabel}</p>
                 ) : null}
               </div>
-              <p className="min-w-0 flex-1 rounded-xl bg-attention-50 px-3 py-2 text-[12px] leading-snug text-attention-700">
+              <p className="spatial-banner min-w-0 flex-1 rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[12px] leading-snug text-attention-700">
                 Before paying, check your UPI app shows{" "}
                 {props.upiId ? (
                   <>

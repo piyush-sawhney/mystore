@@ -357,9 +357,9 @@ export function ShopView({
   return (
     <div
       data-accent={shop.storefront_accent ?? "teal"}
-      className="-mx-4 -mt-3 min-h-[70dvh] bg-sf-surface px-4 pb-24 font-sans text-sf-on-surface md:-mx-8 md:px-8"
+      className="spatial-canvas -mx-4 -mt-3 min-h-[70dvh] bg-sf-surface px-4 pb-24 font-sans text-sf-on-surface md:-mx-8 md:px-8"
     >
-      <div className="sticky top-0 z-20 -mx-4 flex items-center justify-between gap-2 bg-sf-surface/95 px-4 py-2 backdrop-blur md:-mx-8 md:px-8">
+      <div className="spatial-topbar sticky top-0 z-20 -mx-4 flex items-center justify-between gap-2 px-4 py-2 md:-mx-8 md:px-8">
         <span className="text-[12px] font-semibold uppercase tracking-wide text-sf-outline">
           {editing ? "Editing shop" : "Shop preview"}
         </span>
@@ -368,7 +368,7 @@ export function ShopView({
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="h-9 rounded-full px-3 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container-low"
+              className="h-11 rounded-full px-3 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container-low"
             >
               Cancel
             </button>
@@ -376,7 +376,7 @@ export function ShopView({
               type="button"
               disabled={saving}
               onClick={() => void saveDetails()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-sf-primary px-4 text-[13px] font-semibold text-sf-on-primary transition disabled:opacity-50"
+              className="spatial-sf-key spatial-sf-filled inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 disabled:opacity-50"
             >
               {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -392,14 +392,14 @@ export function ShopView({
             onClick={startEditing}
             disabled={!look || !canEditShop}
             title={canEditShop ? "Edit your shop page" : "You don't have permission to edit the shop"}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-3 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container disabled:opacity-40"
+            className="inline-flex h-11 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-3 text-[13px] font-medium text-sf-on-surface-variant transition hover:bg-sf-surface-container disabled:opacity-40"
           >
             <Pencil className="h-3.5 w-3.5" /> Edit shop
           </button>
         )}
       </div>
 
-      <div className="mx-auto mt-2 max-w-2xl">
+      <div className="mx-auto mt-2 w-full max-w-2xl md:max-w-4xl lg:max-w-5xl">
         {editError ? (
           <p className="mb-2 rounded-sf-sm bg-sf-error-container px-3 py-2 text-[13px] text-sf-on-error-container">
             {editError}
@@ -483,7 +483,7 @@ export function ShopView({
             onChange={(event) =>
               setDraft((current) => ({ ...current, tagline: event.target.value }))
             }
-            className="mt-2 w-full rounded-sf-sm bg-sf-surface-container-low px-3 py-2 text-[14px] outline-none focus:ring-2 focus:ring-sf-primary/20"
+            className="spatial-sf-field mt-2 w-full rounded-sf-sm px-3 py-2 text-[14px] outline-none"
           />
         ) : (
           <p className="mt-2 line-clamp-2 text-[14px] leading-snug text-sf-on-surface-variant">
@@ -923,7 +923,7 @@ export function ShopView({
 
         {featured.length ? (
           <section className="pt-6">
-            <h2 className="font-display text-lg font-semibold tracking-tight">Highlighted</h2>
+            <h2 className="spatial-title font-display text-lg font-semibold">Highlighted</h2>
             <div className="no-scrollbar mt-3 flex snap-x gap-3 overflow-x-auto pb-1">
               {featured.map((item) => {
                 const view = toStoreItem(item);
@@ -966,10 +966,10 @@ export function ShopView({
         ) : null}
 
         <section className="pt-6">
-          <h2 className="font-display text-lg font-semibold tracking-tight">
+          <h2 className="spatial-title font-display text-lg font-semibold">
             Shop by category
           </h2>
-          <div className="mt-3 flex gap-2 overflow-x-auto">
+          <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">
             <SfChip selected={category === "all"} onClick={() => setCategory("all")}>
               All
             </SfChip>
@@ -987,7 +987,7 @@ export function ShopView({
 
         <section className="pt-6">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="font-display text-lg font-semibold tracking-tight">
+            <h2 className="spatial-title font-display text-lg font-semibold">
               {search.trim() || category !== "all" ? "Results" : "All products"}
             </h2>
             <span className="text-[12px] text-sf-outline">
@@ -1060,7 +1060,7 @@ export function ShopView({
               </button>
             </div>
           ) : (
-            <ul className={cn("mt-3 grid gap-3", isGrid ? "grid-cols-2" : "sm:grid-cols-2")}>
+            <ul className={cn("mt-3 grid gap-3", isGrid ? "grid-cols-2 md:grid-cols-3 lg:grid-cols-4" : "sm:grid-cols-2 lg:grid-cols-3")}>
               {ordered.map((item) => (
                 <li key={item.id}>
                   <ItemCard
@@ -1146,7 +1146,7 @@ function ShopItemActions({
         title={archived ? "Restore the item to share it" : "Share item"}
         disabled={archived}
         onClick={() => onShare(item)}
-        className="grid h-8 w-8 place-items-center rounded-full text-sf-on-surface-variant transition hover:bg-sf-surface-container-high disabled:opacity-40"
+        className="spatial-chip grid h-8 w-8 place-items-center rounded-full text-sf-on-surface-variant disabled:opacity-40"
       >
         <Share2 className="h-3.5 w-3.5" />
       </button>
@@ -1176,7 +1176,7 @@ function ShopItemActions({
         aria-label={`Edit ${item.name}`}
         title="Edit item"
         onClick={() => onEdit(item)}
-        className="grid h-8 w-8 place-items-center rounded-full bg-sf-primary text-sf-on-primary transition active:scale-95"
+        className="spatial-sf-key spatial-sf-filled grid h-8 w-8 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
       >
         <Pencil className="h-3.5 w-3.5" />
       </button>

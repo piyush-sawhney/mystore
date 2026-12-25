@@ -498,7 +498,7 @@ export function OrderDetailSheet({
               ) : null}
             </div>
           ) : null}
-          <div className="rounded-xl border border-border-subtle">
+          <div className="spatial-card rounded-xl">
             {(row.items ?? []).map((item, index) => (
               <div
                 key={String(item.id ?? index)}
@@ -598,7 +598,7 @@ export function OrderDetailSheet({
             ))}
           </div>
           {looseBookings.length ? (
-            <div className="rounded-xl border border-border-subtle p-3 text-[13px]">
+            <div className="spatial-card rounded-xl p-3 text-[13px]">
               <p className="mb-1 font-medium text-ink-secondary">Booking</p>
               {looseBookings.map((booking, index) => (
                 <p key={index} className="text-ink-secondary">
@@ -665,7 +665,7 @@ export function OrderDetailSheet({
           ) : null}
           <section
             aria-label="Customer details"
-            className="rounded-xl border border-border-subtle bg-surface-subtle px-3 py-2"
+            className="spatial-inset rounded-xl px-3 py-2"
           >
             <div className="flex items-center justify-between gap-2">
               <p className="min-w-0 truncate text-[11px] font-semibold tracking-wide text-ink-secondary">
@@ -705,7 +705,7 @@ export function OrderDetailSheet({
               </span>
             </div>
             {(row.payments ?? []).length === 0 ? (
-              <p className="rounded-xl border border-dashed border-border-strong px-3 py-3 text-center text-[13px] text-ink-muted">
+              <p className="rounded-xl spatial-inset border border-dashed border-border-strong px-3 py-3 text-center text-[13px] text-ink-muted">
                 No payments yet.
               </p>
             ) : (
@@ -716,7 +716,7 @@ export function OrderDetailSheet({
                   return (
                     <li
                       key={String(payment.id ?? index)}
-                      className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface px-3 py-2.5"
+                      className="spatial-card flex items-center gap-3 rounded-xl px-3 py-2.5"
                     >
                       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
                         <Wallet className="h-4 w-4" />
@@ -782,7 +782,7 @@ export function OrderDetailSheet({
             )}
           </div>
           {error ? (
-            <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+            <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
           ) : null}
         </div>
       )}

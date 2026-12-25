@@ -18,7 +18,7 @@ export function TrialMilestoneBar({
   if (bonusGranted || acceptedOrders >= target) return null;
   const pct = Math.min(100, Math.round((acceptedOrders / target) * 100));
   return (
-    <div className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2.5">
+    <div className="spatial-banner rounded-xl border border-brand-200 bg-brand-50 px-3 py-2.5">
       <div className="flex items-center gap-2 text-[13px] font-medium text-brand-700">
         <Sparkles className="h-3.5 w-3.5 shrink-0" />
         <span>

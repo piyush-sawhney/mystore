@@ -32,7 +32,7 @@ export function SchedulePage() {
         title="Appointments"
         actions={
           slots ? (
-            <div className="flex rounded-xl border border-border-subtle bg-surface p-0.5">
+            <div className="spatial-tray flex rounded-xl p-0.5">
               {views.map(({ value, label, icon: Icon }) => (
                 <button
                   key={value}
@@ -40,10 +40,10 @@ export function SchedulePage() {
                   aria-pressed={view === value}
                   onClick={() => setView(value)}
                   className={cn(
-                    "flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium transition",
+                    "spatial-segment flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium",
                     view === value
-                      ? "bg-brand-600 text-white shadow-card"
-                      : "text-ink-secondary hover:bg-surface-subtle",
+                      ? "spatial-key spatial-key-primary"
+                      : "text-ink-secondary hover:text-ink-primary",
                   )}
                 >
                   <Icon className="h-4 w-4" />
@@ -55,7 +55,7 @@ export function SchedulePage() {
         }
       />
       {!slots ? (
-        <div className="rounded-2xl border border-dashed border-border-strong p-6 text-center">
+        <div className="rounded-2xl spatial-inset border border-dashed border-border-strong p-6 text-center">
           <CalendarOff className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
           <p className="text-[15px] font-medium">Bookings are off</p>
           <p className="mx-auto mt-1 max-w-sm text-[13px] text-ink-secondary">
@@ -64,7 +64,7 @@ export function SchedulePage() {
           </p>
           <Link
             to="/app/settings?section=opening-hours"
-            className="mt-3 inline-flex h-11 items-center justify-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium text-ink-primary hover:bg-surface-hover"
+            className="spatial-key spatial-key-secondary mt-3 inline-flex h-11 items-center justify-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium text-ink-primary hover:bg-surface-hover"
           >
             Turn on bookings
           </Link>

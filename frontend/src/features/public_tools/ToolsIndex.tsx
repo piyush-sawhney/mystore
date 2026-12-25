@@ -30,7 +30,7 @@ export function ToolsIndex() {
             Create your shop
           </Link>
         </header>
-        <h1 className="mt-8 text-3xl font-semibold tracking-tight">Free shop tools</h1>
+        <h1 className="spatial-title mt-8 text-3xl font-semibold">Free shop tools</h1>
         <p className="mt-2 text-[15px] text-ink-secondary">
           No account needed. Everything runs in your browser and nothing is uploaded.
         </p>
@@ -39,7 +39,7 @@ export function ToolsIndex() {
             <Link
               key={to}
               to={to}
-              className="group rounded-2xl border border-border-subtle bg-surface p-5 shadow-card transition hover:border-brand-200"
+              className="group spatial-card rounded-2xl p-5 shadow-e3 transition hover:border-brand-200"
             >
               <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-700">
                 <Icon className="h-5 w-5" strokeWidth={1.75} />

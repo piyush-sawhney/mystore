@@ -34,7 +34,9 @@ class GoogleLoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str = Field(min_length=10)
+    # Optional: the browser sends the HttpOnly cookie instead. Kept for
+    # non-browser clients and for rolling deployments.
+    refresh_token: str | None = Field(default=None, min_length=10, max_length=200)
     device_label: str | None = Field(default=None, max_length=120)
 
 
@@ -58,6 +60,7 @@ class UserOut(BaseModel):
     email_verified: bool = False
     is_platform_admin: bool
     mfa_enabled: bool = False
+    has_passkey: bool = False
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> UserOut:
@@ -68,6 +71,7 @@ class UserOut(BaseModel):
             email_verified=row.get("email_verified_at") is not None,
             is_platform_admin=bool(row.get("is_platform_admin")),
             mfa_enabled=row.get("totp_enabled_at") is not None,
+            has_passkey=bool(row.get("has_passkey", False)),
         )
 
 
@@ -75,8 +79,21 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"  # noqa: S105 - OAuth token type label
     expires_in: int
-    refresh_token: str
     user: UserOut
+
+
+class SessionOut(BaseModel):
+    id: uuid.UUID
+    device_label: str | None = None
+    mfa_verified: bool = False
+    current: bool = False
+    created_at: Any = None
+    last_used_at: Any = None
+    expires_at: Any = None
+
+
+class SessionListResponse(BaseModel):
+    sessions: list[SessionOut]
 
 
 class MembershipOut(BaseModel):
@@ -151,6 +168,9 @@ class PasskeyRegisterVerifyRequest(BaseModel):
     challenge_id: uuid.UUID
     credential: dict[str, Any]
     name: str | None = Field(default=None, max_length=80)
+    # Step-up proof for sessions that are no longer fresh. Accounts without a
+    # password (Google-only) rely on a fresh or MFA-verified session instead.
+    password: str | None = Field(default=None, max_length=128)
 
 
 class PasskeyLoginRequest(BaseModel):

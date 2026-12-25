@@ -45,19 +45,19 @@ export function AdaptiveSheet({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay data-[state=open]:animate-in" />
+        <Dialog.Overlay className="spatial-overlay fixed inset-0 z-40 bg-overlay" />
         <Dialog.Content
           className={cn(
-            "fixed inset-y-0 z-50 flex w-full flex-col bg-surface shadow-sheet outline-none",
+            "spatial-sheet fixed inset-y-0 z-50 flex w-full flex-col outline-none",
             side === "left"
-              ? "left-0 right-auto w-[85vw] max-w-[320px] sm:rounded-r-2xl"
-              : "right-0 left-auto sm:w-[420px] sm:rounded-l-2xl md:w-[440px]",
+              ? "spatial-sheet-left left-0 right-auto w-[85vw] max-w-[320px] sm:inset-y-3 sm:left-3 sm:rounded-[var(--radius-sheet)]"
+              : "right-0 left-auto sm:inset-y-3 sm:right-3 sm:w-[420px] sm:rounded-[var(--radius-sheet)] md:w-[440px]",
             className,
           )}
         >
-          <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-4">
+          <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-[max(1rem,env(safe-area-inset-top))]">
             <div>
-              <Dialog.Title className="text-base font-semibold text-ink-primary">
+              <Dialog.Title className="spatial-title text-base font-semibold text-ink-primary">
                 {title}
               </Dialog.Title>
               {description ? (
@@ -71,8 +71,8 @@ export function AdaptiveSheet({
               title={closeLabel ?? "Close"}
               className={
                 closeIcon === "back"
-                  ? "flex min-h-11 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium text-brand-700 hover:bg-surface-subtle"
-                  : "grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+                  ? "spatial-key spatial-key-secondary flex min-h-11 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+                  : "spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
               }
             >
               {closeIcon === "back" ? (
@@ -93,7 +93,7 @@ export function AdaptiveSheet({
             {children}
           </div>
           {footer ? (
-            <div className="sticky bottom-0 border-t border-border-subtle bg-surface px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="spatial-sheet-footer sticky bottom-0 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               {footer}
             </div>
           ) : null}

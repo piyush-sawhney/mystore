@@ -80,7 +80,7 @@ export function UpiStepupSheet({
         {error ? (
           <p
             role="alert"
-            className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+            className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700"
           >
             {error}
           </p>

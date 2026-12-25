@@ -63,7 +63,7 @@ export function AuditEntryCard({
   showMerchant?: boolean;
 }) {
   return (
-    <li className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
+    <li className="spatial-card rounded-2xl p-3 shadow-e3">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <StatusBadge
           status={entry.action}

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { errorMessage } from "../../api/client";
 import { Button } from "../../components/ui/Button";
+import { Card } from "../../components/ui/Card";
 import { EmptyStateCard } from "../../components/ui/EmptyStateCard";
 import { cn } from "../../lib/utils";
 
@@ -22,21 +23,16 @@ export function AdminCard({
   className?: string;
 }) {
   return (
-    <section
-      className={cn(
-        "rounded-2xl border border-border-subtle bg-surface p-4 shadow-card",
-        className,
-      )}
-    >
+    <Card className={cn("rounded-2xl", className)}>
       {title ? (
         <div className="mb-2 flex items-baseline justify-between gap-2">
-          <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
+          <h2 className="spatial-title text-[15px] font-semibold text-ink-primary">{title}</h2>
           {hint ? <span className="text-[12px] text-ink-muted">{hint}</span> : null}
           {action}
         </div>
       ) : null}
       {children}
-    </section>
+    </Card>
   );
 }
 
@@ -79,12 +75,12 @@ export function MetricTile({
 }) {
   const content = (
     <>
-      <p className="text-xs text-ink-secondary">{label}</p>
+      <p className="spatial-label">{label}</p>
       <p className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
       {hint ? <p className="mt-0.5 text-[11px] text-ink-muted">{hint}</p> : null}
     </>
   );
-  const base = "block rounded-xl border border-border-subtle bg-surface p-3";
+  const base = "spatial-card block rounded-xl p-3";
   if (to) {
     return (
       <Link
@@ -116,7 +112,7 @@ export function JsonBlock({ value, summary = "Raw details" }: { value: unknown; 
       <summary className="cursor-pointer list-none text-[12px] font-medium text-brand-700 underline-offset-2 hover:underline">
         {summary}
       </summary>
-      <pre className="mt-1 overflow-x-auto rounded-lg bg-surface-subtle p-2 text-[11px] leading-snug text-ink-secondary">
+      <pre className="spatial-inset mt-1 overflow-x-auto rounded-lg p-2 text-[11px] leading-snug text-ink-secondary">
         {JSON.stringify(value, null, 2)}
       </pre>
     </details>

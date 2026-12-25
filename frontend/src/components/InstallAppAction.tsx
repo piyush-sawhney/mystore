@@ -65,7 +65,7 @@ export function InstallAppAction({
           ))}
         </ol>
         {instructions.note ? (
-          <p className="mt-4 rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
+          <p className="mt-4 spatial-inset rounded-xl p-3 text-[13px] text-ink-secondary">
             {instructions.note}
           </p>
         ) : null}

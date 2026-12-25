@@ -60,7 +60,7 @@ export function MonthPickerSheet({
           <button
             type="button"
             aria-label="Previous year"
-            className="grid h-10 w-10 place-items-center rounded-lg text-ink-secondary hover:bg-surface-subtle"
+            className="spatial-icon-key grid h-11 w-11 place-items-center rounded-lg text-ink-secondary"
             onClick={() => setYear((value) => value - 1)}
           >
             <ChevronLeft className="h-4 w-4" />
@@ -70,7 +70,7 @@ export function MonthPickerSheet({
             type="button"
             aria-label="Next year"
             disabled={year >= currentYear}
-            className="grid h-10 w-10 place-items-center rounded-lg text-ink-secondary hover:bg-surface-subtle disabled:opacity-40"
+            className="spatial-icon-key grid h-11 w-11 place-items-center rounded-lg text-ink-secondary disabled:opacity-40"
             onClick={() => setYear((value) => value + 1)}
           >
             <ChevronRight className="h-4 w-4" />
@@ -88,11 +88,12 @@ export function MonthPickerSheet({
                 disabled={disabled}
                 aria-pressed={selected}
                 onClick={() => choose(index)}
+                data-active={selected || undefined}
                 className={cn(
-                  "min-h-11 rounded-xl border text-[14px] font-medium transition-colors disabled:opacity-35",
+                  "spatial-chip min-h-11 rounded-xl border text-[14px] font-medium disabled:opacity-35",
                   selected
                     ? "border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-200"
-                    : "border-border-subtle bg-surface text-ink-secondary hover:bg-surface-subtle",
+                    : "border-border-subtle bg-surface text-ink-secondary",
                 )}
               >
                 {label}

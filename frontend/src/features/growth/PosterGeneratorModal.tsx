@@ -45,7 +45,7 @@ interface Preset {
 
 // Pure JSON draw configs - adding a festival needs no image asset.
 const PRESETS: Record<string, Preset> = {
-  warm: { label: "Warm Paper", bg: "#faf8f5", ink: "#1c1917", accent: "#0f5c5c", soft: "#f3efe8" },
+  graphite: { label: "Graphite", bg: "#ffffff", ink: "#11151c", accent: "#2f446e", soft: "#eef1f5" },
   diwali: { label: "Diwali", bg: "#fff7ed", ink: "#431407", accent: "#9a3412", soft: "#ffedd5" },
   rakhi: { label: "Celebration", bg: "#fdf2f8", ink: "#500724", accent: "#9d174d", soft: "#fce7f3" },
   weekend: { label: "Weekend Offer", bg: "#ecfdf5", ink: "#052e16", accent: "#15803d", soft: "#dcfce7" },
@@ -104,7 +104,7 @@ export function PosterGeneratorModal({
 }: PosterGeneratorModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [kind, setKind] = useState<PosterKind>("standee");
-  const [presetKey, setPresetKey] = useState("warm");
+  const [presetKey, setPresetKey] = useState("graphite");
   const [ready, setReady] = useState(false);
   const [logoWarning, setLogoWarning] = useState(false);
   const [shareError, setShareError] = useState("");
@@ -116,7 +116,7 @@ export function PosterGeneratorModal({
     if (!canvas || !qr) return;
     const logo = logoUrl ? await loadCanvasImage(logoUrl) : null;
     setLogoWarning(Boolean(logoUrl && !logo));
-    const preset = PRESETS[presetKey] ?? PRESETS.warm;
+    const preset = PRESETS[presetKey] ?? PRESETS.graphite;
     const width = 1080;
     const isStatus = kind === "status";
     const height = isStatus ? 1920 : 1350;
@@ -450,12 +450,12 @@ export function PosterGeneratorModal({
           )}
         />
         {logoWarning ? (
-          <p className="rounded-xl bg-attention-50 px-3 py-2 text-[12px] text-attention-700">
+          <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[12px] text-attention-700">
             The shop logo could not be loaded, so this card was created without it.
           </p>
         ) : null}
         {shareError ? (
-          <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-[12px] text-danger-700">
+          <p role="alert" className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[12px] text-danger-700">
             {shareError}
           </p>
         ) : null}

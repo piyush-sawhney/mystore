@@ -102,7 +102,7 @@ export function AddonsPanel() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+      <div className="flex items-center justify-between gap-3 spatial-card rounded-2xl p-4 shadow-e3">
         <div className="min-w-0">
           <p className="text-[15px] font-semibold">Add-ons</p>
           <p className="text-[13px] text-ink-secondary">
@@ -119,13 +119,13 @@ export function AddonsPanel() {
       </div>
 
       {listError ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
           {listError}
         </p>
       ) : null}
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
       {!isLoading && (groups ?? []).length === 0 ? (
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+        <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
           <p className="text-base font-semibold">No add-ons yet</p>
           <p className="mt-1 text-[15px] text-ink-secondary">
             An add-on group holds the extras customers can pick - for example
@@ -141,7 +141,7 @@ export function AddonsPanel() {
         {(groups ?? []).map((group) => (
           <li
             key={group.id}
-            className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card"
+            className="spatial-card rounded-2xl p-3 shadow-e3"
           >
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
@@ -420,7 +420,7 @@ export function AddonEditor({
         />
       ) : null}
 
-      <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[12px] text-ink-secondary">
+      <p className="spatial-inset rounded-xl px-3 py-2 text-[12px] text-ink-secondary">
         {draft.multiple
           ? `Customers can pick ${draft.maxSelect ? `up to ${draft.maxSelect}` : "any number"}${draft.required ? ", and must pick at least one" : ""}.`
           : `Customers pick ${draft.required ? "exactly one" : "at most one"}.`}
@@ -429,7 +429,7 @@ export function AddonEditor({
       <div className="space-y-2">
         <p className="text-[13px] font-medium text-ink-secondary">Add-on items</p>
         {draft.options.map((option, index) => (
-          <div key={index} className="space-y-2 rounded-xl border border-border-subtle p-3">
+          <div key={index} className="spatial-card space-y-2 rounded-xl p-3">
             <div className="flex items-end gap-2">
               <div className="min-w-0 flex-1">
                 <TextInput
@@ -526,7 +526,7 @@ export function AddonEditor({
         </Button>
       </div>
 
-      <div className="rounded-xl bg-surface-subtle p-3">
+      <div className="spatial-inset rounded-xl p-3">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
           Customers see
         </p>
@@ -540,7 +540,7 @@ export function AddonEditor({
             .map((option, index) => (
               <span
                 key={index}
-                className="inline-flex h-8 items-center rounded-full border border-border-strong bg-surface px-3 text-[12px] text-ink-secondary"
+                className="spatial-chip inline-flex h-8 items-center rounded-full border border-border-strong bg-surface px-3 text-[12px] text-ink-secondary"
               >
                 {option.label}
                 {option.price ? ` · ₹${option.price}` : ""}
@@ -553,7 +553,7 @@ export function AddonEditor({
       </div>
 
       {error ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
 
       {confirmingRemove && initial ? (

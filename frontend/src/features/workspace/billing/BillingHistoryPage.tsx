@@ -131,18 +131,18 @@ export function BillingHistoryPage() {
     <div className="space-y-3">
       <PageHeader title="Plan & Billing" back backTo="/app/settings" />
       {overview?.payment_mode === "test" ? (
-        <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+        <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
           Razorpay test mode. Use test cards or UPI success@razorpay - no money moves.
         </p>
       ) : null}
       {notice ? (
-        <p className="rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">{notice}</p>
+        <p className="spatial-banner rounded-xl bg-positive-50 border-positive-200 px-3 py-2 text-[13px] text-positive-700">{notice}</p>
       ) : null}
       {error ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
 
-      <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
+      <section className="spatial-card rounded-2xl p-4 shadow-e3">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[13px] text-ink-secondary">Current plan</p>
@@ -154,7 +154,7 @@ export function BillingHistoryPage() {
         </div>
 
         <div className="mt-3 grid gap-2 text-[13px] sm:grid-cols-3">
-          <div className="rounded-xl bg-surface-subtle p-3">
+          <div className="spatial-inset rounded-xl p-3">
             <p className="flex items-center gap-1.5 text-ink-secondary">
               <IndianRupee className="h-3.5 w-3.5" /> Orders this quarter
             </p>
@@ -163,7 +163,7 @@ export function BillingHistoryPage() {
               {orderCap == null ? " · Unlimited" : ` / ${orderCap}`}
             </p>
           </div>
-          <div className="rounded-xl bg-surface-subtle p-3">
+          <div className="spatial-inset rounded-xl p-3">
             <p className="flex items-center gap-1.5 text-ink-secondary">
               <HardDrive className="h-3.5 w-3.5" /> Media storage
             </p>
@@ -171,7 +171,7 @@ export function BillingHistoryPage() {
               {formatStorage(storageUsed)} / {storageCapMb} MB
             </p>
           </div>
-          <div className="rounded-xl bg-surface-subtle p-3">
+          <div className="spatial-inset rounded-xl p-3">
             <p className="flex items-center gap-1.5 text-ink-secondary">
               <Users className="h-3.5 w-3.5" /> Team seats
             </p>
@@ -195,7 +195,7 @@ export function BillingHistoryPage() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-border-subtle bg-surface shadow-card">
+      <section className="spatial-card rounded-2xl shadow-e3">
         <h2 className="border-b border-border-subtle px-4 py-3 text-base font-semibold">
           Invoices
         </h2>
@@ -219,7 +219,7 @@ export function BillingHistoryPage() {
                 <button
                   aria-label="Download invoice"
                   onClick={() => void downloadInvoice(invoice.id)}
-                  className="grid h-11 w-11 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+                  className="spatial-icon-key grid h-11 w-11 place-items-center rounded-full text-ink-secondary"
                 >
                   <Download className="h-4 w-4" />
                 </button>
@@ -229,7 +229,7 @@ export function BillingHistoryPage() {
         )}
       </section>
 
-      <section className="rounded-2xl border border-danger-200 bg-surface p-4 shadow-card">
+      <section className="spatial-card rounded-2xl border border-danger-200 p-4">
         <h2 className="text-base font-semibold">Delete my account</h2>
         <p className="mt-1 text-[13px] text-ink-secondary">
           Your shop is hidden immediately and permanently anonymised after 15 days.

@@ -1,8 +1,11 @@
 /**
  * Runtime branding. The frontend image is built once and deployed to many
- * stages, so the API injects `window.__APP_CONFIG__` into index.html before
- * the SPA loads. Vite's build-time `VITE_*` values stay as the fallback for
- * local development and for deployments that still bake them in.
+ * stages, so the API injects a JSON config block (`#mystore-runtime-config`)
+ * into index.html before the SPA loads. It is a non-executable
+ * `<script type="application/json">` block so a strict `script-src` CSP works
+ * without `'unsafe-inline'`. `window.__APP_CONFIG__` is still read as a
+ * fallback for older shells, and Vite's build-time `VITE_*` values stay as the
+ * fallback for local development.
  *
  * The last injected config is kept in localStorage so an installed PWA still
  * shows the right branding when it starts offline (the precached shell has no
@@ -41,8 +44,24 @@ function store(config: RuntimeConfig): void {
   }
 }
 
-const injected: RuntimeConfig =
-  (typeof window !== "undefined" && window.__APP_CONFIG__) || {};
+function readInjectedConfig(): RuntimeConfig {
+  if (typeof document !== "undefined") {
+    const node = document.getElementById("mystore-runtime-config");
+    if (node?.textContent) {
+      try {
+        const parsed: unknown = JSON.parse(node.textContent);
+        if (parsed && typeof parsed === "object") {
+          return parsed as RuntimeConfig;
+        }
+      } catch {
+        /* malformed config block: fall back to window config */
+      }
+    }
+  }
+  return (typeof window !== "undefined" && window.__APP_CONFIG__) || {};
+}
+
+const injected: RuntimeConfig = readInjectedConfig();
 
 if (Object.keys(injected).length > 0) {
   store(injected);

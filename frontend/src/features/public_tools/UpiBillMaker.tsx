@@ -13,7 +13,7 @@ interface BillLine {
 }
 
 const inputClass =
-  "h-11 w-full rounded-xl border border-border-subtle bg-surface px-3 text-[15px] outline-none focus:ring-2 focus:ring-brand-200";
+  "spatial-field h-11 w-full rounded-xl px-3 text-[15px] outline-none";
 
 function toPaise(value: string): number {
   const amount = Number(value.replace(/[^0-9.]/g, ""));
@@ -66,7 +66,7 @@ export function UpiBillMaker() {
             Create your shop
           </Link>
         </header>
-        <h1 className="mt-8 text-3xl font-semibold tracking-tight">
+        <h1 className="spatial-title mt-8 text-3xl font-semibold">
           Free UPI bill maker
         </h1>
         <p className="mt-2 text-[15px] text-ink-secondary">
@@ -74,7 +74,7 @@ export function UpiBillMaker() {
           stays in your browser.
         </p>
 
-        <div className="mt-6 space-y-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card print:hidden">
+        <div className="mt-6 space-y-3 spatial-card rounded-2xl p-4 shadow-e3 print:hidden">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-[13px] text-ink-secondary">
               Shop name
@@ -93,10 +93,10 @@ export function UpiBillMaker() {
 
           <div className="space-y-2">
             {lines.map((line) => (
-              <div key={line.id} className="grid grid-cols-[1fr_4rem_6rem_2.75rem] gap-2">
+              <div key={line.id} className="grid grid-cols-[1fr_4rem_2.75rem] gap-2 sm:grid-cols-[1fr_4rem_6rem_2.75rem]">
                 <input
                   aria-label="Item name"
-                  className={inputClass}
+                  className={`${inputClass} col-span-2 sm:col-span-1`}
                   placeholder="Item"
                   value={line.name}
                   onChange={(e) => update(line.id, { name: e.target.value })}
@@ -110,7 +110,7 @@ export function UpiBillMaker() {
                 />
                 <input
                   aria-label="Price in rupees"
-                  className={inputClass}
+                  className={`${inputClass} col-span-2 sm:col-span-1`}
                   inputMode="decimal"
                   placeholder="₹"
                   value={line.price}
@@ -125,7 +125,7 @@ export function UpiBillMaker() {
                         : current.filter((entry) => entry.id !== line.id),
                     )
                   }
-                  className="grid h-11 w-11 place-items-center rounded-xl border border-border-subtle text-ink-muted"
+                  className="spatial-icon-key grid h-11 w-11 place-items-center rounded-xl text-ink-muted"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -139,7 +139,7 @@ export function UpiBillMaker() {
                 { id: nextId, name: "", qty: "1", price: "" },
               ])
             }
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border-subtle px-3 text-[13px] font-medium"
+            className="spatial-key spatial-key-secondary inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-[13px] font-medium"
           >
             <Plus className="h-4 w-4" /> Add item
           </button>
@@ -186,7 +186,7 @@ export function UpiBillMaker() {
         <div className="mt-4 flex justify-center gap-2 print:hidden">
           <button
             onClick={() => window.print()}
-            className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-brand-600 px-4 text-[15px] font-medium text-white"
+            className="inline-flex h-11 items-center gap-1.5 spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white"
           >
             <Printer className="h-4 w-4" /> Print / Save PDF
           </button>

@@ -4,7 +4,14 @@ import { configValue } from "../lib/runtime-config";
 import type { paths } from "./schema";
 
 const ACCESS_KEY = "mystore.access_token";
-const REFRESH_KEY = "mystore.refresh_token";
+// Older builds kept the 30-day refresh token in localStorage. It now lives in
+// an HttpOnly cookie (`mystore_refresh`) so page JavaScript can never read it.
+const LEGACY_REFRESH_KEY = "mystore.refresh_token";
+try {
+  localStorage.removeItem(LEGACY_REFRESH_KEY);
+} catch {
+  /* storage unavailable (private mode) */
+}
 
 type Listener = () => void;
 
@@ -18,17 +25,12 @@ export const tokenStore = {
   get access(): string | null {
     return localStorage.getItem(ACCESS_KEY);
   },
-  get refresh(): string | null {
-    return localStorage.getItem(REFRESH_KEY);
-  },
-  set(access: string, refresh?: string): void {
+  set(access: string): void {
     localStorage.setItem(ACCESS_KEY, access);
-    if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
     emit();
   },
   clear(): void {
     localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
     emit();
   },
   subscribe(listener: Listener): () => void {
@@ -46,25 +48,34 @@ const baseUrl = configValue(
   "",
 );
 
-export const api = createClient<paths>({ baseUrl });
+export const api = createClient<paths>({
+  baseUrl,
+  // The refresh token rides in an HttpOnly cookie; keep sending/storing it
+  // even when the API lives on a separate origin (runtime `apiBase`).
+  credentials: "include",
+});
 
 let refreshing: Promise<boolean> | null = null;
 
 async function refreshTokens(): Promise<boolean> {
-  const refresh = tokenStore.refresh;
-  if (!refresh) return false;
-  refreshing ??= fetch(`${baseUrl}/api/v1/auth/refresh`, {
+  if (refreshing) return refreshing;
+  refreshing = fetch(`${baseUrl}/api/v1/auth/refresh`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: refresh }),
+    body: "{}",
   })
     .then(async (response) => {
       if (!response.ok) {
         tokenStore.clear();
         return false;
       }
-      const data = (await response.json()) as { access_token: string; refresh_token: string };
-      tokenStore.set(data.access_token, data.refresh_token);
+      const data = (await response.json()) as { access_token?: string };
+      if (!data.access_token) {
+        tokenStore.clear();
+        return false;
+      }
+      tokenStore.set(data.access_token);
       return true;
     })
     .catch(() => false)

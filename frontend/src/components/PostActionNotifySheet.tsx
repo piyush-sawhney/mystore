@@ -72,7 +72,7 @@ export function PostActionNotifySheet({
           {phone ? (
             <a
               href={smsLink(phone, text)}
-              className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface font-medium text-ink-primary"
+              className="spatial-key spatial-key-secondary flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-border-strong bg-surface font-medium text-ink-primary"
             >
               SMS
             </a>
@@ -103,7 +103,7 @@ export function PostActionNotifySheet({
               onClick={() => setLanguage(code)}
               className={
                 language === code
-                  ? "min-h-9 rounded-full bg-brand-50 px-3 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+                  ? "spatial-chip min-h-11 rounded-full bg-brand-50 px-3 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
                   : "min-h-9 rounded-full px-3 text-[13px] text-ink-secondary hover:bg-surface-subtle"
               }
             >
@@ -112,21 +112,21 @@ export function PostActionNotifySheet({
           ))}
         </div>
 
-        <div className="rounded-xl border border-border-subtle bg-surface-subtle/60 p-3">
+        <div className="spatial-inset rounded-xl p-3">
           <div className="flex items-start justify-between gap-2">
             {editing ? (
               <textarea
                 autoFocus
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                className="min-h-20 w-full resize-none rounded-lg border border-border-strong bg-surface p-2 text-[15px] outline-none focus:border-brand-600"
+                className="spatial-field min-h-20 w-full resize-none rounded-lg p-2 text-[15px] outline-none"
               />
             ) : (
               <p className="line-clamp-3 text-[15px] leading-relaxed text-ink-primary">{text}</p>
             )}
             <button
               aria-label="Edit message"
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-hover"
+              className="spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary"
               onClick={() => setEditing((value) => !value)}
             >
               <PencilLine className="h-4 w-4" />

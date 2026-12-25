@@ -6,6 +6,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
 import { PhoneInput, TextInput } from "../../components/ui/Field";
 import { PageSpinner } from "../../components/ui/PageSpinner";
+import { SwitchRow } from "../../components/ui/Switches";
 import { shopSetupGuideActiveKey } from "../../lib/setupGuide";
 import { cn } from "../../lib/utils";
 
@@ -36,8 +37,9 @@ function ChoiceButton({
       type="button"
       aria-pressed={active}
       onClick={onClick}
+      data-active={active || undefined}
       className={cn(
-        "min-h-11 w-full rounded-xl border px-3 text-[14px] font-medium transition-colors",
+        "spatial-chip min-h-11 w-full rounded-xl border px-3 text-[14px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-200",
         active
           ? "border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-200"
           : "border-border-subtle bg-surface text-ink-secondary",
@@ -59,20 +61,7 @@ function CheckRow({
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
-  return (
-    <label className="flex min-h-11 items-center justify-between gap-3">
-      <span>
-        <span className="block text-[15px]">{label}</span>
-        <span className="block text-[12px] text-ink-muted">{hint}</span>
-      </span>
-      <input
-        type="checkbox"
-        className="h-5 w-5 shrink-0 accent-[var(--color-brand-600)]"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-    </label>
-  );
+  return <SwitchRow label={label} hint={hint} checked={checked} onChange={onChange} />;
 }
 
 /**
@@ -155,9 +144,9 @@ export function OnboardingPage() {
     <div className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-8">
       <form
         onSubmit={submit}
-        className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-6 shadow-card"
+        className="w-full max-w-sm spatial-card rounded-2xl p-6 shadow-e3"
       >
-        <h1 className="text-xl font-semibold tracking-tight">Name your shop</h1>
+        <h1 className="spatial-title text-xl font-semibold">Name your shop</h1>
         <p className="mt-1 text-[15px] text-ink-secondary">
           That is all we need. Your page goes live right away.
         </p>
@@ -209,7 +198,7 @@ export function OnboardingPage() {
           </div>
 
           {takesServices ? (
-            <div className="space-y-1 rounded-xl bg-surface-subtle p-3">
+            <div className="space-y-1 spatial-inset rounded-xl p-3">
               <p className="text-[15px] font-medium">Do your services include</p>
               <p className="text-[12px] text-ink-muted">
                 Pick any that apply - you can change this later.
@@ -252,7 +241,7 @@ export function OnboardingPage() {
           </div>
 
           {takesSlots ? (
-            <div className="space-y-3 rounded-xl bg-surface-subtle p-3">
+            <div className="space-y-3 spatial-inset rounded-xl p-3">
               <div className="grid grid-cols-2 gap-2">
                 <TextInput
                   label="Open at"
@@ -305,7 +294,7 @@ export function OnboardingPage() {
           ) : null}
         </div>
         {error ? (
-          <p className="mt-3 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner mt-3 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
         <Button type="submit" size="lg" className="mt-5 w-full" loading={busy}>
           Open my shop

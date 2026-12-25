@@ -150,7 +150,7 @@ export function AdminMerchantsPage() {
         />
       ) : (
         <>
-          <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface shadow-card">
+          <div className="overflow-x-auto spatial-card rounded-2xl shadow-e3">
             <table className="w-full min-w-[860px] border-collapse text-left text-[13px]">
               <thead>
                 <tr className="border-b border-border-subtle bg-surface-subtle text-[11px] uppercase tracking-wide text-ink-muted">

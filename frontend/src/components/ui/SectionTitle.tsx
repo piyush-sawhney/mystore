@@ -13,9 +13,9 @@ export function SectionTitle({
 }) {
   return (
     <div className="flex min-w-0 items-baseline justify-between gap-2">
-      <p className="text-[13px] font-medium text-ink-secondary">{children}</p>
+      <p className="spatial-label">{children}</p>
       {hint ? (
-        <span className="shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+        <span className="spatial-badge shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-ink-muted">
           {hint}
         </span>
       ) : null}

@@ -5,10 +5,8 @@ import {
   Check,
   CheckSquare,
   Download,
-  Loader2,
   Plus,
   Repeat,
-  Search,
   SlidersHorizontal,
   Trash2,
   UserRound,
@@ -24,7 +22,7 @@ import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { MoneyInput, PhoneInput, Select, TextInput } from "../../components/ui/Field";
+import { MoneyInput, PhoneInput, SearchInput, Select, TextInput } from "../../components/ui/Field";
 import { LoadMore } from "../../components/ui/LoadMore";
 import { UndoToast } from "../../components/ui/UndoToast";
 import { TrialMilestoneBar } from "../growth/TrialMilestoneBar";
@@ -452,7 +450,7 @@ export function OrdersPage() {
     return (
       <button
         onClick={() => setSelected(order.id)}
-        className="w-full rounded-2xl border border-border-subtle bg-surface p-3.5 text-left shadow-card hover:bg-surface-subtle/40"
+        className="w-full spatial-card rounded-2xl p-3.5 text-left shadow-e3 hover:bg-surface-subtle/40"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -474,7 +472,7 @@ export function OrdersPage() {
           <StatusBadge status={order.order_status} />
           <StatusBadge status={order.payment_status} />
           {sourceLabel ? (
-            <span className="inline-flex items-center rounded-full border border-border-subtle bg-surface-subtle px-2.5 py-0.5 text-xs font-medium leading-tight text-ink-secondary">
+            <span className="spatial-chip inline-flex items-center rounded-full border border-border-subtle bg-surface-subtle px-2.5 py-0.5 text-xs font-medium leading-tight text-ink-secondary">
               {sourceLabel}
             </span>
           ) : null}
@@ -514,7 +512,7 @@ export function OrdersPage() {
       role="radio"
       aria-checked={active}
       onClick={onPick}
-      className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-surface-subtle"
+      className="spatial-row flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left"
     >
       <span
         className={
@@ -568,32 +566,15 @@ export function OrdersPage() {
       />
 
       {/* Search + quick filters: first thing on the page, sticky on scroll. */}
-      <div className="sticky top-14 z-20 -mx-4 space-y-2 bg-canvas/95 px-4 py-2 backdrop-blur md:top-0">
-        <div className="relative">
-          {isFetching || searchText.trim() !== query ? (
-            <Loader2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-muted" />
-          ) : (
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-          )}
-          <input
-            type="search"
-            aria-label="Search orders and bills"
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-            placeholder="Search name, phone, bill no, item…"
-            className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-10 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
-          />
-          {searchText ? (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={() => setSearchText("")}
-              className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          ) : null}
-        </div>
+      <div className="spatial-glass sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 space-y-2 border-x-0 border-t-0 px-4 py-2 md:top-0">
+        <SearchInput
+          aria-label="Search orders and bills"
+          value={searchText}
+          onChange={(event) => setSearchText(event.target.value)}
+          onClear={() => setSearchText("")}
+          loading={isFetching || searchText.trim() !== query}
+          placeholder="Search name, phone, bill no, item…"
+        />
 
         <div className="flex items-center gap-2">
           <div
@@ -612,8 +593,8 @@ export function OrdersPage() {
                   onClick={() => setStatusFilter(chip.value)}
                   className={
                     active
-                      ? "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                      : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+                      ? "spatial-chip min-h-11 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+                      : "spatial-chip min-h-11 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
                   }
                 >
                   {chip.label}
@@ -628,7 +609,7 @@ export function OrdersPage() {
               className={
                 dueOnly
                   ? "min-h-9 shrink-0 rounded-full bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
-                  : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+                  : "spatial-chip min-h-11 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
               }
             >
               Due{filterCount("unpaid") ? ` (${filterCount("unpaid")})` : ""}
@@ -669,7 +650,7 @@ export function OrdersPage() {
         ) : null}
 
         {customerFilter ? (
-          <div className="flex items-center justify-between rounded-xl bg-brand-50 px-3 py-2 text-[13px] text-brand-700">
+          <div className="spatial-banner flex items-center justify-between rounded-xl bg-brand-50 border-brand-200 px-3 py-2 text-[13px] text-brand-700">
             <Link
               to={`/app/customers?customer=${customerFilter}`}
               className="flex items-center gap-1.5 underline"
@@ -702,7 +683,7 @@ export function OrdersPage() {
           aria-label={
             sheetFilterCount > 0 ? `Filters, ${sheetFilterCount} active` : "Filters"
           }
-          className="relative flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary"
+          className="spatial-chip relative flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary"
         >
           <SlidersHorizontal className="h-4 w-4" />
           Filters
@@ -789,7 +770,7 @@ export function OrdersPage() {
         </div>
       ) : null}
       {today ? (
-        <div className="grid grid-cols-3 divide-x divide-border-subtle rounded-2xl border border-border-subtle bg-surface shadow-card">
+        <div className="grid grid-cols-3 divide-x divide-border-subtle spatial-card rounded-2xl shadow-e3">
           <button
             type="button"
             aria-pressed={isTodayRange}
@@ -850,7 +831,7 @@ export function OrdersPage() {
       {orderActivity.isError ? (
         <p
           role="status"
-          className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700"
+          className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700"
         >
           Automatic new-order checks failed. The dashboard will retry; updates may be delayed.
         </p>
@@ -861,7 +842,7 @@ export function OrdersPage() {
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="h-[76px] animate-pulse rounded-2xl border border-border-subtle bg-surface"
+              className="h-[76px] animate-pulse spatial-card rounded-2xl"
             />
           ))}
         </div>
@@ -875,7 +856,7 @@ export function OrdersPage() {
         sort !== "newest" ||
         customerFilter ||
         fromParam ? (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+          <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
             <p className="text-base font-semibold">Nothing here</p>
             <p className="mt-1 text-[15px] text-ink-secondary">
               {query.trim()
@@ -887,7 +868,7 @@ export function OrdersPage() {
             </Button>
           </div>
         ) : (
-          <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+          <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
             <p className="text-base font-semibold">{copy.empty.orders.title}</p>
             <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.orders.body}</p>
             <Button className="mt-4" onClick={() => setNew(true)}>
@@ -980,7 +961,7 @@ export function OrdersPage() {
                     aria-label="From date"
                     value={customFrom}
                     onChange={(event) => setCustomFrom(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-border-strong bg-surface px-2 text-[15px] outline-none focus:border-brand-600"
+                    className="spatial-field h-11 w-full rounded-lg border border-border-strong bg-surface px-2 text-[15px] outline-none"
                   />
                 </label>
                 <label className="block">
@@ -992,7 +973,7 @@ export function OrdersPage() {
                     aria-label="To date"
                     value={customTo}
                     onChange={(event) => setCustomTo(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-border-strong bg-surface px-2 text-[15px] outline-none focus:border-brand-600"
+                    className="spatial-field h-11 w-full rounded-lg border border-border-strong bg-surface px-2 text-[15px] outline-none"
                   />
                 </label>
                 <Button
@@ -1060,7 +1041,7 @@ export function OrdersPage() {
               {duePlans.map((plan) => (
                 <li
                   key={plan.id}
-                  className="flex items-center gap-2 rounded-xl border border-border-subtle px-3 py-2.5"
+                  className="spatial-card flex items-center gap-2 rounded-xl px-3 py-2.5"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px]">
@@ -1084,7 +1065,7 @@ export function OrdersPage() {
             </ul>
           )}
           {orderActions.error ? (
-            <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+            <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
               {orderActions.error}
             </p>
           ) : null}
@@ -1163,7 +1144,7 @@ function ClaimsSection({
       ) : (
         <ul className="space-y-2">
           {claims.map((claim) => (
-            <li key={String(claim.id)} className="rounded-xl bg-surface p-3 shadow-card">
+            <li key={String(claim.id)} className="spatial-card rounded-xl p-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <p className="text-[15px] font-medium">{String(claim.order_number)}</p>
@@ -1208,7 +1189,7 @@ function ClaimsSection({
         </ul>
       )}
       {actions.error ? (
-        <p className="mt-2 rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+        <p className="spatial-banner mt-2 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
           {actions.error}
         </p>
       ) : null}
@@ -1547,12 +1528,12 @@ function NewBillSheet({
           </Button>
         </div>
         {noItems ? (
-          <p className="rounded-xl border border-dashed border-border-strong px-3 py-2 text-center text-[13px] text-ink-secondary">
+          <p className="rounded-xl spatial-inset border border-dashed border-border-strong px-3 py-2 text-center text-[13px] text-ink-secondary">
             No items in your shop yet - create your first one here.
           </p>
         ) : null}
         {noItems ? (
-          <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-subtle/50 p-3">
+          <div className="spatial-inset space-y-2 rounded-xl p-3">
             <p className="text-[13px] font-medium text-ink-secondary">
               Create an item and add it to this bill
             </p>
@@ -1585,7 +1566,7 @@ function NewBillSheet({
           </div>
         ) : null}
         {estimateSubtotal > 0 ? (
-          <div className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px]">
+          <div className="spatial-inset rounded-xl px-3 py-2 text-[13px]">
             <div className="flex justify-between">
               <span className="text-ink-secondary">Items</span>
               <span className="tabular-nums">{formatPaise(estimateSubtotal)}</span>
@@ -1606,7 +1587,7 @@ function NewBillSheet({
           </div>
         ) : null}
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
       </div>
     </AdaptiveSheet>
@@ -1628,7 +1609,7 @@ function CustomerPicker({
 
   if (value) {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-xl bg-brand-50 px-3 py-2 text-[13px] text-brand-700">
+      <div className="spatial-banner flex items-center justify-between gap-2 rounded-xl bg-brand-50 border-brand-200 px-3 py-2 text-[13px] text-brand-700">
         <span className="min-w-0 truncate">
           Linked to {value.name}
           {value.phone ? ` · ${value.phone}` : ""}
@@ -1684,7 +1665,7 @@ function CustomerResults({
   const { data } = useCustomers(merchantId, search);
   const results = (data?.items ?? []).slice(0, 8);
   return (
-    <ul className="mt-1 max-h-44 overflow-y-auto rounded-xl border border-border-subtle bg-surface py-1 shadow-card">
+    <ul className="spatial-menu mt-1 max-h-44 overflow-y-auto rounded-xl py-1">
       {results.length === 0 ? (
         <li className="px-3 py-2 text-[13px] text-ink-muted">
           No matches - this bill saves as a new customer.
@@ -1694,7 +1675,7 @@ function CustomerResults({
           <li key={customer.id}>
             <button
               type="button"
-              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[14px] hover:bg-surface-subtle"
+              className="spatial-row flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[14px]"
               onClick={() => onPick(customer)}
             >
               <span className="min-w-0 truncate">{customer.name}</span>

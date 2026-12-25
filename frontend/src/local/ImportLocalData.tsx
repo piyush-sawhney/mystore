@@ -90,7 +90,7 @@ export function ImportLocalData({
               orders into this shop.
             </p>
             {result.skipped > 0 ? (
-              <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+              <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
                 {result.skipped} entries could not be imported (for example a duplicate phone
                 number). They are still saved in this browser - fix them and import again.
               </p>
@@ -113,7 +113,7 @@ export function ImportLocalData({
           </>
         )}
         {error ? (
-          <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
         ) : null}
       </div>
     </AdaptiveSheet>

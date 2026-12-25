@@ -55,7 +55,7 @@ export function GoogleButton({
             return;
           }
           if (!("access_token" in data)) return;
-          tokenStore.set(data.access_token, data.refresh_token);
+          tokenStore.set(data.access_token);
           onDone();
         },
       });

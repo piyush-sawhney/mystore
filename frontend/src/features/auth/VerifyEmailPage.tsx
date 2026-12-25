@@ -40,7 +40,7 @@ export function VerifyEmailPage() {
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-5 text-center shadow-card">
+      <div className="w-full max-w-sm spatial-card rounded-2xl p-5 text-center shadow-e3">
         {state === "pending" ? (
           <p className="text-[15px] text-ink-secondary">Verifying your email…</p>
         ) : state === "done" ? (
@@ -61,7 +61,7 @@ export function VerifyEmailPage() {
         )}
         <Link
           to="/app"
-          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-600 px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+          className="mt-4 inline-flex min-h-11 items-center justify-center spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white hover:bg-brand-700"
         >
           Open the app
         </Link>

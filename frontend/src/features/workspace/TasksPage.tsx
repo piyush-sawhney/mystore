@@ -229,7 +229,7 @@ export function TasksPage() {
     const due = dueMeta(task, today);
     const isDone = status === "completed";
     return (
-      <div className="rounded-2xl border border-border-subtle bg-surface p-2 shadow-card">
+      <div className="spatial-card rounded-2xl p-2 shadow-e3">
         <div className="flex items-start gap-2 pl-1">
           {isDone ? (
             <span
@@ -360,8 +360,8 @@ export function TasksPage() {
             onClick={() => setStatus(chip.value)}
             className={
               status === chip.value
-                ? "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+                ? "spatial-chip min-h-11 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+                : "spatial-chip min-h-11 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
             }
           >
             {chip.label}
@@ -375,14 +375,14 @@ export function TasksPage() {
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="h-[76px] animate-pulse rounded-2xl border border-border-subtle bg-surface"
+              className="h-[76px] animate-pulse spatial-card rounded-2xl"
             />
           ))}
         </div>
       ) : null}
 
       {!isLoading && items.length === 0 && !hasNext ? (
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
+        <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
           <p className="text-base font-semibold">{emptyTitle}</p>
           <p className="mt-1 text-[15px] text-ink-secondary">{emptyBody}</p>
           {status === "open" ? (
@@ -394,7 +394,7 @@ export function TasksPage() {
       ) : null}
 
       {error ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
 
       {groups ? (
@@ -627,8 +627,8 @@ function TaskForm({
               onClick={() => setDueDate(preset.value)}
               className={
                 dueDate === preset.value
-                  ? "min-h-8 rounded-full bg-brand-50 px-3 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200"
-                  : "min-h-8 rounded-full border border-border-subtle px-3 text-[12px] text-ink-secondary"
+                  ? "spatial-chip min-h-11 rounded-full bg-brand-50 px-3 text-[12px] font-medium text-brand-700 ring-1 ring-brand-200"
+                  : "spatial-chip min-h-11 rounded-full border border-border-subtle px-3 text-[12px] text-ink-secondary"
               }
             >
               {preset.label}
@@ -709,7 +709,7 @@ function TaskForm({
         onChange={(event) => setNotes(event.target.value)}
       />
       {error ? (
-        <p role="alert" className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+        <p role="alert" className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
           {error}
         </p>
       ) : null}

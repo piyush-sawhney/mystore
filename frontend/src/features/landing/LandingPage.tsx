@@ -57,7 +57,7 @@ function PlanPrice({ plan }: { plan: PlanRow }) {
   const label = plan.billing_interval === "yearly" ? "year" : "quarter";
   return (
     <p className="mt-2 flex items-baseline gap-1">
-      <span className="text-2xl font-semibold tracking-tight">
+      <span className="text-2xl font-semibold">
         {formatRupees(plan.base_price_paise)}
       </span>
       <span className="text-[13px] text-ink-muted">/ {label}</span>
@@ -168,13 +168,13 @@ export function LandingPage() {
 
   return (
     <div className="min-h-dvh bg-canvas text-ink-primary">
-      <header className="sticky top-0 z-30 border-b border-border-subtle bg-canvas/90 backdrop-blur">
+      <header className="spatial-topbar sticky top-0 z-30">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 md:px-6">
           <Link to="/" className="flex min-h-11 items-center gap-2">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-600 text-base font-semibold text-white">
+            <span className="grid h-9 w-9 place-items-center spatial-key spatial-key-primary rounded-xl text-base font-semibold text-white">
               ₹
             </span>
-            <span className="text-base font-semibold tracking-tight">{APP_NAME}</span>
+            <span className="spatial-title text-base font-semibold text-ink-primary">{APP_NAME}</span>
           </Link>
           <nav className="hidden items-center gap-6 text-[15px] text-ink-secondary md:flex">
             <a href="#features" className="hover:text-ink-primary">Features</a>
@@ -187,7 +187,7 @@ export function LandingPage() {
             {signedIn ? (
               <Link
                 to="/app"
-                className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-brand-600 px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+                className="inline-flex min-h-11 items-center gap-1 spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white hover:bg-brand-700"
               >
                 Open app <ArrowRight className="h-4 w-4" />
               </Link>
@@ -207,7 +207,7 @@ export function LandingPage() {
                 </Link>
                 <Link
                   to="/signup"
-                  className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-brand-600 px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+                  className="inline-flex min-h-11 items-center gap-1 spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white hover:bg-brand-700"
                 >
                   Start free <ArrowRight className="h-4 w-4" />
                 </Link>
@@ -224,7 +224,7 @@ export function LandingPage() {
             <p className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-[13px] font-medium text-brand-700">
               <Sparkles className="h-3.5 w-3.5" /> Made for Indian small shops
             </p>
-            <h1 className="mt-4 text-4xl font-semibold leading-[1.1] tracking-tight md:text-5xl">
+            <h1 className="spatial-title mt-4 text-4xl font-semibold leading-[1.1] md:text-5xl">
               Run your whole shop from one page.
             </h1>
             <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-ink-secondary">
@@ -234,13 +234,13 @@ export function LandingPage() {
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Link
                 to="/signup"
-                className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-600 px-5 text-[15px] font-medium text-white hover:bg-brand-700"
+                className="inline-flex min-h-12 items-center gap-2 spatial-key spatial-key-primary rounded-xl px-5 text-[15px] font-medium text-white hover:bg-brand-700"
               >
                 Create your shop <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 to="/app"
-                className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-border-strong bg-surface px-5 text-[15px] font-medium text-ink-primary hover:bg-surface-subtle"
+                className="spatial-key spatial-key-secondary inline-flex min-h-12 items-center gap-2 rounded-xl border border-border-strong bg-surface px-5 text-[15px] font-medium text-ink-primary hover:bg-surface-subtle"
               >
                 Try it without signing in
               </Link>
@@ -257,7 +257,7 @@ export function LandingPage() {
           {/* Pure-CSS dashboard preview - no image weight on a 4G phone. */}
           <div className="relative mx-auto w-full max-w-md">
             <div className="absolute -inset-3 -z-10 rounded-[2rem] bg-brand-50" />
-            <div className="overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+            <div className="overflow-hidden spatial-card rounded-2xl shadow-e3">
               <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
                 <div className="flex items-center gap-2">
                   <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-50 text-xs font-semibold text-brand-700">
@@ -302,7 +302,7 @@ export function LandingPage() {
                 ].map((row) => (
                   <div
                     key={row.name}
-                    className="flex items-center justify-between rounded-xl border border-border-subtle px-3 py-2"
+                    className="spatial-card flex items-center justify-between rounded-xl px-3 py-2"
                   >
                     <div>
                       <p className="text-[13px] font-medium">{row.name}</p>
@@ -347,7 +347,7 @@ export function LandingPage() {
             <p className="text-[13px] font-medium uppercase tracking-wide text-brand-700">
               Everything in one place
             </p>
-            <h2 className="mt-2 text-3xl font-semibold tracking-tight">
+            <h2 className="spatial-title mt-2 text-3xl font-semibold">
               The paper register, the order book and the reminder - merged.
             </h2>
             <p className="mt-3 text-[17px] leading-relaxed text-ink-secondary">
@@ -359,9 +359,9 @@ export function LandingPage() {
             {FEATURES.map(({ icon: Icon, title, body }) => (
               <div
                 key={title}
-                className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-card"
+                className="spatial-card rounded-2xl p-5 shadow-e3"
               >
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-700">
+                <span className="spatial-icon-tile grid h-10 w-10 place-items-center rounded-xl text-brand-700">
                   <Icon className="h-5 w-5" strokeWidth={1.75} />
                 </span>
                 <h3 className="mt-3 text-base font-semibold">{title}</h3>
@@ -377,12 +377,12 @@ export function LandingPage() {
           className="scroll-mt-20 border-y border-border-subtle bg-surface-subtle"
         >
           <div className="mx-auto max-w-6xl px-4 py-16 md:px-6 md:py-24">
-            <h2 className="text-3xl font-semibold tracking-tight">Live in three steps</h2>
+            <h2 className="spatial-title text-3xl font-semibold">Live in three steps</h2>
             <div className="mt-8 grid gap-4 md:grid-cols-3">
               {STEPS.map((step, index) => (
                 <div
                   key={step.title}
-                  className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-card"
+                  className="spatial-card rounded-2xl p-5 shadow-e3"
                 >
                   <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white">
                     {index + 1}
@@ -403,14 +403,14 @@ export function LandingPage() {
             <p className="text-[13px] font-medium uppercase tracking-wide text-brand-700">
               Simple pricing
             </p>
-            <h2 className="mt-2 text-3xl font-semibold tracking-tight">
+            <h2 className="spatial-title mt-2 text-3xl font-semibold">
               Start free. Upgrade when the shop grows.
             </h2>
             <p className="mt-3 text-[17px] leading-relaxed text-ink-secondary">
               Every paid plan includes unlimited items and orders. GST is included
               in the price you see - no surprise at checkout.
             </p>
-            <div className="mt-5 inline-flex rounded-full border border-border-subtle bg-surface p-1 text-[13px] font-medium">
+            <div className="spatial-tray mt-5 inline-flex rounded-full p-1 text-[13px] font-medium">
               {(["quarterly", "yearly"] as const).map((value) => (
                 <button
                   key={value}
@@ -428,10 +428,10 @@ export function LandingPage() {
             </div>
           </div>
           <div className="mt-8 grid gap-4 md:grid-cols-3">
-            <div className="flex flex-col rounded-2xl border border-border-subtle bg-surface p-5 shadow-card">
+            <div className="flex flex-col spatial-card rounded-2xl p-5 shadow-e3">
               <h3 className="text-base font-semibold">Free trial</h3>
               <p className="mt-2 flex items-baseline gap-1">
-                <span className="text-2xl font-semibold tracking-tight">₹0</span>
+                <span className="text-2xl font-semibold">₹0</span>
                 <span className="text-[13px] text-ink-muted">for 90 days</span>
               </p>
               <ul className="mt-4 flex-1 space-y-2 text-[15px] text-ink-secondary">
@@ -443,7 +443,7 @@ export function LandingPage() {
               </ul>
               <Link
                 to="/signup"
-                className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium hover:bg-surface-subtle"
+                className="spatial-key spatial-key-secondary mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium hover:bg-surface-subtle"
               >
                 Start free
               </Link>
@@ -453,7 +453,7 @@ export function LandingPage() {
               <div
                 key={`${plan.plan_code}-${plan.billing_interval}`}
                 className={cn(
-                  "flex flex-col rounded-2xl border bg-surface p-5 shadow-card",
+                  "spatial-card flex flex-col rounded-2xl border p-5",
                   index === 0 ? "border-brand-200 ring-1 ring-brand-200" : "border-border-subtle",
                 )}
               >
@@ -489,14 +489,14 @@ export function LandingPage() {
                 </p>
                 <Link
                   to="/signup"
-                  className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-600 px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+                  className="mt-5 inline-flex min-h-11 items-center justify-center spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white hover:bg-brand-700"
                 >
                   Choose Base {plan.billing_interval === "yearly" ? "Yearly" : "Quarterly"}
                 </Link>
               </div>
             ))}
             {paidPlans.length === 0 ? (
-              <div className="flex flex-col justify-center rounded-2xl border border-dashed border-border-strong p-5 text-[15px] text-ink-secondary">
+              <div className="flex flex-col justify-center rounded-2xl spatial-inset border border-dashed border-border-strong p-5 text-[15px] text-ink-secondary">
                 <IndianRupee className="h-5 w-5 text-brand-600" />
                 <p className="mt-2">
                   Paid plans are shown inside the app. Start the free trial now and
@@ -517,7 +517,7 @@ export function LandingPage() {
         {/* FAQ */}
         <section id="faq" className="scroll-mt-20 border-t border-border-subtle bg-surface">
           <div className="mx-auto max-w-3xl px-4 py-16 md:px-6 md:py-24">
-            <h2 className="text-3xl font-semibold tracking-tight">Questions, answered</h2>
+            <h2 className="spatial-title text-3xl font-semibold">Questions, answered</h2>
             <div className="mt-6 divide-y divide-border-subtle">
               {FAQS.map((faq) => (
                 <details key={faq.q} className="group py-4">
@@ -539,7 +539,7 @@ export function LandingPage() {
         {/* Closing CTA */}
         <section className="mx-auto max-w-6xl px-4 py-16 md:px-6 md:py-20">
           <div className="rounded-2xl bg-brand-600 px-6 py-10 text-center text-white md:px-10">
-            <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">
+            <h2 className="spatial-title text-2xl font-semibold md:text-3xl">
               Your shop deserves its own page.
             </h2>
             <p className="mx-auto mt-2 max-w-xl text-[15px] text-white/80">

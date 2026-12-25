@@ -20,6 +20,7 @@ export interface AuthUser {
   email_verified: boolean;
   is_platform_admin: boolean;
   mfa_enabled: boolean;
+  has_passkey: boolean;
   session_mfa_verified: boolean;
 }
 
@@ -104,7 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { mfaRequired: true, challengeToken: data.challenge_token };
       }
       if (!("access_token" in data)) throw new Error("Sign in failed");
-      tokenStore.set(data.access_token, data.refresh_token);
+      tokenStore.set(data.access_token);
       await reload();
       return { mfaRequired: false, challengeToken: null };
     },
@@ -117,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: { challenge_token: challengeToken, code, device_label: "PWA" },
       });
       if (error || !data) throw error ?? new Error("Invalid code");
-      tokenStore.set(data.access_token, data.refresh_token);
+      tokenStore.set(data.access_token);
       await reload();
     },
     [reload],
@@ -136,7 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: { ...input, phone: input.phone || null },
       });
       if (error || !data) throw error ?? new Error("Sign up failed");
-      tokenStore.set(data.access_token, data.refresh_token);
+      tokenStore.set(data.access_token);
       await reload();
     },
     [reload],

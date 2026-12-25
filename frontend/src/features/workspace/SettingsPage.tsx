@@ -42,6 +42,7 @@ import { MESSAGE_TEMPLATES, TEMPLATE_KEYS, fillTemplate } from "../../lib/templa
 import { useWorkspace } from "./hooks";
 import { PasskeySettings } from "./settings/PasskeySettings";
 import { SchedulesManager } from "./settings/SchedulesManager";
+import { SessionSettings } from "./settings/SessionSettings";
 import { UpiStepupSheet } from "./settings/UpiStepupSheet";
 import { SettingsSection } from "./settings/SettingsSection";
 import { WeekHoursEditor } from "./settings/WeekHoursEditor";
@@ -453,10 +454,10 @@ export function SettingsPage() {
       </p>
 
       {message ? (
-        <p className="rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">{message}</p>
+        <p className="spatial-banner rounded-xl bg-positive-50 border-positive-200 px-3 py-2 text-[13px] text-positive-700">{message}</p>
       ) : null}
       {error ? (
-        <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
       ) : null}
 
       <SettingsSection
@@ -518,7 +519,7 @@ export function SettingsPage() {
         title="Shop page"
         description="What customers see when they open your link"
       >
-        <p className="rounded-xl bg-surface-subtle px-3 py-2.5 text-[13px] text-ink-secondary">
+        <p className="spatial-inset rounded-xl px-3 py-2.5 text-[13px] text-ink-secondary">
           Shop open/closed is a quick toggle — use{" "}
           <span className="font-medium text-ink-primary">Shop status</span> in the sidebar
           menu (or the status light at the top) to switch it anytime. Closed shops show a
@@ -749,19 +750,19 @@ export function SettingsPage() {
             </p>
           </div>
           {upiStatus === "unreadable" ? (
-            <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+            <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
               Your saved UPI ID could not be read, so customers currently see
               no QR code. Please contact support.
             </p>
           ) : null}
           {upiQrPaused ? (
-            <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+            <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
               UPI QR paused by a safety check. Contact support to review recent
               UPI changes.
             </p>
           ) : null}
           {upiPendingActivatesAt ? (
-            <div className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+            <div className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
               <p>
                 New UPI ID{" "}
                 <strong>{String(financeMeta.upi_pending_masked ?? "")}</strong>{" "}
@@ -838,16 +839,18 @@ export function SettingsPage() {
         </SettingsSection>
       ) : null}
 
-      {PASSKEY_SUPPORTED ? (
-        <SettingsSection
-          {...sectionProps("security")}
-          icon={<ShieldCheck className="h-4 w-4" />}
-          title="Security"
-          description="Passkeys for this account"
-        >
-          <PasskeySettings />
-        </SettingsSection>
-      ) : null}
+      <SettingsSection
+        {...sectionProps("security")}
+        icon={<ShieldCheck className="h-4 w-4" />}
+        title="Security"
+        description="Passkeys and signed-in devices"
+      >
+        {PASSKEY_SUPPORTED ? <PasskeySettings /> : null}
+        <div className="mt-5 border-t border-border-subtle pt-4">
+          <h3 className="mb-2 text-[14px] font-semibold text-ink-primary">Active sessions</h3>
+          <SessionSettings />
+        </div>
+      </SettingsSection>
 
       <SettingsSection
         {...sectionProps("message-templates")}
@@ -862,7 +865,7 @@ export function SettingsPage() {
           add the {APP_NAME} footer where supported.
         </p>
         {!canEditTemplates ? (
-          <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+          <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
             Template editing requires the shop's storefront edit permission.
           </p>
         ) : null}
@@ -977,7 +980,7 @@ export function SettingsPage() {
                 <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-ink-muted">
                   Chat preview
                 </p>
-                <div className="max-w-sm whitespace-pre-wrap rounded-xl rounded-tl-sm bg-[#e7ffdb] px-3 py-2 text-[13px] leading-relaxed text-ink-primary shadow-sm">
+                <div className="max-w-sm whitespace-pre-wrap rounded-xl rounded-tl-sm bg-whatsapp-50 px-3 py-2 text-[13px] leading-relaxed text-ink-primary ring-1 ring-whatsapp-200 shadow-e3">
                   {previewText.split("*").map((part, index) =>
                     index % 2 === 1 ? <strong key={index}>{part}</strong> : part,
                   )}
@@ -1022,7 +1025,7 @@ export function SettingsPage() {
               </p>
             )}
             {pushError ? (
-              <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+              <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
                 {pushError}
               </p>
             ) : null}
@@ -1030,7 +1033,7 @@ export function SettingsPage() {
         ) : null}
       </SettingsSection>
 
-      <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+      <div className="divide-y divide-border-subtle overflow-hidden spatial-card rounded-2xl shadow-e3">
         {canManageTeam ? (
           <SettingsRow
             to="/app/team"
@@ -1062,7 +1065,7 @@ export function SettingsPage() {
         />
       </div>
 
-      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 rounded-2xl border border-border-subtle bg-surface/95 p-2 shadow-sheet backdrop-blur md:bottom-4">
+      <div className="spatial-glass sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 rounded-2xl p-2 shadow-e5 md:bottom-4">
         <div className="flex items-center gap-2">
           <span className="flex-1 px-2 text-[13px] text-ink-secondary">
             {message ? (
@@ -1117,7 +1120,7 @@ export function SettingsPage() {
           {lockConfirmError ? (
             <p
               role="alert"
-              className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+              className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700"
             >
               {lockConfirmError}
             </p>
@@ -1144,7 +1147,7 @@ export function SettingsPage() {
             </li>
           </ul>
           {upiPendingActivatesAt ? (
-            <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+            <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
               A UPI change is already waiting to activate on{" "}
               {formatDateTime(upiPendingActivatesAt)}. Locking does not cancel
               it — cancel that change separately if you do not recognise it.

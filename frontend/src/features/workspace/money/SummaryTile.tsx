@@ -11,8 +11,8 @@ export function SummaryTile({
   tone?: "default" | "positive" | "due";
 }) {
   return (
-    <div className="rounded-xl border border-border-subtle bg-surface p-3">
-      <p className="text-xs text-ink-secondary">{label}</p>
+    <div className="spatial-card rounded-xl p-3">
+      <p className="spatial-label">{label}</p>
       <MoneyAmount paise={paise} tone={tone} size="lg" className="mt-0.5 block" />
     </div>
   );

@@ -160,6 +160,8 @@ async def enforce_auth_rate_limit(
         checks.append((f"refresh:ip:{ip}", settings.auth_refresh_ip_per_minute, 60))
     elif scope == "google":
         checks.append((f"google:ip:{ip}", settings.auth_google_ip_per_minute, 60))
+    elif scope == "passkey":
+        checks.append((f"passkey:ip:{ip}", settings.auth_passkey_ip_per_minute, 60))
     elif scope == "password_reset":
         checks.append(
             (

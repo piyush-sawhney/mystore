@@ -77,7 +77,7 @@ export function SlotCalendar({
         "rounded-xl border p-2",
         theme === "storefront"
           ? "border-sf-outline-variant/60 bg-sf-surface"
-          : "border-border-subtle bg-surface",
+          : "spatial-inset",
       )}
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -88,10 +88,10 @@ export function SlotCalendar({
           disabled={!canPrev}
           onClick={() => onMonthChange(new Date(year, monthIndex - 1, 1))}
           className={cn(
-            "grid h-8 w-8 place-items-center rounded-full transition disabled:opacity-30",
+            "spatial-icon-key grid h-9 w-9 place-items-center rounded-full outline-none focus-visible:ring-2 disabled:opacity-30",
             theme === "storefront"
-              ? "text-sf-on-surface-variant hover:bg-sf-surface-container-high"
-              : "text-ink-secondary hover:bg-surface-subtle",
+              ? "text-sf-on-surface-variant focus-visible:ring-sf-primary/40"
+              : "text-ink-secondary focus-visible:ring-brand-200",
           )}
         >
           <ChevronLeft className="h-4 w-4" />
@@ -111,10 +111,10 @@ export function SlotCalendar({
           disabled={!canNext}
           onClick={() => onMonthChange(new Date(year, monthIndex + 1, 1))}
           className={cn(
-            "grid h-8 w-8 place-items-center rounded-full transition disabled:opacity-30",
+            "spatial-icon-key grid h-9 w-9 place-items-center rounded-full outline-none focus-visible:ring-2 disabled:opacity-30",
             theme === "storefront"
-              ? "text-sf-on-surface-variant hover:bg-sf-surface-container-high"
-              : "text-ink-secondary hover:bg-surface-subtle",
+              ? "text-sf-on-surface-variant focus-visible:ring-sf-primary/40"
+              : "text-ink-secondary focus-visible:ring-brand-200",
           )}
         >
           <ChevronRight className="h-4 w-4" />

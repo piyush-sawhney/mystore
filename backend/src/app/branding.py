@@ -82,12 +82,19 @@ def runtime_config(settings: Settings) -> dict[str, str]:
 
 
 def config_script(settings: Settings) -> str:
-    """Inline ``<script>`` that defines the runtime config before the SPA loads."""
+    """Inline JSON config block read by the SPA before it boots.
+
+    A non-executable ``<script type="application/json">`` data block (not an
+    executable inline script) so the app can run under a strict
+    ``script-src`` Content-Security-Policy without ``'unsafe-inline'``.
+    """
     payload = json.dumps(runtime_config(settings), separators=(",", ":"))
     # A literal "</script>" inside a value would close the tag early. Escaping
     # "<" keeps the JSON meaning identical while making that impossible.
     payload = payload.replace("<", "\\u003c")
-    return f"<script>window.__APP_CONFIG__={payload};</script>"
+    return (
+        f'<script id="mystore-runtime-config" type="application/json">{payload}</script>'
+    )
 
 
 def manifest(settings: Settings, dist: Path) -> dict[str, Any]:

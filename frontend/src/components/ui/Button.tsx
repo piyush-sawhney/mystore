@@ -7,15 +7,12 @@ type Variant = "primary" | "secondary" | "whatsapp" | "danger" | "ghost" | "atte
 type Size = "md" | "lg" | "icon";
 
 const variants: Record<Variant, string> = {
-  primary:
-    "bg-brand-600 text-ink-inverse hover:bg-brand-700 active:bg-brand-700 disabled:bg-brand-600/50",
-  secondary:
-    "bg-surface text-ink-primary border border-border-strong hover:bg-surface-hover active:bg-surface-hover",
-  whatsapp: "bg-whatsapp-600 text-white hover:bg-whatsapp-700 active:bg-whatsapp-700",
-  danger: "bg-danger-50 text-danger-700 border border-danger-200 hover:bg-danger-200/60",
-  attention:
-    "bg-attention-50 text-attention-700 border border-attention-200 hover:bg-attention-200/60",
-  ghost: "bg-transparent text-ink-secondary hover:bg-surface-subtle active:bg-surface-hover",
+  primary: "spatial-key spatial-key-primary disabled:opacity-60",
+  secondary: "spatial-key spatial-key-secondary disabled:opacity-60",
+  whatsapp: "spatial-key spatial-key-whatsapp disabled:opacity-60",
+  danger: "spatial-key spatial-key-danger disabled:opacity-60",
+  attention: "spatial-key spatial-key-attention disabled:opacity-60",
+  ghost: "spatial-key spatial-key-ghost text-ink-secondary hover:bg-surface-subtle active:bg-surface-hover disabled:opacity-60",
 };
 
 const sizes: Record<Size, string> = {
@@ -46,9 +43,9 @@ export function Button({
     <button
       type={type}
       className={cn(
-        "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl font-medium",
-        "transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand-200",
-        "disabled:cursor-not-allowed disabled:opacity-60",
+        "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl font-medium tracking-[0.01em]",
+        "outline-none focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-offset-1 focus-visible:ring-offset-canvas",
+        "disabled:cursor-not-allowed",
         variants[variant],
         sizes[size],
         className,
@@ -57,6 +54,34 @@ export function Button({
       {...props}
     >
       {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : leading}
+      {children}
+    </button>
+  );
+}
+
+/** 44×44 floating glass key for headers, toolbars and list rows. */
+export function IconButton({
+  label,
+  className,
+  children,
+  disabled,
+  type = "button",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button
+      type={type}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "spatial-icon-key inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-secondary outline-none",
+        "focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-offset-1 focus-visible:ring-offset-canvas",
+        "disabled:cursor-not-allowed disabled:opacity-50",
+        className,
+      )}
+      disabled={disabled}
+      {...props}
+    >
       {children}
     </button>
   );

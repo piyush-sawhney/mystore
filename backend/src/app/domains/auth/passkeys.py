@@ -28,7 +28,13 @@ from webauthn.helpers.structs import (
 
 from app.config import Settings
 from app.db.context import apply_context, auth_transaction
-from app.domains.auth.service import _load_user, _mfa_challenge, _start_session, _tokens
+from app.domains.auth.service import (
+    _load_user,
+    _mfa_challenge,
+    _start_session,
+    _tokens,
+    require_passkey_enrollment_step_up,
+)
 from app.errors import AppError
 
 CHALLENGE_TTL_SECONDS = 5 * 60
@@ -156,9 +162,15 @@ async def verify_passkey_assertion(
         )
     except Exception as exc:  # noqa: BLE001 - library raises several subclasses
         raise _invalid() from exc
+    stored_sign_count = int(key_row["sign_count"] or 0)
+    new_sign_count = int(verified.new_sign_count or 0)
+    # Some authenticators (especially synced platform passkeys) always report
+    # 0; only a positive count going backwards is a clone signal.
+    if stored_sign_count > 0 and new_sign_count > 0 and new_sign_count < stored_sign_count:
+        raise _invalid("This passkey looks like a copy. Use another sign-in method.")
     await conn.execute(
         "SELECT app.touch_passkey(%s, %s)",
-        (credential_id, verified.new_sign_count),
+        (credential_id, new_sign_count),
     )
     return key_row["user_id"], verified
 
@@ -182,8 +194,8 @@ async def passkey_register_options(
             user_display_name=user["full_name"],
             challenge=challenge,
             authenticator_selection=AuthenticatorSelectionCriteria(
-                resident_key=ResidentKeyRequirement.PREFERRED,
-                user_verification=UserVerificationRequirement.PREFERRED,
+                resident_key=ResidentKeyRequirement.REQUIRED,
+                user_verification=UserVerificationRequirement.REQUIRED,
             ),
             exclude_credentials=await _user_credential_descriptors(conn, user_id),
         )
@@ -201,8 +213,18 @@ async def passkey_register_verify(
     challenge_id: uuid.UUID,
     credential: dict[str, Any],
     name: str | None,
+    session_id: uuid.UUID | None = None,
+    session_mfa_verified: bool = False,
+    password: str | None = None,
 ) -> dict[str, Any]:
     async with auth_transaction(pool, user_id=user_id) as conn:
+        await require_passkey_enrollment_step_up(
+            conn,
+            user_id=user_id,
+            session_id=session_id,
+            session_mfa_verified=session_mfa_verified,
+            password=password,
+        )
         expected_challenge = await _consume_challenge(
             conn, challenge_id, purpose="register", expected_user_id=user_id
         )
@@ -212,7 +234,7 @@ async def passkey_register_verify(
                 expected_challenge=expected_challenge,
                 expected_rp_id=settings.webauthn_rp_id_resolved,
                 expected_origin=settings.webauthn_origin_resolved,
-                require_user_verification=False,
+                require_user_verification=True,
             )
         except Exception as exc:  # noqa: BLE001 - library raises several subclasses
             raise _invalid("Could not register this passkey. Try again.") from exc

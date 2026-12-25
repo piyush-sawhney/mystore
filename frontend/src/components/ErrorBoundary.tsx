@@ -34,26 +34,26 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-danger-50 text-danger-700">
             <TriangleAlert className="h-6 w-6" />
           </div>
-          <h1 className="text-xl font-semibold tracking-tight">Something went wrong</h1>
+          <h1 className="spatial-title text-xl font-semibold">Something went wrong</h1>
           <p className="mt-2 text-[15px] text-ink-secondary">
             Your data is safe. Try again, or go back to the home screen.
           </p>
           <div className="mt-5 flex flex-col gap-2">
             <button
               onClick={() => this.setState({ error: null })}
-              className="inline-flex h-11 items-center justify-center rounded-xl bg-brand-600 font-medium text-ink-inverse hover:bg-brand-700"
+              className="inline-flex h-11 items-center justify-center spatial-key spatial-key-primary rounded-xl font-medium text-ink-inverse hover:bg-brand-700"
             >
               Try again
             </button>
             <a
               href="/app"
-              className="inline-flex h-11 items-center justify-center rounded-xl border border-border-strong bg-surface font-medium text-ink-primary hover:bg-surface-hover"
+              className="spatial-key spatial-key-secondary inline-flex h-11 items-center justify-center rounded-xl border border-border-strong bg-surface font-medium text-ink-primary hover:bg-surface-hover"
             >
               Go to Home
             </a>
           </div>
           {import.meta.env.DEV ? (
-            <pre className="mt-6 max-h-40 overflow-auto rounded-xl bg-surface-subtle p-3 text-left text-xs text-danger-700">
+            <pre className="mt-6 max-h-40 overflow-auto spatial-inset rounded-xl p-3 text-left text-xs text-danger-700">
               {this.state.error.message}
             </pre>
           ) : null}

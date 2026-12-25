@@ -19,12 +19,12 @@ export function EmptyStateCard({
   return (
     <div
       className={cn(
-        "rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card",
+        "spatial-card rounded-2xl p-6 text-center",
         className,
       )}
     >
       {icon ? <div className="mb-3 flex justify-center text-ink-muted">{icon}</div> : null}
-      <p className="text-base font-semibold text-ink-primary">{title}</p>
+      <p className="spatial-title text-base font-semibold text-ink-primary">{title}</p>
       <p className="mx-auto mt-1 max-w-sm text-[15px] text-ink-secondary">{body}</p>
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>

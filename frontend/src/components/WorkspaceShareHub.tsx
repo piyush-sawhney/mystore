@@ -6,15 +6,16 @@ import {
   MessageCircle,
   Package,
   QrCode,
-  Search,
   ImagePlus,
 } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import { useState } from "react";
 
 import { AdaptiveSheet } from "./ui/AdaptiveSheet";
+import { StatusLight } from "./ui/StatusLight";
 import { Button } from "./ui/Button";
 import { LoadMore } from "./ui/LoadMore";
+import { SearchInput } from "./ui/Field";
 import { SettingsRow } from "../features/workspace/settings/controls";
 import { PosterGeneratorModal } from "../features/growth/PosterGeneratorModal";
 import {
@@ -28,7 +29,6 @@ import { formatItemPriceLabel, formatPaise } from "../lib/money";
 import { waShareLink } from "../lib/customerLinks";
 import { buildCustomerMessage } from "../lib/templates";
 import { useCopy } from "../lib/useCopy";
-import { cn } from "../lib/utils";
 
 type ShareView = "menu" | "items";
 
@@ -74,9 +74,10 @@ export function WorkspaceShareHub({
     name: item.name,
     priceLabel: posterPrice(item),
   }));
-  const status = !shopOpen
-    ? { label: "Shop closed", tone: "bg-danger-700" }
-    : { label: "Open for orders today", tone: "bg-positive-700" };
+  const status = {
+    label: shopOpen ? "Open for orders today" : "Shop closed",
+    tone: shopOpen ? ("positive" as const) : ("danger" as const),
+  };
   const availability = status.label;
 
   const close = () => {
@@ -141,8 +142,8 @@ export function WorkspaceShareHub({
           <div className="space-y-3">
             {/* Closed shops: sharing is pointless until reopened — one row. */}
             {!shopOpen ? (
-              <div className="flex items-center gap-2 rounded-xl border border-danger-200 bg-danger-50 px-3 py-2.5">
-                <span className={cn("h-2 w-2 shrink-0 rounded-full", status.tone)} />
+              <div className="spatial-banner flex items-center gap-2 rounded-xl border border-danger-200 bg-danger-50 px-3 py-2.5">
+                <StatusLight tone={status.tone} label={status.label} pulse className="h-3.5 w-3.5" />
                 <p className="min-w-0 flex-1 text-[13px] text-danger-700">
                   Shop is closed — customers see a closed notice and can't order.
                 </p>
@@ -158,7 +159,7 @@ export function WorkspaceShareHub({
             ) : null}
 
             {/* Send the link */}
-            <div className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
+            <div className="spatial-card rounded-2xl p-3 shadow-e3">
               <div className="flex items-center gap-2">
                 <p className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary" title={shopUrl}>
                   {shopUrl.replace(/^https?:\/\//, "")}
@@ -167,7 +168,7 @@ export function WorkspaceShareHub({
                   type="button"
                   aria-label={copied ? "Link copied" : "Copy shop link"}
                   title="Copy shop link"
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-secondary hover:bg-surface-subtle"
+                  className="spatial-icon-key grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-secondary"
                   onClick={() => void copyText(shopUrl)}
                 >
                   {copied ? (
@@ -199,13 +200,13 @@ export function WorkspaceShareHub({
                   href={shopUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2 text-[13px] font-medium hover:bg-surface-subtle"
+                  className="spatial-key spatial-key-secondary flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2 text-[13px] font-medium hover:bg-surface-subtle"
                 >
                   <ExternalLink className="h-3.5 w-3.5" /> Preview
                 </a>
               </div>
               {showQr ? (
-                <div className="mt-3 flex flex-col items-center gap-2 rounded-xl bg-surface-subtle p-4">
+                <div className="mt-3 flex flex-col items-center gap-2 spatial-inset rounded-xl p-4">
                   <QRCodeCanvas value={shopUrl} size={168} level="M" marginSize={2} />
                   <p className="text-center text-[12px] text-ink-muted">
                     Customers scan this to open your shop page.
@@ -215,7 +216,7 @@ export function WorkspaceShareHub({
             </div>
 
             {/* One item / promote, one card */}
-            <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
+            <div className="divide-y divide-border-subtle overflow-hidden spatial-card rounded-2xl shadow-e3">
               <SettingsRow
                 icon={<Package className="h-4 w-4" />}
                 label="Share an item"
@@ -240,16 +241,13 @@ export function WorkspaceShareHub({
               <ArrowLeft className="h-4 w-4" />
               Back to sharing options
             </button>
-            <label className="relative block">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search items"
-                className="h-11 w-full rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
-              />
-            </label>
+            <SearchInput
+              aria-label="Search items"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onClear={() => setSearch("")}
+              placeholder="Search items"
+            />
             {itemError ? (
               <div role="alert" className="space-y-2 rounded-xl bg-danger-50 p-3 text-[13px] text-danger-700">
                 <p>Could not load items to share.</p>
@@ -258,7 +256,7 @@ export function WorkspaceShareHub({
                 </Button>
               </div>
             ) : itemsLoading ? (
-              <p className="rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
+              <p className="spatial-inset rounded-xl p-3 text-[13px] text-ink-secondary">
                 Loading items…
               </p>
             ) : publicItems.length ? (
@@ -269,7 +267,7 @@ export function WorkspaceShareHub({
                   return (
                     <div
                       key={item.id}
-                      className="flex items-center gap-2 rounded-xl border border-border-subtle px-3 py-2"
+                      className="spatial-card flex items-center gap-2 rounded-xl px-3 py-2"
                     >
                       {item.primary_media_url ? (
                         <img
@@ -313,7 +311,7 @@ export function WorkspaceShareHub({
                         type="button"
                         aria-label={`Copy link for ${item.name}`}
                         title="Copy item link"
-                        className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-ink-secondary hover:bg-surface-subtle"
+                        className="spatial-icon-key grid h-11 w-10 shrink-0 place-items-center rounded-lg text-ink-secondary"
                         onClick={() => void copyText(itemUrl, item.id)}
                       >
                         {itemCopied ? (
@@ -327,7 +325,7 @@ export function WorkspaceShareHub({
                 })}
               </div>
             ) : (
-              <p className="rounded-xl bg-surface-subtle p-3 text-[13px] text-ink-secondary">
+              <p className="spatial-inset rounded-xl p-3 text-[13px] text-ink-secondary">
                 {search ? "No public items match your search yet." : "No public items to share yet."}
               </p>
             )}
