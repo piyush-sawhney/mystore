@@ -337,7 +337,7 @@ async def checkout(
              buyer_legal_name_snapshot, buyer_gstin_snapshot, buyer_state_code_snapshot,
              razorpay_order_id, created_by)
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending',
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             invoice_id,
