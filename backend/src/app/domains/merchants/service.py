@@ -69,7 +69,6 @@ _MERCHANT_FIELDS = frozenset(
 _STOREFRONT_FIELDS = frozenset(
     {
         "is_live",
-        "accepting_orders",
         "contact_name",
         "tagline",
         "description",
@@ -86,6 +85,7 @@ _STOREFRONT_FIELDS = frozenset(
         "show_full_address",
         "address_display",
         "show_hours",
+        "show_upi_qr",
         "fulfillment_modes",
         "service_area",
         "order_notes",
@@ -192,7 +192,6 @@ async def _onboarding_core(
     display_name: str,
     whatsapp_number: str,
     slug: str | None,
-    referred_by_slug: str | None,
 ) -> uuid.UUID:
     attempts = 1 if slug else 20
     last_error: Exception | None = None
@@ -219,18 +218,6 @@ async def _onboarding_core(
                     "WHERE user_id = %s AND merchant_id IS NULL",
                     (merchant_id, user_id),
                 )
-                if referred_by_slug:
-                    referrer = await (
-                        await conn.execute(
-                            "SELECT merchant_id FROM app.resolve_merchant_by_slug(%s)",
-                            (referred_by_slug,),
-                        )
-                    ).fetchone()
-                    if referrer and referrer["merchant_id"] != merchant_id:
-                        await conn.execute(
-                            "UPDATE merchants SET referred_by_merchant_id = %s WHERE id = %s",
-                            (referrer["merchant_id"], merchant_id),
-                        )
             return merchant_id
         except (pg_errors.UniqueViolation, pg_errors.RaiseException) as exc:
             last_error = exc
@@ -254,7 +241,6 @@ async def create_onboarding(
     display_name: str,
     whatsapp_number: str,
     slug: str | None,
-    referred_by_slug: str | None,
     offers: str | None = None,
     service_modes: list[str] | None = None,
     collect_customer_address: bool | None = None,
@@ -267,7 +253,6 @@ async def create_onboarding(
         display_name=display_name,
         whatsapp_number=whatsapp_number,
         slug=slug,
-        referred_by_slug=referred_by_slug,
     )
     async with tenant_transaction(pool, user_id=user_id, merchant_id=merchant_id) as conn:
         if weekly_hours is not None:

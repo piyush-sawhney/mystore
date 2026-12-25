@@ -36,7 +36,7 @@ import { useWorkspaceParams } from "../../lib/workspaceParams";
 import { isStandalone, useInstallPrompt } from "../../lib/install";
 import { PASSKEY_SUPPORTED } from "../../lib/passkey";
 import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
-import { MESSAGE_TEMPLATES, TEMPLATE_KEYS } from "../../lib/templates";
+import { MESSAGE_TEMPLATES, TEMPLATE_KEYS, fillTemplate } from "../../lib/templates";
 import { useWorkspace } from "./hooks";
 import { PasskeySettings } from "./settings/PasskeySettings";
 import { SchedulesManager } from "./settings/SchedulesManager";
@@ -78,6 +78,7 @@ export function SettingsPage() {
     whatsapp_number: "",
     address_display: "locality",
     show_hours: true,
+    show_upi_qr: true,
     location_label: "",
     full_address: "",
     links: [] as Array<{ label: string; url: string }>,
@@ -147,6 +148,7 @@ export function SettingsPage() {
           (storefront.show_full_address ? "full" : "locality"),
       ),
       show_hours: Boolean(storefront.show_hours ?? true),
+      show_upi_qr: Boolean(storefront.show_upi_qr ?? true),
       location_label: String(storefront.location_label ?? ""),
       full_address: String(storefront.full_address ?? ""),
       links: Array.isArray(storefront.links)
@@ -212,12 +214,9 @@ export function SettingsPage() {
   const dirty = initialForm !== "" && JSON.stringify(form) !== initialForm;
   formRef.current = form;
   dirtyRef.current = dirty;
-  const entitlements = settings.data?.entitlements as
-    | { limits?: Record<string, unknown> }
-    | undefined;
-  const canEditTemplates =
-    (settings.data?.permissions ?? []).includes("storefront.write") &&
-    Boolean(entitlements?.limits?.message_templates_edit);
+  // Template editing is unlocked on every plan (3-knob model); only the
+  // storefront.write permission gates it.
+  const canEditTemplates = (settings.data?.permissions ?? []).includes("storefront.write");
 
   const persistSettings = async (includeUpi: boolean) => {
     const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
@@ -238,6 +237,7 @@ export function SettingsPage() {
             | "locality"
             | "none",
           show_hours: form.show_hours,
+          show_upi_qr: form.show_upi_qr,
           location_label: form.location_label || null,
           full_address: form.full_address || null,
           weekly_hours: form.weeklyHours,
@@ -455,7 +455,7 @@ export function SettingsPage() {
           onChange={(event) => update("display_name", event.target.value)}
         />
         <PhoneInput
-          label="WhatsApp number"
+          label="Phone number"
           value={form.whatsapp_number}
           onChange={(event) => update("whatsapp_number", event.target.value)}
         />
@@ -503,9 +503,10 @@ export function SettingsPage() {
         description="What customers see when they open your link"
       >
         <p className="rounded-xl bg-surface-subtle px-3 py-2.5 text-[13px] text-ink-secondary">
-          Shop open/closed and accepting orders are quick toggles — use{" "}
+          Shop open/closed is a quick toggle — use{" "}
           <span className="font-medium text-ink-primary">Shop status</span> in the sidebar
-          menu (or the status light at the top) to switch them anytime.
+          menu (or the status light at the top) to switch it anytime. Closed shops show a
+          closed notice and stop taking new orders.
         </p>
         <TextArea
           label="Description"
@@ -755,6 +756,12 @@ export function SettingsPage() {
             </div>
           ) : null}
           <ToggleRow
+            label="Show UPI QR on bill"
+            hint="On by default. Off hides the QR customers scan to pay your bill."
+            checked={form.show_upi_qr}
+            onChange={(value) => update("show_upi_qr", value)}
+          />
+          <ToggleRow
             label="Lock UPI ID"
             hint={
               upiLocked
@@ -823,7 +830,7 @@ export function SettingsPage() {
         {...sectionProps("message-templates")}
         icon={<MessageSquareText className="h-4 w-4" />}
         title="Message templates"
-        description="Wording for WhatsApp and SMS messages"
+        description="Wording for chat and SMS messages"
         hint={customTemplates ? `${customTemplates} custom` : undefined}
       >
         <p className="text-[13px] text-ink-secondary">
@@ -839,6 +846,60 @@ export function SettingsPage() {
         {TEMPLATE_KEYS.map((key) => {
           const template = MESSAGE_TEMPLATES[key];
           const override = form.templates[key] ?? "";
+          const origin = window.location.origin;
+          const sampleVars: Record<string, string> = {
+            customer_name: "Priya Sharma",
+            shop_name: form.display_name || "Sharma Kirana",
+            order_no: "101",
+            total: "₹450",
+            amount: "₹450",
+            due_amount: "₹1,200",
+            remaining_due: "₹750",
+            store_url: `${origin}/${form.slug || "shop"}`,
+            picks_url: `${origin}/${form.slug || "shop"}?tag=special`,
+            parchi_url: `${origin}/o/abc123`,
+            bill_url: `${origin}/o/abc123`,
+            invite_url: `${origin}/join/abc`,
+            app_name: APP_NAME,
+            item_name: "Haircut",
+            slot_time: "Tomorrow, 11:00 AM",
+            tag_label: "Today's picks",
+            items_summary: "Haircut ₹450 · Beard trim ₹250",
+            period_label: "Monthly",
+            invoice_no: "INV-101",
+            reason: "out of stock",
+            balance_note: "Balance due: ₹450",
+            refund_note: "Your refund will be credited shortly.",
+            upi_or_store_note: "Pay via UPI using the link in your parchi.",
+            utr_note: " (UTR 123456789012)",
+            role_label: "manager",
+          };
+          const insertVariable = (variable: string) => {
+            const token = `{${variable}}`;
+            const el = document.getElementById(
+              `message-template-${key}`,
+            ) as HTMLTextAreaElement | null;
+            const current = form.templates[key] ?? "";
+            const start = el?.selectionStart ?? current.length;
+            const end = el?.selectionEnd ?? current.length;
+            const next = current.slice(0, start) + token + current.slice(end);
+            setForm((prev) => ({
+              ...prev,
+              templates: { ...prev.templates, [key]: next },
+            }));
+            requestAnimationFrame(() => {
+              const target = document.getElementById(
+                `message-template-${key}`,
+              ) as HTMLTextAreaElement | null;
+              target?.focus();
+              const pos = start + token.length;
+              target?.setSelectionRange(pos, pos);
+            });
+          };
+          const previewText = fillTemplate(
+            override.trim() || template.presets.en,
+            sampleVars,
+          );
           return (
             <AccordionSection
               key={key}
@@ -846,8 +907,9 @@ export function SettingsPage() {
               hint={override ? "custom" : template.channel}
             >
               <TextArea
+                id={`message-template-${key}`}
                 aria-label={template.label}
-                rows={3}
+                rows={4}
                 maxLength={500}
                 disabled={!canEditTemplates}
                 placeholder={template.presets.en}
@@ -861,12 +923,16 @@ export function SettingsPage() {
               />
               <div className="flex flex-wrap items-center gap-1.5">
                 {template.variables.map((variable) => (
-                  <code
+                  <button
                     key={variable}
-                    className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[11px] text-ink-secondary"
+                    type="button"
+                    disabled={!canEditTemplates}
+                    onClick={() => insertVariable(variable)}
+                    className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[11px] font-medium text-brand-700 underline-offset-2 hover:underline disabled:no-underline"
+                    title={`Insert {${variable}}`}
                   >
                     {`{${variable}}`}
-                  </code>
+                  </button>
                 ))}
                 {override ? (
                   <button
@@ -880,9 +946,19 @@ export function SettingsPage() {
                       })
                     }
                   >
-                    Reset to preset
+                    Reset to default
                   </button>
                 ) : null}
+              </div>
+              <div className="mt-2">
+                <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+                  Chat preview
+                </p>
+                <div className="max-w-sm whitespace-pre-wrap rounded-xl rounded-tl-sm bg-[#e7ffdb] px-3 py-2 text-[13px] leading-relaxed text-ink-primary shadow-sm">
+                  {previewText.split("*").map((part, index) =>
+                    index % 2 === 1 ? <strong key={index}>{part}</strong> : part,
+                  )}
+                </div>
               </div>
             </AccordionSection>
           );

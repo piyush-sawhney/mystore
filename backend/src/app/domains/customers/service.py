@@ -9,7 +9,7 @@ from psycopg import errors as pg_errors
 
 from app.config import get_settings as get_app_settings
 from app.deps import WorkspaceContext
-from app.domains.billing.entitlements import check_monthly_cap
+from app.domains.billing.entitlements import check_quarterly_cap
 from app.errors import AppError
 from app.field_crypto import decrypt_upi_from_row
 from app.message_templates import render_template
@@ -527,7 +527,7 @@ async def post_ledger_entry(
             "Choose UPI, cash, bank transfer, card or other.",
         )
     if entry_type == "manual_debit" and ctx.entitlements.is_micro_free:
-        check_monthly_cap(
+        check_quarterly_cap(
             ctx.entitlements, "max_khata_debits_mo", await _monthly_manual_debits(ctx)
         )
     return await post_ledger_entry_tx(

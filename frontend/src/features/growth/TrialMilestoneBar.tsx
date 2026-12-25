@@ -2,27 +2,27 @@ import { Sparkles } from "lucide-react";
 
 /**
  * The 90 + 90 trial hook: a calm progress line, hidden once the bonus lands.
- * The backend grants the extra days automatically on the 10th confirmed order.
+ * The backend grants the extra days automatically on the 10th accepted order.
  */
 export function TrialMilestoneBar({
-  confirmedOrders,
+  acceptedOrders,
   bonusGranted,
   target = 10,
   bonusDays = 90,
 }: {
-  confirmedOrders: number;
+  acceptedOrders: number;
   bonusGranted: boolean;
   target?: number;
   bonusDays?: number;
 }) {
-  if (bonusGranted || confirmedOrders >= target) return null;
-  const pct = Math.min(100, Math.round((confirmedOrders / target) * 100));
+  if (bonusGranted || acceptedOrders >= target) return null;
+  const pct = Math.min(100, Math.round((acceptedOrders / target) * 100));
   return (
     <div className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2.5">
       <div className="flex items-center gap-2 text-[13px] font-medium text-brand-700">
         <Sparkles className="h-3.5 w-3.5 shrink-0" />
         <span>
-          {confirmedOrders} / {target} orders completed → Unlock {bonusDays} more
+          {acceptedOrders} / {target} orders accepted → Unlock {bonusDays} more
           free days
         </span>
       </div>

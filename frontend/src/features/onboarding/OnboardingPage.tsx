@@ -132,8 +132,6 @@ export function OnboardingPage() {
           offers,
           service_modes: takesServices ? serviceModes : undefined,
           collect_customer_address: collectAddress,
-          referred_by_slug:
-            localStorage.getItem("mystore.referral_slug") ?? undefined,
           weekly_hours: takesSlots
             ? Object.fromEntries(
                 days.map((day) => [day, { open: openTime, close: closeTime }]),
@@ -143,7 +141,6 @@ export function OnboardingPage() {
       });
       if (apiError || !data) throw apiError ?? new Error("Could not create shop");
       localStorage.setItem(shopSetupGuideActiveKey(data.merchant_id), "1");
-      localStorage.removeItem("mystore.referral_slug");
       await reload();
       switchMerchant(data.merchant_id);
       navigate("/app", { replace: true });
@@ -176,7 +173,7 @@ export function OnboardingPage() {
             required
           />
           <PhoneInput
-            label="WhatsApp number"
+            label="Phone number"
             name="whatsapp_number"
             value={form.whatsapp_number}
             onChange={(event) =>

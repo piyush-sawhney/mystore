@@ -145,11 +145,17 @@ export function AddonsPanel() {
           >
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-medium">{group.name}</p>
+                <p className="truncate text-[15px] font-medium">
+                  {group.name}
+                  {group.is_required ? (
+                    <span className="ml-0.5 font-semibold text-danger-700" title="Required">
+                      *<span className="sr-only">(required)</span>
+                    </span>
+                  ) : null}
+                </p>
                 <p className="text-[12px] text-ink-muted">
                   {group.selection_type === "single" ? "Pick one" : "Pick any"} ·{" "}
-                  {group.is_required ? "Required" : "Optional"} · {group.options.length} option
-                  {group.options.length === 1 ? "" : "s"}
+                  {group.options.length} option{group.options.length === 1 ? "" : "s"}
                 </p>
               </div>
               <Button

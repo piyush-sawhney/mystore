@@ -14,7 +14,7 @@ import { AdminError, AdminSpinner } from "./adminUi";
 import { useAdminMerchants } from "./queries";
 import { ATTENTION_LABELS, PLAN_LABELS, type AttentionFilter } from "./types";
 
-type Sort = "newest" | "oldest" | "gmv" | "name";
+type Sort = "newest" | "oldest" | "gmv" | "revenue" | "name";
 
 /**
  * Every shop on the platform. A desktop data table on purpose: the founder
@@ -169,7 +169,15 @@ export function AdminMerchantsPage() {
                       className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-ink-primary"
                       onClick={() => setSort("gmv")}
                     >
-                      GMV {sortIndicator("gmv")}
+                      Sales (GMV) {sortIndicator("gmv")}
+                    </button>
+                  </th>
+                  <th className="px-3 py-2.5 text-right font-medium">
+                    <button
+                      className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-ink-primary"
+                      onClick={() => setSort("revenue")}
+                    >
+                      Collected {sortIndicator("revenue")}
                     </button>
                   </th>
                   <th className="px-3 py-2.5 text-right font-medium">Orders</th>
@@ -235,13 +243,35 @@ export function AdminMerchantsPage() {
                         <p className="mt-0.5 text-[11px] text-ink-muted">
                           comp until {formatShortDate(merchant.comp_until)}
                         </p>
+                      ) : merchant.current_period_end &&
+                        (merchant.plan_code === "base_qtr_v1" ||
+                          merchant.plan_code === "base_yr_v1") ? (
+                        <p
+                          className={
+                            new Date(merchant.current_period_end).getTime() - Date.now() <=
+                            7 * 86400000
+                              ? "mt-0.5 text-[11px] font-medium text-danger-700"
+                              : "mt-0.5 text-[11px] text-ink-muted"
+                          }
+                        >
+                          paid until {formatShortDate(merchant.current_period_end)}
+                        </p>
                       ) : null}
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
                       {formatPaise(merchant.gmv_paise_total)}
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
-                      {merchant.orders_confirmed_total}
+                      {formatPaise(merchant.revenue_collected_paise)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {merchant.orders_accepted_total}
+                      {(merchant.plan_code === "micro_free" ||
+                        merchant.plan_code === "trial_90_plus_90") && (
+                        <span className="block text-[11px] font-normal text-ink-muted">
+                          {merchant.quarterly_accepted_orders} this quarter
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
                       {merchant.active_items}

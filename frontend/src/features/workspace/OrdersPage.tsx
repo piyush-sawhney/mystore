@@ -1,17 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BadgeCheck,
-  Calendar,
   CalendarClock,
+  Check,
   CheckSquare,
   Download,
+  Loader2,
   Plus,
   Repeat,
   Search,
+  SlidersHorizontal,
   Trash2,
   UserRound,
+  X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 
@@ -52,6 +55,7 @@ import {
   useWorkspace,
   type CustomerRow,
   type ModifierGroupRow,
+  type OrderPaymentFilter,
   type OrderRow,
 } from "./hooks";
 import { toLocalIso } from "./schedule/DateStripBar";
@@ -99,6 +103,39 @@ function orderDayLabel(iso: string): string {
 const SORT_OPTIONS = ["newest", "oldest", "amount_desc", "amount_asc", "due_desc"] as const;
 type OrderSort = (typeof SORT_OPTIONS)[number];
 
+const SORT_LABELS: Record<OrderSort, string> = {
+  newest: "Newest first",
+  oldest: "Oldest first",
+  amount_desc: "Amount: high to low",
+  amount_asc: "Amount: low to high",
+  due_desc: "Due first",
+};
+
+/** "due" is the quick chip (has_balance_due); the rest map to payment_status. */
+const PAYMENT_OPTIONS: Array<{ value: "all" | OrderPaymentFilter; label: string; hint: string }> = [
+  { value: "all", label: "All payments", hint: "Paid, unpaid and part-paid" },
+  { value: "due", label: "Due", hint: "Unpaid or part-paid, money still owed" },
+  { value: "unpaid", label: "Unpaid only", hint: "Nothing paid yet" },
+  { value: "partial", label: "Part-paid", hint: "Some paid, balance remaining" },
+  { value: "paid", label: "Paid", hint: "Fully paid" },
+];
+type PaymentFilter = (typeof PAYMENT_OPTIONS)[number]["value"];
+
+const SOURCE_OPTIONS = [
+  { value: "all", label: "All sources" },
+  { value: "storefront", label: "Storefront orders" },
+  { value: "workspace", label: "Bills made in shop" },
+  { value: "recurring", label: "Recurring bills" },
+] as const;
+type SourceFilter = (typeof SOURCE_OPTIONS)[number]["value"];
+
+const STATUS_CHIPS: Array<{ value: string; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "requested", label: "New" },
+  { value: "accepted", label: "Accepted" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
 interface RecurringPlanRow {
   id: string;
   title: string;
@@ -127,24 +164,60 @@ export function OrdersPage() {
     rawFilter && ["requested", "accepted", "cancelled"].includes(rawFilter) ? rawFilter : "all";
   const setStatusFilter = (value: string) =>
     update((next) => setParam(next, "filter", value === "all" ? null : value));
-  const unpaidOnly = params.get("unpaid") === "1" || rawFilter === "unpaid";
-  const setUnpaidOnly = (on: boolean) =>
+  // Payment axis (?pay=). Legacy ?unpaid=1 / ?filter=unpaid mean "due".
+  const payParam = params.get("pay");
+  const legacyDue = params.get("unpaid") === "1" || rawFilter === "unpaid";
+  const paymentFilter: PaymentFilter =
+    payParam && PAYMENT_OPTIONS.some((option) => option.value === payParam)
+      ? (payParam as PaymentFilter)
+      : legacyDue
+        ? "due"
+        : "all";
+  const setPaymentFilter = (value: PaymentFilter) =>
     update((next) => {
-      setParam(next, "unpaid", on ? "1" : null);
-      // The unpaid state now lives in its own param, not the filter axis.
+      setParam(next, "pay", value === "all" ? null : value);
+      next.delete("unpaid");
       if (next.get("filter") === "unpaid") next.delete("filter");
     });
-  const [query, setQuery] = useState("");
+  const dueOnly = paymentFilter === "due";
+  const sourceParam = params.get("source");
+  const sourceFilter: SourceFilter = SOURCE_OPTIONS.some((option) => option.value === sourceParam)
+    ? (sourceParam as SourceFilter)
+    : "all";
+  const setSourceFilter = (value: SourceFilter) =>
+    update((next) => setParam(next, "source", value === "all" ? null : value));
+
+  // Search text lives in ?q= (so links/refresh preserve it); the input keeps
+  // a local mirror and a debounced timer writes the trimmed value to the URL.
+  // A timer (not a deferred value) so clear-all cancels any pending write
+  // instead of a stale value resurrecting ?q= after the clear.
+  const qParam = params.get("q") ?? "";
+  const [searchText, setSearchText] = useState(qParam);
+  const lastWrittenQ = useRef<string | null>(null);
+  useEffect(() => {
+    const trimmed = searchText.trim();
+    if (trimmed === qParam) return;
+    const timer = setTimeout(() => {
+      lastWrittenQ.current = trimmed;
+      update((next) => setParam(next, "q", trimmed || null));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchText, qParam, update]);
+  useEffect(() => {
+    // External changes (clear-all, deep link) reset the input; our own write
+    // must not, or a trailing space would vanish mid-typing.
+    if (qParam !== lastWrittenQ.current) setSearchText(qParam);
+  }, [qParam]);
+  const query = qParam;
   const rawFrom = params.get("from");
   const rawTo = params.get("to");
   const fromParam = isYmd(rawFrom) ? rawFrom : null;
   const toParam = isYmd(rawTo) ? rawTo : null;
   const effectiveTo = toParam ?? fromParam;
-  const [dateOpen, setDateOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const applyDateRange = (from: string | null, to: string | null) => {
-    setDateOpen(false);
     update((next) => {
       if (from) next.set("from", from);
       else next.delete("from");
@@ -176,13 +249,14 @@ export function OrdersPage() {
   const newOpen = params.get("new") === "1";
 
   const customerFilter = params.get("customer");
-  const { data, isLoading, hasNext, loadingMore, loadMore } = useOrders(
+  const { data, isLoading, isFetching, hasNext, loadingMore, loadMore } = useOrders(
     merchantId,
     statusFilter,
     query,
     customerFilter ?? undefined,
     {
-      paymentDue: unpaidOnly,
+      paymentStatus: paymentFilter === "all" ? undefined : paymentFilter,
+      source: sourceFilter === "all" ? undefined : sourceFilter,
       dateFrom: fromParam ? startOfYmd(fromParam) : undefined,
       dateTo: effectiveTo ? endExclusiveYmd(effectiveTo) : undefined,
       sort,
@@ -271,13 +345,55 @@ export function OrdersPage() {
     update((next) => setParam(next, "new", open ? "1" : null));
 
   const showTodayOnly = () => {
+    // Only the date axis changes; status/payment/search stay as the user set
+    // them (the date pill below the toolbar shows and can clear this).
     const today = ymdShift(0);
     update((next) => {
       next.set("from", today);
       next.set("to", today);
       next.delete("range");
+    });
+  };
+  const isTodayRange = fromParam === ymdShift(0) && effectiveTo === ymdShift(0);
+
+  // Filters-button badge: axes that live in the sheet (Due is visible as a chip).
+  const sheetFilterCount =
+    (paymentFilter !== "all" && paymentFilter !== "due" ? 1 : 0) +
+    (fromParam ? 1 : 0) +
+    (sort !== "newest" ? 1 : 0) +
+    (sourceFilter !== "all" ? 1 : 0);
+  // Customer has its own banner in the toolbar, so it is not a pill here.
+  const hasActivePills =
+    Boolean(fromParam) ||
+    (paymentFilter !== "all" && paymentFilter !== "due") ||
+    sort !== "newest" ||
+    sourceFilter !== "all";
+
+  const clearAllFilters = () => {
+    setSearchText("");
+    update((next) => {
+      next.delete("q");
       next.delete("filter");
+      next.delete("pay");
       next.delete("unpaid");
+      next.delete("from");
+      next.delete("to");
+      next.delete("range");
+      next.delete("sort");
+      next.delete("source");
+      next.delete("customer");
+    });
+  };
+  const clearSheetFilters = () => {
+    update((next) => {
+      next.delete("pay");
+      next.delete("unpaid");
+      if (next.get("filter") === "unpaid") next.delete("filter");
+      next.delete("from");
+      next.delete("to");
+      next.delete("range");
+      next.delete("sort");
+      next.delete("source");
     });
   };
 
@@ -292,7 +408,12 @@ export function OrdersPage() {
   // Day groups only for the unfiltered "All" view; filtered/searched lists
   // stay flat (headers would just repeat the same day).
   const grouping =
-    statusFilter === "all" && !unpaidOnly && !query.trim() && !customerFilter && !fromParam;
+    statusFilter === "all" &&
+    paymentFilter === "all" &&
+    sourceFilter === "all" &&
+    !query.trim() &&
+    !customerFilter &&
+    !fromParam;
   const dayGroups = useMemo(() => {
     if (!grouping) return null;
     const groups: Array<{ key: string; label: string; items: OrderRow[] }> = [];
@@ -307,6 +428,7 @@ export function OrdersPage() {
 
   const renderOrderCard = (order: OrderRow, grouped: boolean) => {
     const due = order.balance_due_paise ?? 0;
+    const cancelled = order.order_status === "cancelled";
     const extraItems = (order.item_count ?? 0) - 3;
     const itemLine = order.items_summary
       ? order.items_summary + (extraItems > 0 ? ` +${extraItems} more` : "")
@@ -319,6 +441,14 @@ export function OrdersPage() {
     ]
       .filter(Boolean)
       .join(" · ");
+    // Channel only when it is not the default in-shop bill: storefront and
+    // recurring orders are the ones a merchant scans for here.
+    const sourceLabel =
+      order.source === "storefront"
+        ? "Storefront"
+        : order.source === "recurring"
+          ? "Recurring"
+          : null;
     return (
       <button
         onClick={() => setSelected(order.id)}
@@ -326,12 +456,14 @@ export function OrdersPage() {
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-[15px] font-medium">{order.buyer_name || "Walk-in"}</p>
+            <p className="truncate text-[15px] font-semibold">{order.buyer_name || "Walk-in"}</p>
             <p className="mt-0.5 truncate text-[13px] text-ink-secondary">{meta}</p>
           </div>
           <div className="shrink-0 text-right">
-            <MoneyAmount paise={order.grand_total_paise} />
-            {due > 0 && order.payment_status !== "paid" ? (
+            <span className={cancelled ? "text-ink-muted line-through" : undefined}>
+              <MoneyAmount paise={order.grand_total_paise} tone={cancelled ? "muted" : undefined} />
+            </span>
+            {due > 0 && !cancelled && order.payment_status !== "paid" ? (
               <span className="block text-xs font-medium text-danger-700">
                 {formatPaise(due)} due
               </span>
@@ -341,10 +473,76 @@ export function OrdersPage() {
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <StatusBadge status={order.order_status} />
           <StatusBadge status={order.payment_status} />
+          {sourceLabel ? (
+            <span className="inline-flex items-center rounded-full border border-border-subtle bg-surface-subtle px-2.5 py-0.5 text-xs font-medium leading-tight text-ink-secondary">
+              {sourceLabel}
+            </span>
+          ) : null}
         </div>
       </button>
     );
   };
+
+  const filterPill = (label: string, onClear: () => void) => (
+    <button
+      type="button"
+      onClick={onClear}
+      aria-label={`Clear filter: ${label}`}
+      className="flex min-h-8 items-center gap-1 rounded-full bg-brand-50 px-2.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+    >
+      {label}
+      <X className="h-3.5 w-3.5" />
+    </button>
+  );
+
+  const openFilters = () => {
+    setCustomFrom(fromParam ?? "");
+    setCustomTo(toParam ?? "");
+    setFiltersOpen(true);
+  };
+
+  const radioRow = (
+    rowKey: string,
+    active: boolean,
+    label: string,
+    onPick: () => void,
+    hint?: string,
+  ) => (
+    <button
+      key={rowKey}
+      type="button"
+      role="radio"
+      aria-checked={active}
+      onClick={onPick}
+      className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-surface-subtle"
+    >
+      <span
+        className={
+          active
+            ? "grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-600 text-white"
+            : "h-5 w-5 shrink-0 rounded-full border border-border-strong bg-surface"
+        }
+      >
+        {active ? <Check className="h-3 w-3" /> : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] text-ink-primary">{label}</span>
+        {hint ? <span className="block text-[13px] text-ink-secondary">{hint}</span> : null}
+      </span>
+    </button>
+  );
+
+  const sheetSection = (title: string, children: ReactNode, below?: ReactNode) => (
+    <section>
+      <h3 className="px-3 pb-1 text-[13px] font-semibold uppercase tracking-wide text-ink-secondary">
+        {title}
+      </h3>
+      <div role="radiogroup" aria-label={title}>
+        {children}
+      </div>
+      {below}
+    </section>
+  );
 
   return (
     <div className="space-y-3">
@@ -368,6 +566,151 @@ export function OrdersPage() {
           </>
         }
       />
+
+      {/* Search + quick filters: first thing on the page, sticky on scroll. */}
+      <div className="sticky top-14 z-20 -mx-4 space-y-2 bg-canvas/95 px-4 py-2 backdrop-blur md:top-0">
+        <div className="relative">
+          {isFetching || searchText.trim() !== query ? (
+            <Loader2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-muted" />
+          ) : (
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+          )}
+          <input
+            type="search"
+            aria-label="Search orders and bills"
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder="Search name, phone, bill no, item…"
+            className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-10 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
+          />
+          {searchText ? (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchText("")}
+              className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div
+            className="no-scrollbar flex flex-1 gap-2 overflow-x-auto"
+            role="group"
+            aria-label="Filter by status"
+          >
+            {STATUS_CHIPS.map((chip) => {
+              const count = chip.value === "all" ? undefined : filterCount(chip.value);
+              const active = statusFilter === chip.value;
+              return (
+                <button
+                  key={chip.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(chip.value)}
+                  className={
+                    active
+                      ? "min-h-9 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+                      : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+                  }
+                >
+                  {chip.label}
+                  {count ? ` (${count})` : ""}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              aria-pressed={dueOnly}
+              onClick={() => setPaymentFilter(dueOnly ? "all" : "due")}
+              className={
+                dueOnly
+                  ? "min-h-9 shrink-0 rounded-full bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
+                  : "min-h-9 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+              }
+            >
+              Due{filterCount("unpaid") ? ` (${filterCount("unpaid")})` : ""}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={openFilters}
+            aria-label={
+              sheetFilterCount > 0
+                ? `Filters, ${sheetFilterCount} active`
+                : "Filters"
+            }
+            className="relative flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            Filters
+            {sheetFilterCount > 0 ? (
+              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-semibold text-white">
+                {sheetFilterCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
+
+        {hasActivePills ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {fromParam
+              ? filterPill(dateLabel, () => applyDateRange(null, null))
+              : null}
+            {paymentFilter !== "all" && paymentFilter !== "due"
+              ? filterPill(
+                  PAYMENT_OPTIONS.find((option) => option.value === paymentFilter)?.label ??
+                    paymentFilter,
+                  () => setPaymentFilter("all"),
+                )
+              : null}
+            {sort !== "newest"
+              ? filterPill(SORT_LABELS[sort], () => setSort("newest"))
+              : null}
+            {sourceFilter !== "all"
+              ? filterPill(
+                  SOURCE_OPTIONS.find((option) => option.value === sourceFilter)?.label ??
+                    sourceFilter,
+                  () => setSourceFilter("all"),
+                )
+              : null}
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="min-h-8 px-1.5 text-[13px] font-medium text-brand-700 underline"
+            >
+              Clear all
+            </button>
+          </div>
+        ) : null}
+
+        {customerFilter ? (
+          <div className="flex items-center justify-between rounded-xl bg-brand-50 px-3 py-2 text-[13px] text-brand-700">
+            <Link
+              to={`/app/customers?customer=${customerFilter}`}
+              className="flex items-center gap-1.5 underline"
+            >
+              <UserRound className="h-4 w-4" />
+              Orders & bills for {linkedCustomer?.name ?? "one customer"}
+            </Link>
+            <button onClick={clearCustomer} className="font-medium underline">
+              Clear
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {data ? (
+        <p className="px-1 text-[13px] text-ink-secondary" role="status">
+          {data.total} {data.total === 1 ? "order" : "orders"}
+          {query.trim() || hasActivePills || statusFilter !== "all" || dueOnly
+            ? " found"
+            : ""}
+        </p>
+      ) : null}
+
       {showInstallBanner ? (
         <div className="flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50/50 p-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface text-brand-700">
@@ -391,25 +734,14 @@ export function OrdersPage() {
         </div>
       ) : null}
       <ShopSetupGuide key={merchantId} merchantId={merchantId} onShare={openShare} />
+      {/* Non-filter attention actions only; status/due filtering lives in
+          the toolbar chips above so there is one obvious place to change it. */}
       {today &&
-      (today.counts.pending_orders > 0 ||
-        today.counts.unverified_claims > 0 ||
-        (orderCounts?.unpaid ?? 0) > 0 ||
+      (today.counts.unverified_claims > 0 ||
         (today.counts.due_recurring ?? 0) > 0 ||
         (today.counts.open_tasks ?? 0) > 0 ||
         (khata?.total_receivable_paise ?? 0) > 0) ? (
         <div className="flex flex-wrap gap-2">
-          {today.counts.pending_orders > 0 ? (
-            <button
-              type="button"
-              aria-pressed={statusFilter === "requested"}
-              onClick={() => setStatusFilter("requested")}
-              className="min-h-9 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
-            >
-              {today.counts.pending_orders}{" "}
-              {today.counts.pending_orders === 1 ? "new request" : "new requests"} to confirm
-            </button>
-          ) : null}
           {today.counts.unverified_claims > 0 ? (
             <button
               type="button"
@@ -419,16 +751,6 @@ export function OrdersPage() {
             >
               {today.counts.unverified_claims}{" "}
               {today.counts.unverified_claims === 1 ? "payment" : "payments"} to verify
-            </button>
-          ) : null}
-          {(orderCounts?.unpaid ?? 0) > 0 ? (
-            <button
-              type="button"
-              aria-pressed={unpaidOnly}
-              onClick={() => setUnpaidOnly(!unpaidOnly)}
-              className="min-h-9 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
-            >
-              {orderCounts?.unpaid} unpaid · {formatPaise(orderCounts?.unpaid_paise ?? 0)}
             </button>
           ) : null}
           {(today.counts.due_recurring ?? 0) > 0 ? (
@@ -448,7 +770,7 @@ export function OrdersPage() {
               className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
             >
               <UserRound className="h-3.5 w-3.5" />
-              {formatPaise(khata?.total_receivable_paise ?? 0)} khata due
+              {formatPaise(khata?.total_receivable_paise ?? 0)} credit due
             </Link>
           ) : null}
           {(today.counts.open_tasks ?? 0) > 0 ? (
@@ -467,6 +789,7 @@ export function OrdersPage() {
         <div className="grid grid-cols-3 divide-x divide-border-subtle rounded-2xl border border-border-subtle bg-surface shadow-card">
           <button
             type="button"
+            aria-pressed={isTodayRange}
             onClick={showTodayOnly}
             className="px-3 py-2.5 text-left"
           >
@@ -496,7 +819,8 @@ export function OrdersPage() {
           )}
           <button
             type="button"
-            onClick={() => setUnpaidOnly(true)}
+            aria-pressed={dueOnly}
+            onClick={() => setPaymentFilter(dueOnly ? "all" : "due")}
             className="px-3 py-2.5 text-left"
           >
             <span className="block text-[11px] font-medium uppercase tracking-wide text-ink-muted">
@@ -510,7 +834,7 @@ export function OrdersPage() {
       ) : null}
       {subscriptionOverview?.entitlements.effective_plan === "trial_90_plus_90" ? (
         <TrialMilestoneBar
-          confirmedOrders={subscriptionOverview.confirmed_orders_total ?? 0}
+          acceptedOrders={subscriptionOverview.accepted_orders_total ?? 0}
           bonusGranted={Boolean(
             (subscriptionOverview.subscription as Record<string, unknown>)
               .trial_bonus_granted_at,
@@ -529,138 +853,6 @@ export function OrdersPage() {
         </p>
       ) : null}
 
-      <div className="sticky top-14 z-20 -mx-4 space-y-2 bg-canvas/95 px-4 py-2 backdrop-blur md:top-0">
-      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
-        <div className="relative min-w-[96px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-          <input
-            type="search"
-            aria-label="Search orders and bills"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search customer, phone, bill no…"
-            className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
-          />
-        </div>
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            aria-label="Filter by date"
-            aria-expanded={dateOpen}
-            onClick={() => {
-              setCustomFrom(fromParam ?? "");
-              setCustomTo(toParam ?? "");
-              setDateOpen((v) => !v);
-            }}
-            className={
-              fromParam
-                ? "flex min-h-11 items-center gap-1.5 rounded-full bg-brand-50 px-3 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                : "flex min-h-11 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 text-[13px] text-ink-secondary"
-            }
-          >
-            <Calendar className="h-4 w-4 shrink-0" />
-            <span className="max-w-[84px] truncate">{dateLabel}</span>
-          </button>
-          {dateOpen ? (
-            <>
-              <button
-                type="button"
-                aria-label="Close date filter"
-                className="fixed inset-0 z-10 cursor-default"
-                onClick={() => setDateOpen(false)}
-              />
-              <div className="absolute right-0 top-full z-30 mt-2 w-64 space-y-1 rounded-2xl border border-border-subtle bg-surface p-2 shadow-sheet">
-                {datePresets.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={preset.apply}
-                    className="block w-full rounded-lg px-3 py-2 text-left text-[14px] text-ink-primary hover:bg-surface-subtle"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-                <div className="space-y-2 border-t border-border-subtle px-3 pb-1 pt-2">
-                  <input
-                    type="date"
-                    aria-label="From date"
-                    value={customFrom}
-                    onChange={(event) => setCustomFrom(event.target.value)}
-                    className="h-10 w-full rounded-lg border border-border-strong bg-surface px-2 text-[14px] outline-none focus:border-brand-600"
-                  />
-                  <input
-                    type="date"
-                    aria-label="To date"
-                    value={customTo}
-                    onChange={(event) => setCustomTo(event.target.value)}
-                    className="h-10 w-full rounded-lg border border-border-strong bg-surface px-2 text-[14px] outline-none focus:border-brand-600"
-                  />
-                  <Button
-                    className="w-full"
-                    disabled={!customFrom}
-                    onClick={() => applyDateRange(customFrom, customTo || customFrom)}
-                  >
-                    Apply dates
-                  </Button>
-                </div>
-              </div>
-            </>
-          ) : null}
-        </div>
-        <Select
-          aria-label="Order status"
-          value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value)}
-          className="h-11 w-[104px] shrink-0 text-[13px]"
-        >
-          <option value="all">All status</option>
-          <option value="requested">Requested{filterCount("requested") ? ` (${filterCount("requested")})` : ""}</option>
-          <option value="accepted">Accepted{filterCount("accepted") ? ` (${filterCount("accepted")})` : ""}</option>
-          <option value="cancelled">Cancelled</option>
-        </Select>
-        <Select
-          aria-label="Sort orders"
-          value={sort}
-          onChange={(event) => setSort(event.target.value)}
-          className="h-11 w-[100px] shrink-0 text-[13px]"
-        >
-          <option value="newest">Newest</option>
-          <option value="oldest">Oldest</option>
-          <option value="amount_desc">Amount ↓</option>
-          <option value="amount_asc">Amount ↑</option>
-          <option value="due_desc">Due first</option>
-        </Select>
-        <button
-          type="button"
-          aria-pressed={unpaidOnly}
-          onClick={() => setUnpaidOnly(!unpaidOnly)}
-          className={
-            unpaidOnly
-              ? "flex min-h-11 shrink-0 items-center rounded-full bg-attention-50 px-3 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
-              : "flex min-h-11 shrink-0 items-center rounded-full border border-border-subtle bg-surface px-3 text-[13px] text-ink-secondary"
-          }
-        >
-          Unpaid{filterCount("unpaid") ? ` (${filterCount("unpaid")})` : ""}
-        </button>
-      </div>
-
-      {customerFilter ? (
-        <div className="flex items-center justify-between rounded-xl bg-brand-50 px-3 py-2 text-[13px] text-brand-700">
-          <Link
-            to={`/app/customers?customer=${customerFilter}`}
-            className="flex items-center gap-1.5 underline"
-          >
-            <UserRound className="h-4 w-4" />
-            Orders & bills for {linkedCustomer?.name ?? "one customer"}
-          </Link>
-          <button onClick={clearCustomer} className="font-medium underline">
-            Clear
-          </button>
-        </div>
-      ) : null}
-
-      </div>
-
       {isLoading && rows.length === 0 ? (
         <div className="space-y-2" aria-label="Loading orders">
           {[0, 1, 2].map((i) => (
@@ -673,7 +865,13 @@ export function OrdersPage() {
       ) : null}
 
       {rows.length === 0 && !isLoading && !hasNext ? (
-        query.trim() || statusFilter !== "all" || unpaidOnly || fromParam ? (
+        query.trim() ||
+        statusFilter !== "all" ||
+        paymentFilter !== "all" ||
+        sourceFilter !== "all" ||
+        sort !== "newest" ||
+        customerFilter ||
+        fromParam ? (
           <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center shadow-card">
             <p className="text-base font-semibold">Nothing here</p>
             <p className="mt-1 text-[15px] text-ink-secondary">
@@ -681,16 +879,7 @@ export function OrdersPage() {
                 ? `No orders or bills match "${query.trim()}".`
                 : "No orders or bills in this list right now."}
             </p>
-            <Button
-              variant="secondary"
-              className="mt-4"
-              onClick={() => {
-                setQuery("");
-                setStatusFilter("all");
-                setUnpaidOnly(false);
-                applyDateRange(null, null);
-              }}
-            >
+            <Button variant="secondary" className="mt-4" onClick={clearAllFilters}>
               Show all orders
             </Button>
           </div>
@@ -733,6 +922,102 @@ export function OrdersPage() {
         loading={loadingMore}
         onLoadMore={loadMore}
       />
+
+      <AdaptiveSheet
+        open={filtersOpen}
+        onOpenChange={setFiltersOpen}
+        title="Filters"
+        description="Changes apply instantly. Status and search stay in the toolbar."
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={clearSheetFilters}
+              disabled={sheetFilterCount === 0 && paymentFilter === "all"}
+            >
+              Clear all
+            </Button>
+            <Button className="flex-1" onClick={() => setFiltersOpen(false)}>
+              Done
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-5 pb-2">
+          {sheetSection(
+            "Payment",
+            PAYMENT_OPTIONS.map((option) =>
+              radioRow(
+                option.value,
+                paymentFilter === option.value,
+                option.label,
+                () => setPaymentFilter(option.value),
+                option.hint,
+              ),
+            ),
+          )}
+          {sheetSection(
+            "Date",
+            datePresets.map((preset) =>
+              radioRow(
+                preset.label,
+                (fromParam ? dateLabel : "All dates") === preset.label,
+                preset.label,
+                preset.apply,
+              ),
+            ),
+            <div className="space-y-2 px-3 pb-1 pt-2">
+                <label className="block">
+                  <span className="mb-1 block text-[13px] font-medium text-ink-secondary">
+                    From date
+                  </span>
+                  <input
+                    type="date"
+                    aria-label="From date"
+                    value={customFrom}
+                    onChange={(event) => setCustomFrom(event.target.value)}
+                    className="h-11 w-full rounded-lg border border-border-strong bg-surface px-2 text-[15px] outline-none focus:border-brand-600"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[13px] font-medium text-ink-secondary">
+                    To date
+                  </span>
+                  <input
+                    type="date"
+                    aria-label="To date"
+                    value={customTo}
+                    onChange={(event) => setCustomTo(event.target.value)}
+                    className="h-11 w-full rounded-lg border border-border-strong bg-surface px-2 text-[15px] outline-none focus:border-brand-600"
+                  />
+                </label>
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  disabled={!customFrom}
+                  onClick={() => applyDateRange(customFrom, customTo || customFrom)}
+                >
+                  Apply custom dates
+                </Button>
+            </div>,
+          )}
+          {sheetSection(
+            "Sort by",
+            SORT_OPTIONS.map((option) =>
+              radioRow(option, sort === option, SORT_LABELS[option], () => setSort(option)),
+            ),
+          )}
+          {sheetSection(
+            "Source",
+            SOURCE_OPTIONS.map((option) =>
+              radioRow(option.value, sourceFilter === option.value, option.label, () =>
+                setSourceFilter(option.value),
+              ),
+            ),
+          )}
+        </div>
+      </AdaptiveSheet>
 
       <NewBillSheet
         open={newOpen}
@@ -1082,7 +1367,7 @@ function NewBillSheet({
                 : 0,
           discount_label: discountLabel.trim() || null,
           lines: payloadLines,
-          confirmed: true,
+          accepted: true,
         },
       });
       if (apiError || !data) throw apiError ?? new Error("Could not save bill");
@@ -1136,7 +1421,7 @@ function NewBillSheet({
             onChange={(event) => setBuyerName(event.target.value)}
           />
           <PhoneInput
-            label="WhatsApp"
+            label="Phone number"
             hint="optional"
             value={buyerPhone}
             onChange={(event) => setBuyerPhone(event.target.value)}
@@ -1360,7 +1645,7 @@ function CustomerPicker({
     <div>
       <TextInput
         label="Find customer"
-        hint="optional · links khata"
+        hint="optional · links credit"
         placeholder="Type name or phone"
         value={search}
         onChange={(event) => {

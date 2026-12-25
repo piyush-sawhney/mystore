@@ -30,10 +30,10 @@ extending the period and suspending the shop.
 Every product feature (GST invoicing, cost price, message templates, recurring
 bills, money & tasks) is included on every plan - `entitlements.py` forces them
 on after any override, so the API rejects attempts to set them. `plan_limits`
-only carries real caps: seats, storage, confirmed orders per month, images per
+only carries real caps: seats, storage, accepted orders per quarter, images per
 item, Khata debits per month and the history window.
 
-The Overview KPIs are defined in the product:*activated* = 10 confirmed orders within 30 days of signup; *weekly habit* =
+The Overview KPIs are defined in the product:*activated* = 10 accepted orders within 30 days of signup; *weekly habit* =
 activated shops with 3+ orders/bookings in the last 7 days. GMV/orders come
 from `merchant_usage_snapshots`, refreshed by the worker every 15 minutes
 (`usage_rollups`); `seed_demo.py` refreshes them when it finishes, so demo data
@@ -181,7 +181,7 @@ passed two-factor.
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/api/v1/admin/platform-stats` | Platform KPIs: shops, plan mix, grace period, revenue, GMV, orders |
-| `GET` | `/api/v1/admin/daily-series` | 30 days of new shops / collected revenue / confirmed orders per day |
+| `GET` | `/api/v1/admin/daily-series` | 30 days of new shops / collected revenue / accepted orders per day |
 | `GET` | `/api/v1/admin/merchants` | `q` (name/slug), `status` (`active`/`paused`/`suspended`), `plan_code`, `attention` (`trial_ending`/`grace`/`paying`/`suspended`), `sort` (`newest`/`oldest`/`gmv`/`name`), `limit` (1-200), `offset` |
 | `GET` | `/api/v1/admin/merchants/{merchant_id}` | Shop + subscription + usage + last 50 audit rows |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/extend` | Body: `days` (1-3650); extends the trial or the paid period |
@@ -194,7 +194,7 @@ passed two-factor.
 | `GET` | `/api/v1/admin/audit` | `merchant_id`, `action`, `limit`, `offset` |
 
 Allowed `plan_limits` keys: `max_staff`, `max_items`, `max_images_per_item`,
-`max_manual_orders_mo`, `max_monthly_confirmed_orders`, `max_khata_debits_mo`,
+`max_manual_orders_mo`, `max_quarterly_accepted_orders`, `max_khata_debits_mo`,
 `history_window_days`, `r2_storage_mb`, `gst_invoicing`, `cost_price`,
 `message_templates_edit`, `recurring_bills`, `money_tasks`.
 

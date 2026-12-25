@@ -16,7 +16,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { api, tokenStore } from "../../api/client";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
@@ -33,21 +33,6 @@ interface PlanRow {
   period_days: number;
   kind: "base" | "addon";
   included_storage_mb: number;
-}
-
-const REFERRAL_KEY = "mystore.referral_slug";
-
-/** Store ?ref=<shop-slug> so onboarding can credit the referring shop. */
-function useReferralCapture(): void {
-  const [params] = useSearchParams();
-  useEffect(() => {
-    const ref = params.get("ref");
-    if (ref && /^[a-z0-9][a-z0-9-]{0,49}$/.test(ref)) {
-      localStorage.setItem(REFERRAL_KEY, ref);
-      // HttpOnly 30-day attribution cookie (the server sets it).
-      void api.POST("/api/v1/public/referral-cookie", { body: { slug: ref } });
-    }
-  }, [params]);
 }
 
 /** /pricing and /faq are aliases of the landing page sections. */
@@ -84,17 +69,17 @@ const FEATURES = [
   {
     icon: Store,
     title: "A shop page of your own",
-    body: "Share one link on WhatsApp. Customers browse your items, send an order and track it - no app to install.",
+    body: "Share one link. Customers browse your items, send an order and track it - no app to install.",
   },
   {
     icon: ListOrdered,
     title: "Orders in one queue",
-    body: "Storefront requests, walk-in bills and monthly accounts live together. Confirm, edit or decline in one tap.",
+    body: "Storefront requests, walk-in bills and monthly accounts live together. Accept, edit or cancel in one tap.",
   },
   {
     icon: Users,
-    title: "Khata that adds up",
-    body: "Know who owes you and who has advance. Send a polite WhatsApp reminder without doing the math.",
+    title: "Credit that adds up",
+    body: "Know who owes you and who has advance. Send a polite reminder without doing the math.",
   },
   {
     icon: Wallet,
@@ -116,7 +101,7 @@ const FEATURES = [
 const STEPS = [
   {
     title: "Create your shop",
-    body: "A name and a WhatsApp number are enough. Your page goes live immediately.",
+    body: "A name and a phone number are enough. Your page goes live immediately.",
   },
   {
     title: "Add what you sell",
@@ -139,11 +124,11 @@ const FAQS = [
   },
   {
     q: "How do I get paid?",
-    a: "You keep your own UPI ID and QR - money comes directly to you, not through us. The app records the payment against the order and khata.",
+    a: "You keep your own UPI ID and QR - money comes directly to you, not through us. The app records the payment against the order and credit.",
   },
   {
     q: "What happens after the free trial?",
-    a: "You can stay on the free plan with basic limits (10 orders a month), or pick Base for unlimited orders - ₹301 a quarter or ₹1,100 a year. Your data is never deleted when a plan ends.",
+    a: "You can stay on the free plan with basic limits (10 orders a quarter), or pick Base for unlimited orders - ₹301 a quarter or ₹1,100 a year. Your data is never deleted when a plan ends.",
   },
   {
     q: "Can my staff use it too?",
@@ -151,12 +136,11 @@ const FAQS = [
   },
   {
     q: "Can I take my data out?",
-    a: "Always. One tap exports your customers, khata, items, orders, payments, money and tasks as CSV files - even on the free plan.",
+    a: "Always. One tap exports your customers, credit, items, orders, payments, money and tasks as CSV files - even on the free plan.",
   },
 ] as const;
 
 export function LandingPage() {
-  useReferralCapture();
   useSectionScroll();
   const signedIn = tokenStore.isAuthenticated();
   const [plans, setPlans] = useState<PlanRow[]>([]);
@@ -244,7 +228,7 @@ export function LandingPage() {
               Run your whole shop from one page.
             </h1>
             <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-ink-secondary">
-              Orders, khata, items and money in one pocket-sized app. Your customers
+              Orders, credit, items and money in one pocket-sized app. Your customers
               order from your own link - they never install anything.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -292,7 +276,7 @@ export function LandingPage() {
                 {[
                   { label: "New orders", value: "4", tone: "attention" },
                   { label: "To collect", value: "₹2,450", tone: "default" },
-                  { label: "Khata due", value: "₹8,120", tone: "default" },
+                  { label: "Credit due", value: "₹8,120", tone: "default" },
                 ].map((tile) => (
                   <div
                     key={tile.label}
@@ -314,7 +298,7 @@ export function LandingPage() {
                 {[
                   { name: "Anita", item: "2 × Atta 5kg", amount: "₹520", status: "New" },
                   { name: "Ravi", item: "1 × Milk pack", amount: "₹68", status: "Paid" },
-                  { name: "Meena", item: "Monthly khata", amount: "₹1,240", status: "Due" },
+                  { name: "Meena", item: "Monthly credit", amount: "₹1,240", status: "Due" },
                 ].map((row) => (
                   <div
                     key={row.name}
@@ -490,7 +474,7 @@ export function LandingPage() {
                 </p>
                 <ul className="mt-4 flex-1 space-y-2 text-[15px] text-ink-secondary">
                   {[
-                    "Unlimited confirmed orders",
+                    "Unlimited accepted orders",
                     "1 GB media storage",
                     "Every feature unlocked",
                     "Your shop page stays live",
@@ -582,7 +566,7 @@ export function LandingPage() {
             </div>
             <p className="mt-3 max-w-sm text-[13px] leading-relaxed text-ink-secondary">
               A pocket shop-counter for Indian micro-businesses. Built to feel like
-              WhatsApp and a paper register - not enterprise software.
+              A chat link and a paper register - not enterprise software.
             </p>
             <p className="mt-4 text-[13px] text-ink-muted">
               {LEGAL.entityName}

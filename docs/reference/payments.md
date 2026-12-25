@@ -13,21 +13,21 @@ customer wallet or stored-value balance.
 
 ## Plans & 3 knobs
 
-All features are unlocked on every plan. Only three limits exist: **monthly
-confirmed orders**, **media storage** and **team seats**. Prices live in
+All features are unlocked on every plan. Only three limits exist: **quarterly
+accepted orders**, **media storage** and **team seats**. Prices live in
 `billing_plans` (versioned rows), never in application code.
 
 | Plan / add-on | Code | Price |
 |---|---|---|
 | Free trial (90 + 90 days) | `trial_90_plus_90` | ₹0 |
-| Micro Free | `micro_free` | ₹0 (10 orders/month, 25 MB, owner seat) |
+| Micro Free | `micro_free` | ₹0 (10 orders/quarter, 25 MB, owner seat) |
 | Base quarterly | `base_qtr_v1` | ₹301 |
 | Base yearly | `base_yr_v1` | ₹1,100 |
 | Extra seat quarterly / yearly | `seat_qtr_v1` / `seat_yr_v1` | ₹51 / ₹181 |
 | Extra 2 GB quarterly / yearly | `storage_2gb_qtr_v1` / `storage_2gb_yr_v1` | ₹101 / ₹351 |
 
-The trial gets +90 bonus days once, automatically, when the shop confirms its
-10th order (configurable in `platform_billing_config`).
+The trial gets +90 bonus days once, automatically, when the shop accepts its
+10th order within a quarter (configurable in `platform_billing_config`).
 
 ## What is implemented
 
@@ -57,9 +57,6 @@ Browser                          FastAPI                         Razorpay
   idempotent by `x-razorpay-event-id`, amounts are checked against the invoice,
   and every event is audited in `billing_webhook_events`.
 - Orders use `capture: "automatic"`.
-- Referral credits are applied **before** the Razorpay order: `subtotal -
-  LEAST(credit balance, subtotal)`. A ₹0 total skips Razorpay and activates
-  through a security-definer function.
 - Every paid invoice queues a row in `billing_invoice_deliveries`; the app
   serves the invoice download today, and an email/PDF provider can consume the
   outbox later.
@@ -88,7 +85,7 @@ Without keys in a non-production environment, checkout creates a `local_…`
 order (`provider: "local"`) so the rest of the flow can be developed. In
 production, missing keys return `PAYMENTS_NOT_CONFIGURED` (503).
 
-Platform GST identity and trial/referral knobs live in the
+Platform GST identity and trial knobs live in the
 `platform_billing_config` table (single row), not in application code.
 
 ## Sandbox (test mode)
@@ -177,6 +174,6 @@ because the event row is keyed by the provider event id.
 | `PAYMENT_SIGNATURE_INVALID` | Wrong Key Secret, or a tampered checkout response. |
 | `PAYMENT_ORDER_MISMATCH` / `PAYMENT_AMOUNT_MISMATCH` | Payment belongs to another order, or the price changed mid-checkout. |
 | Invoice stays `pending` | Webhook not delivered. Check the Razorpay webhook logs, the tunnel and `billing_webhook_events`. |
-| `MONTHLY_ORDER_LIMIT_REACHED` | Free plan hit 10 confirmed orders this month - upgrade; the shop page still accepts requests. |
+| `MONTHLY_ORDER_LIMIT_REACHED` | Free plan hit 10 accepted orders this month - upgrade; the shop page still accepts requests. |
 | `STORAGE_QUOTA_EXCEEDED` | Media usage is over the plan quota - upgrade or delete old photos. Existing photos stay live. |
 | `INSUFFICIENT_CREDITS` | The credit balance changed between checkout and settlement - retry. |

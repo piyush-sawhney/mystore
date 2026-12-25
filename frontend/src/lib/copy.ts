@@ -110,7 +110,7 @@ export const copy = {
     },
     orders: {
       title: "No orders or bills yet",
-      body: "Share your page on WhatsApp to receive customer orders, or create a bill for a walk-in sale.",
+      body: "Share your page to receive customer orders, or create a bill for a walk-in sale.",
       cta: "New Bill",
     },
     customers: {

@@ -1350,8 +1350,10 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
                 "SELECT * FROM merchant_storefronts WHERE merchant_id = %s", (merchant_id,)
             )
         ).fetchone()
-        if merchant is None or storefront is None or not storefront["is_live"]:
-            raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not live", "This storefront is offline.")
+        # A closed shop (is_live=false) stays browsable with a closed notice;
+        # only a missing shop/merchant 404s. Ordering is gated at submission.
+        if merchant is None or storefront is None:
+            raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not found", "Check the link.")
 
         categories = await (
             await conn.execute(
@@ -1534,7 +1536,6 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
     )
     storefront_payload = {
         "is_live": storefront["is_live"],
-        "accepting_orders": storefront["accepting_orders"],
         "contact_name": storefront["contact_name"],
         "tagline": storefront["tagline"],
         "description": storefront.get("description"),

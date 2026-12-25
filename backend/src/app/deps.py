@@ -110,13 +110,13 @@ async def workspace_context(
         usage_row = await (
             await conn.execute(
                 """
-                SELECT count(*) AS monthly_orders
+                SELECT count(*) AS quarterly_orders
                 FROM orders
                 WHERE merchant_id = %s
-                  AND confirmed_at IS NOT NULL
+                  AND accepted_at IS NOT NULL
                   AND order_status = 'accepted'
-                  AND confirmed_at >= date_trunc(
-                      'month', now() AT TIME ZONE 'Asia/Kolkata'
+                  AND accepted_at >= date_trunc(
+                      'quarter', now() AT TIME ZONE 'Asia/Kolkata'
                   ) AT TIME ZONE 'Asia/Kolkata'
                 """,
                 (merchant_id,),
@@ -131,7 +131,7 @@ async def workspace_context(
         entitlements = resolve_effective_entitlements(
             subscription or {},
             active_seats_count=int(seats_row["active_seats"] if seats_row else 0),
-            monthly_confirmed_orders=int(usage_row["monthly_orders"] if usage_row else 0),
+            quarterly_accepted_orders=int(usage_row["quarterly_orders"] if usage_row else 0),
             storage_bytes_used=int(merchant["storage_bytes_used"] or 0),
             micro_free_order_cap=int(config_row["micro_free_order_cap"]) if config_row else 10,
             micro_free_storage_mb=int(config_row["micro_free_storage_mb"]) if config_row else 25,

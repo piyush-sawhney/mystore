@@ -41,7 +41,7 @@ export interface OrderInput {
   customerId: string | null;
   lines: LocalOrderLine[];
   note?: string | null;
-  confirmed?: boolean;
+  accepted?: boolean;
 }
 
 interface LocalContextValue {
@@ -314,7 +314,7 @@ export function LocalProvider({ children }: { children: ReactNode }) {
         lines: input.lines,
         grandTotalPaise: total,
         paidPaise: 0,
-        status: input.confirmed === false ? "requested" : "accepted",
+        status: input.accepted === false ? "requested" : "accepted",
         note: input.note ?? null,
         createdAt: now,
         updatedAt: now,

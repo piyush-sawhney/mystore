@@ -21,13 +21,12 @@ export function AddressFields({
     (key: keyof AddressValue) =>
     (event: React.ChangeEvent<HTMLInputElement>) =>
       onChange({ ...value, [key]: event.target.value });
-  const star = required ? " *" : "";
   const fieldClass = inputClassName;
 
   return (
     <div className="space-y-2">
       <TextInput
-        label={`${compact ? "Address 1" : "Address line 1"}${star}`}
+        label={compact ? "Address 1" : "Address line 1"}
         placeholder="House / shop no., street"
         autoComplete="address-line1"
         required={required}
@@ -53,7 +52,7 @@ export function AddressFields({
       />
       <div className="grid grid-cols-2 gap-2">
         <TextInput
-          label={`City${star}`}
+          label="City"
           autoComplete="address-level2"
           required={required}
           className={fieldClass}
@@ -77,7 +76,7 @@ export function AddressFields({
           onChange={set("country")}
         />
         <TextInput
-          label={`Pincode${star}`}
+          label="Pincode"
           inputMode="numeric"
           autoComplete="postal-code"
           required={required}

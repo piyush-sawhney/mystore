@@ -87,12 +87,12 @@ async def test_recurring_item_spawns_a_plan_on_confirm() -> None:
             assert submitted.status_code == 201, submitted.text
             order_id = submitted.json()["order_id"]
 
-            confirmed = await client.post(
-                f"{base}/orders/{order_id}/actions/confirm",
+            accepted = await client.post(
+                f"{base}/orders/{order_id}/actions/accept",
                 headers=headers,
                 json={},
             )
-            assert confirmed.status_code == 200, confirmed.text
+            assert accepted.status_code == 200, accepted.text
 
             plans = await client.get(
                 f"{base}/recurring-plans", headers=headers, params={"status": "active"}

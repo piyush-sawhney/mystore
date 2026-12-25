@@ -475,10 +475,9 @@ function AppBadge({ merchantId, queued }: { merchantId: string; queued: number }
 }
 
 function ShopStatusLight({ merchantId }: { merchantId: string }) {
-  // Two lights only: open (green) or closed (red). Accepting-orders is a
-  // separate toggle in quick settings, not a third header state.
-  const { shopLive } = useStoreStatus(merchantId);
-  const closed = !shopLive;
+  // Two lights only: open (green) or closed (red) — the one shop toggle.
+  const { shopOpen } = useStoreStatus(merchantId);
+  const closed = !shopOpen;
   const color = closed ? "bg-danger-700 ring-danger-200" : "bg-positive-700 ring-positive-200";
   const label = closed ? "Shop closed" : "Shop open";
 

@@ -123,7 +123,7 @@ async def test_requested_order_with_variable_pricing_is_finalized_on_confirm() -
             ]
 
             blocked = await client.post(
-                f"/api/v1/m/{merchant_id}/orders/{order_id}/actions/confirm",
+                f"/api/v1/m/{merchant_id}/orders/{order_id}/actions/accept",
                 headers=headers,
                 json={"reason": None, "finalized_item_prices": []},
             )
@@ -132,8 +132,8 @@ async def test_requested_order_with_variable_pricing_is_finalized_on_confirm() -
             assert problem["code"] == "ORDER_PRICE_FINALIZATION_REQUIRED"
             assert set(problem["unfinalized_item_ids"]) == set(unfinalized_ids)
 
-            confirmed = await client.post(
-                f"/api/v1/m/{merchant_id}/orders/{order_id}/actions/confirm",
+            accepted = await client.post(
+                f"/api/v1/m/{merchant_id}/orders/{order_id}/actions/accept",
                 headers=headers,
                 json={
                     "reason": None,
@@ -149,12 +149,12 @@ async def test_requested_order_with_variable_pricing_is_finalized_on_confirm() -
                     ],
                 },
             )
-            assert confirmed.status_code == 200, confirmed.text
-            confirmed_order = confirmed.json()
-            assert confirmed_order["order_status"] == "accepted"
-            assert confirmed_order["has_unfinalized_pricing"] is False
+            assert accepted.status_code == 200, accepted.text
+            accepted_order = accepted.json()
+            assert accepted_order["order_status"] == "accepted"
+            assert accepted_order["has_unfinalized_pricing"] is False
             # 85000 + 95000 + (123400 * 2) = 426800
-            assert confirmed_order["grand_total_paise"] == 426800
+            assert accepted_order["grand_total_paise"] == 426800
 
             parchi_after = await client.get(f"/api/v1/public/o/{token}")
             assert parchi_after.status_code == 200, parchi_after.text

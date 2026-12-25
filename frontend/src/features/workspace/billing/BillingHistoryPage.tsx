@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CreditCard, Download, HardDrive, IndianRupee, Users } from "lucide-react";
+import { Download, HardDrive, IndianRupee, Users } from "lucide-react";
 import { useState } from "react";
 import { setParam, useWorkspaceParams } from "../../../lib/workspaceParams";
 
@@ -51,28 +51,11 @@ export function BillingHistoryPage() {
     },
   });
 
-  const referrals = useQuery({
-    queryKey: ["referral-summary", merchantId],
-    queryFn: async () => {
-      const { data, error: apiError } = await api.GET(
-        "/api/v1/m/{merchant_id}/billing/referrals/summary",
-        { params: { path: { merchant_id: merchantId } } },
-      );
-      if (apiError) throw apiError;
-      return data as unknown as {
-        shops_referred_trial_count: number;
-        potential_credit_paise: number;
-        pending_hold_paise: number;
-        unlocked_credit_balance_paise: number;
-      };
-    },
-  });
-
   const entitlements = overview?.entitlements;
   const subscription = overview?.subscription as Record<string, unknown> | undefined;
   const limits = entitlements?.limits ?? {};
-  const orderCap = limits.max_monthly_confirmed_orders as number | null | undefined;
-  const monthlyUsed = Number(entitlements?.monthly_confirmed_orders ?? 0);
+  const orderCap = limits.max_quarterly_accepted_orders as number | null | undefined;
+  const quarterlyUsed = Number(entitlements?.quarterly_accepted_orders ?? 0);
   const storageCapMb = Number(limits.r2_storage_mb ?? 0);
   const storageUsed = Number(entitlements?.storage_bytes_used ?? 0);
   const deletionScheduled = Boolean(overview?.deletion_scheduled_for);
@@ -99,7 +82,6 @@ export function BillingHistoryPage() {
       `Invoice: ${invoice.platform_invoice_number ?? "Pending"}`,
       `Date: ${formatDate(String(invoice.captured_at ?? invoice.created_at))}`,
       `Subtotal: ₹${Number(invoice.subtotal_paise ?? invoice.gross_amount_paise) / 100}`,
-      `Referral credit: ₹${Number(invoice.credit_applied_paise ?? 0) / 100}`,
       `Paid: ₹${Number(invoice.gross_amount_paise) / 100}`,
       `Taxable: ₹${Number(invoice.taxable_amount_paise) / 100}`,
       `CGST: ₹${Number(invoice.cgst_paise) / 100}  SGST: ₹${Number(invoice.sgst_paise) / 100}  IGST: ₹${Number(invoice.igst_paise) / 100}`,
@@ -174,10 +156,10 @@ export function BillingHistoryPage() {
         <div className="mt-3 grid gap-2 text-[13px] sm:grid-cols-3">
           <div className="rounded-xl bg-surface-subtle p-3">
             <p className="flex items-center gap-1.5 text-ink-secondary">
-              <IndianRupee className="h-3.5 w-3.5" /> Orders this month
+              <IndianRupee className="h-3.5 w-3.5" /> Orders this quarter
             </p>
             <p className="mt-1 text-[15px] font-semibold tabular">
-              {monthlyUsed}
+              {quarterlyUsed}
               {orderCap == null ? " · Unlimited" : ` / ${orderCap}`}
             </p>
           </div>
@@ -211,27 +193,6 @@ export function BillingHistoryPage() {
             {orderCap == null ? "Extend or renew" : "Upgrade"}
           </Button>
         </div>
-      </section>
-
-      <section className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
-        <div>
-          <p className="text-[13px] text-ink-secondary">Referral credit</p>
-          <p className="mt-0.5 text-lg font-semibold tabular">
-            ₹{(overview?.credit_balance_paise ?? 0) / 100}
-          </p>
-          <p className="text-[13px] text-ink-muted">
-            ₹101 per referred shop, after their first paid invoice and a 7-day hold.
-          </p>
-          {referrals.data && referrals.data.shops_referred_trial_count > 0 ? (
-            <p className="mt-1 text-[13px] text-ink-secondary">
-              {referrals.data.shops_referred_trial_count} shop
-              {referrals.data.shops_referred_trial_count === 1 ? "" : "s"} opened from
-              your page · Up to ₹{referrals.data.potential_credit_paise / 100} in
-              renewal credits pending
-            </p>
-          ) : null}
-        </div>
-        <CreditCard className="h-5 w-5 shrink-0 text-brand-600" />
       </section>
 
       <section className="rounded-2xl border border-border-subtle bg-surface shadow-card">

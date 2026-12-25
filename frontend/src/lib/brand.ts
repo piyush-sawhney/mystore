@@ -10,7 +10,7 @@ const env = import.meta.env as unknown as Record<string, string | undefined>;
 
 export const APP_NAME = configValue("appName", env.VITE_APP_NAME, "MyStore");
 
-/** Public web origin, e.g. https://app.in. In dev it falls back to the tab's origin. */
+/** Public web origin. Falls back to the tab's own origin when unset. */
 export const APP_BASE_URL = configValue(
   "appBaseUrl",
   env.VITE_APP_BASE_URL,
@@ -22,7 +22,7 @@ export const APP_DOMAIN = (() => {
   try {
     return new URL(APP_BASE_URL).host;
   } catch {
-    return APP_BASE_URL || "app.in";
+    return APP_BASE_URL || (typeof window !== "undefined" ? window.location.host : "");
   }
 })();
 

@@ -1,15 +1,10 @@
-import { ArrowLeft, Check, Copy, MessageCircle, Printer, Share2 } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, Check, Printer, Share2 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
-import { Button } from "../../components/ui/Button";
-import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
-import { PublicSheet } from "../../components/ui/PublicSheet";
-import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { ThermalPrintButton } from "../growth/ThermalPrintButton";
 import { waLink } from "../../lib/customerLinks";
-import { formatItemPriceLabel, formatPaise, rupeesToPaise } from "../../lib/money";
+import { formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { formatBookingLabel } from "../../lib/slots";
 import { buildCustomerMessage } from "../../lib/templates";
 import { useCopy } from "../../lib/useCopy";
@@ -20,17 +15,13 @@ import { usePublicOrder } from "./usePublicOrder";
 
 /**
  * The Digital Parchi is the bill — opening an order's tracking link lands
- * here: comprehensive bill (BillView), payment actions, claim flow, digital
- * delivery, print/PDF. Pure semantic HTML + print CSS for the bill itself.
+ * here: comprehensive bill (BillView) with left-aligned UPI QR, a single
+ * "inform the shop" WhatsApp action, digital delivery, print/PDF. Pure
+ * semantic HTML + print CSS for the bill itself.
  */
 export function BillPage() {
   const { token = "" } = useParams();
   const order = usePublicOrder(token);
-  const [claimOpen, setClaimOpen] = useState(false);
-  const [claim, setClaim] = useState({ amount: "", mode: "upi", utr: "", note: "" });
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
   const { copied: upiCopied, copy: copyUpi } = useCopy();
   const { copied: linkCopied, copy: copyLink } = useCopy();
   // Keep the screen awake while the customer scans the UPI QR.
@@ -55,12 +46,12 @@ export function BillPage() {
         : data.fulfillment_mode === "online_remote"
           ? "Online"
           : null;
-  const statusLabel =
+  const orderStatus: "requested" | "accepted" | "cancelled" =
     data.order_status === "cancelled"
-      ? "Cancelled"
+      ? "cancelled"
       : data.order_status === "accepted"
-        ? "Accepted"
-        : "Requested — waiting for the shop to accept";
+        ? "accepted"
+        : "requested";
   const billItems: BillViewItem[] = data.items.map((item) => {
     const breakdown = item.tax_breakdown ?? [];
     const bookingLabel = item.booking
@@ -71,7 +62,7 @@ export function BillPage() {
       qty: String(item.qty),
       rateLabel: formatItemPriceLabel(item.pricing_mode_snapshot, item.unit_price_paise),
       amountPaise: item.line_total_paise,
-      amountLabel: "On confirmation",
+      amountLabel: "On acceptance",
     };
     if (breakdown.length > 1) {
       const first = breakdown[0];
@@ -125,32 +116,6 @@ export function BillPage() {
     await copyLink(payload.url);
   };
 
-  const submitClaim = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch(`/api/v1/public/o/${token}/claim`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount_paise: rupeesToPaise(claim.amount || String(data.balance_due_paise / 100)),
-          payment_mode: claim.mode,
-          utr_reference: claim.utr || null,
-          note: claim.note || null,
-        }),
-      });
-      const payload = (await response.json()) as Record<string, unknown>;
-      if (!response.ok) throw new Error(String(payload.detail ?? "Could not submit"));
-      setClaimOpen(false);
-      setNotice("Thanks! The shop will check your payment.");
-      await order.refetch();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not submit");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const payeeName = data.upi_link
     ? new URLSearchParams(data.upi_link.split("?")[1]).get("pn") || data.merchant.display_name
     : null;
@@ -195,7 +160,7 @@ export function BillPage() {
         customerPhone={data.buyer_phone}
         customerAddress={data.buyer_address}
         fulfillmentLabel={fulfillmentLabel}
-        statusLabel={statusLabel}
+        orderStatus={orderStatus}
         statusReason={closed ? data.status_reason : null}
         items={billItems}
         subtotalPaise={data.subtotal_paise}
@@ -214,7 +179,6 @@ export function BillPage() {
         grandTotalPaise={data.grand_total_paise}
         paidPaise={data.paid_paise}
         balanceDuePaise={data.balance_due_paise}
-        khataPaise={data.billed_to_khata_paise}
         payments={data.payments.map((payment) => ({
           label: `${payment.payment_mode} · ${formatDateTime(payment.occurred_at)}${payment.utr_reference ? ` · ${payment.utr_reference}` : ""}${payment.status === "claimed" ? " · awaiting verification" : ""}`,
           amountPaise:
@@ -222,6 +186,23 @@ export function BillPage() {
         }))}
         upiQrValue={data.upi_link}
         upiQrLabel={`Scan to pay ${formatPaise(data.balance_due_paise)}`}
+        upiId={upiId}
+        payeeName={payeeName}
+        paidActionHref={
+          !data.has_unfinalized_pricing && data.balance_due_paise > 0 && !closed
+            ? waLink(
+                data.merchant.whatsapp_number,
+                buildCustomerMessage("cust_payment_proof", "en", {
+                  shop_name: data.merchant.display_name,
+                  amount: formatPaise(data.balance_due_paise),
+                  order_no: data.order_number,
+                  utr_note: "",
+                }),
+              )
+            : null
+        }
+        onCopyUpi={upiId ? () => void copyUpi(upiId) : undefined}
+        upiCopied={upiCopied}
         branding={<PlatformBrandingFooter surface="bill" merchantSlug={data.merchant.slug} />}
       />
 
@@ -229,87 +210,13 @@ export function BillPage() {
         {data.has_unfinalized_pricing && !closed ? (
           <section className="rounded-xl border border-attention-200 bg-attention-50 p-3">
             <p className="text-[13px] font-semibold text-attention-700">
-              Waiting for {data.merchant.display_name} to confirm final price
+              Waiting for {data.merchant.display_name} to accept and finalize prices
             </p>
             <p className="mt-1 text-[13px] text-ink-secondary">
-              Some items are priced on confirmation. The shop will finalize the total
+              Some items are priced on acceptance. The shop will finalize the total
               shortly, then you can pay.
             </p>
           </section>
-        ) : null}
-
-        {!data.has_unfinalized_pricing && data.balance_due_paise > 0 && !closed ? (
-          <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
-            <p className="text-[13px] font-medium text-ink-secondary">Pay the shop</p>
-            <div className="mt-2 space-y-2">
-              {data.upi_link ? (
-                <a
-                  href={data.upi_link}
-                  className="flex h-11 items-center justify-center rounded-xl bg-brand-600 text-[15px] font-medium text-white"
-                >
-                  Pay <MoneyAmount paise={data.balance_due_paise} tone="inverse" />
-                </a>
-              ) : (
-                <p className="text-[13px] text-ink-secondary">
-                  Pay the shop directly, then mark it below.
-                </p>
-              )}
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  className="h-10 flex-1 text-[13px]"
-                  onClick={() => {
-                    setClaim((current) => ({
-                      ...current,
-                      amount: String(data.balance_due_paise / 100),
-                    }));
-                    setClaimOpen(true);
-                  }}
-                >
-                  I've Paid
-                </Button>
-                <a
-                  href={waLink(
-                    data.merchant.whatsapp_number,
-                    buildCustomerMessage("cust_payment_proof", "en", {
-                      shop_name: data.merchant.display_name,
-                      amount: formatPaise(data.balance_due_paise),
-                      order_no: data.order_number,
-                      utr_note: data.payments.find((payment) => payment.utr_reference)
-                        ? ` (UTR ${data.payments.find((payment) => payment.utr_reference)!.utr_reference})`
-                        : "",
-                    }),
-                  )}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-whatsapp-600 text-[13px] font-medium text-white"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" /> Screenshot
-                </a>
-              </div>
-            </div>
-            {payeeName ? (
-              <p className="mt-2 text-xs text-ink-secondary">
-                Before entering your PIN, check your UPI app shows <strong>{payeeName}</strong>.
-                If it shows a different name, do not pay — confirm with the shop first.
-              </p>
-            ) : null}
-            {upiId ? (
-              <button
-                className="mt-2 flex items-center gap-1 text-xs text-ink-secondary"
-                onClick={() => void copyUpi(upiId)}
-              >
-                {upiCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                {upiCopied ? "UPI ID copied" : "Copy UPI ID"}
-              </button>
-            ) : null}
-          </section>
-        ) : null}
-
-        {notice ? (
-          <p className="rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">
-            {notice}
-          </p>
         ) : null}
 
         {deliveryItems.length ? (
@@ -371,45 +278,6 @@ export function BillPage() {
         </button>
       </div>
 
-      <PublicSheet
-        open={claimOpen}
-        onOpenChange={setClaimOpen}
-        title="I've paid"
-        description="Tell the shop how you paid. They will check and confirm."
-        footer={
-          <Button className="w-full" size="lg" loading={busy} onClick={() => void submitClaim()}>
-            Send to shop
-          </Button>
-        }
-      >
-        <div className="space-y-3">
-          <MoneyInput
-            label="Amount paid"
-            value={claim.amount}
-            onChange={(event) => setClaim((current) => ({ ...current, amount: event.target.value }))}
-          />
-          <Select
-            label="Paid by"
-            value={claim.mode}
-            onChange={(event) => setClaim((current) => ({ ...current, mode: event.target.value }))}
-          >
-            <option value="upi">UPI</option>
-            <option value="cash">Cash</option>
-            <option value="bank_transfer">Bank transfer</option>
-            <option value="card">Card</option>
-            <option value="other">Other</option>
-          </Select>
-          <TextInput
-            label="UTR / reference"
-            hint="optional"
-            value={claim.utr}
-            onChange={(event) => setClaim((current) => ({ ...current, utr: event.target.value }))}
-          />
-          {error ? (
-            <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">{error}</p>
-          ) : null}
-        </div>
-      </PublicSheet>
     </div>
   );
 }

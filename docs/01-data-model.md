@@ -112,8 +112,7 @@ erDiagram
     }
     MERCHANT_STOREFRONTS {
         uuid merchant_id PK "also FK"
-        bool is_live
-        bool accepting_orders
+        bool is_live "shop open/closed; closed stops new orders"
         text whatsapp_number
         jsonb weekly_hours
         jsonb order_notes
@@ -150,7 +149,7 @@ erDiagram
 
 | Table | Holds |
 |---|---|
-| `merchants` | The shop itself: name, public link (`slug`), timezone, feature flags, referral link. Feature flags (`stock`, `slots`, `khata`, `products`, `services`, `plans`, `customer_address`, …) turn optional product surfaces on and off; a missing flag means "on". |
+| `merchants` | The shop itself: name, public link (`slug`), timezone, feature flags. Feature flags (`stock`, `slots`, `khata`, `products`, `services`, `plans`, `customer_address`, …) turn optional product surfaces on and off; a missing flag means "on". |
 | `merchant_members` | Who works here and with which role. A shop always keeps at least one active owner (DB trigger). |
 | `merchant_storefronts` | The public page: live/closed, WhatsApp number, address, opening hours, notes, links. |
 | `merchant_finance_profiles` | UPI id, GST details and the invoice/order counters. |
@@ -370,16 +369,12 @@ erDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> requested: storefront request
-    requested --> confirmed: merchant confirms
-    requested --> declined: merchant declines
-    confirmed --> in_progress: work starts
-    in_progress --> completed: handover
-    confirmed --> canceled: cancel
-    in_progress --> canceled: cancel
-    completed --> [*]
-    declined --> [*]
-    canceled --> [*]
+    [*] --> requested: storefront request or counter bill
+    requested --> accepted: merchant accepts
+    requested --> cancelled: merchant cancels
+    accepted --> cancelled: merchant cancels
+    accepted --> [*]
+    cancelled --> [*]
 ```
 
 `payment_status` is recomputed from verified payments:
@@ -485,8 +480,7 @@ erDiagram
 | `billing_payments` | One row per MyStore subscription payment, including the GST breakup and platform invoice number. |
 | `billing_webhook_events` | Every Razorpay webhook, deduplicated by event id, with its processing status. |
 | `platform_invoice_sequences` | Gap-free platform invoice numbers per financial year. |
-| `referral_rewards` | Free days earned when a referred shop starts paying. |
-| `merchant_usage_snapshots` | Fast counters for admin lists (orders, GMV, items, monthly caps). |
+| `merchant_usage_snapshots` | Fast counters for admin lists (orders, GMV, items, quarterly caps). |
 | `admin_audit_log` | Who did what in the founder admin, and to which shop. |
 | `api_idempotency_keys` | Stored responses for retried `Idempotency-Key` requests (bookkeeping, not tenant data). |
 

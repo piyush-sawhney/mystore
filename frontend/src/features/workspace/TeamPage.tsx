@@ -353,7 +353,7 @@ function CreateInviteSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Invite a helper"
-      description="Send the link on WhatsApp. It expires in 72 hours and works once."
+      description="Send the link by message. It expires in 72 hours and works once."
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
           Create invite link
@@ -368,7 +368,8 @@ function CreateInviteSheet({
         </Select>
         <TextInput
           label="Lock to email"
-          hint={role === "owner" ? "required for owners" : "optional"}
+          required={role === "owner"}
+          hint={role === "owner" ? "owners only" : "optional"}
           type="email"
           value={email}
           onChange={(event) => setEmail(event.target.value)}

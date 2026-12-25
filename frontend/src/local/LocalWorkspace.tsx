@@ -56,7 +56,7 @@ function LocalShell() {
   });
 
   const openOrders = orders.filter((order) =>
-    ["requested", "confirmed"].includes(order.status),
+    ["requested", "accepted"].includes(order.status),
   ).length;
   const dueCustomers = customers.filter((customer) => customer.balancePaise > 0).length;
 
@@ -277,7 +277,7 @@ function LocalShell() {
                   Shop settings
                 </span>
                 <span className="block truncate text-[12px] text-ink-muted">
-                  Name, WhatsApp and address options
+                  Name, phone and address options
                 </span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" />
@@ -337,7 +337,7 @@ function LocalShell() {
             }
           />
           <PhoneInput
-            label="WhatsApp number"
+            label="Phone number"
             value={shopForm.whatsapp}
             onChange={(event) =>
               setShopForm((current) => ({ ...current, whatsapp: event.target.value }))

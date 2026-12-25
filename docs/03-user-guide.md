@@ -3,7 +3,7 @@
 This guide is for shop owners and their helpers. It explains the app screen by
 screen, in plain words, with no technical background needed.
 
-> **Golden rule:** nothing you type is ever "lost" by a wrong tap. Khata entries
+> **Golden rule:** nothing you type is ever "lost" by a wrong tap. Credit entries
 > are never edited or deleted - a mistake is fixed with a **Reverse Entry**, so
 > the history always adds up.
 
@@ -15,7 +15,7 @@ screen, in plain words, with no technical background needed.
 4. [Share your shop page](#4-share-your-shop-page)
 5. [Take and manage orders](#5-take-and-manage-orders)
 6. [The Digital Parchi](#6-the-digital-parchi)
-7. [Customers and Khata](#7-customers-and-khata)
+7. [Customers and Credit](#7-customers-and-credit)
 8. [Money: expenses, cash and profit](#8-money-expenses-cash-and-profit)
 9. [Tasks and reminders](#9-tasks-and-reminders)
 10. [Helpers and roles](#10-helpers-and-roles)
@@ -113,8 +113,8 @@ You get orders from two places:
 ### The life of an order
 
 1. **New Request** - read it, then **Confirm** or **Decline**.
-2. When you confirm, stock is deducted, the Khata gets a charge (if you bill to
-   Khata), and a booking slot is held.
+2. When you confirm, stock is deducted, a credit charge is added (if you bill to
+   credit), and a booking slot is held.
 3. **In Progress** while you make or prepare.
 4. **Done** when you hand over.
 
@@ -145,12 +145,12 @@ Every order gets a tracking link (`/o/...`). The customer can:
 - claim a UPI payment,
 - unlock digital delivery (a file, a code, a menu card) once it is paid.
 
-Send it on WhatsApp with one tap. It is the "where is my order?" answer, so
+Send it in one tap. It is the "where is my order?" answer, so
 your phone stays quiet.
 
-## 7. Customers and Khata
+## 7. Customers and Credit
 
-Khata is the traditional credit notebook.
+Credit is your notebook of what each customer owes you.
 
 - **You Gave** = the customer owes you (sale on credit, payment you made).
 - **You Got** = the customer paid you (or you took something back).
@@ -161,7 +161,7 @@ What you can do:
 
 | Action | Why |
 |---|---|
-| **Statement** | A clean list of every entry - perfect for a WhatsApp screenshot |
+| **Statement** | A clean list of every entry - perfect to share as a screenshot |
 | **Remind on WhatsApp** | Sends the due amount with a ready message |
 | **Reverse Entry** | Fixes a mistake; the original stays, a mirror entry is added |
 | **Merge customers** | Two profiles for one person? Merge them - balances move safely |
@@ -188,7 +188,7 @@ differently still matches the same customer.
 **Tasks** holds quick reminders: "call Ramesh about the 500 due", "order
 packaging", "close the shop". A repeating task creates the next one when you
 complete it. You can also get browser notifications for reminders you allow.
-For a customer with money due, use **Set Khata follow-up** to add a reminder
+For a customer with money due, use **Set credit follow-up** to add a reminder
 linked to them without retyping their name. On a due or overdue task, choose
 **Later today**, **Tomorrow**, or **Next week** to move it quickly; a scheduled
 reminder keeps its time when moved to another day. If its time has already
@@ -202,8 +202,8 @@ WhatsApp; the other person opens it at `/join/...` and sets their own password.
 | Role | Can do | Cannot do |
 |---|---|---|
 | **Owner** | Everything, including billing, team, profit, dangerous actions | Nothing is hidden |
-| **Manager** | Run the shop: items, orders, Khata, staff management | Change the shop, billing, see profit |
-| **Staff** | Take orders, read items, collect Khata payments, verify payments, do assigned tasks | Invite people, change settings, see profit or buying cost |
+| **Manager** | Run the shop: items, orders, credit, staff management | Change the shop, billing, see profit |
+| **Staff** | Take orders, read items, collect credit payments, verify payments, do assigned tasks | Invite people, change settings, see profit or buying cost |
 
 The person's role is checked on the server for every action - hiding a button
 is not the security.
@@ -218,7 +218,7 @@ bill every month.
 ## 12. Your plan and billing
 
 - Every shop starts with a 90-day free trial (plus 90 bonus days once, at your
-  10th confirmed order), then the free Micro plan or Base
+  10th accepted order within a quarter), then the free Micro plan or Base
   (₹301/quarter or ₹1,100/year). Extra seats and storage are optional add-ons.
 - **Billing** shows your plan, payments and GST invoices for the app itself.
 - Your shop data is yours: **Settings → Export** downloads a full copy at any
@@ -250,7 +250,7 @@ worker does reminders, recurring bills and cleanups on the server.
 
 | Mistake | Fix |
 |---|---|
-| Wrong Khata amount | Add a **Reverse Entry**, then enter the correct one |
+| Wrong credit amount | Add a **Reverse Entry**, then enter the correct one |
 | Wrong payment marked verified | Reverse/void the payment; never edit the ledger |
 | Wrong item price on a bill | Edit the order *before* it is completed or invoiced |
 | Two customer profiles for one person | **Merge** them in Customers |

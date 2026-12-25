@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, BackgroundTasks, Query, Request, status
 
 from app.deps import WorkspaceDep
 from app.domains.money_tasks import service
@@ -166,8 +166,25 @@ async def list_tasks(
 
 
 @router.post("/tasks", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
-async def create_task(ctx: WorkspaceDep, payload: TaskCreate) -> dict:
-    return await service.create_task(ctx, payload.model_dump(exclude_none=True))
+async def create_task(
+    request: Request, ctx: WorkspaceDep, payload: TaskCreate, background_tasks: BackgroundTasks
+) -> dict:
+    assigned_notify: list[dict] = []
+    created = await service.create_task(
+        ctx, payload.model_dump(exclude_none=True), assigned_notify
+    )
+    for notify in assigned_notify:
+        background_tasks.add_task(
+            service.notify_task_assigned,
+            request.app.state.settings,
+            request.app.state.pools.runtime,
+            ctx.merchant_id,
+            notify["assigned_to_user_id"],
+            notify["assigned_by"],
+            notify["task_title"],
+            notify["task_id"],
+        )
+    return created
 
 
 @router.get("/tasks/{task_id}", response_model=TaskOut)
@@ -177,9 +194,28 @@ async def get_task(ctx: WorkspaceDep, task_id: uuid.UUID) -> dict:
 
 @router.patch("/tasks/{task_id}", response_model=TaskOut)
 async def update_task(
-    ctx: WorkspaceDep, task_id: uuid.UUID, payload: TaskUpdate
+    request: Request,
+    ctx: WorkspaceDep,
+    task_id: uuid.UUID,
+    payload: TaskUpdate,
+    background_tasks: BackgroundTasks,
 ) -> dict:
-    return await service.update_task(ctx, task_id, payload.model_dump(exclude_none=True))
+    assigned_notify: list[dict] = []
+    updated = await service.update_task(
+        ctx, task_id, payload.model_dump(exclude_none=True), assigned_notify
+    )
+    for notify in assigned_notify:
+        background_tasks.add_task(
+            service.notify_task_assigned,
+            request.app.state.settings,
+            request.app.state.pools.runtime,
+            ctx.merchant_id,
+            notify["assigned_to_user_id"],
+            notify["assigned_by"],
+            notify["task_title"],
+            notify["task_id"],
+        )
+    return updated
 
 
 @router.post("/tasks/{task_id}/complete")

@@ -179,7 +179,7 @@ export function formatCartSummary(lines: CartSummaryLine[]): CartSummary {
   if (hasStarting) {
     return {
       primary: `Est. ${formatPaise(knownTotal)}+`,
-      secondary: "Final total confirmed by shop",
+      secondary: "Final total set by shop on acceptance",
       needsConfirmation: true,
     };
   }

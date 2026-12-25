@@ -72,9 +72,9 @@ async def list_merchants(
         Query(pattern="^(trial_90_plus_90|micro_free|base_qtr_v1|base_yr_v1)$"),
     ] = None,
     attention: Annotated[
-        str | None, Query(pattern="^(trial_ending|grace|paying|suspended)$")
+        str | None, Query(pattern="^(trial_ending|grace|paying|suspended|renewing|near_cap|dormant)$")
     ] = None,
-    sort: Annotated[str, Query(pattern="^(newest|oldest|gmv|name)$")] = "newest",
+    sort: Annotated[str, Query(pattern="^(newest|oldest|gmv|revenue|name)$")] = "newest",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:

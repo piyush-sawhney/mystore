@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
@@ -321,7 +326,7 @@ export interface SubscriptionOverview {
     current_period_end?: string | null;
     max_active_seats: number;
     active_seats_count: number;
-    monthly_confirmed_orders?: number;
+    quarterly_accepted_orders?: number;
     storage_bytes_used?: number;
     limits: Record<string, unknown>;
   };
@@ -329,13 +334,12 @@ export interface SubscriptionOverview {
   plan?: Record<string, unknown> | null;
   billing_profile?: Record<string, unknown> | null;
   payment_mode?: "test" | "live" | "off";
-  credit_balance_paise?: number;
   autopay_available?: boolean;
   gst_registered?: boolean;
   platform_state_code?: string | null;
   deletion_requested_at?: string | null;
   deletion_scheduled_for?: string | null;
-  confirmed_orders_total?: number;
+  accepted_orders_total?: number;
 }
 
 /** Rows fetched per page by the workspace lists. */
@@ -433,9 +437,16 @@ export function useKhataSummary(merchantId: string, enabled = true) {
   });
 }
 
+export type OrderPaymentFilter = "due" | "unpaid" | "partial" | "paid";
+
 export interface OrderListOptions {
   /** Only orders with money still due (partial payments included). */
   paymentDue?: boolean;
+  /**
+   * Payment axis: "due" maps to has_balance_due (unpaid + partial with a
+   * balance); the rest map to the backend payment_status param.
+   */
+  paymentStatus?: OrderPaymentFilter;
   /** ISO timestamps bounding created_at. */
   dateFrom?: string;
   dateTo?: string;
@@ -458,6 +469,7 @@ export function useOrders(
       search,
       customerId ?? "",
       options.paymentDue ?? false,
+      options.paymentStatus ?? "",
       options.dateFrom ?? "",
       options.dateTo ?? "",
       options.source ?? "",
@@ -472,7 +484,11 @@ export function useOrders(
       if (statusFilter !== "all") params.order_status = statusFilter;
       if (search.trim()) params.q = search.trim();
       if (customerId) params.customer_id = customerId;
-      if (options.paymentDue) params.has_balance_due = true;
+      if (options.paymentStatus === "due" || options.paymentDue) {
+        params.has_balance_due = true;
+      } else if (options.paymentStatus) {
+        params.payment_status = options.paymentStatus;
+      }
       if (options.dateFrom) params.date_from = options.dateFrom;
       if (options.dateTo) params.date_to = options.dateTo;
       if (options.source) params.source = options.source;
@@ -489,6 +505,9 @@ export function useOrders(
       };
     },
     getNextPageParam: nextOffset,
+    // Keep the previous filter's rows visible while the new query loads so
+    // typing/fast filter switching does not flash the skeleton list.
+    placeholderData: keepPreviousData,
   });
   const items = useMemo(() => uniqueRows<OrderRow>(query.data?.pages), [query.data]);
   return {
@@ -706,7 +725,6 @@ interface SettingsSummary {
   } | null;
   storefront?: {
     location_label?: string | null;
-    accepting_orders?: boolean | null;
     is_live?: boolean | null;
     logo_url?: string | null;
     banner_url?: string | null;
@@ -803,75 +821,42 @@ export function useGstEnabled(merchantId: string): boolean {
 }
 
 /**
- * The two quick-settings shop toggles:
- * - Shop open (`is_live`): off unpublishes the shop page entirely.
- * - Accepting orders: off keeps the page and menu visible but blocks new
- *   order requests (e.g. during a rush). Closing the shop also switches
- *   accepting off; reopening leaves it off until toggled back on.
+ * The one quick-settings shop toggle: Shop open (`is_live`).
+ * Open shops take new storefront orders; closed shops stay browsable with a
+ * closed notice and refuse new orders at submission. Reopening takes orders
+ * again immediately — there is no second accepting-orders flag to remember.
  */
 export function useStoreStatus(merchantId: string) {
   const queryClient = useQueryClient();
   const { data } = useSettingsSummary(merchantId);
-  const accepting = data?.storefront?.accepting_orders ?? true;
   const live = data?.storefront?.is_live ?? true;
   const [busy, setBusy] = useState(false);
-  const [nextAccepting, setNextAccepting] = useState<boolean | null>(null);
   const [nextLive, setNextLive] = useState<boolean | null>(null);
-  const shownAccepting = nextAccepting ?? accepting;
   const shownLive = nextLive ?? live;
 
-  const update = async (
-    patch: { is_live?: boolean; accepting_orders?: boolean },
-    setOptimistic: (value: boolean | null) => void,
-    value: boolean,
-    alsoSetAcceptingOff = false,
-  ) => {
-    setOptimistic(value);
-    if (alsoSetAcceptingOff) setNextAccepting(false);
+  const toggleShopOpen = async () => {
+    if (busy) return;
+    const target = !shownLive;
+    setNextLive(target);
     setBusy(true);
     try {
       const { error } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
         params: { path: { merchant_id: merchantId } },
-        body: { storefront: patch },
+        body: { storefront: { is_live: target } },
       });
       if (error) throw error;
       await queryClient.invalidateQueries({ queryKey: ["settings", merchantId] });
-      setOptimistic(null);
-      if (alsoSetAcceptingOff) setNextAccepting(null);
+      setNextLive(null);
     } catch {
-      setOptimistic(null);
-      if (alsoSetAcceptingOff) setNextAccepting(null);
+      setNextLive(null);
     } finally {
       setBusy(false);
     }
   };
 
-  const toggleAcceptingOrders = () => {
-    if (!shownLive || busy) return;
-    return update(
-      { accepting_orders: !shownAccepting },
-      setNextAccepting,
-      !shownAccepting,
-    );
-  };
-  const toggleShopLive = () => {
-    if (busy) return;
-    const target = !shownLive;
-    return update(
-      target
-        ? { is_live: true }
-        : { is_live: false, accepting_orders: false },
-      setNextLive,
-      target,
-      !target,
-    );
-  };
-
   return {
-    shopLive: shownLive,
-    acceptingOrders: shownAccepting,
-    toggleShopLive,
-    toggleAcceptingOrders,
+    shopOpen: shownLive,
+    toggleShopOpen,
     busy,
   };
 }

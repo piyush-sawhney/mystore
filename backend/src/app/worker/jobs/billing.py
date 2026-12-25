@@ -1,4 +1,4 @@
-"""Subscription lifecycle, referral credit holds and account deletion."""
+"""Subscription lifecycle and account deletion."""
 
 from __future__ import annotations
 
@@ -8,7 +8,34 @@ from psycopg import AsyncConnection
 
 from app.config import Settings
 from app.email import invoice_email, send_email, smtp_configured
+from app.message_templates import render_push_template
+from app.security import format_inr
 from app.worker.jobs.push import dispatch_push
+
+
+async def _owner_user_ids(conn: AsyncConnection, merchant_id: Any) -> list[Any]:
+    owners = await (
+        await conn.execute(
+            "SELECT user_id FROM merchant_members "
+            "WHERE merchant_id = %s AND is_active = true AND role = 'owner'",
+            (merchant_id,),
+        )
+    ).fetchall()
+    return [owner["user_id"] for owner in owners]
+
+
+async def _renewal_price(conn: AsyncConnection) -> str:
+    """Cheapest active Base quarterly price from the plan catalog (never hardcoded)."""
+    row = await (
+        await conn.execute(
+            """
+            SELECT base_price_paise FROM billing_plans
+            WHERE plan_code = 'base_qtr_v1' AND is_active = true
+            ORDER BY version DESC LIMIT 1
+            """
+        )
+    ).fetchone()
+    return format_inr(int(row["base_price_paise"])) if row else ""
 
 
 async def billing_lifecycle(conn: AsyncConnection, settings: Settings) -> dict[str, Any]:
@@ -84,7 +111,9 @@ async def billing_lifecycle(conn: AsyncConnection, settings: Settings) -> dict[s
             category="recurring_due",
             payload={
                 "title": "Plan renews soon",
-                "body": "Your plan ends in a few days. Renew to keep unlimited orders.",
+                "body": render_push_template(
+                    "push_renewal_nudge", renewal_price=await _renewal_price(conn)
+                ),
                 "url": "/app/billing",
                 "tag": "renewal-nudge",
             },
@@ -95,87 +124,178 @@ async def billing_lifecycle(conn: AsyncConnection, settings: Settings) -> dict[s
             (row["merchant_id"],),
         )
 
+    # Trial-ending nudges anchored to trial_ends_at (15d and 3d) so both the
+    # Day-90 and Day-180 (90+90 bonus) cohorts are covered. Marker columns
+    # stamped below make each nudge one-shot.
+    trial_nudges = 0
+    renewal_price = await _renewal_price(conn)
+    for marker, low_days, high_days in (
+        ("trial_nudge_15d_at", 14, 15),
+        ("trial_nudge_3d_at", 2, 3),
+    ):
+        rows = await (
+            await conn.execute(
+                f"""
+                SELECT s.merchant_id,
+                       ceil(extract(epoch from (s.trial_ends_at - now())) / 86400)::int AS days_left,
+                       (SELECT count(*) FROM orders o
+                         WHERE o.merchant_id = s.merchant_id
+                           AND o.accepted_at IS NOT NULL
+                           AND o.order_status = 'accepted') AS orders,
+                       (SELECT COALESCE(sum(o.grand_total_paise), 0) FROM orders o
+                         WHERE o.merchant_id = s.merchant_id
+                           AND o.accepted_at IS NOT NULL
+                           AND o.order_status = 'accepted') AS gmv
+                FROM merchant_subscriptions s
+                WHERE s.plan_code = 'trial_90_plus_90' AND s.status = 'trialing'
+                  AND s.{marker} IS NULL
+                  AND s.trial_ends_at > now() + (%s || ' days')::interval
+                  AND s.trial_ends_at <= now() + (%s || ' days')::interval
+                ORDER BY s.trial_ends_at
+                LIMIT 50
+                """,
+                (str(low_days), str(high_days)),
+            )
+        ).fetchall()
+        for row in rows:
+            await dispatch_push(
+                conn,
+                settings,
+                merchant_id=row["merchant_id"],
+                user_ids=await _owner_user_ids(conn, row["merchant_id"]),
+                category="recurring_due",
+                payload={
+                    "title": "Free trial ending soon",
+                    "body": render_push_template(
+                        "push_trial_ending",
+                        days_left=int(row["days_left"]),
+                        orders=int(row["orders"]),
+                        gmv=format_inr(int(row["gmv"])),
+                        renewal_price=renewal_price,
+                    ),
+                    "url": "/app/billing",
+                    "tag": f"trial-ending-{int(row['days_left'])}",
+                },
+            )
+            await conn.execute(
+                f"UPDATE merchant_subscriptions SET {marker} = now() WHERE merchant_id = %s",
+                (row["merchant_id"],),
+            )
+            trial_nudges += 1
+
+    # Trial bonus: one push when the 90+90 grant lands (any confirm path).
+    bonus_nudges = 0
+    bonus_rows = await (
+        await conn.execute(
+            """
+            SELECT merchant_id FROM merchant_subscriptions
+            WHERE plan_code = 'trial_90_plus_90'
+              AND trial_bonus_granted_at IS NOT NULL
+              AND trial_bonus_notified_at IS NULL
+            ORDER BY trial_bonus_granted_at
+            LIMIT 50
+            """
+        )
+    ).fetchall()
+    if bonus_rows:
+        cfg = await (
+            await conn.execute(
+                "SELECT trial_bonus_orders FROM platform_billing_config WHERE id"
+            )
+        ).fetchone()
+        bonus_orders = int(cfg["trial_bonus_orders"]) if cfg else 10
+        for row in bonus_rows:
+            await dispatch_push(
+                conn,
+                settings,
+                merchant_id=row["merchant_id"],
+                user_ids=await _owner_user_ids(conn, row["merchant_id"]),
+                category="recurring_due",
+                payload={
+                    "title": "Trial bonus unlocked",
+                    "body": render_push_template(
+                        "push_trial_bonus_unlocked", bonus_orders=bonus_orders
+                    ),
+                    "url": "/app/billing",
+                    "tag": "trial-bonus",
+                },
+            )
+            await conn.execute(
+                "UPDATE merchant_subscriptions SET trial_bonus_notified_at = now() "
+                "WHERE merchant_id = %s",
+                (row["merchant_id"],),
+            )
+            bonus_nudges += 1
+
+    # Micro-free quarterly order limit approaching (>= cap-2, once per quarter).
+    limit_nudges = 0
+    cfg = await (
+        await conn.execute(
+            "SELECT micro_free_order_cap FROM platform_billing_config WHERE id"
+        )
+    ).fetchone()
+    order_cap = int(cfg["micro_free_order_cap"]) if cfg else 10
+    if order_cap > 2:
+        rows = await (
+            await conn.execute(
+                """
+                SELECT s.merchant_id,
+                       (date_trunc('quarter', now() AT TIME ZONE 'Asia/Kolkata')::date)
+                           AS period_start,
+                       (SELECT count(*) FROM orders o
+                         WHERE o.merchant_id = s.merchant_id
+                           AND o.accepted_at IS NOT NULL
+                           AND o.order_status = 'accepted'
+                           AND o.accepted_at >= date_trunc(
+                                'quarter', now() AT TIME ZONE 'Asia/Kolkata'
+                           ) AT TIME ZONE 'Asia/Kolkata') AS used_count
+                FROM merchant_subscriptions s
+                WHERE s.status = 'downgraded'
+                  AND (s.comp_until IS NULL OR s.comp_until <= now())
+                  AND (s.order_limit_notified_period IS NULL
+                       OR s.order_limit_notified_period
+                          < date_trunc('quarter', now() AT TIME ZONE 'Asia/Kolkata')::date)
+                LIMIT 100
+                """
+            )
+        ).fetchall()
+        for row in rows:
+            used = int(row["used_count"])
+            if not (order_cap - 2 <= used < order_cap):
+                continue
+            await dispatch_push(
+                conn,
+                settings,
+                merchant_id=row["merchant_id"],
+                user_ids=await _owner_user_ids(conn, row["merchant_id"]),
+                category="recurring_due",
+                payload={
+                    "title": "Free orders almost used",
+                    "body": render_push_template(
+                        "push_order_limit_approaching",
+                        orders_used=used,
+                        orders_limit=order_cap,
+                    ),
+                    "url": "/app/billing",
+                    "tag": "order-limit-approaching",
+                },
+            )
+            await conn.execute(
+                "UPDATE merchant_subscriptions SET order_limit_notified_period = %s "
+                "WHERE merchant_id = %s",
+                (row["period_start"], row["merchant_id"]),
+            )
+            limit_nudges += 1
+
     return {
         "trial_expired": len(trial_expired),
         "entered_grace": len(entered_grace),
         "grace_expired": len(grace_expired),
         "renewal_nudges": len(renewal_rows),
+        "trial_nudges": trial_nudges,
+        "trial_bonus_nudges": bonus_nudges,
+        "order_limit_nudges": limit_nudges,
     }
-
-
-async def referral_rewards(conn: AsyncConnection, settings: Settings) -> dict[str, Any]:
-    """Release matured 7-day referral holds into the credit ledger."""
-    rows = await (
-        await conn.execute(
-            """
-            SELECT r.id, r.referrer_merchant_id, r.referred_merchant_id,
-                   r.amount_paise, r.paid_invoice_id
-            FROM referral_rewards r
-            LEFT JOIN billing_invoices i ON i.id = r.paid_invoice_id
-            WHERE r.status = 'pending_hold'
-              AND r.unlocks_at IS NOT NULL
-              AND r.unlocks_at <= now()
-              AND (i.id IS NULL OR i.status = 'paid')
-              AND NOT EXISTS (
-                  SELECT 1 FROM billing_credit_ledger l
-                  WHERE l.referral_reward_id = r.id AND l.source = 'referral_reward'
-              )
-            ORDER BY r.unlocks_at
-            LIMIT 50
-            FOR UPDATE OF r SKIP LOCKED
-            """
-        )
-    ).fetchall()
-    released = 0
-    for row in rows:
-        if int(row["amount_paise"]) <= 0:
-            await conn.execute(
-                "UPDATE referral_rewards SET status = 'legacy' WHERE id = %s",
-                (row["id"],),
-            )
-            continue
-        inserted = await (
-            await conn.execute(
-                """
-                INSERT INTO billing_credit_ledger
-                    (merchant_id, delta_paise, source, referral_reward_id, note)
-                VALUES (%s, %s, 'referral_reward', %s, 'Referral credit unlocked')
-                ON CONFLICT DO NOTHING
-                RETURNING id
-                """,
-                (row["referrer_merchant_id"], int(row["amount_paise"]), row["id"]),
-            )
-        ).fetchone()
-        if inserted is None:
-            continue
-        await conn.execute(
-            "UPDATE referral_rewards SET status = 'released', released_at = now() "
-            "WHERE id = %s",
-            (row["id"],),
-        )
-        released += 1
-        owners = await (
-            await conn.execute(
-                "SELECT user_id FROM merchant_members "
-                "WHERE merchant_id = %s AND is_active = true AND role = 'owner'",
-                (row["referrer_merchant_id"],),
-            )
-        ).fetchall()
-        await dispatch_push(
-            conn,
-            settings,
-            merchant_id=row["referrer_merchant_id"],
-            user_ids=[owner["user_id"] for owner in owners],
-            category="recurring_due",
-            payload={
-                "title": "Referral credit added",
-                "body": "A business that discovered us via your page just upgraded - "
-                "credit has been added to your next renewal!",
-                "url": "/app/billing",
-                "tag": "referral-credit",
-            },
-        )
-    return {"matured": len(rows), "released": released}
 
 
 async def account_deletions(conn: AsyncConnection, settings: Settings) -> dict[str, Any]:
@@ -220,7 +340,7 @@ async def invoice_deliveries(conn: AsyncConnection, settings: Settings) -> dict[
             await conn.execute(
                 """
                 SELECT d.id AS delivery_id, d.recipient_email,
-                       i.merchant_id, i.platform_invoice_number,
+                       i.merchant_id, i.platform_invoice_number, i.is_gst_invoice,
                        i.gross_amount_paise, i.taxable_amount_paise,
                        i.cgst_paise, i.sgst_paise, i.igst_paise
                 FROM billing_invoice_deliveries d

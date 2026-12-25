@@ -23,7 +23,7 @@ def test_real_limits_are_accepted() -> None:
         plan_limits={
             "max_staff": 5,
             "r2_storage_mb": 2048,
-            "max_monthly_confirmed_orders": 100,
+            "max_quarterly_accepted_orders": 100,
             "history_window_days": 365,
         }
     )

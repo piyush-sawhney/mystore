@@ -16,7 +16,9 @@ export interface AdminMerchantSummary {
   current_period_end: string | null;
   comp_until: string | null;
   comp_plan_code: string | null;
-  orders_confirmed_total: number;
+  orders_accepted_total: number;
+  quarterly_accepted_orders: number;
+  revenue_collected_paise: number;
   gmv_paise_total: number;
   active_items: number;
   manual_orders_this_month: number;
@@ -72,6 +74,9 @@ export interface AdminGrowthMetrics {
   activated: number;
   activation_rate_pct: number;
   weekly_active_habit_pct: number;
+  trial_finished: number;
+  trial_converted: number;
+  paid_conversion_pct: number;
   definition: { activated: string; weekly_habit: string };
 }
 
@@ -93,6 +98,10 @@ export interface AdminPlatformStats {
   active_items: number;
   revenue_30d_paise: number;
   revenue_total_paise: number;
+  mrr_paise: number;
+  renewals_ending_7d: number;
+  near_cap_shops: number;
+  dormant_shops: number;
 }
 
 /** Body for PATCH /admin/merchants/{id}/entitlements. */
@@ -133,13 +142,23 @@ export interface AdminDailyPoint {
   orders: number;
 }
 
-export type AttentionFilter = "trial_ending" | "grace" | "paying" | "suspended";
+export type AttentionFilter =
+  | "trial_ending"
+  | "grace"
+  | "paying"
+  | "suspended"
+  | "renewing"
+  | "near_cap"
+  | "dormant";
 
 export const ATTENTION_LABELS: Record<AttentionFilter, string> = {
   trial_ending: "Trials ending in 7 days",
   grace: "Payment failed (grace period)",
   paying: "Paying shops",
   suspended: "Suspended shops",
+  renewing: "Paid plans ending in 7 days",
+  near_cap: "Free shops near quarterly cap",
+  dormant: "Dormant activated shops",
 };
 
 export interface PlanCatalogEntry {
@@ -163,9 +182,9 @@ export interface PlanLimitField {
 export const LIVE_LIMIT_FIELDS: PlanLimitField[] = [
   { key: "max_staff", label: "Max staff (seats)", kind: "number", hint: "Prefer the Set seats action." },
   { key: "r2_storage_mb", label: "Media storage (MB)", kind: "number", hint: "Prefer the Set storage action." },
-  { key: "max_monthly_confirmed_orders", label: "Confirmed orders / month", kind: "number", hint: "Empty = unlimited." },
+  { key: "max_quarterly_accepted_orders", label: "Accepted orders / quarter", kind: "number", hint: "Empty = unlimited." },
   { key: "max_images_per_item", label: "Images per item", kind: "number", hint: "" },
-  { key: "max_khata_debits_mo", label: "Khata debits / month", kind: "number", hint: "" },
+  { key: "max_khata_debits_mo", label: "Credit debits / month", kind: "number", hint: "" },
   { key: "history_window_days", label: "History window (days)", kind: "number", hint: "Empty = all history." },
 ];
 

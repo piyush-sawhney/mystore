@@ -24,12 +24,11 @@ import {
   useStoreStatus,
 } from "../features/workspace/hooks";
 import type { ItemRow } from "../features/workspace/hooks";
-import { formatPaise } from "../lib/money";
+import { formatItemPriceLabel, formatPaise } from "../lib/money";
 import { waShareLink } from "../lib/customerLinks";
 import { buildCustomerMessage } from "../lib/templates";
 import { useCopy } from "../lib/useCopy";
 import { cn } from "../lib/utils";
-import { StoreStatusControls } from "./StoreStatusControls";
 
 type ShareView = "menu" | "items";
 
@@ -56,7 +55,7 @@ export function WorkspaceShareHub({
   const { copied, copy } = useCopy();
   const templateOverrides = useMessageTemplateOverrides(merchantId);
   const { logoUrl, tagline } = useShopBranding(merchantId);
-  const { shopLive, acceptingOrders } = useStoreStatus(merchantId);
+  const { shopOpen, toggleShopOpen, busy: statusBusy } = useStoreStatus(merchantId);
   const {
     data: itemData,
     error: itemError,
@@ -67,7 +66,7 @@ export function WorkspaceShareHub({
     refetch: refetchItems,
   } = useItems(
     merchantId,
-    open || posterOpen,
+    view === "items" || posterOpen,
     search,
   );
   const publicItems = (itemData?.items ?? []).filter((item) => item.visibility === "public");
@@ -75,13 +74,10 @@ export function WorkspaceShareHub({
     name: item.name,
     priceLabel: posterPrice(item),
   }));
-  const status = !shopLive
-    ? { label: "Shop page closed", tone: "bg-danger-700" }
-    : acceptingOrders
-      ? { label: "Open for orders today", tone: "bg-positive-700" }
-      : { label: "Browsing open · orders paused", tone: "bg-attention-600" };
+  const status = !shopOpen
+    ? { label: "Shop closed", tone: "bg-danger-700" }
+    : { label: "Open for orders today", tone: "bg-positive-700" };
   const availability = status.label;
-  const canNativeShare = typeof navigator !== "undefined" && "share" in navigator;
 
   const close = () => {
     onOpenChange(false);
@@ -102,13 +98,6 @@ export function WorkspaceShareHub({
     },
     templateOverrides,
   );
-  const nativeShare = async () => {
-    try {
-      await navigator.share({ title: shopName, text: shopMessage, url: shopUrl });
-    } catch {
-      /* user dismissed the share sheet */
-    }
-  };
   const copyText = async (text: string, itemId?: string) => {
     await copy(text);
     if (itemId) {
@@ -132,43 +121,29 @@ export function WorkspaceShareHub({
         title={view === "menu" ? "Share your shop" : "Share an item"}
         description={
           view === "menu"
-            ? "Send your shop link on WhatsApp, or make a poster."
+            ? "Send your shop link, or make a poster."
             : "Select an item to send its shop link."
         }
       >
         {view === "menu" ? (
           <div className="space-y-3">
-            {/* Shop identity + live status */}
-            <div className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
-              <div className="flex items-center gap-3">
-                {logoUrl ? (
-                  <img
-                    src={logoUrl}
-                    alt=""
-                    className="h-11 w-11 shrink-0 rounded-xl object-cover"
-                  />
-                ) : (
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-[15px] font-semibold text-brand-700">
-                    {shopName.slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px] font-semibold">{shopName}</p>
-                  <p className="truncate text-[13px] text-ink-muted">
-                    {tagline || "Your shop page"}
-                  </p>
-                </div>
-                <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-subtle px-2 py-1 text-[11px] font-medium text-ink-secondary">
-                  <span className={cn("h-2 w-2 rounded-full", status.tone)} />
-                  {status.label}
-                </span>
+            {/* Closed shops: sharing is pointless until reopened — one row. */}
+            {!shopOpen ? (
+              <div className="flex items-center gap-2 rounded-xl border border-danger-200 bg-danger-50 px-3 py-2.5">
+                <span className={cn("h-2 w-2 shrink-0 rounded-full", status.tone)} />
+                <p className="min-w-0 flex-1 text-[13px] text-danger-700">
+                  Shop is closed — customers see a closed notice and can't order.
+                </p>
+                <Button
+                  variant="secondary"
+                  className="h-8 min-h-8 shrink-0 px-3 text-[13px]"
+                  loading={statusBusy}
+                  onClick={() => void toggleShopOpen()}
+                >
+                  Open shop
+                </Button>
               </div>
-              {!shopLive || !acceptingOrders ? (
-                <div className="mt-3 rounded-xl border border-border-subtle bg-surface-subtle/60">
-                  <StoreStatusControls merchantId={merchantId} />
-                </div>
-              ) : null}
-            </div>
+            ) : null}
 
             {/* Send the link */}
             <div className="rounded-2xl border border-border-subtle bg-surface p-3 shadow-card">
@@ -176,20 +151,19 @@ export function WorkspaceShareHub({
                 <p className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary" title={shopUrl}>
                   {shopUrl.replace(/^https?:\/\//, "")}
                 </p>
-                <Button
-                  variant="secondary"
-                  className="h-9 min-h-9 px-2.5 text-[13px]"
-                  leading={
-                    copied ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )
-                  }
+                <button
+                  type="button"
+                  aria-label={copied ? "Link copied" : "Copy shop link"}
+                  title="Copy shop link"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-secondary hover:bg-surface-subtle"
                   onClick={() => void copyText(shopUrl)}
                 >
-                  {copied ? "Copied" : "Copy"}
-                </Button>
+                  {copied ? (
+                    <Check className="h-4 w-4 text-positive-700" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                </button>
               </div>
               <a
                 href={waShareLink(shopMessage)}
@@ -199,16 +173,7 @@ export function WorkspaceShareHub({
               >
                 <MessageCircle className="h-5 w-5" /> Send on WhatsApp
               </a>
-              <div className="mt-2 grid grid-cols-3 gap-2">
-                {canNativeShare ? (
-                  <Button variant="secondary" className="h-9 min-h-9 px-2.5 text-[13px]" onClick={() => void nativeShare()}>
-                    Share…
-                  </Button>
-                ) : (
-                  <Button variant="secondary" className="h-9 min-h-9 px-2.5 text-[13px]" onClick={() => void copyText(shopUrl)}>
-                    Copy link
-                  </Button>
-                )}
+              <div className="mt-2 grid grid-cols-2 gap-2">
                 <Button
                   variant="secondary"
                   className="h-9 min-h-9 px-2.5 text-[13px]"
@@ -237,40 +202,20 @@ export function WorkspaceShareHub({
               ) : null}
             </div>
 
-            {/* One item */}
+            {/* One item / promote, one card */}
             <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
               <SettingsRow
                 icon={<Package className="h-4 w-4" />}
                 label="Share an item"
-                description="Choose an item and share its link on WhatsApp"
+                description="Choose an item and share its link"
                 onClick={() => setView("items")}
               />
-            </div>
-
-            {/* Promote */}
-            <div>
-              <h3 className="px-1 pb-1.5 text-[11px] font-semibold tracking-wide text-ink-muted">
-                PROMOTE
-              </h3>
-              <div className="divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-card">
-                <button
-                  type="button"
-                  onClick={openPoster}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-subtle"
-                >
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-subtle text-ink-secondary">
-                    <ImagePlus className="h-4 w-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-semibold leading-tight text-ink-primary">
-                      Create a shop poster
-                    </span>
-                    <span className="mt-0.5 block text-[12px] leading-snug text-ink-muted">
-                      Counter QR poster or WhatsApp status card — pick a style inside
-                    </span>
-                  </span>
-                </button>
-              </div>
+              <SettingsRow
+                icon={<ImagePlus className="h-4 w-4" />}
+                label="Create a shop poster"
+                description="Counter QR poster or status card — pick a style inside"
+                onClick={openPoster}
+              />
             </div>
           </div>
         ) : (
@@ -290,7 +235,7 @@ export function WorkspaceShareHub({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search items"
-                className="h-11 w-full rounded-xl border border-border-subtle bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600"
+                className="h-11 w-full rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
               />
             </label>
             {itemError ? (
@@ -335,9 +280,15 @@ export function WorkspaceShareHub({
                           <span className="block truncate text-[14px] font-medium">
                             {item.name}
                           </span>
-                          {item.base_price_paise != null ? (
+                          {formatItemPriceLabel(
+                            item.pricing_mode,
+                            item.base_price_paise ?? item.min_variant_price_paise,
+                          ) ? (
                             <span className="block text-[12px] text-ink-muted">
-                              {formatPaise(item.base_price_paise)}
+                              {formatItemPriceLabel(
+                                item.pricing_mode,
+                                item.base_price_paise ?? item.min_variant_price_paise,
+                              )}
                             </span>
                           ) : null}
                         </span>

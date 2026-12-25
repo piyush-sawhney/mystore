@@ -3,20 +3,13 @@ import { useStoreStatus } from "../features/workspace/hooks";
 import { cn } from "../lib/utils";
 
 /**
- * The quick-settings shop toggles — the single place for open/closed and
- * accepting-orders (owner/manager only; renders nothing otherwise).
- * Closed hides the whole shop page; open-but-not-accepting keeps the page
- * visible and stops new order requests.
+ * The quick-settings shop toggle — the single place for open/closed
+ * (owner/manager only; renders nothing otherwise). Open shops take new
+ * storefront orders; closed shops stay browsable with a closed notice.
  */
 export function StoreStatusControls({ merchantId }: { merchantId: string }) {
   const { membership } = useAuth();
-  const {
-    shopLive,
-    acceptingOrders,
-    toggleShopLive,
-    toggleAcceptingOrders,
-    busy,
-  } = useStoreStatus(merchantId);
+  const { shopOpen, toggleShopOpen, busy } = useStoreStatus(merchantId);
   const canToggle = membership?.role === "owner" || membership?.role === "manager";
   if (!canToggle) return null;
 
@@ -26,21 +19,10 @@ export function StoreStatusControls({ merchantId }: { merchantId: string }) {
       <div className="space-y-2">
         <StoreStatusSwitch
           label="Shop is open"
-          hint="Off hides your whole shop page."
-          checked={shopLive}
+          hint="Off shows a closed notice and stops new orders. Your menu stays visible."
+          checked={shopOpen}
           disabled={busy}
-          onChange={() => void toggleShopLive()}
-        />
-        <StoreStatusSwitch
-          label="Accepting orders"
-          hint={
-            shopLive
-              ? "Customers can send order requests."
-              : "Make the shop open first."
-          }
-          checked={acceptingOrders}
-          disabled={busy || !shopLive}
-          onChange={() => void toggleAcceptingOrders()}
+          onChange={() => void toggleShopOpen()}
         />
       </div>
     </div>

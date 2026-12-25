@@ -8,6 +8,7 @@ from typing import Any
 from psycopg import AsyncConnection
 
 from app.config import Settings
+from app.message_templates import render_push_template
 from app.worker.jobs.push import dispatch_push
 
 
@@ -50,7 +51,10 @@ async def task_reminders(conn: AsyncConnection, settings: Settings) -> dict[str,
             category="task_reminder",
             payload={
                 "title": "Task reminder",
-                "body": f"{row['title']} · due {due}",
+                "body": (
+                    render_push_template("push_task_due", task_title=row["title"])
+                    + f" · due {due}"
+                ),
                 "url": f"/m/{row['merchant_id']}/tasks",
                 "tag": f"task-{row['id']}",
                 "data": {"task_id": str(row["id"])},

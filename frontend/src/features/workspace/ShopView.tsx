@@ -49,7 +49,6 @@ export interface ShopLook {
   description?: string | null;
   weekly_hours?: Record<string, unknown> | null;
   is_live?: boolean | null;
-  accepting_orders?: boolean | null;
   away_until?: string | null;
   away_note?: string | null;
   show_hours?: boolean | null;
@@ -140,7 +139,6 @@ export function ShopView({
   const away = Boolean(shop.away_until && new Date(shop.away_until) > new Date());
   const isLive = shop.is_live !== false;
   const closed = !isLive || away;
-  const acceptingOrders = isLive && shop.accepting_orders !== false;
   const notice = shop.shop_notice;
   const activeCategoryName =
     category === "all" ? null : (categories.find((entry) => entry.id === category)?.name ?? null);
@@ -497,16 +495,16 @@ export function ShopView({
           <span
             className={cn(
               "inline-flex items-center gap-1.5 font-semibold",
-              closed || !acceptingOrders ? "text-sf-error" : "text-sf-primary",
+              closed ? "text-sf-error" : "text-sf-primary",
             )}
           >
             <span
               className={cn(
                 "h-1.5 w-1.5 rounded-full",
-                closed || !acceptingOrders ? "bg-sf-error" : "bg-sf-primary",
+                closed ? "bg-sf-error" : "bg-sf-primary",
               )}
             />
-            {closed ? "Closed" : acceptingOrders ? "Taking orders" : "Not taking orders"}
+            {closed ? "Closed" : "Taking orders"}
           </span>
           {shop.show_hours !== false && hoursToday ? (
             <span className="inline-flex items-center gap-1">

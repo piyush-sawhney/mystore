@@ -8,7 +8,7 @@ from psycopg import AsyncConnection
 
 from app.config import Settings
 
-_CONFIRMED = "('accepted')"
+_ACCEPTED = "('accepted')"
 
 
 async def refresh_usage_snapshots(
@@ -28,7 +28,7 @@ async def refresh_usage_snapshots(
                              AND created_at >= date_trunc('month', now())
                        ) AS manual_this_month
                 FROM orders
-                WHERE order_status IN {_CONFIRMED}
+                WHERE order_status IN {_ACCEPTED}
                 GROUP BY merchant_id
             ),
             item_stats AS (
@@ -47,7 +47,7 @@ async def refresh_usage_snapshots(
                 GROUP BY merchant_id
             )
             INSERT INTO merchant_usage_snapshots
-                (merchant_id, orders_confirmed_total, orders_confirmed_30d,
+                (merchant_id, orders_accepted_total, orders_accepted_30d,
                  gmv_paise_total, active_items, manual_orders_this_month,
                  khata_debits_this_month, last_order_at, updated_at)
             SELECT s.merchant_id,
@@ -65,8 +65,8 @@ async def refresh_usage_snapshots(
             LEFT JOIN item_stats i ON i.merchant_id = s.merchant_id
             LEFT JOIN khata_stats k ON k.merchant_id = s.merchant_id
             ON CONFLICT (merchant_id) DO UPDATE
-               SET orders_confirmed_total = EXCLUDED.orders_confirmed_total,
-                   orders_confirmed_30d = EXCLUDED.orders_confirmed_30d,
+               SET orders_accepted_total = EXCLUDED.orders_accepted_total,
+                   orders_accepted_30d = EXCLUDED.orders_accepted_30d,
                    gmv_paise_total = EXCLUDED.gmv_paise_total,
                    active_items = EXCLUDED.active_items,
                    manual_orders_this_month = EXCLUDED.manual_orders_this_month,

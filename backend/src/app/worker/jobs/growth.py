@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from psycopg import AsyncConnection
 
 from app.config import Settings
+from app.message_templates import render_push_template
 from app.worker.jobs.push import dispatch_push
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -102,6 +103,14 @@ async def daily_shop_summary(conn: AsyncConnection, settings: Settings) -> dict[
                 (merchant_id, tomorrow, day_after),
             )
         ).fetchone()
+        pending = await (
+            await conn.execute(
+                "SELECT count(*) AS c FROM orders "
+                "WHERE merchant_id = %s AND created_at >= %s AND created_at < %s "
+                "AND order_status = 'requested'",
+                (merchant_id, day_start, tomorrow),
+            )
+        ).fetchone()
         owners = await (
             await conn.execute(
                 "SELECT user_id FROM merchant_members "
@@ -110,10 +119,16 @@ async def daily_shop_summary(conn: AsyncConnection, settings: Settings) -> dict[
             )
         ).fetchall()
 
-        body = (
-            f"Today: {_inr(int(today['sales']))} across {int(today['bills'])} bills"
-            f" · {_inr(int(khata['pending']))} pending in Khata"
-            f" · {int(bookings['c'])} bookings tomorrow."
+        tomorrow_count = int(bookings["c"])
+        body = render_push_template(
+            "push_daily_summary",
+            cash_in=_inr(int(today["sales"])),
+            orders_count=int(today["bills"]),
+            pending_orders=int(pending["c"]),
+            khata_pending=_inr(int(khata["pending"])),
+            tomorrow_bookings_note=(
+                f" · {tomorrow_count} bookings tomorrow" if tomorrow_count else ""
+            ),
         )
         delivered = await dispatch_push(
             conn,

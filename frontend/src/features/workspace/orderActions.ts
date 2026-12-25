@@ -6,7 +6,7 @@ import { api, errorMessage } from "../../api/client";
 /**
  * Plain order mutations shared by the Today queue: fulfilment actions,
  * payment-claim decisions and recurring-plan billing. The order detail
- * sheet keeps its own confirm path (finalized prices + WhatsApp handoff).
+ * sheet keeps its own accept path (finalized prices + WhatsApp handoff).
  * Callers own user-facing feedback (toasts, notify sheets); this hook owns
  * busy/error state and cache invalidation.
  */
@@ -20,7 +20,7 @@ export function useOrderActions(merchantId: string) {
 
   const orderAction = async (
     orderId: string,
-    action: "accept" | "confirm" | "cancel" | "decline",
+    action: "accept" | "cancel",
     reason?: string,
   ): Promise<boolean> => {
     setBusy(`${action}:${orderId}`);

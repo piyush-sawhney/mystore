@@ -11,8 +11,8 @@ from app.domains.billing.entitlements import (
     MICRO_FREE_PLAN,
     TRIAL_PLAN,
     check_item_cap,
-    check_monthly_cap,
-    check_monthly_order_limit,
+    check_quarterly_cap,
+    check_quarterly_order_limit,
     check_storage_cap,
     plan_upgrade_required,
     require_feature,
@@ -64,7 +64,7 @@ def test_trial_has_one_seat_one_gb_and_no_order_cap() -> None:
     assert ent.effective_plan == TRIAL_PLAN
     assert ent.max_active_seats == 1
     assert ent.max_storage_bytes == 1024 * 1024 * 1024
-    assert ent.monthly_order_cap is None
+    assert ent.quarterly_order_cap is None
     assert ent.limits["gst_invoicing"] is True
     assert ent.limits["cost_price"] is True
 
@@ -82,7 +82,7 @@ def test_expired_subscription_falls_back_to_micro_free() -> None:
         _sub(status="downgraded", current_period_end=NOW - timedelta(days=1)), NOW
     )
     assert ent.effective_plan == MICRO_FREE_PLAN
-    assert ent.monthly_order_cap == 10
+    assert ent.quarterly_order_cap == 10
     assert ent.max_storage_bytes == 25 * 1024 * 1024
     assert ent.max_active_seats == 1
     # Every product feature stays unlocked on the free plan.
@@ -150,18 +150,18 @@ def test_all_features_are_unlocked_on_every_plan(feature: str) -> None:
         require_feature(ent, feature)  # must never raise
 
 
-def test_monthly_order_cap_uses_the_new_error_code() -> None:
+def test_quarterly_order_cap_uses_the_new_error_code() -> None:
     ent = resolve_effective_entitlements(
         _sub(plan_code=MICRO_FREE_PLAN, billing_interval="free", status="downgraded"),
         NOW,
-        monthly_confirmed_orders=10,
+        quarterly_accepted_orders=10,
     )
     with pytest.raises(AppError) as exc:
-        check_monthly_order_limit(ent)
+        check_quarterly_order_limit(ent)
     assert exc.value.status_code == 402
-    assert exc.value.code == "MONTHLY_ORDER_LIMIT_REACHED"
+    assert exc.value.code == "QUARTERLY_ORDER_LIMIT_REACHED"
 
-    check_monthly_cap(ent, "max_manual_orders_mo", 999)  # not a knob any more
+    check_quarterly_cap(ent, "max_manual_orders_mo", 999)  # not a knob any more
     check_item_cap(ent, 10_000)  # item counts are not a knob
 
 

@@ -189,7 +189,7 @@ export function LocalCustomersPage({
             onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
           />
           <PhoneInput
-            label="WhatsApp number"
+            label="Phone number"
             hint="optional"
             value={form.phone}
             onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}

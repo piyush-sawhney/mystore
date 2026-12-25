@@ -38,7 +38,7 @@ class AdminMerchantUpdate(BaseModel):
             "max_items",
             "max_images_per_item",
             "max_manual_orders_mo",
-            "max_monthly_confirmed_orders",
+            "max_quarterly_accepted_orders",
             "max_khata_debits_mo",
             "history_window_days",
             "r2_storage_mb",
@@ -56,7 +56,7 @@ class AdminMerchantUpdate(BaseModel):
             "max_items",
             "max_images_per_item",
             "max_manual_orders_mo",
-            "max_monthly_confirmed_orders",
+            "max_quarterly_accepted_orders",
             "max_khata_debits_mo",
             "history_window_days",
             "r2_storage_mb",
@@ -136,7 +136,7 @@ class AdminMerchantSummary(BaseModel):
     current_period_end: datetime | None = None
     comp_until: datetime | None = None
     comp_plan_code: str | None = None
-    orders_confirmed_total: int = 0
+    orders_accepted_total: int = 0
     gmv_paise_total: int = 0
     active_items: int = 0
     manual_orders_this_month: int = 0

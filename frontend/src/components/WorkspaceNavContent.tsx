@@ -202,7 +202,7 @@ export function WorkspaceNavContent({
           <SettingsRow
             icon={<Share2 className="h-4 w-4" />}
             label="Share & promote"
-            description="Shop link, items, Today’s Card and WhatsApp Status"
+            description="Shop link, items, Today’s Card and status poster"
             onClick={() => {
               onNavigate?.();
               onShare();

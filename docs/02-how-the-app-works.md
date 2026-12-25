@@ -248,7 +248,7 @@ non-production) and described by `backend/openapi.json`. It is grouped by tag:
 | `customers` | Khata customers, ledger, merge, block, reminder, summary |
 | `orders` / `orders-public` | Workspace orders, invoices, payments, recurring plans; public requests and tracking |
 | `money-tasks` | Expenses, cashflow, profit, tasks and today's queue |
-| `billing` / `billing-public` / `billing-webhook` | Plans, checkout, seats, payments, referrals, export, Razorpay |
+| `billing` / `billing-public` / `billing-webhook` | Plans, checkout, seats, payments, export, Razorpay |
 | `admin` | Founder admin: merchant list/detail, entitlements, audit |
 | `ops` | `/healthz` and `/readyz` |
 

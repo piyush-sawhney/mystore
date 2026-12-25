@@ -1,4 +1,4 @@
-import { ListOrdered, Minus, Plus, ReceiptText, Trash2 } from "lucide-react";
+import { ListOrdered, Minus, Plus, ReceiptText, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
@@ -34,6 +34,8 @@ export function LocalOrdersPage({
   const { items, customers, orders, createOrder, setOrderStatus, recordPayment, addItem, addCustomer } =
     useLocal();
   const [filter, setFilter] = useState<string>("all");
+  const [search, setSearch] = useState("");
+  const [dueOnly, setDueOnly] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [customerId, setCustomerId] = useState("");
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
@@ -55,15 +57,38 @@ export function LocalOrdersPage({
 
   const total = lines.reduce((sum, line) => sum + Math.round(line.qty * line.unitPricePaise), 0);
 
-  const visible = useMemo(
-    () =>
-      orders.filter((order) => {
-        if (filter === "open") return ["requested", "accepted"].includes(order.status);
-        if (filter === "done") return order.status === "cancelled";
-        return true;
-      }),
-    [orders, filter],
+  const customerPhoneById = useMemo(
+    () => new Map(customers.map((customer) => [customer.id, customer.phone ?? ""])),
+    [customers],
   );
+
+  // Local orders are all in memory (no pagination), so search/filtering is
+  // client-side here — unlike the workspace page, which searches server-side.
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return orders.filter((order) => {
+      if (filter === "open" && !["requested", "accepted"].includes(order.status)) return false;
+      if (filter === "done" && order.status !== "cancelled") return false;
+      if (
+        dueOnly &&
+        (order.status === "cancelled" || order.paidPaise >= order.grandTotalPaise)
+      ) {
+        return false;
+      }
+      if (!term) return true;
+      const phone = order.customerId ? (customerPhoneById.get(order.customerId) ?? "") : "";
+      const haystack = [
+        order.orderNumber,
+        order.customerName ?? "",
+        phone,
+        ...order.lines.map((line) => line.name),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(term);
+    });
+  }, [orders, filter, dueOnly, search, customerPhoneById]);
+  const hasActiveFilters = filter !== "all" || dueOnly || search.trim().length > 0;
 
   const addLine = (item: LocalItem) => {
     const variantId = variantChoice[item.id] ?? "";
@@ -131,7 +156,7 @@ export function LocalOrdersPage({
       customerId: customerId || null,
       lines,
       note: note || null,
-      confirmed: true,
+      accepted: true,
     });
     resetCreate();
     setCreateOpen(false);
@@ -148,6 +173,28 @@ export function LocalOrdersPage({
         }
       />
 
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+        <input
+          type="search"
+          aria-label="Search orders and bills"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search name, phone, bill no, item…"
+          className="h-11 w-full appearance-none rounded-xl border border-border-strong bg-surface pl-9 pr-10 text-[15px] outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
+        />
+        {search ? (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => setSearch("")}
+            className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : null}
+      </div>
+
       <div className="flex gap-2">
         {filters.map((entry) => (
           <button
@@ -162,6 +209,18 @@ export function LocalOrdersPage({
             {entry.label}
           </button>
         ))}
+        <button
+          type="button"
+          aria-pressed={dueOnly}
+          onClick={() => setDueOnly((value) => !value)}
+          className={
+            dueOnly
+              ? "min-h-9 rounded-full bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
+              : "min-h-9 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
+          }
+        >
+          Due
+        </button>
       </div>
 
       {visible.length === 0 ? (
@@ -175,9 +234,23 @@ export function LocalOrdersPage({
               ? "Try another status filter to see your other orders and bills."
               : copy.empty.orders.body}
           </p>
-          <Button className="mt-4" onClick={() => setCreateOpen(true)}>
-            {copy.empty.orders.cta}
-          </Button>
+          {hasActiveFilters ? (
+            <Button
+              variant="secondary"
+              className="mt-4"
+              onClick={() => {
+                setSearch("");
+                setDueOnly(false);
+                setFilter("all");
+              }}
+            >
+              Show all orders
+            </Button>
+          ) : (
+            <Button className="mt-4" onClick={() => setCreateOpen(true)}>
+              {copy.empty.orders.cta}
+            </Button>
+          )}
         </div>
       ) : null}
 
@@ -319,7 +392,7 @@ export function LocalOrdersPage({
                 }
               />
               <PhoneInput
-                label="WhatsApp number"
+                label="Phone number"
                 hint="optional"
                 value={customerForm.phone}
                 onChange={(event) =>

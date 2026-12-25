@@ -80,7 +80,6 @@ interface StorefrontData {
   merchant: { id: string; slug: string; display_name: string; currency: string; timezone: string };
   storefront: {
     is_live: boolean;
-    accepting_orders: boolean;
     contact_name: string | null;
     tagline: string | null;
     logo_url: string | null;
@@ -343,8 +342,9 @@ export function StorefrontPage() {
 
   const { merchant, storefront } = data;
   const isGrid = (storefront.storefront_layout ?? "list") === "grid";
-  const closed = !storefront.is_live || Boolean(storefront.away_until && new Date(storefront.away_until) > new Date());
-  const orderingOpen = storefront.accepting_orders && !closed;
+  const awayActive = Boolean(storefront.away_until && new Date(storefront.away_until) > new Date());
+  const closed = !storefront.is_live || awayActive;
+  const orderingOpen = !closed;
   const hoursMap = hoursByDay(storefront.weekly_hours);
   const hoursToday = hoursMap[DAY_KEYS[new Date().getDay()]] ?? null;
   const addressMode = storefront.address_display ?? "locality";
@@ -406,20 +406,16 @@ export function StorefrontPage() {
           <span
             className={cn(
               "inline-flex items-center gap-1.5 font-semibold",
-              closed || !storefront.accepting_orders ? "text-sf-error" : "text-sf-primary",
+              closed ? "text-sf-error" : "text-sf-primary",
             )}
           >
             <span
               className={cn(
                 "h-1.5 w-1.5 rounded-full",
-                closed || !storefront.accepting_orders ? "bg-sf-error" : "bg-sf-primary",
+                closed ? "bg-sf-error" : "bg-sf-primary",
               )}
             />
-            {closed
-              ? "Closed"
-              : storefront.accepting_orders
-                ? "Taking orders"
-                : "Not taking orders"}
+            {closed ? "Closed" : "Taking orders"}
           </span>
           {storefront.show_hours !== false && hoursToday ? (
             <span className="inline-flex items-center gap-1">
@@ -562,10 +558,10 @@ export function StorefrontPage() {
           </div>
         </section>
 
-        {!storefront.accepting_orders ? (
+        {closed && !awayActive ? (
           <p className="mx-4 mt-4 flex items-start gap-2 rounded-sf-md bg-sf-secondary-container px-3.5 py-2.5 text-[13px] font-medium text-sf-on-secondary-container">
             <Clock className="mt-0.5 h-4 w-4 shrink-0" />
-            Shop is not accepting new orders right now. You can still browse.
+            This shop is closed right now, so new orders are paused. You can still browse.
           </p>
         ) : null}
         {storefront.away_until ? (
@@ -883,12 +879,16 @@ export function StorefrontPage() {
         needAddress={storefront.customer_address !== false}
         orderingOpen={orderingOpen}
         onSent={(result) => {
+          // Server returns a relative tracking path; absolutize for display,
+          // sharing and WhatsApp messages (relative links break off-origin).
+          const trackingUrl = new URL(result.tracking_url, window.location.origin).href;
+          const absoluteResult = { ...result, tracking_url: trackingUrl };
           setCart([]);
           setRequestOpen(false);
-          setConfirmation(result);
-          setLastOrder(result.tracking_url);
+          setConfirmation(absoluteResult);
+          setLastOrder(trackingUrl);
           try {
-            localStorage.setItem(LAST_ORDER_KEY, result.tracking_url);
+            localStorage.setItem(LAST_ORDER_KEY, trackingUrl);
             const snapshot = cart
               .filter((line) => line.variant === null && line.modifiers.length === 0)
               .map((line) => ({ itemId: line.item.id, qty: line.qty }));
@@ -938,7 +938,7 @@ export function StorefrontPage() {
                 Order {confirmation.order_number}
               </p>
               <p className="mt-1 text-[15px] text-sf-on-surface-variant">
-                The shop will confirm shortly. Save this link to check status:
+                The shop will accept shortly. Save this link to check status:
               </p>
             </div>
             <a
@@ -1092,7 +1092,7 @@ function ItemSheet({
       item.variants.some((entry) => entry.is_active && entry.price_paise != null));
   const fromPrice = item.variants.length > 0 && !variantId ? displayPrice(item) : null;
   const blockReason = !orderingOpen
-    ? "This shop is not accepting orders right now"
+    ? "This shop is closed right now"
     : item.variants.length > 0 && variantId === null
       ? "Choose an option to continue"
       : firstInvalidGroup
@@ -1519,7 +1519,7 @@ function ItemSheet({
               </div>
             ) : (
               <p className="text-[13px] text-sf-outline">
-                No open slots in the next days. Contact the shop on WhatsApp.
+                No open slots in the next days. Contact the shop.
               </p>
             )}
           </div>
@@ -1829,7 +1829,7 @@ function RequestSheet({
         <div className="space-y-2">
           {!orderingOpen ? (
             <p className="text-center text-[13px] text-sf-on-surface-variant">
-              This shop is not accepting new orders right now.
+              This shop is closed right now, so new orders are paused.
             </p>
           ) : null}
           <SfButton
@@ -1943,7 +1943,7 @@ function RequestSheet({
           onChange={(event) => setName(event.target.value)}
         />
         <SfField
-          label="WhatsApp number"
+          label="Phone number"
           type="tel"
           inputMode="tel"
           autoComplete="tel-national"

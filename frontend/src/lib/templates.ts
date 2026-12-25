@@ -28,8 +28,7 @@ export type TemplateKey =
   // Merchant -> customer.
   | "storefront_share"
   | "storefront_picks_share"
-  | "order_confirmed"
-  | "order_declined"
+  | "order_accepted"
   | "order_updated"
   | "order_ready"
   | "order_cancelled"
@@ -40,14 +39,14 @@ export type TemplateKey =
   | "khata_payment_ack"
   | "booking_reminder"
   | "customer_winback"
+  | "booking_rescheduled"
   // Customer -> merchant.
   | "cust_shop_inquiry"
   | "cust_item_inquiry"
   | "cust_order_sent"
   | "cust_payment_proof"
-  // Owner -> staff / referral.
-  | "staff_invite"
-  | "merchant_referral";
+  // Owner -> staff.
+  | "staff_invite";
 
 export type TemplateVariables = Record<string, string | number | null | undefined>;
 
@@ -63,7 +62,7 @@ export interface MessageTemplate {
 
 /** Branding footer, locked after interpolation. Plain text, never a URL. */
 export const BRANDING_FOOTERS: Record<NotifyLanguage, string> = {
-  en: `— Sent via ${APP_NAME}`,
+  en: `— Powered by ${APP_NAME}`,
   hinglish: `— ${APP_NAME} ke zariye bheja gaya`,
   hi: `— ${APP_NAME} द्वारा भेजा गया`,
 };
@@ -76,9 +75,9 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "customer",
     variables: ["shop_name", "store_url"],
     presets: {
-      en: "Visit {shop_name} to browse our items and send your order: {store_url}",
-      hinglish: "{shop_name} par items dekhein aur order bhejein: {store_url}",
-      hi: "{shop_name} पर आइटम देखें और अपना ऑर्डर भेजें: {store_url}",
+      en: "Browse items and place your order directly with *{shop_name}*:\n{store_url}",
+      hinglish: "*{shop_name}* ke items dekhein aur seedha order bhejein:\n{store_url}",
+      hi: "*{shop_name}* के आइटम देखें और सीधे ऑर्डर भेजें:\n{store_url}",
     },
   },
   storefront_picks_share: {
@@ -88,35 +87,22 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "customer",
     variables: ["shop_name", "tag_label", "items_summary", "picks_url"],
     presets: {
-      en: "{tag_label} at {shop_name}: {items_summary}. See details & order here: {picks_url}",
-      hinglish: "{tag_label} - {shop_name}: {items_summary}. Details aur order: {picks_url}",
-      hi: "{tag_label} - {shop_name}: {items_summary}. विवरण और ऑर्डर यहाँ: {picks_url}",
+      en: "*{tag_label} at {shop_name}*\n{items_summary}\n\nSee photos & order directly:\n{picks_url}",
+      hinglish: "*{shop_name} — {tag_label}*\n{items_summary}\n\nPhotos dekhein aur seedha order karein:\n{picks_url}",
+      hi: "*{shop_name} — {tag_label}*\n{items_summary}\n\nफोटो देखें और सीधे ऑर्डर करें:\n{picks_url}",
     },
   },
-  order_confirmed: {
-    key: "order_confirmed",
-    label: "Order confirmed",
+  order_accepted: {
+    key: "order_accepted",
+    label: "Order accepted",
     channel: "both",
     audience: "customer",
     variables: ["customer_name", "shop_name", "order_no", "total", "parchi_url"],
     presets: {
-      en: "Hi {customer_name}, your order #{order_no} ({total}) is confirmed by {shop_name}. View slip & pay via UPI: {parchi_url}",
+      en: "Hi {customer_name}, your order #{order_no} with *{shop_name}* is accepted.\nTotal: *{total}*\n\nView Digital Parchi & pay via UPI:\n{parchi_url}",
       hinglish:
-        "Namaste {customer_name}, {shop_name} ne aapka order #{order_no} ({total}) confirm kar diya. Slip dekhein aur UPI se pay karein: {parchi_url}",
-      hi: "नमस्ते {customer_name}, {shop_name} ने आपका ऑर्डर #{order_no} ({total}) कन्फर्म कर दिया। स्लिप देखें और UPI से भुगतान करें: {parchi_url}",
-    },
-  },
-  order_declined: {
-    key: "order_declined",
-    label: "Order declined",
-    channel: "both",
-    audience: "customer",
-    variables: ["customer_name", "shop_name", "order_no", "reason"],
-    presets: {
-      en: "Hi {customer_name}, sorry we cannot take order #{order_no} at {shop_name} right now ({reason}). Please message us for alternatives.",
-      hinglish:
-        "Namaste {customer_name}, abhi {shop_name} par order #{order_no} nahi le sakte ({reason}). Kripya dusre option ke liye message karein.",
-      hi: "नमस्ते {customer_name}, अभी {shop_name} पर ऑर्डर #{order_no} नहीं ले सकते ({reason})। कृपया विकल्प के लिए संदेश करें।",
+        "Namaste {customer_name}, *{shop_name}* par aapka order #{order_no} accept ho gaya hai.\nTotal: *{total}*\n\nDigital Parchi dekhein aur UPI se pay karein:\n{parchi_url}",
+      hi: "नमस्ते {customer_name}, *{shop_name}* पर आपका ऑर्डर #{order_no} स्वीकार कर लिया गया है।\nकुल राशि: *{total}*\n\nडिजिटल पर्ची देखें और UPI से पेमेंट करें:\n{parchi_url}",
     },
   },
   order_updated: {
@@ -124,12 +110,12 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     label: "Order updated",
     channel: "both",
     audience: "customer",
-    variables: ["customer_name", "order_no", "total", "parchi_url"],
+    variables: ["customer_name", "shop_name", "order_no", "total", "parchi_url"],
     presets: {
-      en: "Hi {customer_name}, your order #{order_no} has been updated. New total: {total}. Updated slip: {parchi_url}",
+      en: "Hi {customer_name}, your order #{order_no} at *{shop_name}* has been updated.\nUpdated total: *{total}*\n\nView updated slip:\n{parchi_url}",
       hinglish:
-        "Namaste {customer_name}, aapka order #{order_no} update ho gaya. Naya total: {total}. Nayi slip: {parchi_url}",
-      hi: "नमस्ते {customer_name}, आपका ऑर्डर #{order_no} अपडेट हो गया। नया कुल: {total}। नई स्लिप: {parchi_url}",
+        "Namaste {customer_name}, *{shop_name}* par aapka order #{order_no} update ho gaya hai.\nNaya total: *{total}*\n\nUpdated Parchi dekhein:\n{parchi_url}",
+      hi: "नमस्ते {customer_name}, *{shop_name}* पर आपका ऑर्डर #{order_no} अपडेट कर दिया गया है।\nनया कुल: *{total}*\n\nअपडेट की गई पर्ची देखें:\n{parchi_url}",
     },
   },
   order_ready: {
@@ -139,10 +125,10 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "customer",
     variables: ["customer_name", "shop_name", "order_no", "balance_note", "parchi_url"],
     presets: {
-      en: "Hi {customer_name}, your order #{order_no} from {shop_name} is ready! {balance_note} Details: {parchi_url}",
+      en: "Hi {customer_name}, your order #{order_no} from *{shop_name}* is ready!\n{balance_note}\n\nOrder slip:\n{parchi_url}",
       hinglish:
-        "Namaste {customer_name}, {shop_name} se aapka order #{order_no} taiyar hai! {balance_note} Details: {parchi_url}",
-      hi: "नमस्ते {customer_name}, {shop_name} से आपका ऑर्डर #{order_no} तैयार है! {balance_note} विवरण: {parchi_url}",
+        "Namaste {customer_name}, *{shop_name}* par aapka order #{order_no} taiyaar hai!\n{balance_note}\n\nOrder details:\n{parchi_url}",
+      hi: "नमस्ते {customer_name}, *{shop_name}* पर आपका ऑर्डर #{order_no} तैयार है!\n{balance_note}\n\nऑर्डर विवरण:\n{parchi_url}",
     },
   },
   order_cancelled: {
@@ -152,10 +138,10 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "customer",
     variables: ["customer_name", "shop_name", "order_no", "refund_note"],
     presets: {
-      en: "Hi {customer_name}, order #{order_no} with {shop_name} has been cancelled. {refund_note}",
+      en: "Hi {customer_name}, your order #{order_no} with *{shop_name}* has been cancelled.\n{refund_note}",
       hinglish:
-        "Namaste {customer_name}, {shop_name} par order #{order_no} cancel ho gaya. {refund_note}",
-      hi: "नमस्ते {customer_name}, {shop_name} पर ऑर्डर #{order_no} रद्द हो गया। {refund_note}",
+        "Namaste {customer_name}, *{shop_name}* par aapka order #{order_no} cancel ho gaya hai.\n{refund_note}",
+      hi: "नमस्ते {customer_name}, *{shop_name}* पर आपका ऑर्डर #{order_no} रद्द कर दिया गया है।\n{refund_note}",
     },
   },
   payment_received: {
@@ -165,10 +151,10 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "customer",
     variables: ["customer_name", "shop_name", "amount", "order_no", "balance_note", "parchi_url"],
     presets: {
-      en: "Thank you {customer_name}! Received {amount} for order #{order_no} at {shop_name}. {balance_note} Receipt: {parchi_url}",
+      en: "Thank you {customer_name}! Received *{amount}* for order #{order_no} at *{shop_name}*.\n{balance_note}\n\nReceipt:\n{parchi_url}",
       hinglish:
-        "Dhanyavaad {customer_name}! {shop_name} par order #{order_no} ke liye {amount} mila. {balance_note} Receipt: {parchi_url}",
-      hi: "धन्यवाद {customer_name}! {shop_name} पर ऑर्डर #{order_no} के लिए {amount} प्राप्त हुआ। {balance_note} रसीद: {parchi_url}",
+        "Dhanyavaad {customer_name}! *{shop_name}* par order #{order_no} ke liye *{amount}* mil gaye hain.\n{balance_note}\n\nReceipt yahan dekhein:\n{parchi_url}",
+      hi: "धन्यवाद {customer_name}! *{shop_name}* पर ऑर्डर #{order_no} के लिए *{amount}* प्राप्त हुए।\n{balance_note}\n\nरसीद देखें:\n{parchi_url}",
     },
   },
   invoice_ready: {
@@ -178,10 +164,10 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "customer",
     variables: ["customer_name", "shop_name", "invoice_no", "total", "bill_url"],
     presets: {
-      en: "Hi {customer_name}, your bill #{invoice_no} ({total}) from {shop_name} is ready to view/print: {bill_url}",
+      en: "Hi {customer_name}, your bill #{invoice_no} (*{total}*) from *{shop_name}* is ready to view or print:\n{bill_url}",
       hinglish:
-        "Namaste {customer_name}, {shop_name} ka bill #{invoice_no} ({total}) dekhne/print karne ke liye taiyar: {bill_url}",
-      hi: "नमस्ते {customer_name}, {shop_name} का बिल #{invoice_no} ({total}) देखने/प्रिंट करने के लिए तैयार: {bill_url}",
+        "Namaste {customer_name}, *{shop_name}* se aapka bill #{invoice_no} (*{total}*) taiyaar hai. Yahan dekhein ya print karein:\n{bill_url}",
+      hi: "नमस्ते {customer_name}, *{shop_name}* से आपका बिल #{invoice_no} (*{total}*) तैयार है। यहाँ देखें या प्रिंट करें:\n{bill_url}",
     },
   },
   recurring_bill: {
@@ -191,35 +177,35 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "customer",
     variables: ["customer_name", "shop_name", "period_label", "total", "parchi_url"],
     presets: {
-      en: "Hi {customer_name}, your {period_label} bill ({total}) from {shop_name} is ready. View & pay via UPI: {parchi_url}",
+      en: "Hi {customer_name}, your {period_label} bill from *{shop_name}* is ready.\nTotal: *{total}*\n\nView slip & pay via UPI:\n{parchi_url}",
       hinglish:
-        "Namaste {customer_name}, {shop_name} ka {period_label} bill ({total}) taiyar hai. UPI se pay karein: {parchi_url}",
-      hi: "नमस्ते {customer_name}, {shop_name} का {period_label} बिल ({total}) तैयार है। UPI से भुगतान करें: {parchi_url}",
+        "Namaste {customer_name}, *{shop_name}* ka aapka {period_label} bill taiyaar hai.\nTotal: *{total}*\n\nBill dekhein aur UPI se pay karein:\n{parchi_url}",
+      hi: "नमस्ते {customer_name}, *{shop_name}* का आपका {period_label} बिल तैयार है।\nकुल राशि: *{total}*\n\nबिल देखें और UPI से पेमेंट करें:\n{parchi_url}",
     },
   },
   khata_reminder: {
     key: "khata_reminder",
-    label: "Khata due reminder",
+    label: "Credit due reminder",
     channel: "both",
     audience: "customer",
     variables: ["customer_name", "shop_name", "due_amount", "upi_or_store_note"],
     presets: {
-      en: "Hi {customer_name}, gentle reminder from {shop_name}: a balance of {due_amount} is pending on your account. {upi_or_store_note}",
+      en: "Hi {customer_name}, gentle reminder from *{shop_name}* — *{due_amount}* is pending on your credit.\n{upi_or_store_note}\nPlease ignore if already paid.",
       hinglish:
-        "Namaste {customer_name}, {shop_name} ki taraf se yaad dilana: aapke khata par {due_amount} baaki hai. {upi_or_store_note}",
-      hi: "नमस्ते {customer_name}, {shop_name} की ओर से याद दिलाना: आपके खाते पर {due_amount} बाकी है। {upi_or_store_note}",
+        "Namaste {customer_name}, *{shop_name}* ki taraf se ek chhota reminder — aapke credit mein *{due_amount}* baki hain.\n{upi_or_store_note}\nAgar payment ho gaya hai toh kripya ignore karein.",
+      hi: "नमस्ते {customer_name}, *{shop_name}* की ओर से एक विनम्र रिमाइंडर — आपके खाते में *{due_amount}* बकाया हैं।\n{upi_or_store_note}\nयदि भुगतान हो चुका है तो कृपया अनदेखा करें।",
     },
   },
   khata_payment_ack: {
     key: "khata_payment_ack",
-    label: "Khata payment receipt",
+    label: "Credit payment receipt",
     channel: "both",
     audience: "customer",
     variables: ["customer_name", "shop_name", "amount", "remaining_due"],
     presets: {
-      en: "Thank you {customer_name}! Received {amount} at {shop_name}. Updated balance: {remaining_due}.",
-      hinglish: "Dhanyavaad {customer_name}! {shop_name} par {amount} mila. Ab balance: {remaining_due}.",
-      hi: "धन्यवाद {customer_name}! {shop_name} पर {amount} प्राप्त हुआ। अब बाकी: {remaining_due}।",
+      en: "Thank you {customer_name}! Received *{amount}* at *{shop_name}*.\nUpdated balance: *{remaining_due}*",
+      hinglish: "Dhanyavaad {customer_name}! *{shop_name}* par *{amount}* jama ho gaye hain.\nUpdated balance: *{remaining_due}*",
+      hi: "धन्यवाद {customer_name}! *{shop_name}* पर *{amount}* जमा हो गए हैं।\nअपडेट बैलेंस: *{remaining_due}*",
     },
   },
   booking_reminder: {
@@ -229,10 +215,23 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "customer",
     variables: ["customer_name", "shop_name", "item_name", "slot_time", "parchi_url"],
     presets: {
-      en: "Hi {customer_name}, reminder for your {item_name} booking with {shop_name} on {slot_time}. Details: {parchi_url}",
+      en: "Hi {customer_name}, reminder for your *{item_name}* slot at *{shop_name}* on *{slot_time}*.\n\nDetails:\n{parchi_url}",
       hinglish:
-        "Namaste {customer_name}, {shop_name} par aapki {item_name} booking {slot_time} ko hai. Details: {parchi_url}",
-      hi: "नमस्ते {customer_name}, {shop_name} पर आपकी {item_name} बुकिंग {slot_time} को है। विवरण: {parchi_url}",
+        "Namaste {customer_name}, *{shop_name}* par aapki *{item_name}* booking *{slot_time}* ko hai.\n\nDetails:\n{parchi_url}",
+      hi: "नमस्ते {customer_name}, *{shop_name}* पर आपकी *{item_name}* बुकिंग *{slot_time}* को है।\n\nविवरण:\n{parchi_url}",
+    },
+  },
+  booking_rescheduled: {
+    key: "booking_rescheduled",
+    label: "Booking rescheduled",
+    channel: "both",
+    audience: "customer",
+    variables: ["customer_name", "shop_name", "item_name", "slot_time", "parchi_url"],
+    presets: {
+      en: "Hi {customer_name}, your *{item_name}* booking at *{shop_name}* has been moved to *{slot_time}*.\n\nUpdated details:\n{parchi_url}",
+      hinglish:
+        "Namaste {customer_name}, *{shop_name}* par aapki *{item_name}* booking ab *{slot_time}* par shift ho gayi hai.\n\nUpdated details:\n{parchi_url}",
+      hi: "नमस्ते {customer_name}, *{shop_name}* पर आपकी *{item_name}* बुकिंग अब *{slot_time}* पर बदल दी गई है।\n\nअपडेट विवरण:\n{parchi_url}",
     },
   },
   customer_winback: {
@@ -240,12 +239,12 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     label: "Say hi to an inactive customer",
     channel: "both",
     audience: "customer",
-    variables: ["customer_name", "shop_name"],
+    variables: ["customer_name", "shop_name", "store_url"],
     presets: {
-      en: "Hi {customer_name}, hope you're doing well! Just checking in from {shop_name}. Let us know if we can help with anything.",
+      en: "Hi {customer_name}, it's been a while! See what's fresh at *{shop_name}* this week:\n{store_url}",
       hinglish:
-        "Namaste {customer_name}, kaise hain? {shop_name} se bas haal-chaal pooch rahe hain. Kuch chahiye ho to yahin message karein.",
-      hi: "नमस्ते {customer_name}, आप कैसे हैं? {shop_name} की ओर से बस हाल-चाल पूछ रहे हैं। कुछ चाहिए हो तो यहीं संदेश करें।",
+        "Namaste {customer_name}, kaafi din ho gaye! Dekhein *{shop_name}* par is hafte kya naya hai:\n{store_url}",
+      hi: "नमस्ते {customer_name}, काफी दिन हो गए! देखें *{shop_name}* पर इस सप्ताह क्या नया है:\n{store_url}",
     },
   },
   cust_shop_inquiry: {
@@ -255,9 +254,9 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "shop",
     variables: ["shop_name"],
     presets: {
-      en: `Hi {shop_name}, I saw your page on ${APP_NAME} and have a quick question.`,
-      hinglish: `Namaste {shop_name}, ${APP_NAME} par aapka page dekha aur ek sawaal hai.`,
-      hi: `नमस्ते {shop_name}, ${APP_NAME} पर आपका पेज देखा और एक सवाल है।`,
+      en: `Hi {shop_name}, I saw your shop page on ${APP_NAME} and have a quick question.`,
+      hinglish: `Namaste {shop_name}, maine ${APP_NAME} par aapka shop page dekha — ek chhota sawaal tha.`,
+      hi: `नमस्ते {shop_name}, मैंने ${APP_NAME} पर आपका शॉप पेज देखा — एक छोटा सवाल था।`,
     },
   },
   cust_item_inquiry: {
@@ -267,9 +266,9 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "shop",
     variables: ["shop_name", "item_name"],
     presets: {
-      en: 'Hi {shop_name}, is "{item_name}" available?',
-      hinglish: 'Namaste {shop_name}, kya "{item_name}" available hai?',
-      hi: 'नमस्ते {shop_name}, क्या "{item_name}" उपलब्ध है?',
+      en: 'Hi {shop_name}, is "{item_name}" currently available?',
+      hinglish: 'Namaste {shop_name}, kya "{item_name}" abhi available hai?',
+      hi: 'नमस्ते {shop_name}, क्या "{item_name}" अभी उपलब्ध है?',
     },
   },
   cust_order_sent: {
@@ -279,22 +278,22 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "shop",
     variables: ["shop_name", "order_no", "total", "parchi_url"],
     presets: {
-      en: "Hi {shop_name}, I just sent order #{order_no} ({total}). Link: {parchi_url}",
-      hinglish: "Namaste {shop_name}, maine order #{order_no} ({total}) bheja hai. Link: {parchi_url}",
-      hi: "नमस्ते {shop_name}, मैंने ऑर्डर #{order_no} ({total}) भेजा है। लिंक: {parchi_url}",
+      en: "Hi {shop_name}, I've sent order #{order_no} (*{total}*).\nOrder link:\n{parchi_url}",
+      hinglish: "Namaste {shop_name}, maine order #{order_no} (*{total}*) bhej diya hai.\nOrder link:\n{parchi_url}",
+      hi: "नमस्ते {shop_name}, मैंने ऑर्डर #{order_no} (*{total}*) भेज दिया है।\nऑर्डर लिंक:\n{parchi_url}",
     },
   },
   cust_payment_proof: {
     key: "cust_payment_proof",
-    label: "Customer shares payment proof",
+    label: "Customer informs shop about payment",
     channel: "whatsapp",
     audience: "shop",
     variables: ["shop_name", "amount", "order_no", "utr_note"],
     presets: {
-      en: "Hi {shop_name}, I have paid {amount} for order #{order_no}{utr_note}. Sharing the payment screenshot here.",
+      en: "Hi {shop_name}, I have paid *{amount}* for order #{order_no}{utr_note}.",
       hinglish:
-        "Namaste {shop_name}, order #{order_no} ke liye {amount} pay kar diya{utr_note}. Payment screenshot yahan hai.",
-      hi: "नमस्ते {shop_name}, ऑर्डर #{order_no} के लिए {amount} भुगतान कर दिया{utr_note}। भुगतान का स्क्रीनशॉट यहाँ है।",
+        "Namaste {shop_name}, maine order #{order_no} ke liye *{amount}* pay kar diye hain{utr_note}.",
+      hi: "नमस्ते {shop_name}, मैंने ऑर्डर #{order_no} के लिए *{amount}* का भुगतान कर दिया है{utr_note}।",
     },
   },
   staff_invite: {
@@ -304,23 +303,10 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
     audience: "team",
     variables: ["shop_name", "role_label", "invite_url"],
     presets: {
-      en: "Hi! You've been added to {shop_name} as {role_label}. Tap to join: {invite_url}",
+      en: "Hi! You've been added to *{shop_name}* as {role_label}. Tap below to set up your login:\n{invite_url}",
       hinglish:
-        "Namaste! Aapko {shop_name} mein {role_label} ke roop mein joda gaya hai. Join karein: {invite_url}",
-      hi: "नमस्ते! आपको {shop_name} में {role_label} के रूप में जोड़ा गया है। जुड़ने के लिए टैप करें: {invite_url}",
-    },
-  },
-  merchant_referral: {
-    key: "merchant_referral",
-    label: "Refer another business",
-    channel: "whatsapp",
-    audience: "peer",
-    variables: ["shop_name", "referral_url"],
-    presets: {
-      en: `I manage {shop_name}'s orders & Khata on ${APP_NAME} - super simple and free to start. Set up your shop page here: {referral_url}`,
-      hinglish:
-        `Main {shop_name} ke orders aur Khata ${APP_NAME} par chalata hoon - bahut simple aur free. Apna shop page yahan banayein: {referral_url}`,
-      hi: `मैं {shop_name} के ऑर्डर और खाता ${APP_NAME} पर चलाता हूँ - बहुत आसान और मुफ़्त शुरुआत। अपना दुकान पेज यहाँ बनाएं: {referral_url}`,
+        "Namaste! Aapko *{shop_name}* mein {role_label} ke roop mein add kiya gaya hai. Login setup karne ke liye tap karein:\n{invite_url}",
+      hi: "नमस्ते! आपको *{shop_name}* में {role_label} के रूप में जोड़ा गया है। लॉगिन सेट करने के लिए टैप करें:\n{invite_url}",
     },
   },
 };
@@ -334,7 +320,7 @@ export function templateHasBrandingFooter(key: TemplateKey): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// VAPID Web Push (platform -> merchant) - 7 templates.
+// VAPID Web Push (platform -> merchant) - 10 templates, unlocked on all plans.
 // ---------------------------------------------------------------------------
 export const PUSH_TEMPLATES = {
   push_new_order: {
@@ -347,23 +333,31 @@ export const PUSH_TEMPLATES = {
   },
   push_daily_summary: {
     label: "8:30 PM daily summary",
-    body: "Today: {cash_in} collected · {pending_orders} orders pending",
+    body: "Today: {cash_in} across {orders_count} bills · {pending_orders} orders pending · {khata_pending} pending in credit{tomorrow_bookings_note}",
   },
   push_task_due: {
     label: "Task / follow-up due",
     body: "Reminder: {task_title}",
   },
-  push_trial_day75: {
-    label: "Day 75 trial recap",
-    body: "15 days left! You handled {orders} orders & {gmv} — continue to keep unlimited orders and tools",
+  push_task_assigned: {
+    label: "Task assigned to you",
+    body: "{assigned_by} assigned you a task: {task_title}",
+  },
+  push_trial_bonus_unlocked: {
+    label: "Trial bonus unlocked",
+    body: "90 extra free days unlocked! You completed {bonus_orders} orders — keep growing",
+  },
+  push_trial_ending: {
+    label: "Free trial ending soon",
+    body: "{days_left} days left in your free trial · {orders} orders ({gmv}) handled — continue for {renewal_price}",
+  },
+  push_order_limit_approaching: {
+    label: "Free quarterly orders almost used",
+    body: "{orders_used} of {orders_limit} free quarterly orders used — upgrade anytime for unlimited bills",
   },
   push_renewal_nudge: {
     label: "Renewal / grace nudge",
-    body: "Your shop page stays live — renew in 1 tap to keep unlimited tools",
-  },
-  push_referral_earned: {
-    label: "Referral reward unlocked",
-    body: "Referral credit unlocked! A shop you referred made its first payment",
+    body: "Your shop page stays live — renew in 1 tap ({renewal_price}) for unlimited orders & seats",
   },
 } as const;
 
@@ -379,9 +373,9 @@ export const EMAIL_TEMPLATES = {
     body: "Use this link to reset your password (valid for 15 minutes): {reset_url}\n\nIf you did not ask for this, ignore this email.",
   },
   email_platform_invoice: {
-    label: "Platform GST invoice",
+    label: "Platform invoice / Bill of Supply",
     subject: `Your ${APP_NAME} receipt {invoice_no}`,
-    body: `Thanks for your payment of {total}.\n\nInvoice {invoice_no} is attached. SAC 998314 · CGST/SGST or IGST as applicable.\n\n${APP_NAME}`,
+    body: `Thanks for your payment of {total}.\n\nInvoice {invoice_no} is attached. {tax_note}\n\n${APP_NAME}`,
   },
 } as const;
 

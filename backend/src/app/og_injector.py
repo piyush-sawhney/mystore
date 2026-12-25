@@ -253,7 +253,7 @@ async def storefront_og(request: Request, slug: str) -> Response:
     settings: Settings = request.app.state.settings
     if _is_reserved(slug):
         raise AppError(404, "STOREFRONT_NOT_FOUND", "Page not found", "Check the link.")
-    resolved = await resolve_slug(request.app.state.pools.runtime, slug)
+    resolved = await resolve_slug(request.app.state.pools.runtime, slug, require_live=False)
     if resolved["is_redirect"]:
         return RedirectResponse(
             url=f"/{resolved['current_slug']}", status_code=301
@@ -315,7 +315,7 @@ async def item_og(
     settings: Settings = request.app.state.settings
     if _is_reserved(slug):
         raise AppError(404, "STOREFRONT_NOT_FOUND", "Page not found", "Check the link.")
-    resolved = await resolve_slug(request.app.state.pools.runtime, slug)
+    resolved = await resolve_slug(request.app.state.pools.runtime, slug, require_live=False)
     if resolved["is_redirect"]:
         return RedirectResponse(
             url=f"/{resolved['current_slug']}/i/{item_slug}", status_code=301

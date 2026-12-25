@@ -147,26 +147,42 @@ def upi_change_email(
 
 
 def invoice_email(settings: Settings, invoice: dict[str, Any]) -> tuple[str, str]:
+    """GST Tax Invoice when the invoice snapshot is GST, else a Bill of Supply.
+
+    ``is_gst_invoice`` is frozen on the invoice at charge time (from
+    ``platform_billing_config`` then), so reprints always match what was
+    charged even if the platform's GST registration changes later.
+    """
     number = invoice.get("platform_invoice_number") or "receipt"
     gross = int(invoice.get("gross_amount_paise") or 0)
     taxable = int(invoice.get("taxable_amount_paise") or 0)
     cgst = int(invoice.get("cgst_paise") or 0)
     sgst = int(invoice.get("sgst_paise") or 0)
     igst = int(invoice.get("igst_paise") or 0)
-    gst_lines = []
-    if cgst or sgst:
-        gst_lines.append(f"CGST {format_inr(cgst)} + SGST {format_inr(sgst)}")
-    if igst:
-        gst_lines.append(f"IGST {format_inr(igst)}")
-    gst_text = " · ".join(gst_lines) if gst_lines else "No GST"
+    is_gst = bool(invoice.get("is_gst_invoice"))
     subject = f"Your {settings.app_name} receipt {number}"
-    text = (
-        f"Thanks for your payment of {format_inr(gross)}.\n\n"
-        f"Invoice: {number}\n"
-        f"Taxable value: {format_inr(taxable)}\n"
-        f"{gst_text}\n"
-        f"SAC 998314 - software subscription.\n\n"
-        f"View or download the full GST invoice in {settings.app_name} -> Billing.\n\n"
-        f"{settings.app_name}"
-    )
+    if is_gst:
+        gst_lines = []
+        if cgst or sgst:
+            gst_lines.append(f"CGST {format_inr(cgst)} + SGST {format_inr(sgst)}")
+        if igst:
+            gst_lines.append(f"IGST {format_inr(igst)}")
+        gst_text = " · ".join(gst_lines) if gst_lines else "No GST"
+        text = (
+            f"Thanks for your payment of {format_inr(gross)}.\n\n"
+            f"Invoice: {number}\n"
+            f"Taxable value: {format_inr(taxable)}\n"
+            f"{gst_text}\n"
+            f"SAC 998314 - software subscription.\n\n"
+            f"View or download the full GST invoice in {settings.app_name} -> Billing.\n\n"
+            f"{settings.app_name}"
+        )
+    else:
+        text = (
+            f"Thanks for your payment of {format_inr(gross)}.\n\n"
+            f"Bill of Supply: {number}\n"
+            f"Amount: {format_inr(gross)}\n\n"
+            f"View or download this bill in {settings.app_name} -> Billing.\n\n"
+            f"{settings.app_name}"
+        )
     return subject, text

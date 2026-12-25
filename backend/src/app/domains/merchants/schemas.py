@@ -13,7 +13,6 @@ class OnboardingRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=120)
     whatsapp_number: str
     slug: str | None = Field(default=None, min_length=3, max_length=50)
-    referred_by_slug: str | None = None
     # What the shop sells, and which service modes it uses. These set the
     # merchant feature flags that gate Schedule, booking and plan UI.
     offers: Literal["products", "products_services", "services"] | None = None
@@ -55,8 +54,9 @@ class SlugUpdateRequest(BaseModel):
 
 
 class StorefrontUpdate(BaseModel):
+    # is_live is the one shop open/closed toggle: closed shops show a closed
+    # notice and stop new orders (see orders.submit_public_order).
     is_live: bool | None = None
-    accepting_orders: bool | None = None
     contact_name: str | None = Field(default=None, max_length=120)
     tagline: str | None = Field(default=None, max_length=160)
     description: str | None = None
@@ -73,6 +73,7 @@ class StorefrontUpdate(BaseModel):
     show_full_address: bool | None = None
     address_display: Literal["full", "locality", "none"] | None = None
     show_hours: bool | None = None
+    show_upi_qr: bool | None = None
     fulfillment_modes: list[Literal["at_my_place", "at_your_place", "online_remote"]] | None = None
     service_area: str | None = Field(default=None, max_length=100)
     order_notes: list[str] | None = None

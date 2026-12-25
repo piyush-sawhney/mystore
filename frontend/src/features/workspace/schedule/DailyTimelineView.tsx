@@ -2,11 +2,18 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus, Clock, Trash2, X } from "lucide-react";
 import { useState } from "react";
 
+import { useAuth } from "../../../auth/AuthProvider";
 import { api, errorMessage } from "../../../api/client";
+import {
+  PostActionNotifySheet,
+  type NotifyMessage,
+} from "../../../components/PostActionNotifySheet";
 import { AdaptiveSheet } from "../../../components/ui/AdaptiveSheet";
 import { Button } from "../../../components/ui/Button";
 import { TextArea, TextInput } from "../../../components/ui/Field";
+import { notifyMessage } from "../../../lib/templates";
 import { formatDate, formatDateTime, formatTime } from "../../../lib/utils";
+import { useMessageTemplateOverrides } from "../hooks";
 import { DateStripBar } from "./DateStripBar";
 import {
   scheduleEntries,
@@ -55,7 +62,13 @@ export function DailyTimelineView({
   const [move, setMove] = useState<ScheduleBooking | null>(null);
   const [moveStart, setMoveStart] = useState("");
   const [moveMinutes, setMoveMinutes] = useState("45");
-  const [moved, setMoved] = useState<{ phone: string; text: string } | null>(null);
+  const { membership } = useAuth();
+  const templateOverrides = useMessageTemplateOverrides(merchantId);
+  const [moved, setMoved] = useState<{
+    phone: string;
+    message: NotifyMessage;
+  } | null>(null);
+  const [notifyOpen, setNotifyOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -154,10 +167,21 @@ export function DailyTimelineView({
       if (move.buyer_phone) {
         setMoved({
           phone: move.buyer_phone,
-          text:
-            `Hi ${move.buyer_name ?? "there"}, your booking ${move.order_number} ` +
-            `has a new time: ${formatDateTime(starts)}.`,
+          message: notifyMessage(
+            "booking_rescheduled",
+            {
+              customer_name: move.buyer_name ?? "",
+              shop_name: membership?.display_name ?? "",
+              item_name: move.item_name ?? "",
+              slot_time: formatDateTime(starts),
+              parchi_url: move.public_token
+                ? `${window.location.origin}/o/${move.public_token}`
+                : "",
+            },
+            templateOverrides,
+          ),
         });
+        setNotifyOpen(true);
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -190,14 +214,13 @@ export function DailyTimelineView({
       {moved ? (
         <div className="flex items-center gap-2 rounded-xl bg-positive-50 px-3 py-2 text-[13px] text-positive-700">
           <span className="min-w-0 flex-1">Moved.</span>
-          <a
-            href={`https://wa.me/${moved.phone.replace(/\D/g, "")}?text=${encodeURIComponent(moved.text)}`}
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
+            onClick={() => setNotifyOpen(true)}
             className="shrink-0 font-semibold underline"
           >
-            WhatsApp update
-          </a>
+            Notify customer on WhatsApp
+          </button>
           <button
             type="button"
             aria-label="Dismiss"
@@ -208,6 +231,17 @@ export function DailyTimelineView({
           </button>
         </div>
       ) : null}
+
+      <PostActionNotifySheet
+        open={moved !== null && notifyOpen}
+        onOpenChange={(open) => {
+          setNotifyOpen(open);
+          if (!open) setMoved(null);
+        }}
+        title="Booking rescheduled"
+        message={moved?.message ?? null}
+        phone={moved?.phone}
+      />
 
       {schedule.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 

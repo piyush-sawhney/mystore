@@ -21,9 +21,11 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     log_level: str = "INFO"
 
-    public_base_url: str = "https://app.in"
-    invite_base_url: str = "https://app.in/join"
-    storefront_media_base_url: str = "https://media.app.in"
+    # Empty = same-origin/relative links (the tab origin on the frontend).
+    # Production deployments set PUBLIC_BASE_URL to their real domain.
+    public_base_url: str = ""
+    invite_base_url: str = ""
+    storefront_media_base_url: str = ""
     frontend_dist: str = "../frontend/dist"
 
     # Public branding and legal identity, injected into the SPA at runtime so
@@ -88,7 +90,7 @@ class Settings(BaseSettings):
     r2_access_key_id: str | None = None
     r2_secret_access_key: str | None = None
     r2_bucket: str = "mystore-media"
-    r2_public_base_url: str = "https://media.app.in"
+    r2_public_base_url: str = ""
     r2_presign_ttl_seconds: int = 120
     # Local disk is the default; set MEDIA_STORAGE=r2 (plus the R2 keys above)
     # to switch the same presigned-upload flow to Cloudflare R2.
@@ -97,7 +99,7 @@ class Settings(BaseSettings):
 
     vapid_private_key: str | None = None
     vapid_public_key: str | None = None
-    vapid_subject: str = "mailto:ops@app.in"
+    vapid_subject: str = "mailto:ops@localhost"
 
     razorpay_key_id: str | None = None
     razorpay_key_secret: str | None = None
@@ -131,7 +133,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_username: str | None = None
     smtp_password: str | None = None
-    smtp_from_email: str = "no-reply@app.in"
+    smtp_from_email: str = "no-reply@localhost"
     smtp_from_name: str | None = None
     smtp_starttls: bool = True
     smtp_ssl: bool = False

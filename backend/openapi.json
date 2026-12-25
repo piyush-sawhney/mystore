@@ -5872,9 +5872,7 @@
             "schema": {
               "enum": [
                 "accept",
-                "confirm",
-                "cancel",
-                "decline"
+                "cancel"
               ],
               "type": "string",
               "title": "Action"
@@ -8683,100 +8681,6 @@
         }
       }
     },
-    "/api/v1/m/{merchant_id}/billing/referrals": {
-      "get": {
-        "tags": [
-          "billing"
-        ],
-        "summary": "List Referrals",
-        "operationId": "list_referrals_api_v1_m__merchant_id__billing_referrals_get",
-        "parameters": [
-          {
-            "name": "merchant_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Merchant tenant id",
-              "title": "Merchant Id"
-            },
-            "description": "Merchant tenant id"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response List Referrals Api V1 M  Merchant Id  Billing Referrals Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/m/{merchant_id}/billing/referrals/summary": {
-      "get": {
-        "tags": [
-          "billing"
-        ],
-        "summary": "Referral Summary",
-        "operationId": "referral_summary_api_v1_m__merchant_id__billing_referrals_summary_get",
-        "parameters": [
-          {
-            "name": "merchant_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Merchant tenant id",
-              "title": "Merchant Id"
-            },
-            "description": "Merchant tenant id"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Referral Summary Api V1 M  Merchant Id  Billing Referrals Summary Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/m/{merchant_id}/billing/export": {
       "get": {
         "tags": [
@@ -8839,49 +8743,6 @@
                   },
                   "type": "array",
                   "title": "Response List Plans Api V1 Public Plans Get"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/public/referral-cookie": {
-      "post": {
-        "tags": [
-          "billing-public"
-        ],
-        "summary": "Referral Cookie",
-        "operationId": "referral_cookie_api_v1_public_referral_cookie_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReferralCookieRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Referral Cookie Api V1 Public Referral Cookie Post"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -8975,7 +8836,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^(trial_ending|grace|paying|suspended)$"
+                  "pattern": "^(trial_ending|grace|paying|suspended|renewing|near_cap|dormant)$"
                 },
                 {
                   "type": "null"
@@ -8990,7 +8851,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(newest|oldest|gmv|name)$",
+              "pattern": "^(newest|oldest|gmv|revenue|name)$",
               "default": "newest",
               "title": "Sort"
             }
@@ -14622,17 +14483,6 @@
             ],
             "title": "Slug"
           },
-          "referred_by_slug": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Referred By Slug"
-          },
           "offers": {
             "anyOf": [
               {
@@ -14983,9 +14833,9 @@
             ],
             "title": "Internal Note"
           },
-          "confirmed": {
+          "accepted": {
             "type": "boolean",
-            "title": "Confirmed",
+            "title": "Accepted",
             "default": true
           }
         },
@@ -16190,21 +16040,6 @@
         "type": "object",
         "title": "RecurringPlanUpdate"
       },
-      "ReferralCookieRequest": {
-        "properties": {
-          "slug": {
-            "type": "string",
-            "maxLength": 50,
-            "minLength": 1,
-            "title": "Slug"
-          }
-        },
-        "type": "object",
-        "required": [
-          "slug"
-        ],
-        "title": "ReferralCookieRequest"
-      },
       "RefreshRequest": {
         "properties": {
           "refresh_token": {
@@ -16803,17 +16638,6 @@
             ],
             "title": "Is Live"
           },
-          "accepting_orders": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Accepting Orders"
-          },
           "contact_name": {
             "anyOf": [
               {
@@ -17010,6 +16834,17 @@
               }
             ],
             "title": "Show Hours"
+          },
+          "show_upi_qr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Upi Qr"
           },
           "fulfillment_modes": {
             "anyOf": [

@@ -733,6 +733,7 @@ async def day_schedule(    conn: AsyncConnection,
                    b.booking_status, b.seats_booked,
                    b.resource_id, r.name AS resource_name,
                    o.order_number, o.order_status, o.buyer_name, o.buyer_phone,
+                   o.public_token,
                    oi.name AS item_name
               FROM slot_bookings b
               JOIN orders o ON o.id = b.order_id AND o.merchant_id = b.merchant_id

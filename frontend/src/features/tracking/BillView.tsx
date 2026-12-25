@@ -1,3 +1,4 @@
+import { Check, Copy, MessageCircle } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import { Fragment, type ReactNode } from "react";
 
@@ -17,7 +18,7 @@ export interface BillViewItem {
   qty: string;
   rateLabel?: string;
   amountPaise?: number | null;
-  /** Shown instead of an amount when unpriced (e.g. "On confirmation"). */
+  /** Shown instead of an amount when unpriced (e.g. "On acceptance"). */
   amountLabel?: string;
   /** Extra slab rows under the main row (multi-GST-rate lines). */
   extraRows?: Array<{ name: string; amountPaise: number }>;
@@ -38,6 +39,8 @@ export interface BillViewProps {
   customerPhone?: string | null;
   customerAddress?: string | null;
   fulfillmentLabel?: string | null;
+  /** Canonical order status; renders the status pill when set. */
+  orderStatus?: "requested" | "accepted" | "cancelled" | null;
   statusLabel?: string | null;
   statusReason?: string | null;
   items: BillViewItem[];
@@ -55,10 +58,16 @@ export interface BillViewProps {
   grandTotalPaise: number;
   paidPaise?: number;
   balanceDuePaise?: number;
-  khataPaise?: number;
   payments?: Array<{ label: string; amountPaise: number }>;
   upiQrValue?: string | null;
   upiQrLabel?: string | null;
+  /** Shown in the payee-verification warning beside the QR when known. */
+  upiId?: string | null;
+  payeeName?: string | null;
+  /** WhatsApp deep link for the "I've paid" button under the QR warning. */
+  paidActionHref?: string | null;
+  onCopyUpi?: () => void;
+  upiCopied?: boolean;
   footerNote?: string;
   branding?: ReactNode;
 }
@@ -88,7 +97,30 @@ export function BillView(props: BillViewProps) {
         <p className="mt-2 inline-block rounded border border-border-strong px-2 py-0.5 text-xs font-medium uppercase">
           {props.docLabel}
         </p>
-        {props.statusLabel ? (
+        {props.orderStatus ? (
+          <div
+            className={
+              props.orderStatus === "cancelled"
+                ? "mt-2 inline-block rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-left text-danger-700"
+                : props.orderStatus === "accepted"
+                  ? "mt-2 inline-block rounded-xl border border-positive-200 bg-positive-50 px-3 py-2 text-left text-positive-700"
+                  : "mt-2 inline-block rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-left text-attention-700"
+            }
+          >
+            <p className="text-xs font-bold uppercase tracking-wide">
+              {props.orderStatus === "cancelled"
+                ? "Cancelled"
+                : props.orderStatus === "accepted"
+                  ? "Accepted"
+                  : "Requested"}
+            </p>
+            {props.orderStatus === "requested" ? (
+              <p className="mt-0.5 text-[11px] font-medium">Waiting for the shop to accept</p>
+            ) : props.orderStatus === "cancelled" && props.statusReason ? (
+              <p className="mt-0.5 text-[11px] font-medium">{props.statusReason}</p>
+            ) : null}
+          </div>
+        ) : props.statusLabel ? (
           <p className="mt-1.5 text-xs font-medium text-ink-secondary">
             {props.statusLabel}
             {props.statusReason ? ` · ${props.statusReason}` : ""}
@@ -187,17 +219,28 @@ export function BillView(props: BillViewProps) {
           {amountInWords(props.grandTotalPaise)}
         </p>
         {props.paidPaise ? <Line label="Paid" value={-props.paidPaise} /> : null}
-        {props.balanceDuePaise && props.balanceDuePaise > 0 ? (
-          <div className="flex justify-between text-base font-semibold">
-            <span>Balance Due</span>
-            <MoneyAmount paise={props.balanceDuePaise} tone="due" />
-          </div>
-        ) : null}
-        {props.khataPaise && props.khataPaise > 0 && (props.balanceDuePaise ?? 0) > 0 ? (
-          <p className="text-ink-secondary">
-            Includes {formatPaise(props.khataPaise)} added to your khata with {props.merchantName}.
-          </p>
-        ) : null}
+        {(() => {
+          const balanceDue =
+            props.balanceDuePaise ??
+            (props.paidPaise != null
+              ? Math.max(props.grandTotalPaise - props.paidPaise, 0)
+              : undefined);
+          return balanceDue !== undefined ? (
+            <div className="flex justify-between border-t border-border-strong pt-1 text-base font-semibold">
+              {balanceDue > 0 ? (
+                <>
+                  <span>Balance due</span>
+                  <MoneyAmount paise={balanceDue} tone="due" />
+                </>
+              ) : (
+                <>
+                  <span>Balance · Paid in full</span>
+                  <MoneyAmount paise={0} tone="positive" />
+                </>
+              )}
+            </div>
+          ) : null;
+        })()}
       </section>
 
       {props.payments?.length ? (
@@ -212,15 +255,58 @@ export function BillView(props: BillViewProps) {
         </section>
       ) : null}
 
-      {props.upiQrValue && (props.balanceDuePaise === undefined || props.balanceDuePaise > 0) ? (
-        <div className="mt-4 flex flex-col items-center gap-1 print:hidden">
-          <QRCodeCanvas value={props.upiQrValue} size={160} level="M" marginSize={2} />
-          {props.upiQrLabel ? (
-            <p className="text-[11px] text-ink-muted">{props.upiQrLabel}</p>
+      {(props.upiQrValue &&
+        (props.balanceDuePaise === undefined || props.balanceDuePaise > 0)) ||
+      props.paidActionHref ? (
+        <div className="mt-4 print:hidden">
+          {props.upiQrValue &&
+          (props.balanceDuePaise === undefined || props.balanceDuePaise > 0) ? (
+            <div className="flex items-start gap-3">
+              <div className="flex shrink-0 flex-col items-start gap-1.5">
+                <QRCodeCanvas value={props.upiQrValue} size={144} level="M" marginSize={2} />
+                {props.upiQrLabel ? (
+                  <p className="text-[11px] text-ink-muted">{props.upiQrLabel}</p>
+                ) : null}
+              </div>
+              <p className="min-w-0 flex-1 rounded-xl bg-attention-50 px-3 py-2 text-[12px] leading-snug text-attention-700">
+                Before paying, check your UPI app shows{" "}
+                {props.upiId ? (
+                  <>
+                    UPI ID <strong>{props.upiId}</strong>
+                    {props.payeeName ? " and " : ""}
+                  </>
+                ) : null}
+                {props.payeeName ? (
+                  <>
+                    payee name <strong>{props.payeeName}</strong>
+                  </>
+                ) : props.upiId ? null : (
+                  "the shop's UPI ID and payee name"
+                )}
+                . If they differ, do not pay — confirm with the shop first.
+              </p>
+            </div>
           ) : null}
-          <p className="max-w-full break-all text-center text-[11px] text-ink-secondary">
-            {props.upiQrValue}
-          </p>
+          {props.paidActionHref ? (
+            <a
+              href={props.paidActionHref}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-whatsapp-600 text-[15px] font-medium text-white"
+            >
+              <MessageCircle className="h-5 w-5" /> I've paid
+            </a>
+          ) : null}
+          {props.onCopyUpi ? (
+            <button
+              type="button"
+              onClick={props.onCopyUpi}
+              className="mt-2 flex items-center gap-1 text-xs text-ink-secondary"
+            >
+              {props.upiCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+              {props.upiCopied ? "UPI ID copied" : "Copy UPI ID"}
+            </button>
+          ) : null}
         </div>
       ) : null}
 

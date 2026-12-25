@@ -14,7 +14,7 @@ const TOOLS = [
     to: "/tools/shop-qr-poster",
     icon: QrCode,
     title: "Shop QR poster",
-    body: "Create a counter standee or WhatsApp status card with your shop QR.",
+    body: "Create a counter standee or status card with your shop QR.",
   },
 ] as const;
 
@@ -54,7 +54,7 @@ export function ToolsIndex() {
         </div>
         <div className="mt-8 rounded-2xl bg-brand-600 p-5 text-center text-white">
           <p className="text-[15px] font-medium">
-            Keep items, Khata and orders in one place after you try the tools.
+            Keep items, credit and orders in one place after you try the tools.
           </p>
           <Link
             to="/signup"

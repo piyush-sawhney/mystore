@@ -10,7 +10,6 @@ from app.worker.jobs.billing import (
     account_deletions,
     billing_lifecycle,
     invoice_deliveries,
-    referral_rewards,
 )
 from app.worker.jobs.growth import daily_shop_summary
 from app.worker.jobs.reminders import task_reminders
@@ -26,7 +25,6 @@ __all__ = [
     "daily_shop_summary",
     "invoice_deliveries",
     "orphan_sweep",
-    "referral_rewards",
     "refresh_usage_snapshots",
     "task_reminders",
     "webhook_retention",

@@ -141,7 +141,7 @@ export function AdminMerchantDetailPage() {
               />
               <InfoRow
                 label="Order cap / month"
-                value={asText(planLimits.max_monthly_confirmed_orders)}
+                value={asText(planLimits.max_quarterly_accepted_orders)}
               />
               {subscription.override_notes ? (
                 <InfoRow label="Override notes" value={String(subscription.override_notes)} />
@@ -161,8 +161,8 @@ export function AdminMerchantDetailPage() {
         <AdminCard title="Usage" className="lg:col-span-2">
           {usage ? (
             <div className="grid grid-cols-2 gap-x-4 sm:grid-cols-3">
-              <InfoRow label="Orders (total)" value={asNumber(usage.orders_confirmed_total)} />
-              <InfoRow label="Orders (30d)" value={asNumber(usage.orders_confirmed_30d)} />
+              <InfoRow label="Orders (total)" value={asNumber(usage.orders_accepted_total)} />
+              <InfoRow label="Orders (30d)" value={asNumber(usage.orders_accepted_30d)} />
               <InfoRow label="GMV (total)" value={formatPaise(asNumber(usage.gmv_paise_total))} />
               <InfoRow label="Active items" value={asNumber(usage.active_items)} />
               <InfoRow
@@ -170,7 +170,7 @@ export function AdminMerchantDetailPage() {
                 value={asNumber(usage.manual_orders_this_month)}
               />
               <InfoRow
-                label="Khata debits this month"
+                label="Credit debits this month"
                 value={asNumber(usage.khata_debits_this_month)}
               />
               <InfoRow label="Last order" value={timeAgo(usage.last_order_at as string) || " - "} />

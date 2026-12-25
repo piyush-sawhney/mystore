@@ -36,14 +36,14 @@ const DOCS: Record<LegalKind, Doc> = {
         heading: "1. Who we are",
         paragraphs: [
           `${APP_NAME} is a shop-management service operated by ${LEGAL.entityName}, with its registered office at ${LEGAL.address}. In this policy, "we", "us" and "our" mean ${LEGAL.entityName}; "you" means the person using the service.`,
-          `For personal data of shop owners and staff, we act as the data fiduciary. For the customer details you add to your shop (names, phone numbers, addresses, orders and khata entries), you decide why and how the data is used and we process it only on your instructions - you are the fiduciary and we are the processor.`,
+          `For personal data of shop owners and staff, we act as the data fiduciary. For the customer details you add to your shop (names, phone numbers, addresses, orders and credit entries), you decide why and how the data is used and we process it only on your instructions - you are the fiduciary and we are the processor.`,
         ],
       },
       {
         heading: "2. What we collect",
         bullets: [
           "Account details: your name, email address, phone number, password (stored only as a salted hash), and a Google account identifier if you choose Google sign-in.",
-          "Shop and business data you enter: shop name, public link, address, catalogue, photos, orders, bookings, Khata entries, expenses, tasks and team members.",
+          "Shop and business data you enter: shop name, public link, address, catalogue, photos, orders, bookings, credit entries, expenses, tasks and team members.",
           "Customer details you add: names, phone numbers, delivery addresses, order history and payment notes. You are responsible for having a lawful reason to add them.",
           "Subscription payment data: Razorpay order, payment and subscription identifiers, amount, status, method label (for example UPI) and GST invoice details. Card numbers, UPI IDs and PINs are handled by Razorpay and are never stored by us.",
           "Technical data: IP address, browser and device information, request logs, push-notification subscription details, and data stored on your device (local storage, IndexedDB and the service-worker cache).",
@@ -142,12 +142,11 @@ const DOCS: Record<LegalKind, Doc> = {
       {
         heading: "Key terms at a glance",
         bullets: [
-          "Scope: we provide storefront, order, booking and Khata software. We are not a marketplace, delivery carrier or payment aggregator for transactions between you and your customers.",
-          "Trial and continuity: new shops get a 90-day trial plus 90 bonus days once 10 orders are confirmed. After that, unpaid accounts move to the free plan (10 confirmed orders a month, 25 MB media, owner seat) with zero data loss and full read/export access to history.",
+          "Scope: we provide storefront, order, booking and credit software. We are not a marketplace, delivery carrier or payment aggregator for transactions between you and your customers.",
+          "Trial and continuity: new shops get a 90-day trial plus 90 bonus days once 10 orders are accepted within a quarter. After that, unpaid accounts move to the free plan (10 accepted orders a quarter, 25 MB media, owner seat) with zero data loss and full read/export access to history.",
           "Billing cycles: prices are locked only for the paid cycle you bought (3 or 12 months), never forever. Renewal prices may change with at least 30 days' notice; already-paid cycles are never surcharged.",
           "No auto-debit: payments are explicit one-time UPI/card purchases. Paid cycles are non-refundable once activated, except verified duplicate charges or technical failures reported within 7 days.",
-          "Referral credits: ₹101 unlocks 7 days after a referred shop's first paid invoice settles. Credits have no cash value, cannot be withdrawn or transferred, and may be reversed for self-referral or fraud.",
-          "Your responsibility: you are responsible for the legality of what you sell, your prices and descriptions, GST compliance on your customer bills, and honouring confirmed orders and bookings.",
+          "Your responsibility: you are responsible for the legality of what you sell, your prices and descriptions, GST compliance on your customer bills, and honouring accepted orders and bookings.",
           "Liability and law: our liability is capped at the subscription fees you paid in the preceding 3 months. Indian law applies, with exclusive jurisdiction of the courts at New Delhi, India, and a Grievance Officer for IT Rules / DPDP requests.",
         ],
       },
@@ -175,7 +174,7 @@ const DOCS: Record<LegalKind, Doc> = {
       {
         heading: "4. What the service is",
         paragraphs: [
-          `${APP_NAME} is software for running a small business: a public shop page, order book, Khata, catalogue, money diary, bookings and team roles. It is not a bank, lender or payment gateway. Customer payments go directly to you (for example to your UPI ID); we only collect your own subscription payments through Razorpay.`,
+          `${APP_NAME} is software for running a small business: a public shop page, order book, credit book, catalogue, money diary, bookings and team roles. It is not a bank, lender or payment gateway. Customer payments go directly to you (for example to your UPI ID); we only collect your own subscription payments through Razorpay.`,
           `We may add, change or remove features. We will not take away your ability to export your data.`,
         ],
       },
@@ -194,7 +193,7 @@ const DOCS: Record<LegalKind, Doc> = {
         heading: "6. Your content and customer data",
         paragraphs: [
           `You own your shop data, photos and customer records. You grant us a limited licence to host, copy, back up and display it to run the service (for example to show your shop page).`,
-          `You are the data fiduciary for your customers' personal data. You must have a lawful basis to add it, use it only for legitimate shop purposes, honour their requests, and get consent where the law requires it - including before sending marketing messages on WhatsApp or SMS. Do not upload content you have no right to use, or that is illegal, hateful, obscene or harmful.`,
+          `You are the data fiduciary for your customers' personal data. You must have a lawful basis to add it, use it only for legitimate shop purposes, honour their requests, and get consent where the law requires it - including before sending marketing messages by chat or SMS. Do not upload content you have no right to use, or that is illegal, hateful, obscene or harmful.`,
         ],
       },
       {
@@ -210,7 +209,7 @@ const DOCS: Record<LegalKind, Doc> = {
       {
         heading: "8. Third-party services",
         paragraphs: [
-          "The service works with third parties such as Razorpay (payments), Google (sign-in), WhatsApp links and browser push notifications. Their own terms apply to their parts. We are not responsible for a third party's service, but we choose providers with care.",
+          "The service works with third parties such as Razorpay (payments), Google (sign-in), chat links and browser push notifications. Their own terms apply to their parts. We are not responsible for a third party's service, but we choose providers with care.",
         ],
       },
       {

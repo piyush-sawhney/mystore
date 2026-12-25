@@ -175,6 +175,9 @@ export function CustomersPage() {
         {
           customer_name: customer.name,
           shop_name: membership?.display_name ?? "",
+          store_url: membership?.slug
+            ? `${window.location.origin}/${membership.slug}`
+            : "",
         },
         templateOverrides,
       ),
@@ -651,7 +654,7 @@ function AddCustomerSheet({
           </Select>
         ) : null}
         <PhoneInput
-          label="WhatsApp number"
+          label="Phone number"
           hint="optional"
           value={form.phone}
           onChange={(event) => {
@@ -1221,7 +1224,7 @@ function CustomerSheet({
                   setFollowUpOpen(true);
                 }}
               >
-                Set Khata follow-up
+                Set credit follow-up
               </Button>
             )}
           </div>
@@ -1458,7 +1461,7 @@ function CustomerSheet({
                   }
                 />
                 <PhoneInput
-                  label="WhatsApp number"
+                  label="Phone number"
                   hint="optional"
                   value={profile.phone}
                   onChange={(event) =>
@@ -1515,7 +1518,7 @@ function CustomerSheet({
                   <p className="mt-1.5 text-xs text-ink-muted">
                     This customer is archived and hidden from the active list. Restore
                     brings it back. Delete permanently removes it for good - available
-                    only when it has no orders or khata history.
+                    only when it has no orders or credit history.
                   </p>
                 </>
               ) : (
@@ -1542,7 +1545,7 @@ function CustomerSheet({
                     ) : null}
                   </div>
                   <p className="mt-1.5 text-xs text-ink-muted">
-                    Blocking stops new khata charges. Archiving hides the customer from
+                    Blocking stops new credit charges. Archiving hides the customer from
                     the active list and keeps the history.
                   </p>
                   {!current?.phone ? (

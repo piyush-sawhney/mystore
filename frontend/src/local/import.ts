@@ -136,7 +136,7 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
         customer_id: order.customerId ? (customerMap.get(order.customerId) ?? null) : null,
         buyer_name: order.customerName ?? "Walk-in",
         lines,
-        confirmed: true,
+        accepted: true,
         discount_type: "none",
         discount_value: 0,
         internal_note: "Imported from this device",

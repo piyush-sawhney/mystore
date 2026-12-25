@@ -37,7 +37,7 @@ PERMISSIONS: Final[tuple[str, ...]] = (
     "orders.create_and_progress",
     "orders.edit_qty_notes",
     "orders.edit_pricing_discounts",
-    "orders.cancel_confirmed",
+    "orders.cancel_accepted",
     "orders.payment.verify",
     "orders.payment.refund_void",
     "orders.invoice.finalize",

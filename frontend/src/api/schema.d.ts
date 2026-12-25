@@ -2074,40 +2074,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/m/{merchant_id}/billing/referrals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Referrals */
-        get: operations["list_referrals_api_v1_m__merchant_id__billing_referrals_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/m/{merchant_id}/billing/referrals/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Referral Summary */
-        get: operations["referral_summary_api_v1_m__merchant_id__billing_referrals_summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/m/{merchant_id}/billing/export": {
         parameters: {
             query?: never;
@@ -2136,23 +2102,6 @@ export interface paths {
         get: operations["list_plans_api_v1_public_plans_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/referral-cookie": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Referral Cookie */
-        post: operations["referral_cookie_api_v1_public_referral_cookie_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3887,8 +3836,6 @@ export interface components {
             whatsapp_number: string;
             /** Slug */
             slug?: string | null;
-            /** Referred By Slug */
-            referred_by_slug?: string | null;
             /** Offers */
             offers?: ("products" | "products_services" | "services") | null;
             /** Service Modes */
@@ -3983,10 +3930,10 @@ export interface components {
             /** Internal Note */
             internal_note?: string | null;
             /**
-             * Confirmed
+             * Accepted
              * @default true
              */
-            confirmed: boolean;
+            accepted: boolean;
         };
         /** OrderUpdate */
         OrderUpdate: {
@@ -4317,11 +4264,6 @@ export interface components {
             /** Note */
             note?: string | null;
         };
-        /** ReferralCookieRequest */
-        ReferralCookieRequest: {
-            /** Slug */
-            slug: string;
-        };
         /** RefreshRequest */
         RefreshRequest: {
             /** Refresh Token */
@@ -4503,8 +4445,6 @@ export interface components {
         StorefrontUpdate: {
             /** Is Live */
             is_live?: boolean | null;
-            /** Accepting Orders */
-            accepting_orders?: boolean | null;
             /** Contact Name */
             contact_name?: string | null;
             /** Tagline */
@@ -4537,6 +4477,8 @@ export interface components {
             address_display?: ("full" | "locality" | "none") | null;
             /** Show Hours */
             show_hours?: boolean | null;
+            /** Show Upi Qr */
+            show_upi_qr?: boolean | null;
             /** Fulfillment Modes */
             fulfillment_modes?: ("at_my_place" | "at_your_place" | "online_remote")[] | null;
             /** Service Area */
@@ -8433,7 +8375,7 @@ export interface operations {
             header?: never;
             path: {
                 order_id: string;
-                action: "accept" | "confirm" | "cancel" | "decline";
+                action: "accept" | "cancel";
                 /** @description Merchant tenant id */
                 merchant_id: string;
             };
@@ -10016,74 +9958,6 @@ export interface operations {
             };
         };
     };
-    list_referrals_api_v1_m__merchant_id__billing_referrals_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Merchant tenant id */
-                merchant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    referral_summary_api_v1_m__merchant_id__billing_referrals_summary_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Merchant tenant id */
-                merchant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     download_export_api_v1_m__merchant_id__billing_export_get: {
         parameters: {
             query?: never;
@@ -10134,41 +10008,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
-                };
-            };
-        };
-    };
-    referral_cookie_api_v1_public_referral_cookie_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReferralCookieRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

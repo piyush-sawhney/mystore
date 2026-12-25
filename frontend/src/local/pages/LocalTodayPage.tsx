@@ -70,7 +70,7 @@ export function LocalTodayPage({
   );
   const customersWithDues = customers.filter((c) => c.balancePaise > 0).length;
   const openOrders = orders.filter((order) =>
-    ["requested", "confirmed"].includes(order.status),
+    ["requested", "accepted"].includes(order.status),
   ).length;
 
   return (
@@ -90,7 +90,7 @@ export function LocalTodayPage({
               Set up your shop
             </span>
             <span className="block text-[13px] text-ink-secondary">
-              Add your name and WhatsApp number - it stays in this browser.
+              Add your name and phone number - it stays in this browser.
             </span>
           </span>
           <ArrowRight className="h-4 w-4 shrink-0 text-brand-700" />
@@ -104,7 +104,7 @@ export function LocalTodayPage({
             icon={<ReceiptText className="h-4 w-4" />}
             label="Open orders"
             value={openOrders}
-            sub={openOrders > 0 ? "requested + confirmed" : "All clear"}
+            sub={openOrders > 0 ? "requested + accepted" : "All clear"}
             onClick={onOpenOrders}
             tone={openOrders > 0 ? "attention" : "default"}
           />

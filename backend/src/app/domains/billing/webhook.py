@@ -217,14 +217,14 @@ async def _autopay_charge(
                  extra_seats_delta, total_extra_seats_snapshot, status,
                  gross_amount_paise, taxable_amount_paise, gst_rate_bps,
                  cgst_paise, sgst_paise, igst_paise,
-                 subtotal_paise, credit_applied_paise, net_payable_paise,
+                 subtotal_paise, net_payable_paise,
                  is_gst_invoice, base_plan_code, total_storage_packs_snapshot,
                  platform_invoice_number, buyer_legal_name_snapshot,
                  buyer_gstin_snapshot, buyer_state_code_snapshot,
                  razorpay_payment_id, razorpay_subscription_id, payment_method,
                  period_granted_start, period_granted_end, captured_at)
             VALUES (%s, %s, 'autopay_charge', %s, %s, 0, %s, 'paid',
-                    %s, %s, %s, %s, %s, %s, %s, 0, %s, false, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s, false, %s, %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s + make_interval(days => %s), now())
             ON CONFLICT DO NOTHING
             RETURNING id
@@ -281,92 +281,6 @@ async def _autopay_charge(
     return billing_id
 
 
-async def _maybe_create_referral_reward(
-    conn: AsyncConnection,
-    settings: Settings,
-    invoice_id: uuid.UUID,
-    merchant_id: uuid.UUID,
-) -> None:
-    """First paid invoice >= Rs 301 starts a 7-day referral credit hold."""
-    config = await (
-        await conn.execute(
-            "SELECT referral_credit_paise, referral_hold_days "
-            "FROM platform_billing_config WHERE id"
-        )
-    ).fetchone()
-    if config is None or int(config["referral_credit_paise"]) <= 0:
-        return
-    merchant = await (
-        await conn.execute(
-            "SELECT referred_by_merchant_id FROM merchants WHERE id = %s",
-            (merchant_id,),
-        )
-    ).fetchone()
-    referrer_id = merchant["referred_by_merchant_id"] if merchant else None
-    if referrer_id is None or referrer_id == merchant_id:
-        return
-    exists = await (
-        await conn.execute(
-            "SELECT 1 FROM referral_rewards WHERE referred_merchant_id = %s",
-            (merchant_id,),
-        )
-    ).fetchone()
-    if exists is not None:
-        return
-
-    # Self-referral guardrails: shared owner, phone or email.
-    fraud = await (
-        await conn.execute(
-            """
-            SELECT 1
-            FROM merchant_members a
-            JOIN merchant_members b ON a.user_id = b.user_id
-            WHERE a.merchant_id = %s AND b.merchant_id = %s
-              AND a.role = 'owner' AND b.role = 'owner'
-            UNION ALL
-            SELECT 1
-            FROM merchant_storefronts a
-            JOIN merchant_storefronts b ON a.whatsapp_number = b.whatsapp_number
-            WHERE a.merchant_id = %s AND b.merchant_id = %s
-            UNION ALL
-            SELECT 1
-            FROM merchant_members a
-            JOIN users ua ON ua.id = a.user_id
-            JOIN merchant_members b ON b.role = 'owner'
-            JOIN users ub ON ub.id = b.user_id
-            WHERE a.merchant_id = %s AND b.merchant_id = %s
-              AND a.role = 'owner' AND ua.primary_email = ub.primary_email
-              AND ua.primary_email IS NOT NULL
-            LIMIT 1
-            """,
-            (referrer_id, merchant_id, referrer_id, merchant_id, referrer_id, merchant_id),
-        )
-    ).fetchone()
-    if fraud is not None:
-        logger.warning(
-            "billing.referral_blocked",
-            extra={"referrer": str(referrer_id), "referred": str(merchant_id)},
-        )
-        return
-
-    await conn.execute(
-        """
-        INSERT INTO referral_rewards
-            (referrer_merchant_id, referred_merchant_id, amount_paise,
-             status, unlocks_at, paid_invoice_id)
-        VALUES (%s, %s, %s, 'pending_hold', now() + make_interval(days => %s), %s)
-        ON CONFLICT (referred_merchant_id) DO NOTHING
-        """,
-        (
-            referrer_id,
-            merchant_id,
-            int(config["referral_credit_paise"]),
-            int(config["referral_hold_days"]),
-            invoice_id,
-        ),
-    )
-
-
 async def _process(conn: AsyncConnection, payload: dict[str, Any], settings: Settings) -> str:
     event = payload.get("event") or ""
     payment_entity = _entity(payload, "payment")
@@ -379,10 +293,6 @@ async def _process(conn: AsyncConnection, payload: dict[str, Any], settings: Set
         if billing is None:
             return "ignored"
         await _settle_payment(conn, billing, payment_entity)
-        if int(billing["gross_amount_paise"]) >= 30100:
-            await _maybe_create_referral_reward(
-                conn, settings, billing["id"], billing["merchant_id"]
-            )
         return "processed"
 
     if event == "payment.failed":

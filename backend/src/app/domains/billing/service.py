@@ -112,7 +112,6 @@ async def subscription_overview(ctx: WorkspaceContext, settings: Settings) -> di
     ).fetchone()
     key_id = settings.razorpay_key_id or ""
     payment_mode = "test" if key_id.startswith("rzp_test_") else "live" if key_id else "off"
-    credit_balance = await _credit_balance(ctx.conn, ctx.merchant_id)
     config = await _billing_config(ctx.conn)
     deletion = await (
         await ctx.conn.execute(
@@ -120,10 +119,10 @@ async def subscription_overview(ctx: WorkspaceContext, settings: Settings) -> di
             (ctx.merchant_id,),
         )
     ).fetchone()
-    confirmed_orders = await (
+    accepted_orders = await (
         await ctx.conn.execute(
             "SELECT count(*) AS c FROM orders WHERE merchant_id = %s "
-            "AND confirmed_at IS NOT NULL "
+            "AND accepted_at IS NOT NULL "
             "AND order_status = 'accepted'",
             (ctx.merchant_id,),
         )
@@ -135,13 +134,12 @@ async def subscription_overview(ctx: WorkspaceContext, settings: Settings) -> di
         "plan": dict(plan_row) if plan_row else None,
         "billing_profile": dict(finance) if finance else None,
         "payment_mode": payment_mode,
-        "credit_balance_paise": credit_balance,
         "autopay_available": settings.razorpay_autopay_enabled,
         "gst_registered": bool(config.get("is_gst_registered")),
         "platform_state_code": config.get("platform_state_code"),
         "deletion_requested_at": deletion["deletion_requested_at"] if deletion else None,
         "deletion_scheduled_for": deletion["deletion_scheduled_for"] if deletion else None,
-        "confirmed_orders_total": int(confirmed_orders["c"]) if confirmed_orders else 0,
+        "accepted_orders_total": int(accepted_orders["c"]) if accepted_orders else 0,
     }
 
 
@@ -206,28 +204,6 @@ async def _billing_config(conn: AsyncConnection) -> dict[str, Any]:
         await conn.execute("SELECT * FROM platform_billing_config WHERE id")
     ).fetchone()
     return dict(row) if row else {}
-
-
-async def _credit_balance(conn: AsyncConnection, merchant_id: uuid.UUID) -> int:
-    row = await (
-        await conn.execute(
-            "SELECT COALESCE(sum(delta_paise), 0) AS balance "
-            "FROM billing_credit_ledger WHERE merchant_id = %s",
-            (merchant_id,),
-        )
-    ).fetchone()
-    return int(row["balance"] if row else 0)
-
-
-async def capture_referral(pool: AsyncConnectionPool, slug: str) -> uuid.UUID | None:
-    """Resolve a storefront slug for the 30-day HttpOnly referral cookie."""
-    async with auth_transaction(pool) as conn:
-        row = await (
-            await conn.execute(
-                "SELECT merchant_id FROM app.resolve_merchant_by_slug(%s)", (slug,)
-            )
-        ).fetchone()
-    return row["merchant_id"] if row else None
 
 
 async def _addon_prices(
@@ -321,26 +297,13 @@ async def checkout(
             422, "CHECKOUT_AMOUNT_INVALID", "Nothing to pay", "This checkout has no amount."
         )
 
-    credit_balance = await _credit_balance(ctx.conn, ctx.merchant_id)
-    credit_applied = min(credit_balance, subtotal)
-    net_payable = subtotal - credit_applied
-
-    if net_payable > 0:
-        breakdown = split_gst(
-            net_payable,
-            platform_gst_enabled=bool(config.get("is_gst_registered")),
-            platform_state_code=str(config.get("platform_state_code") or "07"),
-            buyer_state_code=buyer_state,
-        )
-    else:
-        breakdown = {
-            "gross_amount_paise": 0,
-            "taxable_amount_paise": 0,
-            "gst_rate_bps": 0,
-            "cgst_paise": 0,
-            "sgst_paise": 0,
-            "igst_paise": 0,
-        }
+    net_payable = subtotal
+    breakdown = split_gst(
+        net_payable,
+        platform_gst_enabled=bool(config.get("is_gst_registered")),
+        platform_state_code=str(config.get("platform_state_code") or "07"),
+        buyer_state_code=buyer_state,
+    )
 
     invoice_id = new_uuid7()
     notes = {
@@ -351,7 +314,7 @@ async def checkout(
         "billing_interval": plan["billing_interval"],
     }
     order_id: str | None = None
-    provider = "credits"
+    provider = "razorpay"
     if net_payable > 0:
         order = await _create_razorpay_order(
             settings,
@@ -369,7 +332,7 @@ async def checkout(
              extra_seats_delta, total_extra_seats_snapshot, total_storage_packs_snapshot,
              status, gross_amount_paise, taxable_amount_paise, gst_rate_bps,
              cgst_paise, sgst_paise, igst_paise,
-             subtotal_paise, credit_applied_paise, net_payable_paise,
+             subtotal_paise, net_payable_paise,
              is_gst_invoice, base_plan_code, seats_purchased, storage_packs_purchased,
              buyer_legal_name_snapshot, buyer_gstin_snapshot, buyer_state_code_snapshot,
              razorpay_order_id, created_by)
@@ -392,7 +355,6 @@ async def checkout(
             breakdown["sgst_paise"],
             breakdown["igst_paise"],
             subtotal,
-            credit_applied,
             net_payable,
             bool(config.get("is_gst_registered")),
             plan["plan_code"],
@@ -407,14 +369,6 @@ async def checkout(
     )
 
     settled = None
-    if net_payable == 0:
-        row = await (
-            await ctx.conn.execute(
-                "SELECT * FROM app.settle_billing_invoice(%s, NULL, 'credits')",
-                (invoice_id,),
-            )
-        ).fetchone()
-        settled = dict(row) if row else None
 
     return {
         "payment_id": invoice_id,
@@ -424,10 +378,8 @@ async def checkout(
         "provider": provider,
         "amount_paise": net_payable,
         "subtotal_paise": subtotal,
-        "credit_applied_paise": credit_applied,
-        "credit_balance_paise": credit_balance,
         "currency": "INR",
-        "status": "paid" if net_payable == 0 else "pending",
+        "status": "pending",
         **breakdown,
         "prefill": {
             "name": finance["legal_name"] if finance else None,
@@ -776,7 +728,7 @@ async def topup_seats(
 
 
 # ---------------------------------------------------------------------------
-# History & referrals.
+# History.
 # ---------------------------------------------------------------------------
 async def list_payments(
     ctx: WorkspaceContext, *, limit: int, offset: int
@@ -811,43 +763,3 @@ async def list_payments(
     }
 
 
-async def referral_summary(ctx: WorkspaceContext) -> dict[str, Any]:
-    """Anonymous referral numbers - never shop names, phones or slugs."""
-    config = await _billing_config(ctx.conn)
-    referred = await (
-        await ctx.conn.execute(
-            "SELECT app.count_referred_merchants(%s) AS c", (ctx.merchant_id,)
-        )
-    ).fetchone()
-    hold = await (
-        await ctx.conn.execute(
-            "SELECT COALESCE(sum(amount_paise), 0) AS amount FROM referral_rewards "
-            "WHERE referrer_merchant_id = %s AND status = 'pending_hold'",
-            (ctx.merchant_id,),
-        )
-    ).fetchone()
-    trial_count = int(referred["c"]) if referred else 0
-    per_shop = int(config.get("referral_credit_paise") or 10100)
-    return {
-        "shops_referred_trial_count": trial_count,
-        "potential_credit_paise": trial_count * per_shop,
-        "pending_hold_paise": int(hold["amount"]) if hold else 0,
-        "unlocked_credit_balance_paise": await _credit_balance(ctx.conn, ctx.merchant_id),
-    }
-
-
-async def list_referrals(ctx: WorkspaceContext) -> dict[str, Any]:
-    rows = await (
-        await ctx.conn.execute(
-            """
-            SELECT r.id, r.referrer_merchant_id, r.referred_merchant_id, r.reward_days,
-                   r.qualifying_orders_count, r.granted_at, m.display_name AS referred_name
-            FROM referral_rewards r
-            JOIN merchants m ON m.id = r.referred_merchant_id
-            WHERE r.referrer_merchant_id = %s
-            ORDER BY r.granted_at DESC
-            """,
-            (ctx.merchant_id,),
-        )
-    ).fetchall()
-    return {"items": [dict(row) for row in rows]}

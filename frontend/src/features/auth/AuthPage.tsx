@@ -209,7 +209,7 @@ export function AuthPage() {
           {mode === "register" && (
             <>
               <p className="rounded-xl bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
-                You'll add your shop's WhatsApp number in the next step.
+                You'll add your shop's phone number in the next step.
               </p>
               <label className="flex items-start gap-2 text-[13px] text-ink-secondary">
                 <input

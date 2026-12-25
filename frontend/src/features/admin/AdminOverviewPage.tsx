@@ -4,7 +4,6 @@ import { Link } from "react-router-dom";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { formatPaise } from "../../lib/money";
 import { AdminCard, AdminError, AdminSpinner, MetricTile } from "./adminUi";
-import { AdminSecurityCard } from "./AdminSecurityCard";
 import { Sparkline } from "./Sparkline";
 import { useAdminDailySeries, useAdminOverview, useAdminPlatformStats } from "./queries";
 
@@ -12,22 +11,33 @@ function TrendBlock({
   label,
   values,
   total,
+  delta,
   tone,
 }: {
   label: string;
   values: number[];
   total: string;
+  delta?: string;
   tone: "brand" | "positive" | "attention";
 }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-[12px] text-ink-secondary">{label}</p>
-        <p className="text-[13px] font-semibold tabular-nums">{total}</p>
+        <p className="text-[13px] font-semibold tabular-nums">
+          {total}
+          {delta ? <span className="ml-1.5 text-[11px] font-medium text-ink-muted">{delta}</span> : null}
+        </p>
       </div>
       <Sparkline values={values} tone={tone} />
     </div>
   );
+}
+
+function deltaLabel(current: number, previous: number): string | undefined {
+  if (previous <= 0) return undefined;
+  const pct = Math.round(((current - previous) * 100) / previous);
+  return `${pct >= 0 ? "+" : ""}${pct}% vs prior 30d`;
 }
 
 /** Platform KPIs, plan mix, money and activation for the founder. */
@@ -35,6 +45,11 @@ export function AdminOverviewPage() {
   const growth = useAdminOverview();
   const stats = useAdminPlatformStats();
   const series = useAdminDailySeries();
+  const points = series.data ?? [];
+  const last30 = points.slice(-30);
+  const prior30 = points.slice(0, Math.max(0, points.length - 30));
+  const sumKey = (rows: typeof points, key: "new_shops" | "revenue_paise" | "orders") =>
+    rows.reduce((total, point) => total + point[key], 0);
 
   return (
     <div className="space-y-4">
@@ -87,17 +102,27 @@ export function AdminOverviewPage() {
                 to="/admin/merchants?attention=suspended"
               />
               <AttentionRow
-                label="Paying shops (active)"
-                count={stats.data.paying_shops}
-                to="/admin/merchants?attention=paying"
+                label="Paid plans ending in 7 days"
+                count={stats.data.renewals_ending_7d}
+                to="/admin/merchants?attention=renewing"
+              />
+              <AttentionRow
+                label="Free shops near quarterly cap"
+                count={stats.data.near_cap_shops}
+                to="/admin/merchants?attention=near_cap"
+              />
+              <AttentionRow
+                label="Dormant activated shops"
+                count={stats.data.dormant_shops}
+                to="/admin/merchants?attention=dormant"
               />
             </div>
           </AdminCard>
 
           <AdminCard title="Money" hint="all shops">
             <div className="grid grid-cols-2 gap-3">
-              <MetricTile label="Total sales" value={formatPaise(stats.data.gmv_total_paise)} />
-              <MetricTile label="Orders confirmed" value={stats.data.orders_total} />
+              <MetricTile label="MRR (Base plans)" value={formatPaise(stats.data.mrr_paise)} hint="per month, run-rate" />
+              <MetricTile label="Orders accepted" value={stats.data.orders_total} />
               <MetricTile
                 label="Collected (30 days)"
                 value={formatPaise(stats.data.revenue_30d_paise)}
@@ -124,22 +149,23 @@ export function AdminOverviewPage() {
           <div className="grid gap-4 md:grid-cols-3">
             <TrendBlock
               label="New shops"
-              values={series.data.map((point) => point.new_shops)}
-              total={String(series.data.reduce((sum, point) => sum + point.new_shops, 0))}
+              values={last30.map((point) => point.new_shops)}
+              total={String(sumKey(last30, "new_shops"))}
+              delta={deltaLabel(sumKey(last30, "new_shops"), sumKey(prior30, "new_shops"))}
               tone="brand"
             />
             <TrendBlock
               label="Money collected"
-              values={series.data.map((point) => point.revenue_paise)}
-              total={formatPaise(
-                series.data.reduce((sum, point) => sum + point.revenue_paise, 0),
-              )}
+              values={last30.map((point) => point.revenue_paise)}
+              total={formatPaise(sumKey(last30, "revenue_paise"))}
+              delta={deltaLabel(sumKey(last30, "revenue_paise"), sumKey(prior30, "revenue_paise"))}
               tone="positive"
             />
             <TrendBlock
-              label="Orders confirmed"
-              values={series.data.map((point) => point.orders)}
-              total={String(series.data.reduce((sum, point) => sum + point.orders, 0))}
+              label="Orders accepted"
+              values={last30.map((point) => point.orders)}
+              total={String(sumKey(last30, "orders"))}
+              delta={deltaLabel(sumKey(last30, "orders"), sumKey(prior30, "orders"))}
               tone="attention"
             />
           </div>
@@ -153,7 +179,7 @@ export function AdminOverviewPage() {
           <AdminError error={growth.error} onRetry={() => void growth.refetch()} />
         ) : growth.data ? (
           <>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
               <MetricTile
                 label="New shops"
                 value={growth.data.cohort_size}
@@ -162,7 +188,7 @@ export function AdminOverviewPage() {
               <MetricTile
                 label="Got going"
                 value={growth.data.activated}
-                hint="10+ orders in 30 days"
+                hint="10+ orders in first quarter"
               />
               <MetricTile
                 label="Share that got going"
@@ -173,6 +199,11 @@ export function AdminOverviewPage() {
                 label="Weekly habit"
                 value={`${growth.data.weekly_active_habit_pct}%`}
                 hint="Of active, 3+ orders/week"
+              />
+              <MetricTile
+                label="Trial → paid"
+                value={`${growth.data.paid_conversion_pct}%`}
+                hint={`${growth.data.trial_converted} of ${growth.data.trial_finished} finished trials paid`}
               />
             </div>
             <ul className="mt-3 space-y-1 text-[12px] text-ink-muted">
@@ -189,7 +220,6 @@ export function AdminOverviewPage() {
         ) : null}
       </AdminCard>
 
-      <AdminSecurityCard />
     </div>
   );
 }

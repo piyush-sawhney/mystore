@@ -48,7 +48,7 @@ export interface CashflowSummary {
 
 export interface ProfitSummary {
   gst_enabled: boolean;
-  confirmed_sales_net_paise: number;
+  accepted_sales_net_paise: number;
   cogs_paise: number;
   cogs_coverage_pct: number;
   operating_other_income_net_paise: number;

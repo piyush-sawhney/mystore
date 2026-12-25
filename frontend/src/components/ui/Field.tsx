@@ -157,6 +157,7 @@ export function PasswordInput({
   hint,
   id,
   className,
+  required,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string }) {
   const [visible, setVisible] = useState(false);
@@ -164,13 +165,14 @@ export function PasswordInput({
   return (
     <div>
       {label ? (
-        <Label htmlFor={inputId} hint={hint}>
+        <Label htmlFor={inputId} hint={hint} required={required}>
           {label}
         </Label>
       ) : null}
       <div className="relative">
         <input
           id={inputId}
+          required={required}
           type={visible ? "text" : "password"}
           className={cn(control, "h-11 pr-12", className)}
           {...props}
@@ -274,6 +276,7 @@ export function Select({
   onChange,
   children,
   disabled,
+  required,
   placeholder = "Type to search…",
   ...props
 }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "children"> & {
@@ -357,13 +360,15 @@ export function Select({
   return (
     <div ref={rootRef}>
       {label ? (
-        <Label htmlFor={inputId} hint={hint}>
+        <Label htmlFor={inputId} hint={hint} required={required}>
           {label}
         </Label>
       ) : null}
       <input
         {...props}
         id={inputId}
+        required={required}
+        aria-required={required || undefined}
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}

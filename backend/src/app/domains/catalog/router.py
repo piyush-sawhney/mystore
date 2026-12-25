@@ -301,7 +301,9 @@ async def _resolve(request: Request, slug: str, *, require_live: bool = True) ->
 
 @public_router.get("")
 async def bootstrap(request: Request, slug: str) -> Any:
-    resolved = await resolve_slug(request.app.state.pools.runtime, slug)
+    # Closed shops stay browsable (is_live=false renders the closed notice);
+    # only suspended/unknown shops 404 here.
+    resolved = await resolve_slug(request.app.state.pools.runtime, slug, require_live=False)
     if resolved["is_redirect"]:
         # Historical slug: permanent redirect so old QR codes keep working.
         return RedirectResponse(
@@ -316,7 +318,7 @@ async def bootstrap(request: Request, slug: str) -> Any:
 
 @public_router.get("/items/{item_slug}")
 async def public_item(request: Request, slug: str, item_slug: str) -> dict:
-    merchant_id = await _resolve(request, slug)
+    merchant_id = await _resolve(request, slug, require_live=False)
     return await service.public_item(
         request.app.state.pools.runtime,
         merchant_id,

@@ -295,34 +295,6 @@ export function OrderDetailSheet({
     }
   };
 
-  const khataAvailable = Math.max(
-    (row?.grand_total_paise ?? 0) -
-      (row?.paid_paise ?? 0) -
-      (row?.billed_to_khata_paise ?? 0),
-    0,
-  );
-
-  const billToKhata = async () => {
-    if (!orderId) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { error: apiError } = await api.POST(
-        "/api/v1/m/{merchant_id}/orders/{order_id}/bill-to-khata",
-        {
-          params: { path: { merchant_id: merchantId, order_id: orderId } },
-          body: { amount_paise: khataAvailable },
-        },
-      );
-      if (apiError) throw apiError;
-      await queryClient.invalidateQueries();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const decidePayment = async (
     paymentId: string,
     action: "verify" | "reject" | "void",
@@ -365,13 +337,14 @@ export function OrderDetailSheet({
     !row.invoice_number &&
     row.order_status !== "cancelled" &&
     membership?.role === "owner";
-  const canBillToKhata =
-    row != null &&
-    Boolean(row.customer) &&
-    khataAvailable > 0 &&
-    hasPermission(membership, "orders.create_and_progress");
+  const canCancelOrder = hasPermission(membership, "orders.cancel_accepted");
   const canVerifyPayment = hasPermission(membership, "orders.payment.verify");
   const canVoidPayment = hasPermission(membership, "orders.payment.refund_void");
+  const balanceDuePaise = row
+    ? (row.balance_due_paise ??
+      Math.max(row.grand_total_paise - row.paid_paise, 0))
+    : 0;
+  const orderCancelled = row?.order_status === "cancelled";
 
   return (
     <AdaptiveSheet
@@ -395,14 +368,16 @@ export function OrderDetailSheet({
           <div className="flex flex-wrap gap-2">
             {row.order_status === "requested" && canProgress ? (
               <>
-                <Button
-                  variant="secondary"
-                  className="flex-1"
-                  loading={busy}
-                  onClick={() => void runAction("cancel", "Declined by shop")}
-                >
-                  Cancel
-                </Button>
+                {canCancelOrder ? (
+                  <Button
+                    variant="secondary"
+                    className="flex-1"
+                    loading={busy}
+                    onClick={() => void runAction("cancel", "Cancelled by shop")}
+                  >
+                    Cancel
+                  </Button>
+                ) : null}
                 <Button
                   className="flex-1"
                   loading={busy}
@@ -418,7 +393,7 @@ export function OrderDetailSheet({
                 Log Payment
               </Button>
             ) : null}
-            {row.order_status === "accepted" && canProgress ? (
+            {row.order_status === "accepted" && canProgress && canCancelOrder ? (
               <Button
                 variant="danger"
                 className="flex-1"
@@ -648,38 +623,31 @@ export function OrderDetailSheet({
               <span className="text-ink-secondary">Paid</span>
               <MoneyAmount paise={row.paid_paise} tone="positive" />
             </div>
-            <div className="flex justify-between font-semibold">
-              <span>Balance</span>
+            <div className="flex justify-between border-t border-border-strong pt-1 font-semibold">
+              <span>
+                {orderCancelled
+                  ? "Balance"
+                  : balanceDuePaise > 0
+                    ? "Balance due"
+                    : "Balance · Paid in full"}
+              </span>
               <MoneyAmount
-                paise={Math.max(row.grand_total_paise - row.paid_paise, 0)}
-                tone="due"
+                paise={balanceDuePaise}
+                tone={orderCancelled ? "muted" : balanceDuePaise > 0 ? "due" : "positive"}
               />
             </div>
           </div>
-          {canInvoice || canBillToKhata ? (
+          {canInvoice ? (
             <div className="flex flex-wrap gap-2">
-              {canInvoice ? (
-                <Button
-                  variant="secondary"
-                  className="flex-1"
-                  loading={busy}
-                  leading={<ReceiptText className="h-4 w-4" />}
-                  onClick={() => void createInvoice()}
-                >
-                  Create invoice
-                </Button>
-              ) : null}
-              {canBillToKhata ? (
-                <Button
-                  variant="secondary"
-                  className="flex-1"
-                  loading={busy}
-                  leading={<Wallet className="h-4 w-4" />}
-                  onClick={() => void billToKhata()}
-                >
-                  Give {formatPaise(khataAvailable)} on credit
-                </Button>
-              ) : null}
+              <Button
+                variant="secondary"
+                className="flex-1"
+                loading={busy}
+                leading={<ReceiptText className="h-4 w-4" />}
+                onClick={() => void createInvoice()}
+              >
+                Create invoice
+              </Button>
             </div>
           ) : null}
           {row.invoice_number && row.public_token ? (
@@ -724,7 +692,7 @@ export function OrderDetailSheet({
               ) : null}
               {row.customer && Number(row.customer.balance_paise ?? 0) !== 0 ? (
                 <p className="text-ink-muted">
-                  Khata {formatPaise(Number(row.customer.balance_paise))}
+                  Credit {formatPaise(Number(row.customer.balance_paise))}
                 </p>
               ) : null}
             </div>

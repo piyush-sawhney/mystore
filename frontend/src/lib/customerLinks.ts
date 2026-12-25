@@ -63,13 +63,15 @@ export function toSmsText(text: string): string {
     .replace(/\u2026/g, "...")
     .replace(/\u00a0/g, " ")
     .replace(EMOJI, "")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/\n+/g, " ")
     .replace(/ {2,}/g, " ")
     .trim();
   // The platform footer only joins a plain GSM-7 message that still fits one
   // 160-character segment, and only when the message does not already carry
   // a platform URL.
   const isGsm7 = /^[\x00-\x7F]*$/.test(clean);
-  const withFooter = `${clean} - via ${APP_NAME}`;
+  const withFooter = `${clean} - Powered by ${APP_NAME}`;
   if (isGsm7 && !DOMAIN_PATTERN.test(clean) && withFooter.length <= 160) return withFooter;
   return clean;
 }

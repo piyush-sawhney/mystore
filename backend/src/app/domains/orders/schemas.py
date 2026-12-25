@@ -91,7 +91,7 @@ class OrderCreate(BaseModel):
     lines: list[LineInput] = Field(min_length=1, max_length=100)
     customer_note: str | None = Field(default=None, max_length=500)
     internal_note: str | None = None
-    confirmed: bool = True
+    accepted: bool = True
 
     @field_validator("discount_value")
     @classmethod

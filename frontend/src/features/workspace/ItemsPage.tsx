@@ -2012,10 +2012,19 @@ function ItemSheet({
     title: string,
     helper: string | undefined,
     children: ReactNode,
+    required?: boolean,
   ) => (
     <div className="space-y-4 rounded-3xl border border-border-subtle bg-surface p-5 shadow-card">
       <div>
-        <h3 className="text-xl font-semibold tracking-tight text-ink">{title}</h3>
+        <h3 className="text-xl font-semibold tracking-tight text-ink">
+          {title}
+          {required ? (
+            <span className="ml-0.5 font-semibold text-danger-700" title="Required">
+              *
+              <span className="sr-only">(required)</span>
+            </span>
+          ) : null}
+        </h3>
         {helper ? <p className="mt-1 text-sm text-ink-secondary">{helper}</p> : null}
       </div>
       {children}
@@ -2049,7 +2058,7 @@ function ItemSheet({
           </div>,
         );
       case "duration":
-        return flowQuestion("How long is one appointment?", "Required. Customers pick a start time; this is how long one booking lasts.", (
+        return flowQuestion("How long is one appointment?", "Customers pick a start time; this is how long one booking lasts.", (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5">
               {[15, 30, 45, 60, 90].map((mins) => (
@@ -2079,7 +2088,7 @@ function ItemSheet({
               onChange={(event) => update("duration_mins", event.target.value)}
             />
           </div>
-        ));
+        ), true);
       case "interval": {
         const intervals = [
           { value: "weekly", label: "Weekly" },
@@ -2111,7 +2120,7 @@ function ItemSheet({
         ));
       }
       case "name":
-        return flowQuestion("What's it called?", "Required.", (
+        return flowQuestion("What's it called?", "Customers see this name on your shop page.", (
           <TextInput
             aria-label="Item name"
             required
@@ -2122,9 +2131,9 @@ function ItemSheet({
             onChange={(event) => update("name", event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && nameAnswered) { event.preventDefault(); nextFlow(); } }}
           />
-        ));
+        ), true);
       case "price":
-        return flowQuestion("How should the price show?", "Required, unless you pick Ask for price.", (
+        return flowQuestion("How should the price show?", "Pick Ask for price when the price depends on the job.", (
           <div className="space-y-3">
             <div role="group" aria-label="Pricing mode" className="flex gap-1 rounded-xl bg-surface-subtle p-1">
               {[
@@ -2196,7 +2205,7 @@ function ItemSheet({
               ) : null}
             </p>
           </div>
-        ));
+        ), form.pricing_mode !== "ask_price");
       case "description":
         return flowQuestion("Anything customers should know?", "This is the description customers read on your shop page — ingredients, what's included.", (
           <TextArea
@@ -2726,7 +2735,7 @@ function ItemSheet({
                 )}
                 {Number(form.stock_qty) < 0 ? (
                   <p className="rounded-xl bg-danger-50 px-3 py-2 text-[12px] text-danger-700">
-                    Oversold - you have {form.stock_qty} in stock. Confirmed orders can take
+                    Oversold - you have {form.stock_qty} in stock. Accepted orders can take
                     stock below zero; restock or adjust it when you can.
                   </p>
                 ) : null}
@@ -2805,12 +2814,14 @@ function ItemSheet({
               <div className="grid grid-cols-2 gap-2">
                 <TextInput
                   label="GST rate (%)"
+                  hint="optional"
                   inputMode="decimal"
                   value={form.tax_rate}
                   onChange={(event) => update("tax_rate", event.target.value)}
                 />
                 <TextInput
                   label="HSN / SAC"
+                  hint="optional"
                   value={form.hsn}
                   onChange={(event) => update("hsn", event.target.value)}
                 />
@@ -3169,11 +3180,17 @@ function ItemSheet({
                     className="flex items-center gap-1 rounded-xl border border-brand-200 bg-brand-50/60 px-2 py-1.5"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14px]">{group.name}</p>
+                      <p className="truncate text-[14px]">
+                        {group.name}
+                        {group.is_required ? (
+                          <span className="ml-0.5 font-semibold text-danger-700" title="Required">
+                            *<span className="sr-only">(required)</span>
+                          </span>
+                        ) : null}
+                      </p>
                       <p className="truncate text-[11px] text-ink-muted">
                         {group.options.map((option) => option.label).join(", ") ||
                           "No items"}
-                        {group.is_required ? " · must choose" : ""}
                       </p>
                     </div>
                     <Button
@@ -3532,7 +3549,6 @@ interface WorkspaceSettings {
     description?: string | null;
     weekly_hours?: Record<string, unknown> | null;
     is_live?: boolean | null;
-    accepting_orders?: boolean | null;
     away_until?: string | null;
     away_note?: string | null;
     show_hours?: boolean | null;

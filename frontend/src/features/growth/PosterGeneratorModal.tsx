@@ -282,7 +282,7 @@ export function PosterGeneratorModal({
       title="Create shop poster"
       description={
         kind === "status"
-          ? "Your branded status image is ready. Choose WhatsApp Status in the share menu."
+          ? "Your branded status image is ready. Choose Status in the share menu."
           : "Made on your phone - nothing is uploaded or stored."
       }
       footer={
@@ -301,7 +301,7 @@ export function PosterGeneratorModal({
           {(
             [
               ["standee", "Counter poster"],
-              ["status", "WhatsApp status"],
+              ["status", "Status card"],
             ] as const
           ).map(([value, label]) => (
             <button

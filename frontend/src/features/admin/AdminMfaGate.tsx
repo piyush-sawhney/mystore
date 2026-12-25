@@ -132,7 +132,7 @@ function MfaSetup({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <MfaPage title="Set up two-factor" subtitle="Required for the founder console.">
+    <MfaPage title="Set up two-factor" subtitle="Founder console access needs this on.">
       {!setup ? (
         <>
           <p className="text-[14px] text-ink-secondary">

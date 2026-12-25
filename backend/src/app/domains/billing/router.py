@@ -13,11 +13,9 @@ from app.domains.billing.schemas import (
     CheckoutResponse,
     CheckoutVerifyRequest,
     PaymentOut,
-    ReferralCookieRequest,
     SeatScheduleRequest,
     SeatTopupRequest,
 )
-from app.errors import AppError
 
 public_router = APIRouter(prefix="/public", tags=["billing-public"])
 workspace_router = APIRouter(prefix="/m/{merchant_id}", tags=["billing"])
@@ -26,30 +24,6 @@ workspace_router = APIRouter(prefix="/m/{merchant_id}", tags=["billing"])
 @public_router.get("/plans")
 async def list_plans(request: Request) -> list[dict]:
     return await service.list_plans(request.app.state.pools.runtime)
-
-
-@public_router.post("/referral-cookie")
-async def referral_cookie(
-    request: Request, response: Response, payload: ReferralCookieRequest
-) -> dict:
-    merchant_id = await service.capture_referral(
-        request.app.state.pools.runtime, payload.slug
-    )
-    if merchant_id is None:
-        raise AppError(
-            404, "STOREFRONT_NOT_FOUND", "Shop not found", "Check the referral link."
-        )
-    settings = request.app.state.settings
-    response.set_cookie(
-        "ref_m",
-        payload.slug,
-        max_age=30 * 24 * 60 * 60,
-        httponly=True,
-        samesite="lax",
-        secure=settings.app_env == "production",
-        path="/",
-    )
-    return {"ok": True}
 
 
 @workspace_router.get("/billing/subscription")
@@ -132,16 +106,6 @@ async def get_payment(ctx: WorkspaceDep, payment_id: uuid.UUID) -> dict:
     if row is None:
         raise AppError(404, "BILLING_PAYMENT_NOT_FOUND", "Payment not found", "Check the id.")
     return dict(row)
-
-
-@workspace_router.get("/billing/referrals")
-async def list_referrals(ctx: WorkspaceDep) -> dict:
-    return await service.list_referrals(ctx)
-
-
-@workspace_router.get("/billing/referrals/summary")
-async def referral_summary(ctx: WorkspaceDep) -> dict:
-    return await service.referral_summary(ctx)
 
 
 @workspace_router.get("/billing/export")

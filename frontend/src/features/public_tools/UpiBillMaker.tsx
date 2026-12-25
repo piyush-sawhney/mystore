@@ -194,7 +194,7 @@ export function UpiBillMaker() {
 
         <div className="mt-8 rounded-2xl bg-brand-600 p-5 text-center text-white">
           <p className="text-[15px] font-medium">
-            Save your items, track Khata & take WhatsApp orders automatically.
+            Save your items, track credit & take orders automatically.
           </p>
           <Link
             to="/signup"

@@ -10,6 +10,8 @@ from psycopg import errors as pg_errors
 
 from app.deps import WorkspaceContext
 from app.errors import AppError
+from app.message_templates import render_push_template
+from app.worker.jobs.push import notify_merchant_members
 
 
 # ---------------------------------------------------------------------------
@@ -620,8 +622,8 @@ async def profit_summary(
                ), 0)
         FROM orders o
         WHERE o.merchant_id = %s
-          AND COALESCE(o.confirmed_at, o.created_at) >= %s
-          AND COALESCE(o.confirmed_at, o.created_at) < %s
+          AND COALESCE(o.accepted_at, o.created_at) >= %s
+          AND COALESCE(o.accepted_at, o.created_at) < %s
           AND o.order_status = 'accepted'
         """,
         params,
@@ -633,8 +635,8 @@ async def profit_summary(
         FROM order_items oi
         JOIN orders o ON o.id = oi.order_id
         WHERE o.merchant_id = %s
-          AND COALESCE(o.confirmed_at, o.created_at) >= %s
-          AND COALESCE(o.confirmed_at, o.created_at) < %s
+          AND COALESCE(o.accepted_at, o.created_at) >= %s
+          AND COALESCE(o.accepted_at, o.created_at) < %s
           AND o.order_status = 'accepted'
           AND oi.cost_price_paise IS NOT NULL
         """,
@@ -649,8 +651,8 @@ async def profit_summary(
             FROM order_items oi
             JOIN orders o ON o.id = oi.order_id
             WHERE o.merchant_id = %s
-              AND COALESCE(o.confirmed_at, o.created_at) >= %s
-              AND COALESCE(o.confirmed_at, o.created_at) < %s
+              AND COALESCE(o.accepted_at, o.created_at) >= %s
+              AND COALESCE(o.accepted_at, o.created_at) < %s
               AND o.order_status = 'accepted'
             """,
             params,
@@ -700,8 +702,8 @@ async def profit_summary(
         SELECT COALESCE(SUM(o.total_tax_paise), 0)
         FROM orders o
         WHERE o.merchant_id = %s
-          AND COALESCE(o.confirmed_at, o.created_at) >= %s
-          AND COALESCE(o.confirmed_at, o.created_at) < %s
+          AND COALESCE(o.accepted_at, o.created_at) >= %s
+          AND COALESCE(o.accepted_at, o.created_at) < %s
           AND o.order_status = 'accepted'
         """,
         params,
@@ -714,7 +716,7 @@ async def profit_summary(
     return {
         "period": {"from": start, "to": end, "timezone": ctx.merchant["timezone"]},
         "gst_enabled": gst_enabled,
-        "confirmed_sales_net_paise": sales_net,
+        "accepted_sales_net_paise": sales_net,
         "cogs_paise": cogs,
         "cogs_coverage_pct": coverage_pct,
         "operating_other_income_net_paise": operating_income,
@@ -840,7 +842,39 @@ async def list_tasks(
     }
 
 
-async def create_task(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
+async def notify_task_assigned(
+    settings: Any,
+    pool: Any,
+    merchant_id: uuid.UUID,
+    assigned_to_user_id: uuid.UUID,
+    assigned_by: str,
+    task_title: str,
+    task_id: uuid.UUID,
+) -> None:
+    """Post-commit push to the assignee (scheduled by the router)."""
+    await notify_merchant_members(
+        settings,
+        pool,
+        merchant_id=merchant_id,
+        category="task_reminder",
+        user_ids=[assigned_to_user_id],
+        payload={
+            "title": "Task assigned",
+            "body": render_push_template(
+                "push_task_assigned", assigned_by=assigned_by, task_title=task_title
+            ),
+            "url": f"/m/{merchant_id}/tasks",
+            "tag": f"task-assigned-{task_id}",
+            "data": {"task_id": str(task_id)},
+        },
+    )
+
+
+async def create_task(
+    ctx: WorkspaceContext,
+    payload: dict[str, Any],
+    assigned_notify: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     ctx.require("tasks.own.manage")
     assigned = payload.get("assigned_to_user_id")
     if assigned is not None and assigned != ctx.user.user_id:
@@ -876,11 +910,24 @@ async def create_task(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[st
         raise AppError(
             422, "TASK_LINK_INVALID", "Invalid link", "The linked record is unavailable."
         ) from exc
-    return dict(row)
+    created = dict(row)
+    if assigned_notify is not None and assigned and assigned != ctx.user.user_id:
+        assigned_notify.append(
+            {
+                "assigned_to_user_id": assigned,
+                "assigned_by": ctx.user.full_name,
+                "task_title": created["title"],
+                "task_id": created["id"],
+            }
+        )
+    return created
 
 
 async def update_task(
-    ctx: WorkspaceContext, task_id: uuid.UUID, payload: dict[str, Any]
+    ctx: WorkspaceContext,
+    task_id: uuid.UUID,
+    payload: dict[str, Any],
+    assigned_notify: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     ctx.require("tasks.own.manage")
     task = await _task_row(ctx, task_id, for_update=True)
@@ -916,6 +963,20 @@ async def update_task(
                 sql.Placeholder(),
             ),
             params,
+        )
+    if (
+        assigned_notify is not None
+        and assigned is not None
+        and assigned != task["assigned_to_user_id"]
+        and assigned != ctx.user.user_id
+    ):
+        assigned_notify.append(
+            {
+                "assigned_to_user_id": assigned,
+                "assigned_by": ctx.user.full_name,
+                "task_title": values.get("title") or task["title"],
+                "task_id": task_id,
+            }
         )
     return await _task_row(ctx, task_id)
 

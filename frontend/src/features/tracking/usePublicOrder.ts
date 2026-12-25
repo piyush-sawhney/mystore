@@ -100,8 +100,7 @@ export interface PublicOrder {
     logo_url: string | null;
   };
   created_at: string;
-  confirmed_at: string | null;
-  completed_at: string | null;
+  accepted_at: string | null;
 }
 
 export function usePublicOrder(token: string) {

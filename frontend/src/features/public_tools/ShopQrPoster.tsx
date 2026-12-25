@@ -39,7 +39,7 @@ export function ShopQrPoster() {
           Free shop QR poster
         </h1>
         <p className="mt-2 text-[15px] text-ink-secondary">
-          Make a printable counter standee or a WhatsApp status card. Generated on
+          Make a printable counter standee or a status card. Generated on
           your phone - nothing is uploaded.
         </p>
 
@@ -84,7 +84,7 @@ export function ShopQrPoster() {
 
         <div className="mt-8 rounded-2xl bg-brand-600 p-5 text-center text-white">
           <p className="text-[15px] font-medium">
-            Save your items, track Khata & take WhatsApp orders automatically.
+            Save your items, track credit & take orders automatically.
           </p>
           <Link
             to="/signup"

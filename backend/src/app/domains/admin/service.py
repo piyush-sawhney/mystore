@@ -16,8 +16,11 @@ _SORTS = {
     "newest": "m.created_at DESC, m.id DESC",
     "oldest": "m.created_at ASC, m.id ASC",
     "gmv": "u.gmv_paise_total DESC NULLS LAST",
+    "revenue": "revenue_collected_paise DESC NULLS LAST",
     "name": "m.display_name ASC",
 }
+
+_QUARTER_START = "date_trunc('quarter', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'"
 
 
 def _audit_json(value: Any) -> Jsonb:
@@ -97,6 +100,24 @@ async def list_merchants(
         clauses.append("s.plan_code IN ('base_qtr_v1', 'base_yr_v1') AND s.status = 'active'")
     elif attention == "suspended":
         clauses.append("m.status = 'suspended'")
+    elif attention == "renewing":
+        clauses.append(
+            "s.plan_code IN ('base_qtr_v1', 'base_yr_v1') AND s.status = 'active' "
+            "AND s.current_period_end BETWEEN now() AND now() + interval '7 days'"
+        )
+    elif attention == "near_cap":
+        # Micro-free shops within 2 orders of the quarterly cap (default 10): upgrade-ready.
+        clauses.append(
+            "s.plan_code = 'micro_free' AND (SELECT count(*) FROM orders o "
+            f"WHERE o.merchant_id = m.id AND o.order_status = 'accepted' AND o.accepted_at >= {_QUARTER_START}) >= 8"
+        )
+    elif attention == "dormant":
+        # Activated (>=10 accepted orders ever) but silent for 30+ days.
+        clauses.append(
+            "EXISTS (SELECT 1 FROM merchant_usage_snapshots u2 "
+            "WHERE u2.merchant_id = m.id AND u2.orders_accepted_total >= 10 "
+            "AND u2.last_order_at < now() - interval '30 days')"
+        )
     where = " AND ".join(clauses)
     # Trial endings are the most urgent queue, whatever the requested sort.
     order = (
@@ -114,12 +135,19 @@ async def list_merchants(
                        s.status AS subscription_status, s.trial_ends_at,
                        s.current_period_end, s.comp_until, s.comp_plan_code,
                        s.extra_staff_seats,
-                       COALESCE(u.orders_confirmed_total, 0) AS orders_confirmed_total,
+                       COALESCE(u.orders_accepted_total, 0) AS orders_accepted_total,
                        COALESCE(u.gmv_paise_total, 0) AS gmv_paise_total,
                        COALESCE(u.active_items, 0) AS active_items,
                        COALESCE(u.manual_orders_this_month, 0) AS manual_orders_this_month,
                        COALESCE(u.khata_debits_this_month, 0) AS khata_debits_this_month,
-                       u.last_order_at
+                       u.last_order_at,
+                       (SELECT COALESCE(sum(gross_amount_paise), 0) FROM billing_invoices bi
+                         WHERE bi.merchant_id = m.id AND bi.status = 'paid')
+                           AS revenue_collected_paise,
+                       (SELECT count(*) FROM orders o
+                         WHERE o.merchant_id = m.id AND o.order_status = 'accepted'
+                           AND o.accepted_at >= {_QUARTER_START})
+                           AS quarterly_accepted_orders
                 FROM merchants m
                 LEFT JOIN merchant_subscriptions s ON s.merchant_id = m.id
                 LEFT JOIN merchant_usage_snapshots u ON u.merchant_id = m.id
@@ -453,7 +481,7 @@ async def platform_stats(pool: AsyncConnectionPool, user: AuthUser) -> dict[str,
 
 
 async def daily_series(pool: AsyncConnectionPool, user: AuthUser) -> list[dict[str, Any]]:
-    """30 days of new shops / revenue / confirmed orders per day."""
+    """60 days of new shops / revenue / accepted orders per day (frontend shows last 30 vs prior 30)."""
     ensure_platform_admin(user)
     async with admin_transaction(pool, user_id=user.user_id) as conn:
         rows = await (
@@ -474,17 +502,39 @@ async def growth_metrics(
         row = await (
             await conn.execute("SELECT * FROM app.admin_growth_metrics()")
         ).fetchone()
+        # Trial -> paid conversion: of shops whose trial has ended, the share
+        # with at least one paid platform invoice.
+        conv = await (
+            await conn.execute(
+                """
+                SELECT count(*) AS finished,
+                       count(*) FILTER (
+                           WHERE EXISTS (
+                               SELECT 1 FROM billing_invoices bi
+                               WHERE bi.merchant_id = s.merchant_id AND bi.status = 'paid'
+                           )
+                       ) AS converted
+                FROM merchant_subscriptions s
+                WHERE s.trial_ends_at IS NOT NULL AND s.trial_ends_at < now()
+                """
+            )
+        ).fetchone()
     cohort_size = int(row["cohort_size"]) if row else 0
     activated = int(row["activated"]) if row else 0
     weekly = int(row["weekly_habit"]) if row else 0
+    finished = int(conv["finished"]) if conv else 0
+    converted = int(conv["converted"]) if conv else 0
     return {
         "window_days": 90,
         "cohort_size": cohort_size,
         "activated": activated,
         "activation_rate_pct": round(activated * 100 / cohort_size, 1) if cohort_size else 0.0,
         "weekly_active_habit_pct": round(weekly * 100 / activated, 1) if activated else 0.0,
+        "trial_finished": finished,
+        "trial_converted": converted,
+        "paid_conversion_pct": round(converted * 100 / finished, 1) if finished else 0.0,
         "definition": {
-            "activated": "10 confirmed orders within 30 days of signup",
+            "activated": "10 accepted orders within 90 days of signup (the trial quarter)",
             "weekly_habit": "activated merchants with 3+ orders/bookings in the last 7 days",
         },
     }

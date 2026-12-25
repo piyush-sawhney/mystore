@@ -149,7 +149,7 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
 
       <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-card">
         <h2 className="mb-1 text-base font-semibold">How profit adds up</h2>
-        <Line label="Sales (without GST)" paise={p?.confirmed_sales_net_paise} />
+        <Line label="Sales (without GST)" paise={p?.accepted_sales_net_paise} />
         <Line label="Buying cost of items sold" paise={-Math.abs(Number(p?.cogs_paise ?? 0))} />
         <Line label="Gross profit" paise={p?.gross_profit_paise} strong />
         <Line label="Other income" paise={p?.operating_other_income_net_paise} />

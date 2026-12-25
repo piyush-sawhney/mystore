@@ -103,7 +103,7 @@ async def update_order(
 async def transition_order(
     ctx: WorkspaceDep,
     order_id: uuid.UUID,
-    action: Literal["accept", "confirm", "cancel", "decline"],
+    action: Literal["accept", "cancel"],
     payload: OrderActionRequest,
 ) -> dict:
     return await service.transition_order(

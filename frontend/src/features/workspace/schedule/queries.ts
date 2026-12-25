@@ -15,6 +15,7 @@ export interface ScheduleBooking {
   order_status: string;
   buyer_name?: string | null;
   buyer_phone?: string | null;
+  public_token?: string | null;
   item_name?: string | null;
 }
 

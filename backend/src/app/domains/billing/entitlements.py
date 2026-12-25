@@ -13,7 +13,7 @@ MICRO_FREE_PLAN = "micro_free"
 BASE_PLANS = frozenset({"base_qtr_v1", "base_yr_v1"})
 
 # Every product feature is unlocked for every plan. The only three knobs are
-# monthly confirmed orders, media storage and team seats.
+# quarterly accepted orders, media storage and team seats.
 FEATURE_KEYS: tuple[str, ...] = (
     "gst_invoicing",
     "cost_price",
@@ -48,7 +48,7 @@ class Entitlements:
     scheduled_extra_staff_seats: int | None = None
     autopay_enabled: bool = False
     active_seats_count: int = 0
-    monthly_confirmed_orders: int = 0
+    quarterly_accepted_orders: int = 0
     storage_bytes_used: int = 0
 
     @property
@@ -61,8 +61,8 @@ class Entitlements:
         return self.active_seats_count > self.max_active_seats
 
     @property
-    def monthly_order_cap(self) -> int | None:
-        cap = self.limits.get("max_monthly_confirmed_orders")
+    def quarterly_order_cap(self) -> int | None:
+        cap = self.limits.get("max_quarterly_accepted_orders")
         return int(cap) if cap is not None else None
 
     @property
@@ -70,9 +70,9 @@ class Entitlements:
         return int(self.limits.get("r2_storage_mb") or 0) * MB
 
     @property
-    def monthly_order_limit_reached(self) -> bool:
-        cap = self.monthly_order_cap
-        return cap is not None and self.monthly_confirmed_orders >= cap
+    def quarterly_order_limit_reached(self) -> bool:
+        cap = self.quarterly_order_cap
+        return cap is not None and self.quarterly_accepted_orders >= cap
 
     @property
     def storage_quota_reached(self) -> bool:
@@ -101,7 +101,7 @@ def resolve_effective_entitlements(
     now: datetime | None = None,
     *,
     active_seats_count: int = 0,
-    monthly_confirmed_orders: int = 0,
+    quarterly_accepted_orders: int = 0,
     storage_bytes_used: int = 0,
     micro_free_order_cap: int = 10,
     micro_free_storage_mb: int = 25,
@@ -160,7 +160,7 @@ def resolve_effective_entitlements(
         **_feature_limits(),
         "max_staff": seats,
         "r2_storage_mb": storage_mb,
-        "max_monthly_confirmed_orders": order_cap,
+        "max_quarterly_accepted_orders": order_cap,
     }
     # Founder-admin overrides may change the three knobs, never feature access.
     limits.update(admin_limits)
@@ -186,17 +186,17 @@ def resolve_effective_entitlements(
         scheduled_extra_staff_seats=subscription.get("scheduled_extra_staff_seats"),
         autopay_enabled=bool(subscription.get("autopay_enabled")),
         active_seats_count=active_seats_count,
-        monthly_confirmed_orders=monthly_confirmed_orders,
+        quarterly_accepted_orders=quarterly_accepted_orders,
         storage_bytes_used=storage_bytes_used,
     )
 
 
-def monthly_order_limit_error() -> AppError:
+def quarterly_order_limit_error() -> AppError:
     return AppError(
         402,
-        "MONTHLY_ORDER_LIMIT_REACHED",
-        "Monthly order limit reached",
-        "You have used this month's confirmed orders on the free plan. "
+        "QUARTERLY_ORDER_LIMIT_REACHED",
+        "Quarterly order limit reached",
+        "You have used this quarter's accepted orders on the free plan. "
         "Upgrade to keep taking orders - your shop page stays open.",
         extra={"upgrade": "billing"},
     )
@@ -241,9 +241,9 @@ def seat_paused_error() -> AppError:
     )
 
 
-def check_monthly_order_limit(entitlements: Entitlements) -> None:
-    if entitlements.monthly_order_limit_reached:
-        raise monthly_order_limit_error()
+def check_quarterly_order_limit(entitlements: Entitlements) -> None:
+    if entitlements.quarterly_order_limit_reached:
+        raise quarterly_order_limit_error()
 
 
 def check_storage_cap(entitlements: Entitlements, *, reserved_bytes: int = 0) -> None:
@@ -259,12 +259,12 @@ def require_feature(
     return None
 
 
-def check_monthly_cap(entitlements: Entitlements, key: str, used: int) -> None:
-    """Only the monthly confirmed-orders knob is enforced now."""
-    if key == "max_monthly_confirmed_orders":
+def check_quarterly_cap(entitlements: Entitlements, key: str, used: int) -> None:
+    """Only the quarterly accepted-orders knob is enforced now."""
+    if key == "max_quarterly_accepted_orders":
         cap = entitlements.limits.get(key)
         if cap is not None and used >= int(cap):
-            raise monthly_order_limit_error()
+            raise quarterly_order_limit_error()
 
 
 def check_item_cap(entitlements: Entitlements, active_items: int) -> None:

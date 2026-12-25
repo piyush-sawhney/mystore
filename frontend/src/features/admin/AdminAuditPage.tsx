@@ -6,6 +6,7 @@ import { LoadMore } from "../../components/ui/LoadMore";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { Select } from "../../components/ui/Field";
 import { AuditEntryCard } from "./AuditEntry";
+import { AdminSecurityCard } from "./AdminSecurityCard";
 import { AdminError, AdminSpinner } from "./adminUi";
 import { MerchantPicker } from "./MerchantPicker";
 import { useAdminAudit } from "./queries";
@@ -35,6 +36,8 @@ export function AdminAuditPage() {
   return (
     <div className="space-y-3">
       <PageHeader title="Audit" subtitle={`${total} admin actions`} />
+
+      <AdminSecurityCard />
 
       <div className="grid gap-2 sm:grid-cols-2">
         <MerchantPicker merchantId={merchantId} onChange={setMerchantId} />

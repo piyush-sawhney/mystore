@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-import pytest
+from types import SimpleNamespace
 
+import pytest
+from app.email import invoice_email
 from app.message_templates import (
     DEFAULT_TEMPLATES,
     KNOWN_TEMPLATE_KEYS,
+    PUSH_TEMPLATES,
     merge_template_overrides,
+    render_push_template,
     render_template,
     resolve_template,
     template_overrides,
@@ -21,12 +25,13 @@ def test_defaults_used_without_overrides() -> None:
 
 def test_known_keys_cover_the_customer_catalog() -> None:
     assert "khata_reminder" in KNOWN_TEMPLATE_KEYS
-    assert "order_confirmed" in KNOWN_TEMPLATE_KEYS
+    assert "order_accepted" in KNOWN_TEMPLATE_KEYS
     assert "cust_payment_proof" in KNOWN_TEMPLATE_KEYS
     assert "customer_winback" in KNOWN_TEMPLATE_KEYS
+    assert "booking_rescheduled" in KNOWN_TEMPLATE_KEYS
     assert "staff_invite" in KNOWN_TEMPLATE_KEYS
-    # 20 customer-facing templates + the platform new-order alert.
-    assert len(KNOWN_TEMPLATE_KEYS) == 21
+    # 19 customer-facing templates + the platform new-order alert.
+    assert len(KNOWN_TEMPLATE_KEYS) == 20
 
 
 def test_render_substitutes_known_placeholders() -> None:
@@ -38,7 +43,8 @@ def test_render_substitutes_known_placeholders() -> None:
         invite_url="https://app.in/join/abc",
     )
     assert text == (
-        "Hi! You've been added to Sharma Kirana as manager. Tap to join: https://app.in/join/abc"
+        "Hi! You've been added to *Sharma Kirana* as manager. "
+        "Tap below to set up your login:\nhttps://app.in/join/abc"
     )
 
 
@@ -68,3 +74,69 @@ def test_unknown_key_and_long_text_rejected() -> None:
         merge_template_overrides(None, {"nope": "x"})
     with pytest.raises(ValueError):
         merge_template_overrides(None, {"khata_reminder": "x" * 501})
+
+
+def test_render_preserves_multiline_and_collapses_empty_optionals() -> None:
+    text = render_template(
+        None,
+        "khata_reminder",
+        customer_name="Priya",
+        shop_name="Sharma Kirana",
+        due_amount="₹1,200",
+        upi_or_store_note="",
+    )
+    assert "*Sharma Kirana*" in text
+    assert "*₹1,200*" in text
+    assert "Please ignore if already paid." in text
+    assert "\n\n\n" not in text
+    assert "  " not in text
+
+
+def test_booking_rescheduled_override_roundtrip() -> None:
+    settings = merge_template_overrides(
+        None, {"booking_rescheduled": "Moved: {item_name} {slot_time}"}
+    )
+    assert template_overrides(settings) == {
+        "booking_rescheduled": "Moved: {item_name} {slot_time}"
+    }
+
+
+def test_push_templates_render_dynamic_values() -> None:
+    assert len(PUSH_TEMPLATES) == 9
+    assert (
+        render_push_template("push_renewal_nudge", renewal_price="₹301")
+        == "Your shop page stays live — renew in 1 tap (₹301) for unlimited orders & seats"
+    )
+    assert render_push_template(
+        "push_trial_ending", days_left=15, orders=12, gmv="₹4,500", renewal_price="₹301"
+    ).startswith("15 days left in your free trial")
+    # Empty optional note must not leave a dangling separator.
+    summary = render_push_template(
+        "push_daily_summary",
+        cash_in="₹1,000",
+        orders_count=3,
+        pending_orders=1,
+        khata_pending="₹500",
+        tomorrow_bookings_note="",
+    )
+    assert summary.endswith("pending in Khata")
+    assert "  " not in summary
+
+
+def test_invoice_email_gst_vs_bill_of_supply() -> None:
+    settings = SimpleNamespace(app_name="MyStore")  # type: ignore[arg-type]
+    base = {
+        "platform_invoice_number": "INV-1",
+        "gross_amount_paise": 35400,
+        "taxable_amount_paise": 30000,
+        "cgst_paise": 2700,
+        "sgst_paise": 2700,
+        "igst_paise": 0,
+    }
+    _, gst_text = invoice_email(settings, {**base, "is_gst_invoice": True})  # type: ignore[arg-type]
+    assert "SAC 998314" in gst_text
+    assert "CGST" in gst_text
+    _, bill_text = invoice_email(settings, {**base, "is_gst_invoice": False})  # type: ignore[arg-type]
+    assert "Bill of Supply" in bill_text
+    assert "SAC 998314" not in bill_text
+    assert "CGST" not in bill_text

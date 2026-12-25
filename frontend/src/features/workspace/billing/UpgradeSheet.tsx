@@ -31,8 +31,6 @@ interface CheckoutResponse {
   provider: string;
   amount_paise: number;
   subtotal_paise: number;
-  credit_applied_paise: number;
-  credit_balance_paise: number;
   status: string;
   prefill: Record<string, string>;
   notes: Record<string, string>;
@@ -182,12 +180,9 @@ export function UpgradeSheet({
   const storageRate = storagePlan?.base_price_paise ?? 0;
   const currentSeats = Number(overview?.subscription?.extra_staff_seats ?? 0);
   const currentStorage = Number(overview?.subscription?.extra_storage_packs ?? 0);
-  const creditBalance = overview?.credit_balance_paise ?? 0;
-
   const subtotal =
     (base?.base_price_paise ?? 0) + seats * seatRate + storage * storageRate;
-  const creditApplied = Math.min(creditBalance, subtotal);
-  const netPayable = subtotal - creditApplied;
+  const netPayable = subtotal;
 
   const verify = async (response: RazorpaySuccess, paymentId: string) => {
     if (!response.razorpay_order_id) {
@@ -237,11 +232,6 @@ export function UpgradeSheet({
       );
       if (apiError) throw apiError;
       const checkout = data as unknown as CheckoutResponse;
-      if (checkout.status === "paid") {
-        setNotice("Plan activated with your referral credit.");
-        await queryClient.invalidateQueries();
-        return;
-      }
       if (checkout.provider === "local" || !checkout.razorpay_key_id) {
         setNotice(
           "Checkout created in local mode. Add Razorpay test keys to complete a payment.",
@@ -281,10 +271,10 @@ export function UpgradeSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Upgrade your plan"
-      description="Every feature is included. Paid plans remove the monthly order cap and add seats or storage."
+      description="Every feature is included. Paid plans remove the quarterly order cap and add seats or storage."
       footer={
         <Button className="w-full" size="lg" loading={busy} disabled={!base} onClick={() => void pay()}>
-          {netPayable === 0 ? "Activate with credit" : `Pay ₹${netPayable / 100}`}
+          {`Pay ₹${netPayable / 100}`}
         </Button>
       }
     >
@@ -324,7 +314,7 @@ export function UpgradeSheet({
             </div>
             <ul className="mt-3 space-y-1.5 text-[13px] text-ink-secondary">
               {[
-                "Unlimited confirmed orders",
+                "Unlimited accepted orders",
                 "1 GB media storage included",
                 "All features unlocked",
                 "Old data and shop page stay free forever",
@@ -363,12 +353,6 @@ export function UpgradeSheet({
             <span className="text-ink-secondary">Subtotal</span>
             <MoneyAmount paise={subtotal} />
           </div>
-          {creditApplied > 0 ? (
-            <div className="flex justify-between text-positive-700">
-              <span>Referral credit</span>
-              <span>-₹{creditApplied / 100}</span>
-            </div>
-          ) : null}
           <div className="flex justify-between border-t border-border-subtle pt-1.5 font-semibold">
             <span>To pay</span>
             <MoneyAmount paise={netPayable} />

@@ -19,7 +19,7 @@ from app.db.context import (
 )
 from app.deps import WorkspaceContext
 from app.domains.billing.entitlements import (
-    check_monthly_order_limit,
+    check_quarterly_order_limit,
     require_feature,
 )
 from app.domains.bookings.service import (
@@ -41,7 +41,7 @@ from app.domains.orders.totals import (
 )
 from app.errors import AppError
 from app.field_crypto import decrypt_upi_from_row
-from app.message_templates import render_template
+from app.message_templates import render_push_template, render_template
 from app.middleware.rbac import redact_order_item_for_role
 from app.security import (
     build_upi_link,
@@ -478,7 +478,7 @@ async def _resolve_lines(
 
 
 def _has_unfinalized(resolved: list[dict[str, Any]]) -> bool:
-    """True when any line still lacks an exact, merchant-confirmed price."""
+    """True when any line still lacks an exact, merchant-set price."""
     return any(
         not line.get("is_price_finalized", True) or line.get("unit_price_paise") is None
         for line in resolved
@@ -558,7 +558,7 @@ async def _insert_order(
     totals: OrderTotals,
     order_status: str,
     created_by: uuid.UUID | None,
-    confirmed_at: datetime | None,
+    accepted_at: datetime | None,
     recurring_plan_id: uuid.UUID | None = None,
     is_gst_invoice: bool = False,
     has_unfinalized_pricing: bool = False,
@@ -569,7 +569,7 @@ async def _insert_order(
             (id, merchant_id, order_number, public_token, source, customer_id,
              buyer_name, buyer_phone, buyer_address, buyer_company_name,
              buyer_gstin, buyer_state_code, fulfillment_mode, order_status,
-             payment_status, confirmed_at, discount_type, discount_value,
+             payment_status, accepted_at, discount_type, discount_value,
              discount_label, extra_charges, subtotal_paise, discount_paise,
              extra_charges_paise, taxable_paise, cgst_paise, sgst_paise,
              igst_paise, total_tax_paise, round_off_paise, grand_total_paise,
@@ -595,7 +595,7 @@ async def _insert_order(
             header.get("fulfillment_mode"),
             order_status,
             "unpaid",
-            confirmed_at,
+            accepted_at,
             header.get("discount_type", "none"),
             int(header.get("discount_value") or 0),
             header.get("discount_label"),
@@ -720,7 +720,7 @@ async def _insert_bookings(
     order_id: uuid.UUID,
     items: list[dict[str, Any]],
     timezone: str,
-    confirmed: bool,
+    accepted_order: bool,
 ) -> None:
     exact_lines: list[tuple[dict[str, Any], datetime, datetime, int]] = []
     for item in items:
@@ -813,7 +813,7 @@ async def _insert_bookings(
                 ends_at,
                 item.get("preferred_label"),
                 item.get("schedule_label"),
-                "confirmed" if confirmed else "soft_held",
+                "confirmed" if accepted_order else "soft_held",
             ),
         )
 
@@ -838,7 +838,7 @@ async def _insert_bookings(
             starts_at=starts_at,
             ends_at=ends_at,
             seats_needed=seats,
-            confirmed=confirmed,
+            confirmed=accepted_order,
             resource_id=item.get("resource_id"),
             service_ends_at=(
                 starts_at
@@ -1106,7 +1106,7 @@ async def _spawn_recurring_from_order(
     timezone: str,
     actor_user_id: uuid.UUID | None,
 ) -> uuid.UUID | None:
-    """Auto-create a recurring plan when a confirmed order has recurring lines."""
+    """Auto-create a recurring plan when an accepted order has recurring lines."""
     if order.get("recurring_plan_id") or order.get("customer_id") is None:
         return None
     line = next(
@@ -1342,9 +1342,17 @@ async def list_orders(
     elif has_balance_due is False:
         clauses.append("balance_due_paise = 0")
     if q:
-        clauses.append("(order_number ILIKE %s OR buyer_name ILIKE %s OR buyer_phone ILIKE %s)")
-        like = f"%{q.strip()}%"
-        params.extend([like, like, like])
+        # Escape LIKE wildcards so a literal "%"/"_" in the search box cannot
+        # widen the match; the trailing "%"s stay as the contains-operators.
+        term = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{term}%"
+        clauses.append(
+            "(order_number ILIKE %s ESCAPE '\\' OR buyer_name ILIKE %s ESCAPE '\\'"
+            " OR buyer_phone ILIKE %s ESCAPE '\\' OR invoice_number ILIKE %s ESCAPE '\\'"
+            " OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = orders.id"
+            " AND oi.name ILIKE %s ESCAPE '\\'))"
+        )
+        params.extend([like, like, like, like, like])
     if date_from:
         clauses.append("created_at >= %s")
         params.append(date_from)
@@ -1361,7 +1369,7 @@ async def list_orders(
             "SELECT id, order_number, source, customer_id, buyer_name, buyer_phone,"
             " fulfillment_mode, order_status, payment_status, grand_total_paise,"
             " paid_paise, balance_due_paise, billed_to_khata_paise, invoice_number,"
-            " created_at, confirmed_at, completed_at, canceled_at,"
+            " created_at, accepted_at, canceled_at,"
             " (SELECT count(*) FROM order_items oi WHERE oi.order_id = orders.id) AS item_count,"
             " (SELECT string_agg(oi.name, ', ') FROM ("
             "   SELECT name FROM order_items WHERE order_id = orders.id"
@@ -1423,20 +1431,6 @@ async def order_activity(
     return row["id"] if row else None
 
 
-async def _monthly_workspace_orders(ctx: WorkspaceContext) -> int:
-    row = await (
-        await ctx.conn.execute(
-            """
-            SELECT count(*) AS c FROM orders
-            WHERE source = 'workspace'
-              AND created_at >= date_trunc('month', now() AT TIME ZONE %s) AT TIME ZONE %s
-            """,
-            (ctx.merchant["timezone"], ctx.merchant["timezone"]),
-        )
-    ).fetchone()
-    return int(row["c"] if row else 0)
-
-
 async def _customer_snapshot(
     conn: AsyncConnection, merchant_id: uuid.UUID, customer_id: uuid.UUID | None
 ) -> dict[str, Any]:
@@ -1494,7 +1488,7 @@ async def create_order(
     ctx: WorkspaceContext, settings: Settings, payload: dict[str, Any]
 ) -> dict[str, Any]:
     ctx.require("orders.create_and_progress")
-    check_monthly_order_limit(ctx.entitlements)
+    check_quarterly_order_limit(ctx.entitlements)
 
     finance = await _finance(ctx.conn, ctx.merchant_id)
     gst_enabled = bool(finance.get("gst_enabled"))
@@ -1511,14 +1505,14 @@ async def create_order(
         public=False,
         allow_price_override=allow_price_override,
     )
-    confirmed = bool(payload.get("confirmed", True))
+    accepted = bool(payload.get("accepted", True))
     has_unfinalized = _has_unfinalized(resolved)
-    if confirmed and has_unfinalized:
+    if accepted and has_unfinalized:
         raise AppError(
             422,
             "ORDER_PRICE_FINALIZATION_REQUIRED",
             "Set final prices first",
-            "Ask-for-price or starting-from items need a final price before confirming. Save it as a request instead.",
+            "Ask-for-price or starting-from items need a final price before accepting. Save it as a request instead.",
         )
     totals = _compute_totals(
         resolved,
@@ -1544,9 +1538,9 @@ async def create_order(
         source="workspace",
         header=header,
         totals=totals,
-        order_status="accepted" if confirmed else "requested",
+        order_status="accepted" if accepted else "requested",
         created_by=ctx.user.user_id,
-        confirmed_at=datetime.now(UTC) if confirmed else None,
+        accepted_at=datetime.now(UTC) if accepted else None,
         is_gst_invoice=gst_enabled,
         has_unfinalized_pricing=has_unfinalized,
     )
@@ -1559,16 +1553,16 @@ async def create_order(
         order_id=order_id,
         items=items,
         timezone=ctx.merchant["timezone"],
-        confirmed=confirmed,
+        accepted_order=accepted,
     )
-    if confirmed:
+    if accepted:
         await _stock_move(
             ctx.conn,
             merchant_id=ctx.merchant_id,
             order_id=order_id,
             items=items,
             direction=-1,
-            reason="order_confirmed",
+            reason="order_accepted",
             actor_user_id=ctx.user.user_id,
         )
         await _sync_khata_charge(
@@ -1598,11 +1592,11 @@ async def create_order(
                                            THEN 'active' ELSE lifecycle_status END
              WHERE id = %s
             """,
-            (confirmed, customer["id"]),
+            (accepted, customer["id"]),
         )
     await _recalc_paid(ctx.conn, order_id)
-    if confirmed:
-        # A confirmed order can unlock the 90+90 trial bonus (no-op otherwise).
+    if accepted:
+        # An accepted order can unlock the 90+90 trial bonus (no-op otherwise).
         await ctx.conn.execute("SELECT app.grant_trial_bonus(%s)", (ctx.merchant_id,))
     return await _order_detail(ctx.conn, order_id, ctx.permissions)
 
@@ -1740,7 +1734,7 @@ async def update_order(
             order_id=order_id,
             items=items,
             timezone=ctx.merchant["timezone"],
-            confirmed=order["order_status"] == "accepted",
+            accepted_order=order["order_status"] == "accepted",
         )
         if order["order_status"] == "accepted":
             await _stock_move(
@@ -1749,7 +1743,7 @@ async def update_order(
                 order_id=order_id,
                 items=items,
                 direction=-1,
-                reason="order_confirmed",
+                reason="order_accepted",
                 actor_user_id=ctx.user.user_id,
             )
         await _update_order_totals(ctx.conn, order_id, header, totals, has_unfinalized)
@@ -1860,14 +1854,14 @@ async def transition_order(
         )
     ).fetchall()
 
-    if action in ("confirm", "accept"):
+    if action == "accept":
         ctx.require("orders.create_and_progress")
         if status != "requested":
             raise AppError(409, "ORDER_STATE_INVALID", "Cannot accept", "Order is not requested.")
-        check_monthly_order_limit(ctx.entitlements)
+        check_quarterly_order_limit(ctx.entitlements)
 
         # Apply the merchant's final prices in memory first, so the whole
-        # finalize-and-confirm step is one atomic transaction: if any line is
+        # finalize-and-accept step is one atomic transaction: if any line is
         # still unpriced we raise 422 before writing anything.
         item_rows = [dict(row) for row in items]
         by_id = {row["id"]: row for row in item_rows}
@@ -1893,7 +1887,7 @@ async def transition_order(
                 422,
                 "ORDER_PRICE_FINALIZATION_REQUIRED",
                 "Set final prices",
-                "Every ask-for-price or starting-from item needs a final price before confirming.",
+                "Every ask-for-price or starting-from item needs a final price before you accept.",
                 extra={"unfinalized_item_ids": [str(value) for value in unfinalized_ids]},
             )
 
@@ -1925,7 +1919,7 @@ async def transition_order(
             )
         await _update_order_totals(ctx.conn, order_id, order, totals, False)
         await ctx.conn.execute(
-            "UPDATE orders SET order_status = 'accepted', confirmed_at = now(), "
+            "UPDATE orders SET order_status = 'accepted', accepted_at = now(), "
             "has_unfinalized_pricing = false WHERE id = %s",
             (order_id,),
         )
@@ -1937,7 +1931,7 @@ async def transition_order(
             order_id=order_id,
             items=item_rows,
             direction=-1,
-            reason="order_confirmed",
+            reason="order_accepted",
             actor_user_id=ctx.user.user_id,
         )
         await ctx.conn.execute(
@@ -1971,21 +1965,8 @@ async def transition_order(
             timezone=ctx.merchant["timezone"],
             actor_user_id=ctx.user.user_id,
         )
-    elif action == "decline":
-        ctx.require("orders.create_and_progress")
-        if status != "requested":
-            raise AppError(409, "ORDER_STATE_INVALID", "Cannot decline", "Order is not requested.")
-        await ctx.conn.execute(
-            "UPDATE orders SET order_status = 'cancelled', canceled_at = now(), "
-            "status_reason = %s WHERE id = %s",
-            (reason, order_id),
-        )
-        await ctx.conn.execute(
-            "UPDATE slot_bookings SET booking_status = 'released' WHERE order_id = %s",
-            (order_id,),
-        )
     elif action == "cancel":
-        ctx.require("orders.cancel_confirmed")
+        ctx.require("orders.cancel_accepted")
         if status not in ("requested", "accepted"):
             raise AppError(409, "ORDER_STATE_INVALID", "Cannot cancel", "Order is already closed.")
         await ctx.conn.execute(
@@ -2629,7 +2610,7 @@ async def bill_recurring_now(
         totals=totals,
         order_status="accepted",
         created_by=ctx.user.user_id,
-        confirmed_at=datetime.now(UTC),
+        accepted_at=datetime.now(UTC),
         recurring_plan_id=plan_id,
         is_gst_invoice=bool(finance.get("gst_enabled")),
     )
@@ -2642,7 +2623,7 @@ async def bill_recurring_now(
         order_id=order_id,
         items=items,
         direction=-1,
-        reason="order_confirmed",
+        reason="order_accepted",
         actor_user_id=ctx.user.user_id,
     )
     next_due = _advance_date(plan["next_due_date"], plan["recurring_interval"])
@@ -2673,9 +2654,16 @@ async def bill_recurring_now(
         or ctx.merchant["display_name"]
     )
     upi_link = None
+    qr_row = await (
+        await ctx.conn.execute(
+            "SELECT show_upi_qr FROM merchant_storefronts WHERE merchant_id = %s",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
+    qr_hidden = qr_row is not None and qr_row["show_upi_qr"] is False
     active_upi = (
         None
-        if finance.get("upi_qr_paused")
+        if finance.get("upi_qr_paused") or qr_hidden
         else decrypt_upi_from_row(finance, ctx.merchant_id, get_app_settings())
     )
     if active_upi:
@@ -2750,8 +2738,8 @@ async def _resolve_slug(pool: Any, slug: str) -> dict[str, Any]:
         ).fetchone()
     if row is None:
         raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not found", "Check the link.")
-    if not row["is_live"]:
-        raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not found", "This storefront is offline.")
+    # Closed shops resolve fine (their page shows a closed notice); the
+    # submission path below is what refuses new orders.
     return dict(row)
 
 
@@ -2793,12 +2781,19 @@ async def submit_public_order(
                 "SELECT * FROM merchant_storefronts WHERE merchant_id = %s", (merchant_id,)
             )
         ).fetchone()
-        if storefront is None or not storefront["accepting_orders"]:
+        away_until = storefront["away_until"] if storefront else None
+        shop_closed = (
+            storefront is None
+            or not storefront["is_live"]
+            or (away_until is not None and away_until > datetime.now(UTC))
+        )
+        if shop_closed:
             raise AppError(
                 409,
                 "STORE_NOT_ACCEPTING",
-                "Not accepting orders",
-                "This shop paused new orders. Please try later.",
+                "Shop is closed",
+                "This shop is closed right now and is not taking new orders."
+                " Please try later.",
             )
 
         customer_row = await (
@@ -2893,7 +2888,7 @@ async def submit_public_order(
             totals=totals,
             order_status="requested",
             created_by=None,
-            confirmed_at=None,
+            accepted_at=None,
             is_gst_invoice=bool(tax_profile.get("gst_enabled")),
             has_unfinalized_pricing=_has_unfinalized(resolved),
         )
@@ -2906,7 +2901,7 @@ async def submit_public_order(
             order_id=order_id,
             items=items,
             timezone=merchant["timezone"],
-            confirmed=False,
+            accepted_order=False,
         )
         await conn.execute(
             "UPDATE customers SET last_activity_at = now() WHERE id = %s", (customer_id,)
@@ -2919,12 +2914,16 @@ async def submit_public_order(
         category="new_order",
         payload={
             "title": f"New order {number_row['n']}",
-            "body": f"{payload.buyer_name} placed a request. Tap to review.",
+            "body": render_push_template(
+                "push_new_order",
+                customer_name=payload.buyer_name,
+                total=format_inr(totals.grand_total_paise),
+            ),
             "url": f"/app/orders/{order_id}",
             "tag": f"order-{order_id}",
         },
     )
-    tracking_url = f"{settings.public_base_url.rstrip('/')}/o/{token}"
+    tracking_url = f"/o/{token}"
     return {
         "order_id": order_id,
         "order_number": number_row["n"],
@@ -2964,7 +2963,8 @@ def _public_order_payload(
     # The payee lookup returns ciphertext (the DB never sees plaintext
     # again); an unreadable or burst-paused UPI simply hides the QR.
     active_upi = None
-    if upi_payee and not upi_payee.get("upi_qr_paused"):
+    qr_hidden = storefront is not None and storefront.get("show_upi_qr") is False
+    if upi_payee and not upi_payee.get("upi_qr_paused") and not qr_hidden:
         active_upi = decrypt_upi_from_row(
             upi_payee, merchant["id"], get_app_settings()
         )
@@ -3102,8 +3102,7 @@ def _public_order_payload(
             f"/media/{(storefront or {}).get('logo_key')}",
         },
         "created_at": order["created_at"],
-        "confirmed_at": order["confirmed_at"],
-        "completed_at": order["completed_at"],
+        "accepted_at": order["accepted_at"],
     }
 
 
@@ -3146,7 +3145,7 @@ async def get_public_order(pool: Any, token: str) -> dict[str, Any]:
         ).fetchone()
         storefront = await (
             await conn.execute(
-                "SELECT whatsapp_number, tagline, logo_key, full_address, location_label "
+                "SELECT whatsapp_number, tagline, logo_key, full_address, location_label, show_upi_qr "
                 "FROM merchant_storefronts WHERE merchant_id = %s",
                 (merchant_id,),
             )
@@ -3194,7 +3193,7 @@ async def claim_public_payment(
         )
         order = await (
             await conn.execute(
-                "SELECT id, order_number, order_status FROM orders WHERE id = %s",
+                "SELECT id, order_number, order_status, customer_id FROM orders WHERE id = %s",
                 (order_id,),
             )
         ).fetchone()
@@ -3232,6 +3231,15 @@ async def claim_public_payment(
                 payload.get("note"),
             ),
         )
+        customer_name = "A customer"
+        if order.get("customer_id"):
+            name_row = await (
+                await conn.execute(
+                    "SELECT name FROM customers WHERE id = %s", (order["customer_id"],)
+                )
+            ).fetchone()
+            if name_row and name_row["name"]:
+                customer_name = name_row["name"]
     await notify_merchant_members(
         get_app_settings(),
         pool,
@@ -3239,7 +3247,12 @@ async def claim_public_payment(
         category="payment_claim",
         payload={
             "title": "Payment claim to verify",
-            "body": f"A customer says they paid for order {order['order_number']}. Verify it.",
+            "body": render_push_template(
+                "push_payment_claim",
+                customer_name=customer_name,
+                amount=format_inr(int(payload["amount_paise"])),
+                order_no=order["order_number"],
+            ),
             "url": f"/app/orders/{order_id}",
             "tag": f"claim-{order_id}",
         },
