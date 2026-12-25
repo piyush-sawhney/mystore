@@ -90,6 +90,62 @@ def password_reset_email(settings: Settings, *, reset_url: str) -> tuple[str, st
     return subject, text
 
 
+def upi_change_email(
+    settings: Settings,
+    *,
+    kind: str,
+    old_upi: str | None,
+    new_upi: str | None,
+    activates_at: Any = None,
+    cancel_url: str | None = None,
+) -> tuple[str, str]:
+    """Titled/loud alert for every payout-UPI transition (owner mailbox)."""
+    app_name = settings.app_name
+    if kind == "staged":
+        subject = f"UPI ID change pending on {app_name}"
+        lines = [
+            "A change to your payment UPI ID was requested.",
+            "",
+            f"New UPI ID: {new_upi}",
+            f"Current UPI ID (still active): {old_upi}",
+            f"The new UPI ID activates at {activates_at} (24 hours). "
+            "Until then, customer payments keep going to the current UPI ID.",
+        ]
+        if cancel_url:
+            lines += [
+                "",
+                "Was this not you? Cancel the change now:",
+                cancel_url,
+            ]
+    elif kind == "first_set":
+        subject = f"UPI ID set on {app_name}"
+        lines = [
+            f"Your payment UPI ID is now {new_upi}.",
+            "",
+            "Customers scanning your QR or payment link will pay this UPI ID. "
+            "Test it once with a small payment to confirm your bank name appears.",
+            "If this was not you, lock your UPI ID in Settings immediately.",
+        ]
+    elif kind == "cancelled":
+        subject = f"UPI ID change cancelled on {app_name}"
+        lines = [
+            f"The pending change to {new_upi} was cancelled.",
+            f"Payments continue to {old_upi}.",
+        ]
+    elif kind == "activated":
+        subject = f"New UPI ID active on {app_name}"
+        lines = [f"Your payment UPI ID is now {new_upi}."]
+        if old_upi:
+            lines.append(f"The old UPI ID ({old_upi}) no longer receives customer payments.")
+        else:
+            lines.append("The old UPI ID no longer receives customer payments.")
+    else:  # pragma: no cover - programming error
+        subject = f"UPI ID update on {app_name}"
+        lines = [f"UPI ID: {new_upi}"]
+    lines += ["", app_name, "If this was not you, sign in and lock your UPI ID in Settings."]
+    return subject, "\n".join(lines)
+
+
 def invoice_email(settings: Settings, invoice: dict[str, Any]) -> tuple[str, str]:
     number = invoice.get("platform_invoice_number") or "receipt"
     gross = int(invoice.get("gross_amount_paise") or 0)

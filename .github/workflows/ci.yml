@@ -116,11 +116,11 @@ jobs:
         run: git diff --exit-code -- backend/openapi.json frontend/src/api/schema.d.ts
 
   postgres-rls:
-    name: PostgreSQL 18 RLS & API integration
+    name: PostgreSQL 19 RLS & API integration
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -166,8 +166,8 @@ jobs:
           ALTER ROLE app_admin    PASSWORD 'app_admin';
           SQL
 
-      - name: RLS, privileges & PG18 invariants
-        run: psql -v ON_ERROR_STOP=1 -f backend/db/verification/0011_rls_and_pg18_verification.sql
+      - name: RLS, privileges & PG19 invariants
+        run: psql -v ON_ERROR_STOP=1 -f backend/db/verification/0011_rls_and_pg19_verification.sql
 
       - name: API integration tests
         working-directory: backend

@@ -58,6 +58,7 @@ write DATABASE_URL_ADMIN "postgresql://app_admin:${admin_pw}@${host}:5432/${db}"
 write SEED_SUPERUSER_DSN "postgresql://postgres:${postgres_pw}@${host}:5432/${db}"
 
 write JWT_SECRET "$(rand)"
+write FIELD_ENCRYPTION_KEY "$(rand)"
 
 # Optional integrations: fill these in when the feature is enabled.
 for name in RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY VAPID_PRIVATE_KEY; do

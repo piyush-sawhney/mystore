@@ -42,6 +42,9 @@ from app.domains.merchants.router import (
     onboarding_router,
 )
 from app.domains.merchants.router import (
+    public_router as merchants_public_router,
+)
+from app.domains.merchants.router import (
     workspace_router as merchants_workspace_router,
 )
 from app.domains.money_tasks.router import router as money_tasks_router
@@ -160,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(onboarding_router, prefix=api_prefix)
     app.include_router(invite_router, prefix=api_prefix)
     app.include_router(merchants_workspace_router, prefix=api_prefix)
+    app.include_router(merchants_public_router, prefix=api_prefix)
     app.include_router(bookings_workspace_router, prefix=api_prefix)
     app.include_router(catalog_workspace_router, prefix=api_prefix)
     app.include_router(catalog_public_router, prefix=api_prefix)

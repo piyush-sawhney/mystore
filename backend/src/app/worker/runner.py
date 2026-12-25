@@ -27,6 +27,7 @@ from app.db.pools import DatabasePools, build_pools
 from app.errors import configure_logging
 from app.worker.jobs import (
     account_deletions,
+    activate_pending_upis,
     billing_lifecycle,
     booking_hold_sweep,
     daily_shop_summary,
@@ -60,6 +61,7 @@ SCHEDULE: tuple[ScheduledJob, ...] = (
     ScheduledJob("invoice_deliveries", invoice_deliveries, 3600, run_on_start=False),
     ScheduledJob("daily_shop_summary", daily_shop_summary, 900, run_on_start=False),
     ScheduledJob("booking_hold_sweep", booking_hold_sweep, 900, run_on_start=False),
+    ScheduledJob("upi_activation", activate_pending_upis, 300, run_on_start=False),
     ScheduledJob("orphan_sweep", orphan_sweep, 3600, run_on_start=False),
     ScheduledJob("webhook_retention", webhook_retention, 86_400, run_on_start=False),
 )

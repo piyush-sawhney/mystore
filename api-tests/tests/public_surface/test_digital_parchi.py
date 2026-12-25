@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import uuid
+
 from api_tests.accounts import Account, unique_phone
 from api_tests.client import ApiClient
 from api_tests.contracts import PublicOrder, parse, problem
 from api_tests.retry import eventually
+
+
+def _unique_upi() -> str:
+    return f"parchi{uuid.uuid4().hex[:10]}@okaxis"
 
 
 def _request_order(api: ApiClient, owner: Account, item: dict) -> dict:
@@ -41,7 +47,7 @@ def test_verified_payment_unlocks_digital_delivery(
     file_url = "https://files.example.com/guide.pdf"
     owner.client.patch(
         f"/api/v1/m/{owner.merchant_id}/settings",
-        json={"finance": {"upi_id": "shop@okaxis", "upi_payee_name": "Sharma Kirana"}},
+        json={"finance": {"upi_id": _unique_upi(), "upi_payee_name": "Sharma Kirana"}},
         expected=200,
     )
     item = create_item(

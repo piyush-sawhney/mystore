@@ -15,10 +15,12 @@ from app.worker.jobs.billing import (
 from app.worker.jobs.growth import daily_shop_summary
 from app.worker.jobs.reminders import task_reminders
 from app.worker.jobs.sweeps import booking_hold_sweep, orphan_sweep, webhook_retention
+from app.worker.jobs.upi import activate_pending_upis
 from app.worker.jobs.usage import refresh_usage_snapshots
 
 __all__ = [
     "account_deletions",
+    "activate_pending_upis",
     "billing_lifecycle",
     "booking_hold_sweep",
     "daily_shop_summary",

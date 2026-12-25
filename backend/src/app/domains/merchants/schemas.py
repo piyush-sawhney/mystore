@@ -214,6 +214,53 @@ class MessageResponse(BaseModel):
     message: str
 
 
+class UpiStepupRequest(BaseModel):
+    """Fresh re-verification before a payout UPI change (password or TOTP)."""
+
+    password: str | None = Field(default=None, max_length=128)
+    totp_code: str | None = Field(default=None, max_length=20)
+
+
+class UpiStepupResponse(BaseModel):
+    stepup_token: str
+    expires_in: int
+
+
+class UpiStepupPasskeyOptionsResponse(BaseModel):
+    challenge_id: uuid.UUID
+    options: dict[str, Any]
+
+
+class UpiStepupPasskeyVerifyRequest(BaseModel):
+    challenge_id: uuid.UUID
+    credential: dict[str, Any]
+
+
+class UpiChangeRequest(BaseModel):
+    upi_id: str = Field(min_length=3, max_length=120)
+    upi_payee_name: str | None = Field(default=None, max_length=160)
+    # Required only when an active UPI ID already exists (edits); first-time
+    # setup needs no step-up.
+    stepup_token: str | None = Field(default=None, max_length=4000)
+
+
+class UpiChangeResponse(BaseModel):
+    status: str  # "active" (first set) or "pending" (24h cooling-off)
+    activates_at: datetime | None = None
+    active_upi_masked: str | None = None
+    pending_upi_masked: str | None = None
+
+
+class UpiLockRequest(BaseModel):
+    locked: bool
+    # Required to unlock; locking never needs proof.
+    stepup_token: str | None = Field(default=None, max_length=4000)
+
+
+class UpiCancelTokenRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+
+
 class SettingsResponse(BaseModel):
     merchant: dict[str, Any]
     storefront: dict[str, Any] | None

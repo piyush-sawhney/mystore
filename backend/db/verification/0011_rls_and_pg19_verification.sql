@@ -1,4 +1,4 @@
--- 0011_rls_and_pg18_verification.sql
+-- 0011_rls_and_pg19_verification.sql
 -- Runnable isolation / invariant verification suite.
 -- Execute as a superuser or as app_migrator (which has SET ROLE on the pool roles).
 -- Everything runs inside one transaction and is rolled back.
@@ -272,7 +272,7 @@ END
 $$;
 
 -- ---------------------------------------------------------------------------
--- 8. PG 18 RETURNING old/new (single round-trip stock adjustment).
+-- 8. PG 19 RETURNING old/new (single round-trip stock adjustment).
 -- ---------------------------------------------------------------------------
 RESET ROLE;
 DO $$

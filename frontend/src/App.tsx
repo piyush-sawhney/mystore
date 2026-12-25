@@ -28,6 +28,11 @@ const ResetPasswordPage = lazy(() =>
 const VerifyEmailPage = lazy(() =>
   import("./features/auth/VerifyEmailPage").then((m) => ({ default: m.VerifyEmailPage })),
 );
+const CancelUpiChangePage = lazy(() =>
+  import("./features/auth/CancelUpiChangePage").then((m) => ({
+    default: m.CancelUpiChangePage,
+  })),
+);
 const OnboardingPage = lazy(() =>
   import("./features/onboarding/OnboardingPage").then((m) => ({ default: m.OnboardingPage })),
 );
@@ -137,6 +142,7 @@ export function App() {
           <Route path="/tools/upi-bill-maker" element={<UpiBillMaker />} />
           <Route path="/tools/shop-qr-poster" element={<ShopQrPoster />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/cancel-upi-change" element={<CancelUpiChangePage />} />
 
           {/* Lazily wrapped in <AuthProvider> only when these routes load. */}
           <Route element={<AuthLayout />}>

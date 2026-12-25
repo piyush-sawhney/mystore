@@ -4,6 +4,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import jwt
+import structlog
 from psycopg import AsyncConnection, sql
 from psycopg import errors as pg_errors
 from psycopg.types.json import Jsonb
@@ -12,28 +14,46 @@ from app.config import Settings
 from app.config import get_settings as get_app_settings
 from app.db.context import auth_transaction, tenant_transaction, worker_transaction
 from app.deps import WorkspaceContext
+from app.domains.auth.passkeys import passkey_stepup_options, verify_passkey_assertion
+from app.domains.auth.service import (
+    consume_totp_code,
+    verify_account_password_strict,
+)
 from app.domains.billing.entitlements import (
     require_feature,
     resolve_effective_entitlements,
 )
 from app.domains.bookings.service import ensure_default_resource
+from app.email import send_email, upi_change_email
 from app.email_verification import require_verified_email
 from app.errors import AppError
+from app.field_crypto import (
+    encrypt_upi_id,
+    upi_blind_index,
+)
 from app.message_templates import (
     merge_template_overrides,
     render_template,
     template_overrides,
 )
 from app.security import (
+    UPI_STEPUP_TTL_SECONDS,
     build_whatsapp_share_url,
+    create_stepup_token,
+    decode_stepup_token,
     is_reserved_slug,
     is_valid_slug,
+    mask_upi_id,
     new_invite_token,
+    new_refresh_token,
     new_uuid7,
     sha256_hex,
     slug_candidate,
+    validate_upi_id,
 )
-from app.worker.jobs.push import dispatch_push
+from app.worker.jobs.push import dispatch_push, notify_merchant_members
+
+logger = structlog.get_logger("app.merchants_upi")
 
 _JSON_COLUMNS = frozenset({"feature_flags", "settings", "order_notes", "links", "weekly_hours"})
 _MERCHANT_FIELDS = frozenset(
@@ -278,6 +298,65 @@ async def create_onboarding(
 # ---------------------------------------------------------------------------
 # Settings.
 # ---------------------------------------------------------------------------
+
+def _finance_payload(
+    row: dict[str, Any], settings: Settings, merchant_id: uuid.UUID
+) -> dict[str, Any]:
+    """Owner-facing finance view: decrypted active UPI, never ciphertext.
+
+    The stored row still carries ciphertext/nonce/blind-index columns; this
+    projection is the only shape allowed to leave the service.
+    """
+    from app.field_crypto import decrypt_upi_from_row
+
+    active_upi = decrypt_upi_from_row(row, merchant_id, settings)
+    unreadable = bool(row.get("upi_ciphertext")) and active_upi is None
+    pending_upi = decrypt_upi_from_row(
+        {
+            "upi_ciphertext": row.get("pending_upi_ciphertext"),
+            "upi_nonce": row.get("pending_upi_nonce"),
+        },
+        merchant_id,
+        settings,
+    )
+    if unreadable:
+        status = "unreadable"
+    elif active_upi:
+        status = "active"
+    elif pending_upi or row.get("pending_activates_at"):
+        status = "pending"
+    else:
+        status = "none"
+    return {
+        "merchant_id": row.get("merchant_id"),
+        "upi_id": active_upi,
+        "upi_payee_name": row.get("upi_payee_name"),
+        "upi_status": status,
+        "upi_pending_masked": mask_upi_id(pending_upi),
+        "upi_pending_activates_at": row.get("pending_activates_at"),
+        "upi_locked": bool(row.get("upi_locked")),
+        "upi_changed_at": row.get("upi_changed_at"),
+        "upi_qr_paused": bool(row.get("upi_qr_paused")),
+        "legal_name": row.get("legal_name"),
+        "billing_address": row.get("billing_address"),
+        "gst_enabled": row.get("gst_enabled"),
+        "gstin": row.get("gstin"),
+        "state_code": row.get("state_code"),
+        "invoice_prefix": row.get("invoice_prefix"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+async def _finance_row(conn: AsyncConnection, merchant_id: uuid.UUID) -> dict[str, Any]:
+    row = await (
+        await conn.execute(
+            "SELECT * FROM merchant_finance_profiles WHERE merchant_id = %s",
+            (merchant_id,),
+        )
+    ).fetchone()
+    return dict(row or {})
+
+
 async def get_settings(ctx: WorkspaceContext) -> dict[str, Any]:
     storefront = await (
         await ctx.conn.execute(
@@ -286,12 +365,12 @@ async def get_settings(ctx: WorkspaceContext) -> dict[str, Any]:
     ).fetchone()
     finance = None
     if "finance_profile.read" in ctx.permissions:
-        finance = await (
-            await ctx.conn.execute(
-                "SELECT * FROM merchant_finance_profiles WHERE merchant_id = %s",
-                (ctx.merchant_id,),
-            )
-        ).fetchone()
+        finance_row = await _finance_row(ctx.conn, ctx.merchant_id)
+        finance = (
+            _finance_payload(finance_row, get_app_settings(), ctx.merchant_id)
+            if finance_row
+            else None
+        )
     seats = await (
         await ctx.conn.execute(
             "SELECT count(*) AS c FROM merchant_members WHERE merchant_id = %s AND is_active = true",
@@ -361,12 +440,8 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
 
     if finance_payload:
         ctx.require("finance_profile.write")
-        current = await (
-            await ctx.conn.execute(
-                "SELECT * FROM merchant_finance_profiles WHERE merchant_id = %s",
-                (ctx.merchant_id,),
-            )
-        ).fetchone()
+        settings = get_app_settings()
+        current = await _finance_row(ctx.conn, ctx.merchant_id)
         merged = dict(current or {})
         merged.update(
             {
@@ -387,7 +462,7 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
         values = {
             key: value
             for key, value in finance_payload.items()
-            if value is not None and key in _FINANCE_FIELDS
+            if value is not None and key in _FINANCE_FIELDS and key != "upi_id"
         }
         await _update_row(
             ctx.conn,
@@ -396,6 +471,17 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
             key_value=ctx.merchant_id,
             values=values,
         )
+        # UPI never rides the generic settings write once one is active:
+        # first-time setup still works here, edits require the dedicated
+        # step-up endpoint (see change_upi below).
+        if finance_payload.get("upi_id"):
+            await _apply_upi_via_generic(
+                ctx,
+                settings,
+                current,
+                raw_upi_id=str(finance_payload["upi_id"]),
+                payee_name=finance_payload.get("upi_payee_name"),
+            )
 
     if templates_payload:
         ctx.require("storefront.write")
@@ -424,6 +510,472 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
         ctx.merchant["settings"] = merged_settings
 
     return await get_settings(ctx)
+
+
+# ---------------------------------------------------------------------------
+# UPI payout protection: step-up + cooling-off + alerts.
+#
+# First-time setup stays instant. Editing an already-active UPI ID requires
+# fresh re-authentication (password, TOTP or passkey), stages the new VPA as
+# pending for `upi_pending_hours`, alerts the owner with a one-tap cancel
+# link, and only then activates. Money keeps flowing to the old VPA during
+# the wait, and a hijacked session alone cannot move payouts.
+# ---------------------------------------------------------------------------
+
+
+def _normalize_upi(raw: str) -> str:
+    try:
+        return validate_upi_id(raw)
+    except ValueError as exc:
+        raise AppError(
+            422,
+            "UPI_INVALID",
+            "Invalid UPI ID",
+            "Enter a UPI ID like shop@okaxis.",
+        ) from exc
+
+
+async def _check_upi_blind_owner(
+    conn: AsyncConnection,
+    merchant_id: uuid.UUID,
+    blind: bytes,
+) -> None:
+    row = await (
+        await conn.execute("SELECT merchant_id, state FROM app.upi_blind_owner(%s)", (blind,))
+    ).fetchone()
+    if row is not None and row["merchant_id"] != merchant_id:
+        raise AppError(
+            409,
+            "UPI_IN_USE",
+            "UPI ID already in use",
+            "This UPI ID is already receiving payments for another shop.",
+        )
+
+
+async def _stage_or_set_upi(
+    ctx: WorkspaceContext,
+    settings: Settings,
+    normalized_upi: str,
+    payee_name: str | None,
+) -> dict[str, Any]:
+    """Encrypt and either activate (first set) or stage (edit) a UPI ID."""
+    from app.field_crypto import decrypt_upi_from_row
+
+    current = await _finance_row(ctx.conn, ctx.merchant_id)
+    active_plain = decrypt_upi_from_row(current, ctx.merchant_id, settings)
+    if normalized_upi == active_plain:
+        return {"status": "unchanged", "old_upi": active_plain}
+    if current.get("upi_locked"):
+        raise AppError(
+            423,
+            "UPI_LOCKED",
+            "UPI ID is locked",
+            "Unlock the UPI ID in Settings before changing it.",
+        )
+    blind = upi_blind_index(normalized_upi, settings)
+    await _check_upi_blind_owner(ctx.conn, ctx.merchant_id, blind)
+    nonce, ciphertext = encrypt_upi_id(normalized_upi, ctx.merchant_id, settings)
+    try:
+        if not active_plain and not current.get("upi_ciphertext"):
+            await ctx.conn.execute(
+                "SELECT app.set_upi_active(%s, %s, %s, %s, %s, %s, 'first_set')",
+                (
+                    ctx.merchant_id,
+                    ciphertext,
+                    nonce,
+                    blind,
+                    payee_name,
+                    ctx.user.user_id,
+                ),
+            )
+            return {
+                "status": "active",
+                "old_upi": active_plain,
+                "new_upi": normalized_upi,
+            }
+        activates_at = datetime.now(UTC) + timedelta(hours=settings.upi_pending_hours)
+        await ctx.conn.execute(
+            "SELECT app.stage_pending_upi(%s, %s, %s, %s, %s, %s, %s)",
+            (
+                ctx.merchant_id,
+                ciphertext,
+                nonce,
+                blind,
+                payee_name,
+                ctx.user.user_id,
+                activates_at,
+            ),
+        )
+    except pg_errors.UniqueViolation as exc:
+        raise AppError(
+            409,
+            "UPI_IN_USE",
+            "UPI ID already in use",
+            "This UPI ID is already receiving payments for another shop.",
+        ) from exc
+    raw_token = new_refresh_token()
+    await ctx.conn.execute(
+        """
+        INSERT INTO upi_cancel_tokens (token_hash, merchant_id, blind_idx, created_by, expires_at)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        (sha256_hex(raw_token), ctx.merchant_id, blind, ctx.user.user_id, activates_at),
+    )
+    return {
+        "status": "pending",
+        "old_upi": active_plain,
+        "new_upi": normalized_upi,
+        "activates_at": activates_at,
+        "cancel_token": raw_token,
+    }
+
+
+async def _apply_upi_via_generic(
+    ctx: WorkspaceContext,
+    settings: Settings,
+    current: dict[str, Any],
+    *,
+    raw_upi_id: str,
+    payee_name: str | None,
+) -> None:
+    """Generic settings PATCH path: only first-time UPI setup is allowed."""
+    from app.field_crypto import decrypt_upi_from_row
+
+    normalized = _normalize_upi(raw_upi_id)
+    active_plain = decrypt_upi_from_row(current, ctx.merchant_id, settings)
+    if normalized == active_plain:
+        return
+    if active_plain or current.get("upi_ciphertext"):
+        raise AppError(
+            409,
+            "UPI_STEPUP_REQUIRED",
+            "Changing your UPI ID needs confirmation",
+            "Re-confirm your password, authenticator or passkey to change the UPI ID.",
+        )
+    await _stage_or_set_upi(ctx, settings, normalized, payee_name)
+
+
+def _verify_stepup(
+    ctx: WorkspaceContext, settings: Settings, stepup_token: str | None
+) -> None:
+    if not stepup_token:
+        raise AppError(
+            401,
+            "STEPUP_REQUIRED",
+            "Confirmation needed",
+            "Confirm it is you before changing payout details.",
+        )
+    try:
+        user_id = decode_stepup_token(stepup_token, settings, merchant_id=ctx.merchant_id)
+    except (jwt.PyJWTError, ValueError) as exc:
+        raise AppError(
+            401,
+            "STEPUP_INVALID",
+            "Confirmation expired",
+            "Confirm it is you again before changing payout details.",
+        ) from exc
+    if user_id != ctx.user.user_id:
+        raise AppError(401, "STEPUP_INVALID", "Confirmation expired", "Confirm it is you again.")
+
+
+async def request_upi_stepup(
+    ctx: WorkspaceContext,
+    pool: Any,
+    settings: Settings,
+    *,
+    password: str | None,
+    totp_code: str | None,
+) -> dict[str, Any]:
+    ctx.require("finance_profile.write")
+    if password:
+        async with auth_transaction(pool, user_id=ctx.user.user_id) as conn:
+            await verify_account_password_strict(conn, ctx.user.user_id, password)
+    elif totp_code:
+        async with auth_transaction(pool, user_id=ctx.user.user_id) as conn:
+            await consume_totp_code(conn, ctx.user.user_id, totp_code, settings)
+    else:
+        raise AppError(
+            422,
+            "STEPUP_FACTOR_REQUIRED",
+            "Confirmation needed",
+            "Enter your password or an authenticator code.",
+        )
+    return {
+        "stepup_token": create_stepup_token(ctx.user.user_id, ctx.merchant_id, settings),
+        "expires_in": UPI_STEPUP_TTL_SECONDS,
+    }
+
+
+async def request_upi_stepup_passkey_options(
+    ctx: WorkspaceContext, settings: Settings
+) -> dict[str, Any]:
+    ctx.require("finance_profile.write")
+    return await passkey_stepup_options(
+        ctx.conn, settings, user_id=ctx.user.user_id, merchant_id=ctx.merchant_id
+    )
+
+
+async def verify_upi_stepup_passkey(
+    ctx: WorkspaceContext,
+    settings: Settings,
+    *,
+    challenge_id: uuid.UUID,
+    credential: dict[str, Any],
+) -> dict[str, Any]:
+    ctx.require("finance_profile.write")
+    await verify_passkey_assertion(
+        ctx.conn,
+        settings,
+        challenge_id=challenge_id,
+        credential=credential,
+        purpose="stepup",
+        expected_user_id=ctx.user.user_id,
+        expected_merchant_id=ctx.merchant_id,
+        require_user_verification=True,
+    )
+    return {
+        "stepup_token": create_stepup_token(ctx.user.user_id, ctx.merchant_id, settings),
+        "expires_in": UPI_STEPUP_TTL_SECONDS,
+    }
+
+
+async def _pause_burst_qrs(ctx: WorkspaceContext) -> bool:
+    """Fleet-wide guard: >3 shops staging UPI edits in 10 minutes pauses QRs."""
+    rows = await (
+        await ctx.conn.execute("SELECT merchant_id FROM app.upi_burst_merchants(10)")
+    ).fetchall()
+    merchant_ids = [row["merchant_id"] for row in rows]
+    if len(merchant_ids) <= 3:
+        return False
+    for merchant_id in merchant_ids:
+        await ctx.conn.execute(
+            "SELECT app.pause_upi_qr(%s, %s)", (merchant_id, ctx.user.user_id)
+        )
+    logger.warning(
+        "upi.burst_detected",
+        shops=len(merchant_ids),
+        merchant_ids=[str(m) for m in merchant_ids],
+    )
+    return True
+
+
+async def change_upi(
+    ctx: WorkspaceContext,
+    settings: Settings,
+    *,
+    upi_id: str,
+    payee_name: str | None,
+    stepup_token: str | None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Step-up-gated UPI edit. Returns (response, notify spec for after commit)."""
+    ctx.require("finance_profile.write")
+    current = await _finance_row(ctx.conn, ctx.merchant_id)
+    from app.field_crypto import decrypt_upi_from_row
+
+    has_active = bool(
+        current.get("upi_ciphertext")
+        or decrypt_upi_from_row(current, ctx.merchant_id, settings)
+    )
+    if has_active:
+        _verify_stepup(ctx, settings, stepup_token)
+    normalized = _normalize_upi(upi_id)
+    result = await _stage_or_set_upi(ctx, settings, normalized, payee_name)
+    if result["status"] == "unchanged":
+        return (
+            {
+                "status": "active",
+                "activates_at": None,
+                "active_upi_masked": mask_upi_id(normalized),
+                "pending_upi_masked": None,
+            },
+            None,
+        )
+    notify: dict[str, Any] = {
+        "kind": "staged" if result["status"] == "pending" else "first_set",
+        "old_upi": result.get("old_upi"),
+        "new_upi": result["new_upi"],
+        "activates_at": result.get("activates_at"),
+        "cancel_raw_token": result.get("cancel_token"),
+    }
+    if result["status"] == "pending":
+        notify["burst_alert"] = await _pause_burst_qrs(ctx)
+        return (
+            {
+                "status": "pending",
+                "activates_at": result["activates_at"],
+                "active_upi_masked": mask_upi_id(result.get("old_upi")),
+                "pending_upi_masked": mask_upi_id(result["new_upi"]),
+            },
+            notify,
+        )
+    return (
+        {
+            "status": "active",
+            "activates_at": None,
+            "active_upi_masked": mask_upi_id(result["new_upi"]),
+            "pending_upi_masked": None,
+        },
+        notify,
+    )
+
+
+async def cancel_pending_upi_auth(
+    ctx: WorkspaceContext,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    ctx.require("finance_profile.write")
+    settings = get_app_settings()
+    current = await _finance_row(ctx.conn, ctx.merchant_id)
+    from app.field_crypto import decrypt_upi_from_row
+
+    pending_plain = decrypt_upi_from_row(
+        {
+            "upi_ciphertext": current.get("pending_upi_ciphertext"),
+            "upi_nonce": current.get("pending_upi_nonce"),
+        },
+        ctx.merchant_id,
+        settings,
+    )
+    row = await (
+        await ctx.conn.execute(
+            "SELECT app.cancel_pending_upi(%s, %s, 'cancelled') AS cancelled",
+            (ctx.merchant_id, ctx.user.user_id),
+        )
+    ).fetchone()
+    cancelled = bool(row and row["cancelled"])
+    notify = None
+    if cancelled:
+        notify = {
+            "kind": "cancelled",
+            "old_upi": decrypt_upi_from_row(current, ctx.merchant_id, settings),
+            "new_upi": pending_plain,
+        }
+    return {"cancelled": cancelled}, notify
+
+
+async def set_upi_lock(
+    ctx: WorkspaceContext,
+    settings: Settings,
+    *,
+    locked: bool,
+    stepup_token: str | None,
+) -> dict[str, Any]:
+    ctx.require("finance_profile.write")
+    if not locked:
+        _verify_stepup(ctx, settings, stepup_token)
+    await ctx.conn.execute(
+        "SELECT app.set_upi_locked(%s, %s, %s)",
+        (ctx.merchant_id, locked, ctx.user.user_id),
+    )
+    return {"locked": locked}
+
+
+async def consume_upi_cancel_token(pool: Any, raw_token: str) -> dict[str, Any]:
+    """Public one-tap cancel from the email link (no login required)."""
+    async with auth_transaction(pool) as conn:
+        row = await (
+            await conn.execute(
+                "SELECT app.consume_upi_cancel_token(%s) AS merchant_id",
+                (sha256_hex(raw_token),),
+            )
+        ).fetchone()
+    merchant_id = row["merchant_id"] if row else None
+    if merchant_id is None:
+        raise AppError(
+            404,
+            "UPI_CANCEL_NOT_FOUND",
+            "Change not found",
+            "This link is expired or the change was already cancelled.",
+        )
+    return {"cancelled": True, "merchant_id": merchant_id}
+
+
+async def notify_upi_event(
+    settings: Settings,
+    pool: Any,
+    merchant_id: uuid.UUID,
+    notify: dict[str, Any],
+) -> None:
+    """Push + email the shop owners about a UPI change. Runs after commit."""
+    kind = notify.get("kind")
+    old_upi = notify.get("old_upi")
+    new_upi = notify.get("new_upi")
+    if kind == "staged":
+        title = "UPI ID change pending"
+        body = (
+            f"New UPI {mask_upi_id(new_upi)} activates in "
+            f"{settings.upi_pending_hours} hours. Payments still go to "
+            f"{mask_upi_id(old_upi)} until then."
+        )
+    elif kind == "first_set":
+        title = "UPI ID set"
+        body = f"Customers now pay {mask_upi_id(new_upi)}. If this was not you, lock your UPI in Settings."
+    elif kind == "cancelled":
+        title = "UPI ID change cancelled"
+        body = (
+            f"The pending change to {mask_upi_id(new_upi)} was cancelled. "
+            f"Payments still go to {mask_upi_id(old_upi)}."
+        )
+    elif kind == "activated":
+        title = "New UPI ID active"
+        body = f"Customers now pay {mask_upi_id(new_upi)}. The old UPI ID no longer receives payments."
+    else:  # pragma: no cover - programming error
+        return
+    await notify_merchant_members(
+        settings,
+        pool,
+        merchant_id=merchant_id,
+        category="upi_changed",
+        payload={
+            "title": title,
+            "body": body,
+            "url": "/app/settings?section=payments-gst",
+            "tag": f"upi-{kind}",
+        },
+    )
+    cancel_url = None
+    if notify.get("cancel_raw_token"):
+        base = settings.public_base_url.rstrip("/")
+        cancel_url = f"{base}/cancel-upi-change?token={notify['cancel_raw_token']}"
+    subject, text = upi_change_email(
+        settings,
+        kind=kind,
+        old_upi=old_upi,
+        new_upi=new_upi,
+        activates_at=notify.get("activates_at"),
+        cancel_url=cancel_url,
+    )
+    try:
+        async with worker_transaction(pool) as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT u.primary_email AS email
+                      FROM merchant_members mm
+                      JOIN users u ON u.id = mm.user_id
+                     WHERE mm.merchant_id = %s
+                       AND mm.role = 'owner' AND mm.is_active = true
+                       AND u.primary_email IS NOT NULL
+                    """,
+                    (merchant_id,),
+                )
+            ).fetchall()
+        for row in rows:
+            await send_email(settings, to=row["email"], subject=subject, text=text)
+    except Exception as exc:  # noqa: BLE001 - alerts must never break the request
+        logger.warning("upi.email_alert_failed", error=str(exc))
+    if notify.get("burst_alert"):
+        alert_to = settings.platform_alert_email or settings.support_email
+        if alert_to:
+            await send_email(
+                settings,
+                to=alert_to,
+                subject="UPI change burst detected",
+                text=(
+                    "More than 3 shops staged UPI changes within 10 minutes. "
+                    "Public UPI QRs for those shops are paused until a founder "
+                    "unpauses them (app.unpause_upi_qr)."
+                ),
+            )
 
 
 async def request_account_deletion(ctx: WorkspaceContext) -> dict[str, Any]:

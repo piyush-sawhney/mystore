@@ -7,9 +7,11 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg import errors as pg_errors
 
+from app.config import get_settings as get_app_settings
 from app.deps import WorkspaceContext
 from app.domains.billing.entitlements import check_monthly_cap
 from app.errors import AppError
+from app.field_crypto import decrypt_upi_from_row
 from app.message_templates import render_template
 from app.security import build_upi_link, build_whatsapp_url, format_inr
 
@@ -863,9 +865,12 @@ async def build_reminder(ctx: WorkspaceContext, customer_id: uuid.UUID) -> dict[
         )
     ).fetchone()
     upi_link = None
-    if payee and payee.get("upi_id"):
+    active_upi = None
+    if payee and not payee.get("upi_qr_paused"):
+        active_upi = decrypt_upi_from_row(payee, ctx.merchant_id, get_app_settings())
+    if payee and active_upi:
         upi_link = build_upi_link(
-            payee["upi_id"],
+            active_upi,
             payee.get("upi_payee_name") or ctx.merchant["display_name"],
             int(customer["balance_paise"]),
             note=f"{ctx.merchant['display_name']} dues",

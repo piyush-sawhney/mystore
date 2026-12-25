@@ -20,7 +20,7 @@ with one thumb.
 |---|---|
 | Frontend | React 19, TypeScript, Tailwind CSS v4, Vite, PWA service worker |
 | Backend | Python 3.14, FastAPI, Pydantic v2, psycopg 3 |
-| Database | PostgreSQL 18 with forced Row-Level Security per shop |
+| Database | PostgreSQL 19 with forced Row-Level Security per shop |
 | Background work | Small asyncio worker (no Redis/Celery) |
 | Deployment | Docker Compose behind Traefik |
 

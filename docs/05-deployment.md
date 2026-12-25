@@ -42,7 +42,7 @@ flowchart LR
     T -->|"Host(...)"| F["frontend<br/>nginx :80"]
     F -->|"static SPA"| F
     F -->|"everything else"| B["backend<br/>FastAPI :8000"]
-    B --> D[("db<br/>postgres:18")]
+    B --> D[("db<br/>postgres:19")]
     W["worker"] --> D
     M["migrate<br/>(one-shot)"] --> D
 
@@ -52,13 +52,13 @@ flowchart LR
 
 | Service | Image | Exposed? | Job |
 |---|---|---|---|
-| `db` | `postgres:18` | no | The database, on an internal network only |
+| `db` | `postgres:19` | no | The database, on an internal network only |
 | `migrate` | `mystore-migrate` | no | Applies migrations, syncs role passwords, exits |
 | `backend` | `mystore-backend` | no | FastAPI API + SPA/OG pages |
 | `worker` | `mystore-backend` | no | Reminders, billing lifecycle, sweeps |
 | `frontend` | `mystore-frontend` | via Traefik | nginx: serves the built SPA, proxies dynamic requests to backend |
 | `seed` (profile) | `mystore-tools` | no | One-shot demo data |
-| `backup` (profile) | `postgres:18` | no | One-shot `pg_dump` |
+| `backup` (profile) | `postgres:19` | no | One-shot `pg_dump` |
 
 Only `frontend` joins the Traefik network. `db`, `backend`, `worker` and the
 one-shot jobs stay on a private compose network.
@@ -218,7 +218,7 @@ non-root API user can read them inside the container):
 - superuser and app role passwords (`POSTGRES_PASSWORD`, `APP_*_PASSWORD`),
 - the three complete DSNs used by the app (`DATABASE_URL_RUNTIME`, `_WORKER`,
   `_ADMIN`) plus `SEED_SUPERUSER_DSN`,
-- `JWT_SECRET`,
+- `JWT_SECRET`, `FIELD_ENCRYPTION_KEY` (encrypts merchant UPI IDs; never rotate it casually - stored UPI IDs become unreadable),
 - empty placeholders for the optional integrations (`RAZORPAY_KEY_SECRET`,
   `RAZORPAY_WEBHOOK_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
   `VAPID_PRIVATE_KEY`).
@@ -477,6 +477,11 @@ msc start backend worker frontend
 
 Practice the restore on a scratch database before you need it for real.
 
+> **PostgreSQL 18 → 19:** a major-version bump cannot read the old data
+> directory in place. Take a dump with the 18 image first, recreate the
+> `pgdata` volume on the 19 image, then `pg_restore` the dump into it
+> (or use `pg_upgrade`). Test the restore on a scratch database first.
+
 ## 13. Rotating secrets
 
 App role passwords (runtime/worker/admin) are applied by `migrate`:
@@ -507,6 +512,7 @@ Run through this list before real merchants use the stack:
 - [ ] `IMAGE_PREFIX` / `IMAGE_TAG` point at the release you intend to run
 - [ ] Razorpay **live** keys + webhook URL (`https://<domain>/api/v1/webhooks/razorpay`) + webhook secret
 - [ ] `JWT_SECRET` is 32+ random bytes (the app refuses to start in production otherwise)
+- [ ] `FIELD_ENCRYPTION_KEY` is set (32+ random bytes, independent of `JWT_SECRET`) and backed up with the secrets
 - [ ] SMTP configured and a test password reset + receipt email received
 - [ ] R2 bucket and public media URL configured
 - [ ] VAPID keys for web push; `VAPID_SUBJECT` is a real contact
@@ -546,7 +552,7 @@ Run through this list before real merchants use the stack:
 | `python:3.14-slim` | backend, tools | Official Python image, Debian slim |
 | `node:24-alpine` | SPA build stage only | Build-time only, never shipped |
 | `nginxinc/nginx-unprivileged:1.27-alpine` | frontend | Official NGINX image that runs as uid 101 on port 8080 |
-| `postgres:18` | db, migrate, backup | Official PostgreSQL image |
+| `postgres:19` | db, migrate, backup | Official PostgreSQL image |
 | `aquasec/trivy:0.77.0` | release scan | Official Trivy scanner image |
 
 All are pinned **by digest** in the Dockerfiles, so a build always uses exactly

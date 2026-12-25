@@ -104,8 +104,18 @@ def test_production_rejects_a_short_jwt_secret() -> None:
 
 
 def test_production_accepts_a_long_random_jwt_secret() -> None:
-    settings = Settings(app_env="production", jwt_secret="x" * 64)
+    settings = Settings(
+        app_env="production",
+        jwt_secret="x" * 64,
+        field_encryption_key="y" * 64,
+    )
     settings.ensure_production_safe()
+
+
+def test_production_rejects_missing_field_encryption_key() -> None:
+    settings = Settings(app_env="production", jwt_secret="x" * 64)
+    with pytest.raises(RuntimeError, match="FIELD_ENCRYPTION_KEY"):
+        settings.ensure_production_safe()
 
 
 def test_development_keeps_the_convenient_default() -> None:

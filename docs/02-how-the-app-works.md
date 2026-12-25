@@ -44,7 +44,7 @@ flowchart LR
     end
 
     subgraph Data["Data & services"]
-        PG[("PostgreSQL 18<br/>RLS tenant isolation")]
+        PG[("PostgreSQL 19<br/>RLS tenant isolation")]
         R2[("Cloudflare R2<br/>item photos")]
         RZP["Razorpay<br/>payments + webhooks"]
         WA["WhatsApp / SMS<br/>deep links"]
@@ -64,7 +64,7 @@ flowchart LR
 |---|---|---|
 | Web app | React 19, TypeScript (strict), Tailwind CSS v4, Vite, PWA service worker | `frontend/` |
 | API server | Python 3.14, FastAPI, Pydantic v2, psycopg 3 | `backend/src/app/` |
-| Database | PostgreSQL 18, 38 tables, forced Row-Level Security | `backend/db/migrations/` |
+| Database | PostgreSQL 19, 38 tables, forced Row-Level Security | `backend/db/migrations/` |
 | Background work | A small asyncio cron loop (no Redis/Celery) | `backend/src/app/worker/` |
 | File storage | S3-compatible bucket (Cloudflare R2) with presigned uploads | `backend/src/app/domains/catalog/` |
 | Payments | Razorpay orders + HMAC-verified webhooks | `backend/src/app/domains/billing/` |

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mystore-backend"
 version = "0.1.0"
-description = "Multi-tenant micro-business SaaS backend (FastAPI + PostgreSQL 18)"
+description = "Multi-tenant micro-business SaaS backend (FastAPI + PostgreSQL 19)"
 readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "Proprietary" }
@@ -25,6 +25,8 @@ dependencies = [
     "boto3>=1.35",
     "structlog>=24.4",
     "python-multipart>=0.0.12",
+    "cryptography>=43",
+    "webauthn>=3.1",
 ]
 
 [project.optional-dependencies]

@@ -40,6 +40,7 @@ from app.domains.orders.totals import (
     LineInput as TotalsLine,
 )
 from app.errors import AppError
+from app.field_crypto import decrypt_upi_from_row
 from app.message_templates import render_template
 from app.middleware.rbac import redact_order_item_for_role
 from app.security import (
@@ -2673,9 +2674,14 @@ async def bill_recurring_now(
         or ctx.merchant["display_name"]
     )
     upi_link = None
-    if finance.get("upi_id"):
+    active_upi = (
+        None
+        if finance.get("upi_qr_paused")
+        else decrypt_upi_from_row(finance, ctx.merchant_id, get_app_settings())
+    )
+    if active_upi:
         upi_link = build_upi_link(
-            finance["upi_id"],
+            active_upi,
             payee,
             int(detail["grand_total_paise"]),
             note=f"Order {detail['order_number']}",
@@ -2956,14 +2962,16 @@ def _public_order_payload(
     )
     has_unfinalized = bool(order.get("has_unfinalized_pricing"))
     upi_link = None
-    if (
-        upi_payee
-        and upi_payee.get("upi_id")
-        and balance_due > 0
-        and not has_unfinalized
-    ):
+    # The payee lookup returns ciphertext (the DB never sees plaintext
+    # again); an unreadable or burst-paused UPI simply hides the QR.
+    active_upi = None
+    if upi_payee and not upi_payee.get("upi_qr_paused"):
+        active_upi = decrypt_upi_from_row(
+            upi_payee, merchant["id"], get_app_settings()
+        )
+    if active_upi and balance_due > 0 and not has_unfinalized:
         upi_link = build_upi_link(
-            upi_payee["upi_id"],
+            active_upi,
             upi_payee.get("upi_payee_name") or merchant["display_name"],
             balance_due,
             note=order["order_number"],

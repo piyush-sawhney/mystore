@@ -47,7 +47,7 @@ where a picture is clearer than a paragraph.
 MyStore is a small-business companion for Indian shop owners: a digital
 register (Khata), an item catalog, order taking, a shareable shop page, and
 simple money tracking. A React web app (installable as a PWA) talks to a
-FastAPI backend, which stores everything in PostgreSQL 18. Each shop's data is
+FastAPI backend, which stores everything in PostgreSQL 19. Each shop's data is
 kept separate in the database itself, and the whole thing is designed to feel
 like WhatsApp and a paper register rather than enterprise software.
 

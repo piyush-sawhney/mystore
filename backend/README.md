@@ -1,13 +1,13 @@
 # MyStore Backend
 
-FastAPI (latest stable) + Python 3.14 + PostgreSQL 18 + psycopg 3.3.
+FastAPI (latest stable) + Python 3.14 + PostgreSQL 19 + psycopg 3.3.
 
 ## Layout
 
 ```text
 backend/
-  db/migrations/            # 0001..0013 PostgreSQL 18 DDL
-  db/verification/          # RLS / PG18 isolation suite
+  db/migrations/            # 0001..0013 PostgreSQL 19 DDL
+  db/verification/          # RLS / PG19 isolation suite
   db/postgresql.conf        # low-cost container baseline
   src/app/
     main.py                 # 5 API surfaces + OG injector
@@ -23,7 +23,7 @@ tests/                      # pure-logic + HTTP/DB integration tests
 
 ## Local setup
 
-PostgreSQL 18 must be running. Create the three least-privilege roles once
+PostgreSQL 19 must be running. Create the three least-privilege roles once
 (the migration creates them if the bootstrap user has `CREATEROLE`):
 
 ```sql

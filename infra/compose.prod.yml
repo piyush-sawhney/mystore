@@ -73,6 +73,7 @@ x-backend-secrets: &backend-secrets
   - DATABASE_URL_WORKER
   - DATABASE_URL_ADMIN
   - JWT_SECRET
+  - FIELD_ENCRYPTION_KEY
   - RAZORPAY_KEY_SECRET
   - RAZORPAY_WEBHOOK_SECRET
   - R2_ACCESS_KEY_ID
@@ -96,7 +97,7 @@ x-app-hardening: &app-hardening
 
 services:
   db:
-    image: postgres:18
+    image: postgres:19
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mystore}
@@ -105,7 +106,7 @@ services:
     secrets:
       - POSTGRES_PASSWORD
     volumes:
-      # PostgreSQL 18 keeps PGDATA under a versioned directory; the image
+      # PostgreSQL 19 keeps PGDATA under a versioned directory; the image
       # declares its volume at /var/lib/postgresql.
       - pgdata:/var/lib/postgresql
     networks:
@@ -267,7 +268,7 @@ services:
   #   docker compose ... run --rm backup
   backup:
     profiles: ["backup"]
-    image: postgres:18
+    image: postgres:19
     depends_on:
       db:
         condition: service_healthy
@@ -323,6 +324,8 @@ secrets:
     file: ./secrets/SEED_SUPERUSER_DSN
   JWT_SECRET:
     file: ./secrets/JWT_SECRET
+  FIELD_ENCRYPTION_KEY:
+    file: ./secrets/FIELD_ENCRYPTION_KEY
   RAZORPAY_KEY_SECRET:
     file: ./secrets/RAZORPAY_KEY_SECRET
   RAZORPAY_WEBHOOK_SECRET:

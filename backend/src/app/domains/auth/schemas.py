@@ -140,3 +140,31 @@ class PushSubscriptionRequest(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+class PasskeyOptionsResponse(BaseModel):
+    challenge_id: uuid.UUID
+    options: dict[str, Any]
+
+
+class PasskeyRegisterVerifyRequest(BaseModel):
+    challenge_id: uuid.UUID
+    credential: dict[str, Any]
+    name: str | None = Field(default=None, max_length=80)
+
+
+class PasskeyLoginRequest(BaseModel):
+    challenge_id: uuid.UUID
+    credential: dict[str, Any]
+    device_label: str | None = Field(default=None, max_length=120)
+
+
+class PasskeyOut(BaseModel):
+    id: uuid.UUID
+    name: str | None = None
+    created_at: Any = None
+    last_used_at: Any = None
+
+
+class PasskeyListResponse(BaseModel):
+    credentials: list[PasskeyOut]

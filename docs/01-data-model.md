@@ -8,7 +8,7 @@
 
 ## Ground rules
 
-- **PostgreSQL 18**, schema `public`, helper functions in schema `app`.
+- **PostgreSQL 19**, schema `public`, helper functions in schema `app`.
 - Every business row carries a `merchant_id` (the tenant). The API never runs
   as a superuser; Row-Level Security (RLS) decides which rows a request can see.
 - **30 tenant tables have RLS forced**, including for their owner. The API's

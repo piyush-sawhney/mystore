@@ -26,6 +26,7 @@ be valid env var names.
 | `DATABASE_URL_ADMIN` | backend, worker, seed | Full DSN for founder admin |
 | `SEED_SUPERUSER_DSN` | seed | Superuser DSN used by the demo seeder |
 | `JWT_SECRET` | backend, worker, seed | Access/refresh token signing key |
+| `FIELD_ENCRYPTION_KEY` | backend, worker | AES-256-GCM key for merchant UPI IDs at rest; rotating it makes stored UPI IDs unreadable |
 | `RAZORPAY_KEY_SECRET` | backend, worker | Razorpay API secret |
 | `RAZORPAY_WEBHOOK_SECRET` | backend, worker | Razorpay webhook HMAC secret |
 | `R2_ACCESS_KEY_ID` | backend, worker | Cloudflare R2 key id |

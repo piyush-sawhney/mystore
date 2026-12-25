@@ -2,7 +2,7 @@
 
 > **In plain words:** the backend is a Python web server, the frontend is a
 > React web app, and PostgreSQL is the notebook they share. The easiest setup
-> is to let Docker run PostgreSQL 18 while Python and Node run directly on
+> is to let Docker run PostgreSQL 19 while Python and Node run directly on
 > your machine - that is what this guide walks through.
 
 ## Contents
@@ -27,7 +27,7 @@
 |---|---|---|
 | Python | 3.14+ | Backend, worker and API tests |
 | Node.js | 24 LTS | Frontend build |
-| Docker + Compose | recent | Runs PostgreSQL 18 (and optionally everything else) |
+| Docker + Compose | recent | Runs PostgreSQL 19 (and optionally everything else) |
 | git | any recent | Getting the code |
 
 No local PostgreSQL installation is required - Docker provides it.
@@ -50,14 +50,14 @@ docker compose version
 If `python3.14` is missing, install it with your package manager or
 `uv python install 3.14`.
 
-### 2.2 Start PostgreSQL 18 in Docker
+### 2.2 Start PostgreSQL 19 in Docker
 
 ```bash
 docker compose -f infra/compose.yml up -d db
 docker compose -f infra/compose.yml ps       # db should become "healthy"
 ```
 
-This starts the official `postgres:18` image with:
+This starts the official `postgres:19` image with:
 
 - database `mystore`, superuser `postgres` / password `postgres`
 - port `127.0.0.1:55432` (only reachable from your machine). 55432 is used by
@@ -65,7 +65,7 @@ This starts the official `postgres:18` image with:
   `POSTGRES_PORT` to change it.
 - data persisted in the `mystore_pgdata` Docker volume
 
-Check it is really PostgreSQL 18:
+Check it is really PostgreSQL 19:
 
 ```bash
 docker compose -f infra/compose.yml exec db psql -U postgres -d mystore -c "select version();"
@@ -166,7 +166,7 @@ Keep this terminal running.
 > we use the direct PostgreSQL port 55432.
 >
 > Using a native PostgreSQL on the standard port instead? See
-> [3.2 Existing native PostgreSQL 18](#32-existing-native-postgresql-18).
+> [3.2 Existing native PostgreSQL 19](#32-existing-native-postgresql-18).
 
 ### 2.5 Frontend (terminal 2)
 
@@ -244,13 +244,13 @@ docker compose -f infra/compose.yml up --build
 ```
 
 The app is then at <http://localhost:8000/app> and the API at
-<http://localhost:8000>. The stack contains PostgreSQL 18, a one-shot migration
+<http://localhost:8000>. The stack contains PostgreSQL 19, a one-shot migration
 runner, the API and the background worker. Put any overrides in a `.env` next
 to `infra/compose.yml` (ports, secrets, Razorpay/R2 keys...).
 
-### 3.2 Existing native PostgreSQL 18
+### 3.2 Existing native PostgreSQL 19
 
-If you already run PostgreSQL 18 on your machine, skip Docker, create a
+If you already run PostgreSQL 19 on your machine, skip Docker, create a
 database, then apply migrations as a superuser:
 
 ```bash

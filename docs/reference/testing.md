@@ -14,7 +14,7 @@ flowchart TB
     end
     subgraph realdb["Needs a real PostgreSQL"]
         I["Backend integration tests<br/>tests/integration · 2 tests"]
-        V["RLS / PG18 verification SQL<br/>db/verification"]
+        V["RLS / PG19 verification SQL<br/>db/verification"]
         B["Black-box API suite<br/>api-tests · 41 passing"]
     end
     subgraph deploy["After a deployment"]
@@ -27,7 +27,7 @@ flowchart TB
 |---|---|---|---|---|
 | Backend unit | `tests/unit/` | pytest | No | Pure logic: totals, GST, slots, RBAC map, entitlements, security helpers |
 | Backend integration | `tests/integration/` | pytest + httpx ASGI | PostgreSQL with migrations | Wiring: routes, auth, RLS context, real SQL |
-| RLS verification | `backend/db/verification/` | psql | PostgreSQL | Cross-tenant leaks, privilege mistakes, immutability, PG18 features |
+| RLS verification | `backend/db/verification/` | psql | PostgreSQL | Cross-tenant leaks, privilege mistakes, immutability, PG19 features |
 | Black-box API | `api-tests/` | pytest + httpx | Running API | The product as a customer/merchant actually sees it |
 | Frontend | `frontend/` | tsc + Vite | No | Broken imports, type drift, PWA build, bundle bloat |
 | Production sanity | `api-tests/tests/sanity/` | pytest + httpx | Live production | Deploy health, public pages, admin access - read-only |
@@ -73,7 +73,7 @@ The database must have all migrations applied (see
 [Development](../04-local-development.md#2-quick-start)). The tests use random tenants and are
 safe to re-run.
 
-## RLS and PostgreSQL 18 verification
+## RLS and PostgreSQL 19 verification
 
 The database is the last line of defence, so its isolation rules have their own
 runnable proof:
@@ -82,7 +82,7 @@ runnable proof:
 # With PostgreSQL running in Docker (no local psql needed):
 docker compose -f infra/compose.yml exec -T db \
   psql -v ON_ERROR_STOP=1 -U postgres -d mystore \
-  < backend/db/verification/0011_rls_and_pg18_verification.sql
+  < backend/db/verification/0011_rls_and_pg19_verification.sql
 ```
 
 It runs one big transaction (rolled back at the end) and asserts, among other
@@ -195,7 +195,7 @@ separately.
 | **Backend lint & unit tests** | ruff + pytest |
 | **Frontend typecheck, build & bundle budget** | tsc, Vite build, budget script, `npm audit` |
 | **OpenAPI & generated client drift** | regenerates `openapi.json` and `schema.d.ts`, fails if they differ from git |
-| **PostgreSQL 18 RLS & API integration** | boots postgres:18, applies migrations, sets role passwords, runs the RLS verification SQL, backend integration tests, then starts uvicorn and runs the whole black-box suite |
+| **PostgreSQL 19 RLS & API integration** | boots postgres:19, applies migrations, sets role passwords, runs the RLS verification SQL, backend integration tests, then starts uvicorn and runs the whole black-box suite |
 | **Dependency security audit** | `pip-audit` and `npm audit --omit=dev` |
 
 ## Writing a new test

@@ -11,6 +11,7 @@ import {
   MessageSquareText,
   Package,
   Plus,
+  ShieldCheck,
   Smartphone,
   Store,
   Trash2,
@@ -33,10 +34,13 @@ import { hasPermission } from "../../lib/permissions";
 import { cn } from "../../lib/utils";
 import { useWorkspaceParams } from "../../lib/workspaceParams";
 import { isStandalone, useInstallPrompt } from "../../lib/install";
+import { PASSKEY_SUPPORTED } from "../../lib/passkey";
 import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
 import { MESSAGE_TEMPLATES, TEMPLATE_KEYS } from "../../lib/templates";
 import { useWorkspace } from "./hooks";
+import { PasskeySettings } from "./settings/PasskeySettings";
 import { SchedulesManager } from "./settings/SchedulesManager";
+import { UpiStepupSheet } from "./settings/UpiStepupSheet";
 import { SettingsSection } from "./settings/SettingsSection";
 import { WeekHoursEditor } from "./settings/WeekHoursEditor";
 import { SettingsRow, ToggleRow } from "./settings/controls";
@@ -98,6 +102,9 @@ export function SettingsPage() {
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState("");
+  const [stepupOpen, setStepupOpen] = useState(false);
+  const [stepupAction, setStepupAction] = useState<"change_upi" | "unlock_upi">("change_upi");
+  const [lockBusy, setLockBusy] = useState(false);
 
   const settings = useQuery({
     queryKey: ["settings", merchantId],
@@ -218,51 +225,69 @@ export function SettingsPage() {
     (settings.data?.permissions ?? []).includes("storefront.write") &&
     Boolean(entitlements?.limits?.message_templates_edit);
 
+  const persistSettings = async (includeUpi: boolean) => {
+    const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
+      params: { path: { merchant_id: merchantId } },
+      body: {
+        merchant: {
+          display_name: form.display_name,
+          feature_flags: form.featureFlags,
+          google_review_url: form.google_review_url.trim() || null,
+        },
+        storefront: {
+          tagline: form.tagline || null,
+          description: form.description || null,
+          whatsapp_number: form.whatsapp_number || null,
+          is_live: form.is_live,
+          accepting_orders: form.accepting_orders,
+          show_full_address: form.address_display === "full",
+          address_display: form.address_display as
+            | "full"
+            | "locality"
+            | "none",
+          show_hours: form.show_hours,
+          location_label: form.location_label || null,
+          full_address: form.full_address || null,
+          weekly_hours: form.weeklyHours,
+          links: form.links
+            .map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
+            .filter((link) => link.label && link.url),
+        },
+        finance: {
+          // Once a UPI ID is active, edits go through the step-up endpoint
+          // only; the generic PATCH must never carry a changed value.
+          ...(includeUpi ? { upi_id: form.upi_id.trim() || null } : {}),
+          upi_payee_name: form.upi_payee_name || null,
+          legal_name: form.legal_name || null,
+          gst_enabled: form.gst_enabled,
+          gstin: form.gst_enabled ? form.gstin || null : null,
+          state_code: form.gst_enabled ? form.state_code || null : null,
+          invoice_prefix: form.invoice_prefix || "INV",
+        },
+        ...(canEditTemplates ? { message_templates: form.templates } : {}),
+      },
+    });
+    if (apiError) throw apiError;
+  };
+
   const save = async () => {
+    const serverFinance = (settings.data?.finance ?? {}) as Record<string, unknown>;
+    const activeUpi = String(serverFinance.upi_id ?? "").trim().toLowerCase();
+    const wantedUpi = form.upi_id.trim().toLowerCase();
+    // Editing an already-active UPI ID is the one save that needs fresh
+    // confirmation; everything else (including first-time setup) is direct.
+    if (activeUpi && wantedUpi && wantedUpi !== activeUpi) {
+      setError("");
+      setMessage("");
+      setStepupAction("change_upi");
+      setStepupOpen(true);
+      return;
+    }
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
-        params: { path: { merchant_id: merchantId } },
-        body: {
-          merchant: {
-            display_name: form.display_name,
-            feature_flags: form.featureFlags,
-            google_review_url: form.google_review_url.trim() || null,
-          },
-          storefront: {
-            tagline: form.tagline || null,
-            description: form.description || null,
-            whatsapp_number: form.whatsapp_number || null,
-            is_live: form.is_live,
-            accepting_orders: form.accepting_orders,
-            show_full_address: form.address_display === "full",
-            address_display: form.address_display as
-              | "full"
-              | "locality"
-              | "none",
-            show_hours: form.show_hours,
-            location_label: form.location_label || null,
-            full_address: form.full_address || null,
-            weekly_hours: form.weeklyHours,
-            links: form.links
-              .map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
-              .filter((link) => link.label && link.url),
-          },
-          finance: {
-            upi_id: form.upi_id || null,
-            upi_payee_name: form.upi_payee_name || null,
-            legal_name: form.legal_name || null,
-            gst_enabled: form.gst_enabled,
-            gstin: form.gst_enabled ? form.gstin || null : null,
-            state_code: form.gst_enabled ? form.state_code || null : null,
-            invoice_prefix: form.invoice_prefix || "INV",
-          },
-          ...(canEditTemplates ? { message_templates: form.templates } : {}),
-        },
-      });
-      if (apiError) throw apiError;
+      await persistSettings(true);
       setMessage("Saved.");
       setInitialForm(JSON.stringify(form));
       await queryClient.invalidateQueries();
@@ -270,6 +295,90 @@ export function SettingsPage() {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const onStepupVerified = async (stepupToken: string) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      if (stepupAction === "unlock_upi") {
+        const { error: apiError } = await api.POST("/api/v1/m/{merchant_id}/finance/upi/lock", {
+          params: { path: { merchant_id: merchantId } },
+          body: { locked: false, stepup_token: stepupToken },
+        });
+        if (apiError) throw apiError;
+        setMessage("UPI ID unlocked.");
+        await queryClient.invalidateQueries();
+        return;
+      }
+      const { data, error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/finance/upi/change",
+        {
+          params: { path: { merchant_id: merchantId } },
+          body: {
+            upi_id: form.upi_id.trim(),
+            upi_payee_name: form.upi_payee_name.trim() || null,
+            stepup_token: stepupToken,
+          },
+        },
+      );
+      if (apiError || !data) throw apiError ?? new Error("UPI change failed.");
+      await persistSettings(false);
+      setInitialForm(JSON.stringify(form));
+      setMessage(
+        data.status === "pending"
+          ? "Saved. The new UPI ID activates in 24 hours — your current UPI ID keeps working until then. A confirmation email is on its way."
+          : "Saved.",
+      );
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelPendingUpi = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/finance/upi/cancel-pending",
+        { params: { path: { merchant_id: merchantId } } },
+      );
+      if (apiError) throw apiError;
+      setMessage(data?.cancelled ? "Pending UPI change cancelled." : "No pending UPI change.");
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleUpiLock = async (locked: boolean) => {
+    if (lockBusy) return;
+    if (!locked) {
+      setStepupAction("unlock_upi");
+      setStepupOpen(true);
+      return;
+    }
+    setLockBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST("/api/v1/m/{merchant_id}/finance/upi/lock", {
+        params: { path: { merchant_id: merchantId } },
+        body: { locked: true },
+      });
+      if (apiError) throw apiError;
+      setMessage("UPI ID locked. It cannot be changed until you unlock it.");
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLockBusy(false);
     }
   };
 
@@ -305,6 +414,13 @@ export function SettingsPage() {
   };
 
   const financeVisible = (settings.data?.permissions ?? []).includes("finance_profile.read");
+  const financeMeta = (settings.data?.finance ?? {}) as Record<string, unknown>;
+  const upiStatus = String(financeMeta.upi_status ?? "none");
+  const upiPendingActivatesAt = financeMeta.upi_pending_activates_at
+    ? String(financeMeta.upi_pending_activates_at)
+    : null;
+  const upiLocked = Boolean(financeMeta.upi_locked);
+  const upiQrPaused = Boolean(financeMeta.upi_qr_paused);
   const canManageTeam = hasPermission(membership, "team.staff.manage");
   const canManageBilling = hasPermission(membership, "subscription.manage");
   const productsEnabled = form.featureFlags.products !== false;
@@ -625,6 +741,46 @@ export function SettingsPage() {
               onChange={(event) => update("upi_payee_name", event.target.value)}
             />
           </div>
+          {upiStatus === "unreadable" ? (
+            <p className="rounded-xl bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+              Your saved UPI ID could not be read, so customers currently see
+              no QR code. Please contact support.
+            </p>
+          ) : null}
+          {upiQrPaused ? (
+            <p className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+              UPI QR paused by a safety check. Contact support to review recent
+              UPI changes.
+            </p>
+          ) : null}
+          {upiPendingActivatesAt ? (
+            <div className="rounded-xl bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+              <p>
+                New UPI ID{" "}
+                <strong>{String(financeMeta.upi_pending_masked ?? "")}</strong>{" "}
+                activates {new Date(upiPendingActivatesAt).toLocaleString()}.
+                Payments keep going to your current UPI ID until then.
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void cancelPendingUpi()}
+                className="mt-1 font-medium underline disabled:opacity-60"
+              >
+                Cancel this change
+              </button>
+            </div>
+          ) : null}
+          <ToggleRow
+            label="Lock UPI ID"
+            hint={
+              upiLocked
+                ? "Locked — changing it needs confirmation to unlock first"
+                : "Blocks any UPI change until you unlock it"
+            }
+            checked={upiLocked}
+            onChange={(value) => void toggleUpiLock(value)}
+          />
           <ToggleRow
             label="I charge GST"
             hint="Adds tax to bills and invoices"
@@ -666,6 +822,17 @@ export function SettingsPage() {
               Preview: {invoicePreviewPrefix}/{fiscalYear}/00001
             </p>
           </div>
+        </SettingsSection>
+      ) : null}
+
+      {PASSKEY_SUPPORTED ? (
+        <SettingsSection
+          {...sectionProps("security")}
+          icon={<ShieldCheck className="h-4 w-4" />}
+          title="Security"
+          description="Passkeys for this account"
+        >
+          <PasskeySettings />
         </SettingsSection>
       ) : null}
 
@@ -837,6 +1004,13 @@ export function SettingsPage() {
           tone="neutral"
         />
       </p>
+
+      <UpiStepupSheet
+        open={stepupOpen}
+        onOpenChange={setStepupOpen}
+        merchantId={merchantId}
+        onVerified={(token) => void onStepupVerified(token)}
+      />
     </div>
   );
 }

@@ -303,6 +303,16 @@ export function TrackingPage() {
                 </div>
               </div>
               {data.upi_link ? (
+                <p className="mt-2 text-xs text-ink-secondary">
+                  Before entering your PIN, check your UPI app shows{" "}
+                  <strong>
+                    {new URLSearchParams(data.upi_link.split("?")[1]).get("pn") ||
+                      data.merchant.display_name}
+                  </strong>
+                  . If it shows a different name, do not pay — confirm with the shop first.
+                </p>
+              ) : null}
+              {data.upi_link ? (
                 <button
                   className="mt-2 flex items-center gap-1 text-xs text-ink-secondary"
                   onClick={() => {

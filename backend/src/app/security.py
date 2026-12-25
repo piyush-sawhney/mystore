@@ -15,7 +15,9 @@ from argon2.exceptions import VerifyMismatchError
 
 from app.config import Settings
 
-_PASSWORD_HASHER = PasswordHasher()
+# Pinned explicitly: library defaults are a moving target (OWASP Argon2id
+# profile m=64MiB, t=3, p=4) and login latency/memory must not drift silently.
+_PASSWORD_HASHER = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
 _E164_RE = re.compile(r"^\+[1-9][0-9]{6,14}$")
 _GSTIN_RE = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -28,6 +30,7 @@ RESERVED_SLUGS: frozenset[str] = frozenset(
         "public", "webhooks", "auth", "m", "i", "c", "u", "root",
         "start", "contact", "refund-policy", "shipping-policy", "faq", "about",
         "tools", "forgot-password", "reset-password", "verify-email",
+        "cancel-upi-change",
     }
 )
 
@@ -138,6 +141,49 @@ def decode_mfa_challenge_token(token: str, settings: Settings) -> uuid.UUID:
     return uuid.UUID(str(claims["sub"]))
 
 
+UPI_STEPUP_TTL_SECONDS = 5 * 60
+
+
+def create_stepup_token(
+    user_id: uuid.UUID,
+    merchant_id: uuid.UUID,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Proof of fresh re-authentication, scoped to one merchant's UPI edit.
+
+    Issued after a password, TOTP or passkey check in the last few minutes;
+    a stolen long-lived session alone is not enough to move payout details.
+    """
+    issued = now or utcnow()
+    payload = {
+        "sub": str(user_id),
+        "merchant_id": str(merchant_id),
+        "scope": "upi_stepup",
+        "iat": int(issued.timestamp()),
+        "exp": int(issued.timestamp()) + UPI_STEPUP_TTL_SECONDS,
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def decode_stepup_token(
+    token: str, settings: Settings, *, merchant_id: uuid.UUID
+) -> uuid.UUID:
+    """Return the user id when the step-up token is valid for this merchant."""
+    claims = jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["sub", "merchant_id", "scope", "exp"]},
+    )
+    if claims.get("scope") != "upi_stepup":
+        raise jwt.InvalidTokenError("not a step-up token")
+    if str(claims["merchant_id"]) != str(merchant_id):
+        raise jwt.InvalidTokenError("step-up token is for another shop")
+    return uuid.UUID(str(claims["sub"]))
+
+
 def normalize_phone(raw: str, default_country_code: str = "91") -> str:
     value = re.sub(r"[^\d+]", "", (raw or "").strip())
     if not value:
@@ -193,6 +239,30 @@ def validate_gstin(value: str) -> str:
     if not _GSTIN_RE.fullmatch(normalized):
         raise ValueError("invalid GSTIN")
     return normalized
+
+
+_UPI_RE = re.compile(r"^[a-z0-9._-]{2,}@[a-z]{2,}$")
+
+
+def validate_upi_id(value: str) -> str:
+    """Normalize (trim + lowercase) and validate a UPI VPA like ``shop@okaxis``."""
+    normalized = (value or "").strip().lower()
+    if len(normalized) > 120 or not _UPI_RE.fullmatch(normalized):
+        raise ValueError("invalid UPI ID")
+    local = normalized.split("@", 1)[0]
+    if local.startswith((".", "-", "_")) or local.endswith((".", "-", "_")):
+        raise ValueError("invalid UPI ID")
+    return normalized
+
+
+def mask_upi_id(value: str | None) -> str | None:
+    """``shop@okaxis`` -> ``sh**@okaxis``; safe to show in alerts and banners."""
+    if not value:
+        return None
+    local, sep, domain = value.partition("@")
+    if not sep:
+        return value[:2] + "***"
+    return f"{local[:2]}***@{domain}"
 
 
 def validate_state_code(value: str) -> str:

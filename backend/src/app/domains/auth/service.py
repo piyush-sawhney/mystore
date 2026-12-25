@@ -163,6 +163,63 @@ async def _verify_account_password(
         )
 
 
+async def verify_account_password_strict(
+    conn: AsyncConnection, user_id: uuid.UUID, password: str | None
+) -> None:
+    """Step-up variant: accounts without a password must use another factor.
+
+    Unlike ``_verify_account_password`` (which MFA setup tolerates for
+    passwordless accounts), a UPI change must never be authorized by a bare
+    session, so a missing password identity is an explicit failure.
+    """
+    row = await (
+        await conn.execute(
+            "SELECT credential_hash FROM user_identities "
+            "WHERE user_id = %s AND provider = 'email_password'",
+            (user_id,),
+        )
+    ).fetchone()
+    if row is None or row["credential_hash"] is None:
+        raise AppError(
+            409,
+            "STEPUP_PASSWORD_UNAVAILABLE",
+            "Password sign-in not available",
+            "This account signs in with Google. Confirm with a passkey or "
+            "an authenticator code instead.",
+        )
+    if not password or not verify_password(password, row["credential_hash"]):
+        raise AppError(
+            401, "INVALID_CREDENTIALS", "Wrong password", "Enter your current password."
+        )
+
+
+async def has_passkeys(conn: AsyncConnection, user_id: uuid.UUID) -> bool:
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM user_passkeys WHERE user_id = %s LIMIT 1", (user_id,)
+        )
+    ).fetchone()
+    return row is not None
+
+
+async def consume_totp_code(
+    conn: AsyncConnection,
+    user_id: uuid.UUID,
+    code: str,
+    settings: Settings,
+) -> None:
+    """Public wrapper around the TOTP/recovery-code burn used at login."""
+    mfa_row = await _load_mfa_row(conn, user_id)
+    if mfa_row["totp_enabled_at"] is None or not mfa_row["totp_secret"]:
+        raise AppError(
+            409,
+            "STEPUP_CODE_UNAVAILABLE",
+            "Authenticator not set up",
+            "Two-factor authentication is not enabled on this account.",
+        )
+    await _consume_code(conn, user_id, mfa_row, code, settings)
+
+
 async def _consume_code(
     conn: AsyncConnection,
     user_id: uuid.UUID,

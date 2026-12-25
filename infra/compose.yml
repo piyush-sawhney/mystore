@@ -26,6 +26,7 @@ x-backend-env: &backend-env
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   # Required: production startup refuses the development default or a short secret.
   JWT_SECRET: ${JWT_SECRET:-}
+  FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-}
   DATABASE_URL_RUNTIME: postgresql://app_runtime:${APP_RUNTIME_PASSWORD:-app_runtime}@db:5432/${POSTGRES_DB:-mystore}
   DATABASE_URL_WORKER: postgresql://app_worker:${APP_WORKER_PASSWORD:-app_worker}@db:5432/${POSTGRES_DB:-mystore}
   DATABASE_URL_ADMIN: postgresql://app_admin:${APP_ADMIN_PASSWORD:-app_admin}@db:5432/${POSTGRES_DB:-mystore}
@@ -64,14 +65,14 @@ x-app-hardening: &app-hardening
 
 services:
   db:
-    image: postgres:18
+    image: postgres:19
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mystore}
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     volumes:
-      # PostgreSQL 18 keeps PGDATA under a versioned directory; the image
+      # PostgreSQL 19 keeps PGDATA under a versioned directory; the image
       # declares its volume at /var/lib/postgresql.
       - pgdata:/var/lib/postgresql
     ports:
@@ -87,7 +88,7 @@ services:
       - no-new-privileges:true
 
   migrate:
-    image: postgres:18
+    image: postgres:19
     depends_on:
       db:
         condition: service_healthy

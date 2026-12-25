@@ -23,7 +23,7 @@ users degrade cleanly.
 | Contact Picker API | Done - "Import from contacts" in Add Customer on Android Chrome. |
 | Web Share Target | Not implemented - share a photo from the gallery into "new item". |
 | Background Sync | Not implemented - the foreground outbox is the universal flusher. |
-| Passkeys / WebAuthn | Not implemented - today email+password or Google sign-in. |
+| Passkeys / WebAuthn | Implemented (migration 0053): passwordless PWA sign-in and step-up confirmation for payout UPI changes, via `/auth/passkey/*` and the Settings security section. |
 
 ## Universal first (all platforms)
 

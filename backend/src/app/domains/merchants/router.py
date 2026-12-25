@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 
 from app.config import Settings
 from app.deps import WorkspaceDep
@@ -22,12 +22,22 @@ from app.domains.merchants.schemas import (
     SlugUpdateRequest,
     StorefrontAppearanceUpdate,
     TeamResponse,
+    UpiCancelTokenRequest,
+    UpiChangeRequest,
+    UpiChangeResponse,
+    UpiLockRequest,
+    UpiStepupPasskeyOptionsResponse,
+    UpiStepupPasskeyVerifyRequest,
+    UpiStepupRequest,
+    UpiStepupResponse,
 )
 from app.middleware.auth import AuthUser, require_user
+from app.rate_limit import enforce_mfa_rate_limit
 
 onboarding_router = APIRouter(prefix="/merchants", tags=["merchants"])
 workspace_router = APIRouter(prefix="/m/{merchant_id}", tags=["merchants"])
 invite_router = APIRouter(prefix="/invites", tags=["merchants"])
+public_router = APIRouter(prefix="/public", tags=["merchants"])
 
 
 def _configured_push_public_key(settings: Settings) -> str | None:
@@ -94,6 +104,103 @@ async def write_settings(
     data = await service.update_settings(ctx, payload.model_dump(exclude_none=True))
     data["push_public_key"] = _configured_push_public_key(request.app.state.settings)
     return data
+
+
+@workspace_router.post("/finance/upi/stepup", response_model=UpiStepupResponse)
+async def upi_stepup(
+    request: Request,
+    ctx: WorkspaceDep,
+    payload: UpiStepupRequest,
+) -> dict:
+    await enforce_mfa_rate_limit(request, str(ctx.user.user_id))
+    return await service.request_upi_stepup(
+        ctx,
+        request.app.state.pools.runtime,
+        request.app.state.settings,
+        password=payload.password,
+        totp_code=payload.totp_code,
+    )
+
+
+@workspace_router.post(
+    "/finance/upi/stepup/passkey/options", response_model=UpiStepupPasskeyOptionsResponse
+)
+async def upi_stepup_passkey_options(
+    request: Request, ctx: WorkspaceDep
+) -> dict:
+    await enforce_mfa_rate_limit(request, str(ctx.user.user_id))
+    return await service.request_upi_stepup_passkey_options(ctx, request.app.state.settings)
+
+
+@workspace_router.post("/finance/upi/stepup/passkey", response_model=UpiStepupResponse)
+async def upi_stepup_passkey(
+    request: Request,
+    ctx: WorkspaceDep,
+    payload: UpiStepupPasskeyVerifyRequest,
+) -> dict:
+    await enforce_mfa_rate_limit(request, str(ctx.user.user_id))
+    return await service.verify_upi_stepup_passkey(
+        ctx,
+        request.app.state.settings,
+        challenge_id=payload.challenge_id,
+        credential=payload.credential,
+    )
+
+
+@workspace_router.post("/finance/upi/change", response_model=UpiChangeResponse)
+async def upi_change(
+    request: Request,
+    ctx: WorkspaceDep,
+    payload: UpiChangeRequest,
+    background_tasks: BackgroundTasks,
+) -> dict:
+    settings = request.app.state.settings
+    response, notify = await service.change_upi(
+        ctx,
+        settings,
+        upi_id=payload.upi_id,
+        payee_name=payload.upi_payee_name,
+        stepup_token=payload.stepup_token,
+    )
+    if notify:
+        background_tasks.add_task(
+            service.notify_upi_event, settings, request.app.state.pools.runtime, ctx.merchant_id, notify
+        )
+    return response
+
+
+@workspace_router.post("/finance/upi/cancel-pending")
+async def upi_cancel_pending(
+    request: Request,
+    ctx: WorkspaceDep,
+    background_tasks: BackgroundTasks,
+) -> dict:
+    settings = request.app.state.settings
+    response, notify = await service.cancel_pending_upi_auth(ctx)
+    if notify:
+        background_tasks.add_task(
+            service.notify_upi_event, settings, request.app.state.pools.runtime, ctx.merchant_id, notify
+        )
+    return response
+
+
+@workspace_router.post("/finance/upi/lock")
+async def upi_lock(request: Request, ctx: WorkspaceDep, payload: UpiLockRequest) -> dict:
+    await enforce_mfa_rate_limit(request, str(ctx.user.user_id))
+    return await service.set_upi_lock(
+        ctx,
+        request.app.state.settings,
+        locked=payload.locked,
+        stepup_token=payload.stepup_token,
+    )
+
+
+@public_router.post("/upi-change/cancel", response_model=MessageResponse)
+async def upi_cancel_via_link(request: Request, payload: UpiCancelTokenRequest) -> dict:
+    await service.consume_upi_cancel_token(
+        request.app.state.pools.runtime, payload.token
+    )
+    return {"message": "That UPI change was cancelled. Your current UPI ID stays active."}
 
 
 @workspace_router.patch("/storefront-appearance")

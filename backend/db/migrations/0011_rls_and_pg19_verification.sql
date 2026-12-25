@@ -1,6 +1,6 @@
--- 0011_rls_and_pg18_verification.sql
+-- 0011_rls_and_pg19_verification.sql
 -- This migration is intentionally a guard, not a data change. The full
--- isolation suite lives in db/verification/0011_rls_and_pg18_verification.sql.
+-- isolation suite lives in db/verification/0011_rls_and_pg19_verification.sql.
 
 DO $$
 DECLARE

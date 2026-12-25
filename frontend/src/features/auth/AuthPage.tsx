@@ -8,6 +8,7 @@ import { PasswordInput, TextInput } from "../../components/ui/Field";
 import { copy } from "../../lib/copy";
 import { LEGAL_DOC_VERSION } from "../../lib/legal";
 import { GoogleButton, GOOGLE_LOGIN_ENABLED } from "./GoogleButton";
+import { PasskeyButton } from "./PasskeyButton";
 
 export function AuthPage() {
   const { user, merchantId, signIn, verifyMfa, register, reload } = useAuth();
@@ -143,6 +144,17 @@ export function AuthPage() {
         <h2 className="mb-4 text-base font-semibold">
           {mode === "login" ? "Welcome back" : "Create your shop"}
         </h2>
+
+        {mode === "login" && (
+          <div className="mb-4">
+            <PasskeyButton
+              onDone={() => {
+                void reload().then(() => navigate("/app", { replace: true }));
+              }}
+              onMfaChallenge={setChallenge}
+            />
+          </div>
+        )}
 
         {/* On phones Google is the one-tap path; email is the fallback. */}
         {mode === "login" && GOOGLE_LOGIN_ENABLED && (

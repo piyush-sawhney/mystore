@@ -1,5 +1,5 @@
 -- 0001_extensions_roles_and_helpers.sql
--- PostgreSQL 18 foundation: extensions, roles, app schema, GUC helpers.
+-- PostgreSQL 19 foundation: extensions, roles, app schema, GUC helpers.
 -- Run as a bootstrap superuser (or a role with CREATEROLE/CREATEDB).
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

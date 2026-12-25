@@ -54,6 +54,17 @@ class Settings(BaseSettings):
     # Key material for encrypting TOTP secrets at rest. Unset = derive from
     # JWT_SECRET; set it explicitly if you ever rotate the JWT secret.
     mfa_secret_key: str | None = None
+    # Field-encryption key for merchant UPI IDs at rest (AES-256-GCM + HMAC
+    # blind index). Mandatory in production: losing or rotating it makes
+    # stored UPI IDs unreadable, so it must be independent of JWT_SECRET.
+    field_encryption_key: str | None = None
+    upi_pending_hours: int = 24
+    # Founder alert recipient for fleet-wide anomalies (e.g. UPI-change burst).
+    platform_alert_email: str | None = None
+    # WebAuthn (passkey) relying-party overrides. Unset = derived from
+    # PUBLIC_BASE_URL, which is the correct same-origin PWA deployment.
+    webauthn_rp_id: str | None = None
+    webauthn_origin: str | None = None
 
     # Auth throttling. nginx adds a shared per-IP layer; the app adds the
     # per-email limit and keeps enforcing when the API is exposed directly.
@@ -145,6 +156,13 @@ class Settings(BaseSettings):
                 "JWT_SECRET must be a random value of at least 32 bytes in production "
                 "(the development default is not allowed)."
             )
+        field_key = (self.field_encryption_key or "").strip()
+        if field_key in weak_secrets or len(field_key.encode()) < 32:
+            raise RuntimeError(
+                "FIELD_ENCRYPTION_KEY must be set to a random value of at least 32 bytes "
+                "in production; it encrypts merchant UPI IDs and must be independent of "
+                "JWT_SECRET."
+            )
 
     @property
     def admin_allowed_cidr_list(self) -> list[str]:
@@ -154,6 +172,33 @@ class Settings(BaseSettings):
     def mfa_key_material(self) -> str:
         """Key used to encrypt TOTP secrets; MFA_SECRET_KEY wins over JWT_SECRET."""
         return self.mfa_secret_key or self.jwt_secret
+
+    @property
+    def field_key_material(self) -> str:
+        """Key material for UPI field encryption; FIELD_ENCRYPTION_KEY wins.
+
+        The JWT fallback exists only so local development works with zero
+        setup; production refuses to start without an explicit key.
+        """
+        return self.field_encryption_key or self.jwt_secret
+
+    @property
+    def webauthn_rp_id_resolved(self) -> str:
+        if self.webauthn_rp_id:
+            return self.webauthn_rp_id.strip().lower()
+        from urllib.parse import urlparse
+
+        return (urlparse(self.public_base_url).hostname or "localhost").lower()
+
+    @property
+    def webauthn_origin_resolved(self) -> str:
+        if self.webauthn_origin:
+            return self.webauthn_origin.strip().rstrip("/")
+        from urllib.parse import urlparse
+
+        parsed = urlparse(self.public_base_url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        return origin.rstrip("/") if parsed.netloc else "http://localhost:5173"
 
     @property
     def razorpay_plan_map(self) -> dict[str, str]:

@@ -23,7 +23,12 @@ import { api } from "../api/client";
 import { ImportLocalData, useLocalImportSummary } from "../local/ImportLocalData";
 import { QuickSettingsSheet } from "./QuickSettingsSheet";
 import { LocalWorkspace } from "../local/LocalWorkspace";
-import { useShopCapabilities, useStoreStatus, useToday } from "../features/workspace/hooks";
+import {
+  useShopCapabilities,
+  useShopSetupSummary,
+  useStoreStatus,
+  useToday,
+} from "../features/workspace/hooks";
 import { WorkspaceShareHub } from "./WorkspaceShareHub";
 import { useAppBadge } from "../lib/useAppBadge";
 import { cn, initials } from "../lib/utils";
@@ -337,6 +342,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
 
       <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-60 md:max-w-5xl md:px-8 md:pb-10">
         {user && !user.email_verified ? <EmailVerificationBanner /> : null}
+        {user ? <UpiChangeBanner merchantId={merchantId} /> : null}
         <Outlet context={{ merchantId, openShare: () => setShareOpen(true) }} />
       </main>
 
@@ -409,6 +415,77 @@ function EmailVerificationBanner() {
           {sent ? "Link sent" : busy ? "Sending…" : "Resend link"}
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Payout-UPI guardrails banner: visible during the 24-hour cooling-off of a
+ * staged change and for 7 days after any activation, so a hijacked session
+ * cannot quietly move customer money. The workspace stays fully usable.
+ */
+function UpiChangeBanner({ merchantId }: { merchantId: string }) {
+  const { data } = useShopSetupSummary(merchantId, Boolean(merchantId));
+  const finance = data?.finance;
+  const [busy, setBusy] = useState(false);
+  if (!finance) return null;
+
+  const pendingAt = finance.upi_pending_activates_at
+    ? new Date(finance.upi_pending_activates_at)
+    : null;
+  const changedAt = finance.upi_changed_at ? new Date(finance.upi_changed_at) : null;
+  const recentlyChanged =
+    changedAt && Date.now() - changedAt.getTime() < 7 * 24 * 3600_000;
+
+  if (!pendingAt && !recentlyChanged && !finance.upi_qr_paused) return null;
+
+  const cancel = async () => {
+    setBusy(true);
+    try {
+      await api.POST("/api/v1/m/{merchant_id}/finance/upi/cancel-pending", {
+        params: { path: { merchant_id: merchantId } },
+      });
+    } catch {
+      /* the settings page shows the outcome */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mb-3 rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+      {finance.upi_qr_paused ? (
+        <p>
+          UPI QR is paused by a safety check.{" "}
+          <Link to="/app/settings?section=payments-gst" className="font-medium underline">
+            Review in Payments settings
+          </Link>
+          .
+        </p>
+      ) : pendingAt ? (
+        <p>
+          UPI change pending: <strong>{finance.upi_pending_masked}</strong>{" "}
+          activates {pendingAt.toLocaleString()}. Payments still go to{" "}
+          <strong>{finance.upi_id}</strong>.{" "}
+          <button
+            type="button"
+            onClick={() => void cancel()}
+            disabled={busy}
+            className="font-medium underline disabled:opacity-60"
+          >
+            {busy ? "Cancelling…" : "Cancel & lock this change"}
+          </button>
+        </p>
+      ) : (
+        <p>
+          Payments are going to <strong>{finance.upi_id}</strong> — changed{" "}
+          {changedAt?.toLocaleDateString()}. Not you?{" "}
+          <Link to="/app/settings?section=payments-gst" className="font-medium underline">
+            Lock your UPI in Settings
+          </Link>
+          .
+        </p>
+      )}
     </div>
   );
 }

@@ -666,6 +666,12 @@ interface SettingsSummary {
   finance?: {
     gst_enabled?: boolean | null;
     upi_id?: string | null;
+    upi_status?: string | null;
+    upi_pending_masked?: string | null;
+    upi_pending_activates_at?: string | null;
+    upi_locked?: boolean | null;
+    upi_changed_at?: string | null;
+    upi_qr_paused?: boolean | null;
   } | null;
 }
 

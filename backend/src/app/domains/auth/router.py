@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 
 from app.db.context import auth_transaction
-from app.domains.auth import service
+from app.domains.auth import passkeys, service
 from app.domains.auth.schemas import (
     ForgotPasswordRequest,
     GoogleLoginRequest,
@@ -18,6 +19,10 @@ from app.domains.auth.schemas import (
     MfaEnableResponse,
     MfaSetupResponse,
     MfaVerifyRequest,
+    PasskeyListResponse,
+    PasskeyLoginRequest,
+    PasskeyOptionsResponse,
+    PasskeyRegisterVerifyRequest,
     PushSubscriptionRequest,
     RefreshRequest,
     RegisterRequest,
@@ -83,6 +88,85 @@ async def google(request: Request, payload: GoogleLoginRequest) -> dict:
         id_token=payload.id_token,
         device_label=payload.device_label,
     )
+
+
+@router.post("/passkey/login/options", response_model=PasskeyOptionsResponse)
+async def passkey_login_options(request: Request) -> dict:
+    await enforce_auth_rate_limit(request, "google")
+    return await passkeys.passkey_login_options(
+        request.app.state.pools.runtime, request.app.state.settings
+    )
+
+
+@router.post("/passkey/login", response_model=TokenResponse | MfaChallengeResponse)
+async def passkey_login(request: Request, payload: PasskeyLoginRequest) -> dict:
+    await enforce_auth_rate_limit(request, "google")
+    return await passkeys.passkey_login(
+        request.app.state.pools.runtime,
+        request.app.state.settings,
+        challenge_id=payload.challenge_id,
+        credential=payload.credential,
+        device_label=payload.device_label,
+    )
+
+
+@router.post("/passkey/register/options", response_model=PasskeyOptionsResponse)
+async def passkey_register_options(
+    request: Request,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    await enforce_mfa_rate_limit(request, str(user.user_id))
+    return await passkeys.passkey_register_options(
+        request.app.state.pools.runtime,
+        request.app.state.settings,
+        user_id=user.user_id,
+    )
+
+
+@router.post("/passkey/register", response_model=MessageResponse, status_code=status.HTTP_201_CREATED)
+async def passkey_register(
+    request: Request,
+    payload: PasskeyRegisterVerifyRequest,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    await enforce_mfa_rate_limit(request, str(user.user_id))
+    await passkeys.passkey_register_verify(
+        request.app.state.pools.runtime,
+        request.app.state.settings,
+        user_id=user.user_id,
+        challenge_id=payload.challenge_id,
+        credential=payload.credential,
+        name=payload.name,
+    )
+    return {"message": "Passkey added to this account."}
+
+
+@router.get("/passkey/credentials", response_model=PasskeyListResponse)
+async def passkey_credentials(
+    request: Request,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    rows = await passkeys.list_passkeys(
+        request.app.state.pools.runtime, user_id=user.user_id
+    )
+    return {"credentials": rows}
+
+
+@router.delete("/passkey/credentials/{passkey_id}", response_model=MessageResponse)
+async def passkey_remove(
+    request: Request,
+    passkey_id: uuid.UUID,
+    user: Annotated[AuthUser, Depends(require_user)],
+) -> dict:
+    await enforce_mfa_rate_limit(request, str(user.user_id))
+    removed = await passkeys.delete_passkey(
+        request.app.state.pools.runtime, user_id=user.user_id, passkey_id=passkey_id
+    )
+    if not removed:
+        from app.errors import AppError
+
+        raise AppError(404, "PASSKEY_NOT_FOUND", "Passkey not found", "It may be gone.")
+    return {"message": "Passkey removed."}
 
 
 @router.post("/refresh", response_model=TokenResponse)
