@@ -245,7 +245,7 @@ export function ItemCard({
                 type="button"
                 aria-label={`Open ${item.name}`}
                 onClick={() => onOpen(item)}
-                className="spatial-sf-key spatial-sf-filled grid h-11 w-11 place-items-center rounded-full shadow-sf-1 outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
+                className="spatial-sf-key spatial-sf-filled grid h-11 w-11 shrink-0 place-items-center rounded-full shadow-sf-1 outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -276,7 +276,7 @@ export function ItemCard({
   return (
     <div
       className={cn(
-        "flex h-full w-full items-center gap-3 rounded-sf-lg bg-sf-surface-container-lowest p-3 text-left shadow-sf-1 ring-1 ring-sf-outline-variant/60 transition hover:bg-sf-surface-container-low",
+        "flex h-full w-full min-w-0 items-center gap-3 rounded-sf-lg bg-sf-surface-container-lowest p-3 text-left shadow-sf-1 ring-1 ring-sf-outline-variant/60 transition hover:bg-sf-surface-container-low",
         archived && "bg-sf-error-container/10 ring-2 ring-sf-error/50",
       )}
     >
@@ -290,12 +290,12 @@ export function ItemCard({
             alt=""
             loading="lazy"
             className={cn(
-              "h-24 w-24 shrink-0 rounded-sf-md object-cover",
+              "h-20 w-20 shrink-0 rounded-sf-md object-cover sm:h-24 sm:w-24",
               archived && "opacity-60 grayscale",
             )}
           />
         ) : (
-          <span className="grid h-24 w-24 shrink-0 place-items-center rounded-sf-md bg-sf-surface-container-high text-lg font-semibold text-sf-on-surface-variant">
+          <span className="grid h-20 w-20 shrink-0 place-items-center rounded-sf-md bg-sf-surface-container-high text-lg font-semibold text-sf-on-surface-variant sm:h-24 sm:w-24">
             {item.name.slice(0, 1).toUpperCase()}
           </span>
         )}
@@ -304,7 +304,7 @@ export function ItemCard({
             {item.name}
           </span>
           {item.description ? (
-            <span className="line-clamp-2 block text-[13px] leading-snug text-sf-on-surface-variant">
+            <span className="line-clamp-2 text-[13px] leading-snug text-sf-on-surface-variant">
               {item.description}
             </span>
           ) : null}
@@ -365,14 +365,14 @@ function QuickAdd({ qty, onChange }: { qty: number; onChange: (delta: number) =>
         type="button"
         aria-label="Add to cart"
         onClick={() => onChange(1)}
-        className="spatial-sf-key spatial-sf-filled grid h-11 w-11 place-items-center rounded-full shadow-sf-1 outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
+        className="spatial-sf-key spatial-sf-filled grid h-11 w-11 shrink-0 place-items-center rounded-full shadow-sf-1 outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
       >
         <Plus className="h-5 w-5" />
       </button>
     );
   }
   return (
-    <div className="spatial-sf-key spatial-sf-filled flex items-center gap-0.5 rounded-full p-0.5 shadow-sf-1">
+    <div className="spatial-sf-key spatial-sf-filled flex shrink-0 items-center gap-0.5 rounded-full p-0.5 shadow-sf-1">
       <button
         type="button"
         aria-label="Remove one"

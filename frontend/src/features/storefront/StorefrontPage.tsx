@@ -636,9 +636,9 @@ export function StorefrontPage() {
               </div>
             )
           ) : (
-            <ul className={cn("mt-3 grid gap-3", isGrid ? "grid-cols-2 md:grid-cols-3 lg:grid-cols-4" : "sm:grid-cols-2 lg:grid-cols-3")}>
+            <ul className={cn("mt-3 grid gap-3", isGrid ? "grid-cols-2 md:grid-cols-3 lg:grid-cols-4" : "grid-cols-1 md:grid-cols-2")}>
               {items.map((item) => (
-                <li key={item.id}>
+                <li key={item.id} className="min-w-0">
                   <ItemCard
                     item={item}
                     onOpen={setActiveItem}
