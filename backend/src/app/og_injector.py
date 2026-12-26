@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import html
+import io
+import json
 import re
+import urllib.request
 import uuid
 from functools import lru_cache
 from pathlib import Path
@@ -170,6 +173,7 @@ def _render(
     image_url: str | None,
     canonical: str | None = None,
     noindex: bool = False,
+    manifest_href: str | None = None,
 ) -> HTMLResponse:
     title = _og_title(settings, title)
     tags = [
@@ -192,6 +196,17 @@ def _render(
         tags.append('<meta name="robots" content="noindex, nofollow">')
 
     page = _index_html(settings)
+    if manifest_href:
+        if 'href="/manifest.webmanifest"' in page:
+            page = page.replace(
+                'href="/manifest.webmanifest"', f'href="{_escape(manifest_href)}"', 1
+            )
+        else:
+            page = page.replace(
+                "</head>",
+                f'<link rel="manifest" href="{_escape(manifest_href)}">\n</head>',
+                1,
+            )
     head_block = "\n".join(tags)
     if "<!--OG-->" in page:
         page = page.replace("<!--OG-->", head_block)
@@ -266,6 +281,166 @@ def _price_label(item: dict[str, Any]) -> str:
     return label
 
 
+def _dist_dir(settings: Settings) -> Path:
+    dist = Path(settings.frontend_dist)
+    if not dist.is_absolute():
+        dist = Path(__file__).resolve().parents[2] / dist
+    return dist
+
+
+async def _shop_identity(pool: Any, merchant_id: Any) -> tuple[str, str | None]:
+    """Display name + logo key for the per-shop PWA identity."""
+    async with public_order_transaction(pool, merchant_id=merchant_id) as conn:
+        row = await (
+            await conn.execute(
+                """
+                SELECT m.display_name, ms.logo_key
+                  FROM merchants m
+                  LEFT JOIN merchant_storefronts ms ON ms.merchant_id = m.id
+                 WHERE m.id = %s
+                """,
+                (merchant_id,),
+            )
+        ).fetchone()
+    if row is None:
+        raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not found", "Check the link.")
+    return str(row["display_name"]), row["logo_key"]
+
+
+def _shop_manifest(
+    settings: Settings, slug: str, display_name: str, logo_key: str | None
+) -> dict[str, Any]:
+    """Per-shop install identity: shop name/icon, launched at the shop page."""
+    data = branding.manifest(settings, _dist_dir(settings))
+    data["id"] = f"/{slug}"
+    data["scope"] = f"/{slug}/"
+    data["start_url"] = f"/{slug}"
+    data["name"] = display_name
+    data["short_name"] = display_name[:12].strip() or settings.app_name
+    data["description"] = f"Order online from {display_name}."
+    data.pop("shortcuts", None)
+    if logo_key:
+        data["icons"] = [
+            {
+                "src": f"/{slug}/manifest-icons/icon-192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+            },
+            {
+                "src": f"/{slug}/manifest-icons/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+            },
+            {
+                "src": f"/{slug}/manifest-icons/icon-maskable-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "maskable",
+            },
+        ]
+    return data
+
+
+@router.get("/{slug}/manifest.webmanifest", include_in_schema=False)
+async def shop_manifest(request: Request, slug: str) -> Response:
+    settings: Settings = request.app.state.settings
+    if _is_reserved(slug):
+        raise AppError(404, "STOREFRONT_NOT_FOUND", "Page not found", "Check the link.")
+    resolved = await resolve_slug(request.app.state.pools.runtime, slug, require_live=False)
+    if resolved["is_redirect"]:
+        return RedirectResponse(
+            url=f"/{resolved['current_slug']}/manifest.webmanifest", status_code=301
+        )
+    display_name, logo_key = await _shop_identity(
+        request.app.state.pools.runtime, resolved["merchant_id"]
+    )
+    return Response(
+        content=json.dumps(
+            _shop_manifest(settings, slug, display_name, logo_key), ensure_ascii=False
+        ),
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "public, max-age=300, stale-while-revalidate=600"},
+    )
+
+
+_ICON_CACHE: dict[tuple[str, int, bool], bytes] = {}
+
+
+def _logo_bytes(settings: Settings, logo_key: str) -> bytes | None:
+    local = settings.local_media_path / logo_key.lstrip("/")
+    try:
+        if local.is_file():
+            return local.read_bytes()[:5_000_000]
+    except OSError:
+        return None
+    absolute = _absolute_media(settings, logo_key)
+    if not absolute:
+        return None
+    try:
+        req = urllib.request.Request(absolute, headers={"User-Agent": "MyStore-PWA/1.0"})  # noqa: S310 - own media URL
+        with urllib.request.urlopen(req, timeout=5) as response:  # noqa: S310 - own media URL
+            return response.read(5_000_001)[:5_000_000]
+    except Exception:  # noqa: BLE001 - any fetch failure falls back to platform icons
+        return None
+
+
+def _generated_icon(settings: Settings, logo_key: str, size: int, maskable: bool) -> bytes | None:
+    cache_key = (logo_key, size, maskable)
+    cached = _ICON_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    raw = _logo_bytes(settings, logo_key)
+    if not raw:
+        return None
+    try:
+        from PIL import Image
+    except ImportError:  # pragma: no cover - Pillow is a declared dependency
+        return None
+    try:
+        image = Image.open(io.BytesIO(raw))
+        image.load()
+    except Exception:  # noqa: BLE001 - unreadable logo -> platform icons
+        return None
+    image = image.convert("RGBA")
+    # Maskable icons need the artwork inside the safe zone (~80%).
+    target = int(size * 0.8) if maskable else size
+    image.thumbnail((target, target))
+    canvas = Image.new(
+        "RGBA", (size, size), (250, 248, 245, 255) if maskable else (0, 0, 0, 0)
+    )
+    offset = ((size - image.width) // 2, (size - image.height) // 2)
+    canvas.paste(image, offset, image)
+    out = io.BytesIO()
+    canvas.save(out, format="PNG")
+    data = out.getvalue()
+    if len(_ICON_CACHE) < 512:
+        _ICON_CACHE[cache_key] = data
+    return data
+
+
+@router.get("/{slug}/manifest-icons/{icon_name}", include_in_schema=False)
+async def shop_manifest_icon(request: Request, slug: str, icon_name: str) -> Response:
+    settings: Settings = request.app.state.settings
+    sizes = {"icon-192.png": (192, False), "icon-512.png": (512, False), "icon-maskable-512.png": (512, True)}
+    if icon_name not in sizes or _is_reserved(slug):
+        raise AppError(404, "STOREFRONT_NOT_FOUND", "Page not found", "Check the link.")
+    resolved = await resolve_slug(request.app.state.pools.runtime, slug, require_live=False)
+    if resolved["is_redirect"]:
+        return RedirectResponse(
+            url=f"/{resolved['current_slug']}/manifest-icons/{icon_name}", status_code=301
+        )
+    _, logo_key = await _shop_identity(request.app.state.pools.runtime, resolved["merchant_id"])
+    size, maskable = sizes[icon_name]
+    data = _generated_icon(settings, logo_key, size, maskable) if logo_key else None
+    if data is None:
+        return RedirectResponse(url=f"/icons/icon-{size}.png", status_code=302)
+    return Response(
+        content=data,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=3600, stale-while-revalidate=86400"},
+    )
+
+
 @router.get("/{slug}", include_in_schema=False)
 async def storefront_og(request: Request, slug: str) -> Response:
     settings: Settings = request.app.state.settings
@@ -323,6 +498,7 @@ async def storefront_og(request: Request, slug: str) -> Response:
         description=description[:200],
         image_url=image_url,
         canonical=f"{settings.public_base_url.rstrip('/')}/{merchant['slug']}",
+        manifest_href=f"/{merchant['slug']}/manifest.webmanifest",
     )
 
 
@@ -366,6 +542,7 @@ async def item_og(
             f"{settings.public_base_url.rstrip('/')}/{merchant['slug']}"
             f"/i/{item['slug']}"
         ),
+        manifest_href=f"/{merchant['slug']}/manifest.webmanifest",
     )
 
 

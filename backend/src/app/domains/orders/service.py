@@ -573,11 +573,11 @@ async def _insert_order(
              discount_label, extra_charges, subtotal_paise, discount_paise,
              extra_charges_paise, taxable_paise, cgst_paise, sgst_paise,
              igst_paise, total_tax_paise, round_off_paise, grand_total_paise,
-             is_gst_invoice, recurring_plan_id, customer_note, internal_note,
+             is_gst_invoice, recurring_plan_id, customer_note,
              created_by, has_unfinalized_pricing)
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s)
+                %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             order_id,
@@ -613,7 +613,6 @@ async def _insert_order(
             is_gst_invoice,
             recurring_plan_id,
             header.get("customer_note"),
-            header.get("internal_note"),
             created_by,
             has_unfinalized_pricing,
         ),
@@ -1106,53 +1105,60 @@ async def _spawn_recurring_from_order(
     timezone: str,
     actor_user_id: uuid.UUID | None,
 ) -> uuid.UUID | None:
-    """Auto-create a recurring plan when an accepted order has recurring lines."""
+    """Auto-create one recurring plan per recurring line of an accepted order.
+
+    The order row links to the first plan; every recurring line (product or
+    service) gets its own plan so subscriptions bill independently.
+    """
     if order.get("recurring_plan_id") or order.get("customer_id") is None:
         return None
-    line = next(
-        (item for item in items if item.get("recurring_interval") is not None),
-        None,
-    )
-    if line is None:
+    lines = [item for item in items if item.get("recurring_interval") is not None]
+    if not lines:
         return None
     today = datetime.now(ZoneInfo(timezone)).date()
-    title = str(line["name"])
-    if line.get("variant_label"):
-        title = f"{title} / {line['variant_label']}"
-    row = await (
-        await conn.execute(
-            """
-            INSERT INTO recurring_plans
-                (merchant_id, customer_id, origin_order_id, catalog_item_id, variant_id,
-                 title, recurring_interval, qty, unit_price_paise, tax_rate_bps,
-                 hsn_sac_code, is_tax_inclusive, next_due_date, created_by)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING id
-            """,
-            (
-                merchant_id,
-                order["customer_id"],
-                order["id"],
-                line.get("catalog_item_id"),
-                line.get("variant_id"),
-                title[:160],
-                line["recurring_interval"],
-                line["qty"],
-                int(line["unit_price_paise"]),
-                int(line.get("tax_rate_bps") or 0),
-                line.get("hsn_sac_code"),
-                bool(line.get("is_tax_inclusive", True)),
-                _advance_date(today, line["recurring_interval"]),
-                actor_user_id,
-            ),
-        )
-    ).fetchone()
-    if row is None:
+    first_plan_id: uuid.UUID | None = None
+    for line in lines:
+        title = str(line["name"])
+        if line.get("variant_label"):
+            title = f"{title} / {line['variant_label']}"
+        row = await (
+            await conn.execute(
+                """
+                INSERT INTO recurring_plans
+                    (merchant_id, customer_id, origin_order_id, catalog_item_id, variant_id,
+                     title, recurring_interval, qty, unit_price_paise, tax_rate_bps,
+                     hsn_sac_code, is_tax_inclusive, next_due_date, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    merchant_id,
+                    order["customer_id"],
+                    order["id"],
+                    line.get("catalog_item_id"),
+                    line.get("variant_id"),
+                    title[:160],
+                    line["recurring_interval"],
+                    line["qty"],
+                    int(line["unit_price_paise"]),
+                    int(line.get("tax_rate_bps") or 0),
+                    line.get("hsn_sac_code"),
+                    bool(line.get("is_tax_inclusive", True)),
+                    _advance_date(today, line["recurring_interval"]),
+                    actor_user_id,
+                ),
+            )
+        ).fetchone()
+        if row is None:
+            continue
+        if first_plan_id is None:
+            first_plan_id = row["id"]
+    if first_plan_id is None:
         return None
     await conn.execute(
-        "UPDATE orders SET recurring_plan_id = %s WHERE id = %s", (row["id"], order["id"])
+        "UPDATE orders SET recurring_plan_id = %s WHERE id = %s", (first_plan_id, order["id"])
     )
-    return row["id"]
+    return first_plan_id
 
 
 async def _post_payment_ledger(
@@ -1610,9 +1616,30 @@ async def update_order(
 ) -> dict[str, Any]:
     order = await _order_row(ctx.conn, order_id, for_update=True)
     if order["invoice_number"] is not None:
-        raise AppError(
-            409, "INVOICE_LOCKED", "Invoice locked", "This order is invoiced and cannot be edited."
+        # The invoice freezes amounts/lines, but the Order Note stays
+        # editable (the DB trigger exempts customer_note). A payload that
+        # only touches the note — or repeats current values — is allowed.
+        note_only = payload.get("lines") is None and all(
+            key == "customer_note" or value is None or value == order.get(key)
+            for key, value in payload.items()
         )
+        if not note_only:
+            raise AppError(
+                409, "INVOICE_LOCKED", "Invoice locked", "This order is invoiced and cannot be edited."
+            )
+        if order["order_status"] == "cancelled":
+            raise AppError(
+                409, "ORDER_NOT_EDITABLE", "Order closed", "Cancelled orders cannot be edited."
+            )
+        ctx.require("orders.edit_qty_notes")
+        await ctx.conn.execute(
+            "UPDATE orders SET customer_note = %s WHERE id = %s",
+            (
+                payload.get("customer_note", order.get("customer_note")),
+                order_id,
+            ),
+        )
+        return await _order_detail(ctx.conn, order_id, ctx.permissions)
     if order["order_status"] == "cancelled":
         raise AppError(
             409, "ORDER_NOT_EDITABLE", "Order closed", "Cancelled orders cannot be edited."
@@ -1649,8 +1676,7 @@ async def update_order(
            SET buyer_name = %s, buyer_phone = %s, buyer_address = %s,
                buyer_company_name = %s, buyer_gstin = %s, buyer_state_code = %s,
                fulfillment_mode = %s, discount_type = %s, discount_value = %s,
-               discount_label = %s, extra_charges = %s, customer_note = %s,
-               internal_note = %s
+               discount_label = %s, extra_charges = %s, customer_note = %s
          WHERE id = %s
         """,
         (
@@ -1666,7 +1692,6 @@ async def update_order(
             header.get("discount_label"),
             Jsonb(header.get("extra_charges") or []),
             header.get("customer_note"),
-            header.get("internal_note"),
             order_id,
         ),
     )
@@ -1973,6 +1998,12 @@ async def transition_order(
             "UPDATE orders SET order_status = 'cancelled', canceled_at = now(), status_reason = %s WHERE id = %s",
             (reason, order_id),
         )
+        # An invoiced order that is cancelled gets its credit note in the
+        # same transaction — the invoice itself is never deleted or renumbered.
+        if order["invoice_number"] is not None and not order.get("credit_note_number"):
+            await _issue_credit_note(
+                ctx.conn, merchant_id=ctx.merchant_id, order=order
+            )
         if status == "accepted":
             await _stock_move(
                 ctx.conn,
@@ -2008,6 +2039,39 @@ async def transition_order(
     return await _order_detail(ctx.conn, order_id, ctx.permissions)
 
 
+async def _issue_credit_note(
+    conn: AsyncConnection, *, merchant_id: uuid.UUID, order: dict[str, Any]
+) -> str:
+    """Assign the next sequence number as this invoice's credit note."""
+    row = await (
+        await conn.execute(
+            "SELECT app.next_invoice_number(%s) AS credit_note_number", (merchant_id,)
+        )
+    ).fetchone()
+    number = str(row["credit_note_number"])
+    await conn.execute(
+        "UPDATE orders SET credit_note_number = %s, credited_at = now() WHERE id = %s",
+        (number, order["id"]),
+    )
+    return number
+
+
+async def credit_invoice(ctx: WorkspaceContext, order_id: uuid.UUID) -> dict[str, Any]:
+    """Credit a finalized invoice. The invoice number stays for audit; the
+    credit note (next number in the same sequence) reverses it on paper.
+    Cancelling an already-invoiced order issues one automatically."""
+    ctx.require("orders.invoice.finalize")
+    order = await _order_row(ctx.conn, order_id, for_update=True)
+    if order["invoice_number"] is None:
+        raise AppError(409, "NO_INVOICE", "No invoice", "Only invoiced orders can be credited.")
+    if order.get("credit_note_number"):
+        raise AppError(
+            409, "INVOICE_ALREADY_CREDITED", "Already credited", "This invoice already has a credit note."
+        )
+    await _issue_credit_note(ctx.conn, merchant_id=ctx.merchant_id, order=order)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
 async def finalize_invoice(
     ctx: WorkspaceContext, order_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -2017,6 +2081,8 @@ async def finalize_invoice(
         raise AppError(409, "INVOICE_ALREADY_ISSUED", "Invoice issued", "This order is invoiced.")
     if order["order_status"] == "cancelled":
         raise AppError(409, "ORDER_NOT_INVOICEABLE", "Order closed", "Cancelled orders cannot be invoiced.")
+    if order["order_status"] == "requested":
+        raise AppError(409, "ORDER_NOT_ACCEPTED", "Accept first", "Only accepted orders can be invoiced.")
     is_gst = bool(payload.get("is_gst_invoice", False))
     finance = await _finance(ctx.conn, ctx.merchant_id)
     if is_gst:
@@ -2030,8 +2096,6 @@ async def finalize_invoice(
                 "GST profile incomplete",
                 "Enable GST and add GSTIN, legal name and state code in settings first.",
             )
-        if order["order_status"] == "requested":
-            raise AppError(409, "ORDER_NOT_ACCEPTED", "Accept first", "Only accepted orders can be invoiced.")
         if not order["buyer_state_code"] and not order["buyer_gstin"]:
             raise AppError(
                 422,
@@ -2313,7 +2377,7 @@ async def reject_payment(
 
 
 async def void_payment(
-    ctx: WorkspaceContext, order_id: uuid.UUID, payment_id: uuid.UUID
+    ctx: WorkspaceContext, order_id: uuid.UUID, payment_id: uuid.UUID, reason: str
 ) -> dict[str, Any]:
     ctx.require("orders.payment.refund_void")
     await _order_row(ctx.conn, order_id, for_update=True)
@@ -2327,6 +2391,13 @@ async def void_payment(
         raise AppError(404, "PAYMENT_NOT_FOUND", "Payment not found", "It may be gone.")
     if payment["status"] == "voided":
         raise AppError(409, "PAYMENT_ALREADY_VOID", "Already voided", "This payment is void.")
+    if payment["status"] != "verified":
+        raise AppError(
+            409,
+            "PAYMENT_NOT_VERIFIED",
+            "Not verified",
+            "Only verified payments can be voided. Reject a pending claim instead.",
+        )
     if payment["ledger_entry_id"] is not None:
         entry = await (
             await ctx.conn.execute(
@@ -2341,11 +2412,12 @@ async def void_payment(
                 customer_id=entry["customer_id"],
                 entry=dict(entry),
                 actor_user_id=ctx.user.user_id,
-                note="Order payment voided",
+                note=f"Order payment voided: {reason}",
             )
+    note = reason if not payment.get("note") else f"{payment['note']} · Voided: {reason}"
     await ctx.conn.execute(
-        "UPDATE order_payments SET status = 'voided', voided_by = %s, voided_at = now() WHERE id = %s",
-        (ctx.user.user_id, payment_id),
+        "UPDATE order_payments SET status = 'voided', voided_by = %s, voided_at = now(), note = %s WHERE id = %s",
+        (ctx.user.user_id, note, payment_id),
     )
     await _recalc_paid(ctx.conn, order_id)
     return await _order_detail(ctx.conn, order_id, ctx.permissions)
@@ -2585,8 +2657,9 @@ async def bill_recurring_now(
         "discount_type": "none",
         "discount_value": 0,
         "extra_charges": [],
-        "customer_note": plan["note"],
-        "internal_note": f"Recurring: {plan['title']}",
+        "customer_note": (
+            f"{plan['note']}\nRecurring: {plan['title']}" if plan.get("note") else f"Recurring: {plan['title']}"
+        ),
     }
     totals = _compute_totals(
         [resolved],
@@ -2859,7 +2932,6 @@ async def submit_public_order(
             "discount_value": 0,
             "extra_charges": [],
             "customer_note": payload.customer_note,
-            "internal_note": None,
         }
         totals = _compute_totals(
             resolved,
@@ -3056,6 +3128,8 @@ def _public_order_payload(
         "paid_paise": order["paid_paise"],
         "balance_due_paise": balance_due,
         "invoice_number": order["invoice_number"],
+        "credit_note_number": order.get("credit_note_number"),
+        "credited_at": order.get("credited_at"),
         "items": public_items,
         "bookings": [
             {

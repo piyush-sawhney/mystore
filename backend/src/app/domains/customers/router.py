@@ -9,6 +9,8 @@ from app.deps import WorkspaceDep
 from app.domains.customers import service
 from app.domains.customers.schemas import (
     BlockRequest,
+    BulkCustomerCreate,
+    BulkCustomerCreateResponse,
     CustomerCreate,
     CustomerListResponse,
     CustomerOrdersResponse,
@@ -59,6 +61,17 @@ async def list_customers(
 @router.post("/customers", response_model=CustomerOut, status_code=status.HTTP_201_CREATED)
 async def create_customer(ctx: WorkspaceDep, payload: CustomerCreate) -> dict:
     return await service.create_customer(ctx, payload.model_dump(exclude_none=True))
+
+
+@router.post(
+    "/customers/bulk",
+    response_model=BulkCustomerCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def bulk_create_customers(ctx: WorkspaceDep, payload: BulkCustomerCreate) -> dict:
+    return await service.bulk_create_customers(
+        ctx, [row.model_dump(exclude_none=True) for row in payload.customers]
+    )
 
 
 @router.post("/customers/merge", response_model=MergeResponse)

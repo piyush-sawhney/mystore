@@ -1,5 +1,6 @@
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   Check,
   Contact,
   GitMerge,
@@ -8,9 +9,10 @@ import {
   Plus,
   Search,
   UserRound,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
@@ -33,7 +35,7 @@ import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { hasPermission } from "../../lib/permissions";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import { notifyMessage } from "../../lib/templates";
-import { cn, formatDate, formatDateTime, titleCase } from "../../lib/utils";
+import { cn, formatDate, formatDateTime, initials, titleCase } from "../../lib/utils";
 import {
   PAGE_SIZE,
   useCustomerOrders,
@@ -57,11 +59,15 @@ const tabs = [
 ] as const;
 
 const detailTabs = [
+  { key: "profile", label: "Profile" },
   { key: "ledger", label: "Ledger" },
   { key: "orders", label: "Orders" },
   { key: "notes", label: "Notes" },
-  { key: "profile", label: "Profile" },
 ] as const;
+
+function detailTabFromParam(raw: string | null): DetailTab {
+  return detailTabs.some((entry) => entry.key === raw) ? (raw as DetailTab) : "profile";
+}
 
 type DetailTab = (typeof detailTabs)[number]["key"];
 
@@ -130,7 +136,7 @@ export function CustomersPage() {
   const tab = tabs.some((entry) => entry.key === tabParam) ? tabParam! : "all";
   const setTab = (value: string) =>
     update((next) => setParam(next, "tab", value === "all" ? null : value));
-  const [selected, setSelected] = useState<CustomerRow | null>(null);
+  const navigate = useNavigate();
   const [mergeMode, setMergeMode] = useState(false);
   const [mergePicked, setMergePicked] = useState<CustomerRow[]>([]);
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -148,20 +154,13 @@ export function CustomersPage() {
     tab,
   );
   const customerParam = params.get("customer");
-  const { data: linkedCustomer } = useCustomerQuery(merchantId, customerParam);
 
+  // Legacy deep links (?customer=<id>) land on the customer page.
   useEffect(() => {
-    if (linkedCustomer) setSelected(linkedCustomer);
-  }, [linkedCustomer]);
-
-  useEffect(() => {
-    if (!customerParam) setSelected(null);
-  }, [customerParam]);
-
-  const closeSelected = () => {
-    setSelected(null);
-    if (customerParam) update((next) => next.delete("customer"));
-  };
+    if (customerParam) {
+      navigate(`/app/customers/${customerParam}`, { replace: true });
+    }
+  }, [customerParam, navigate]);
 
   const remind = async (customer: CustomerRow) => {
     const { data: reminder } = await api.GET(
@@ -248,7 +247,6 @@ export function CustomersPage() {
                   variant="secondary"
                   leading={<GitMerge className="h-4 w-4" />}
                   onClick={() => {
-                    setSelected(null);
                     setMergeMode(true);
                   }}
                 >
@@ -425,9 +423,9 @@ export function CustomersPage() {
                     ? ` · ${formatDate(customer.last_activity_at)}`
                     : ""}
                 </span>
-                {customer.pinned_note ? (
+                {customer.notes ? (
                   <span className="mt-0.5 block truncate text-[12px] text-attention-700">
-                    {customer.pinned_note}
+                    {customer.notes.split("\n")[0]}
                   </span>
                 ) : null}
                 {customer.tags?.length ? (
@@ -494,7 +492,7 @@ export function CustomersPage() {
                   <>
                     <button
                       className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                      onClick={() => setSelected(customer)}
+                      onClick={() => navigate(`/app/customers/${customer.id}`)}
                     >
                       {identity}
                     </button>
@@ -563,7 +561,6 @@ export function CustomersPage() {
         </div>
       ) : null}
 
-      <CustomerSheet customer={selected} onClose={closeSelected} />
       <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} />
       <MergeCustomerSheet
         pair={mergePicked}
@@ -603,11 +600,53 @@ function AddCustomerSheet({
     state_code: "",
   });
   const [contactPhones, setContactPhones] = useState<string[]>([]);
+  // Multi-contact import preview: one row per picked contact.
+  const [importRows, setImportRows] = useState<
+    Array<{ name: string; phones: string[]; phone: string }>
+  >([]);
+  const [importResult, setImportResult] = useState<{
+    created: number;
+    skipped: Array<{ name: string; phone?: string | null; reason: string }>;
+  } | null>(null);
   const [address, setAddress] = useState<AddressValue>(emptyAddress());
   const storeCity = useStoreCity(merchantId, open);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const canPickContacts = typeof navigator !== "undefined" && "contacts" in navigator;
+
+  // Phone pre-check: offer the existing customer instead of a raw 409.
+  const [phoneDigits, setPhoneDigits] = useState("");
+  useEffect(() => {
+    const digits = form.phone.replace(/\D/g, "");
+    if (digits.length < 10) {
+      setPhoneDigits("");
+      return;
+    }
+    const timer = window.setTimeout(() => setPhoneDigits(digits.slice(-10)), 400);
+    return () => window.clearTimeout(timer);
+  }, [form.phone]);
+  const phoneLookup = useQuery({
+    queryKey: ["customer-phone-check", merchantId, phoneDigits],
+    enabled: Boolean(phoneDigits) && open,
+    queryFn: async () => {
+      const { data, error: apiError } = await api.GET(
+        "/api/v1/m/{merchant_id}/customers",
+        {
+          params: {
+            path: { merchant_id: merchantId },
+            query: { q: phoneDigits, limit: 10, exclude_archived: false },
+          },
+        },
+      );
+      if (apiError) throw apiError;
+      return data as unknown as { items: CustomerRow[] };
+    },
+  });
+  const existingByPhone = (phoneLookup.data?.items ?? []).find(
+    (customer) =>
+      customer.phone &&
+      customer.phone.replace(/\D/g, "").slice(-10) === phoneDigits,
+  );
 
   const pickContact = async () => {
     setError("");
@@ -623,20 +662,39 @@ function AddCustomerSheet({
     ).contacts;
     if (!picker) return;
     try {
-      const [picked] = await picker.select(["name", "tel"], { multiple: false });
-      if (!picked) return;
-      const phoneNumbers = [...new Set((picked.tel ?? []).map((phone) => phone.trim()).filter(Boolean))];
-      setContactPhones(phoneNumbers);
-      setForm((current) => ({
-        ...current,
-        name: picked.name?.[0] ?? current.name,
-        phone:
-          phoneNumbers.length === 1
-            ? phoneNumbers[0]
-            : phoneNumbers.length > 1
-              ? ""
-              : current.phone,
-      }));
+      const pickedList = await picker.select(["name", "tel"], { multiple: true });
+      if (!pickedList?.length) return;
+      const rows = pickedList
+        .map((picked) => {
+          const phones = [
+            ...new Set((picked.tel ?? []).map((phone) => phone.trim()).filter(Boolean)),
+          ];
+          return {
+            name: (picked.name?.[0] ?? "").trim(),
+            phones,
+            phone: phones[0] ?? "",
+          };
+        })
+        .filter((row) => row.name || row.phones.length);
+      if (!rows.length) return;
+      setImportResult(null);
+      if (rows.length === 1) {
+        // Single pick keeps the fill-the-form behaviour.
+        const [picked] = rows;
+        setContactPhones(picked.phones);
+        setForm((current) => ({
+          ...current,
+          name: picked.name || current.name,
+          phone:
+            picked.phones.length === 1
+              ? picked.phones[0]
+              : picked.phones.length > 1
+                ? ""
+                : current.phone,
+        }));
+        return;
+      }
+      setImportRows(rows);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       setError(errorMessage(err));
@@ -644,7 +702,11 @@ function AddCustomerSheet({
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setImportRows([]);
+      setImportResult(null);
+      return;
+    }
     setAddress((current) => ({
       ...current,
       city: current.city || storeCity,
@@ -690,15 +752,62 @@ function AddCustomerSheet({
     }
   };
 
+  const submitImport = async () => {
+    const rows = importRows.filter((row) => row.name.trim());
+    if (!rows.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/customers/bulk",
+        {
+          params: { path: { merchant_id: merchantId } },
+          body: {
+            customers: rows.map((row) => ({
+              name: row.name.trim(),
+              phone: row.phone.trim() || null,
+              country: "India",
+              lifecycle_status: "active" as const,
+            })),
+          },
+        },
+      );
+      if (apiError) throw apiError;
+      const created = (data?.created ?? []) as unknown[];
+      const skipped = (data?.skipped ?? []) as Array<{
+        name: string;
+        phone?: string | null;
+        reason: string;
+      }>;
+      setImportResult({ created: created.length, skipped });
+      setImportRows([]);
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
       title="Add customer"
       footer={
-        <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
-          Save customer
-        </Button>
+        importResult ? (
+          <Button className="w-full" size="lg" onClick={() => onOpenChange(false)}>
+            Done
+          </Button>
+        ) : importRows.length ? (
+          <Button className="w-full" size="lg" loading={busy} onClick={() => void submitImport()}>
+            Import {importRows.length} customers
+          </Button>
+        ) : (
+          <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
+            Save customer
+          </Button>
+        )
       }
     >
       <div className="space-y-3">
@@ -711,6 +820,80 @@ function AddCustomerSheet({
           >
             Import from contacts
           </Button>
+        ) : null}
+        {importRows.length ? (
+          <div className="space-y-2 rounded-xl bg-surface-subtle p-3">
+            <p className="text-[13px] font-medium text-ink-secondary">
+              {importRows.length} contacts picked — choose a number where a
+              contact has more than one.
+            </p>
+            {importRows.map((row, index) => (
+              <div key={index} className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-medium">{row.name || "No name"}</p>
+                  {row.phones.length > 1 ? (
+                    <Select
+                      aria-label={`Phone for ${row.name}`}
+                      value={row.phone}
+                      onChange={(event) =>
+                        setImportRows((current) =>
+                          current.map((entry, entryIndex) =>
+                            entryIndex === index
+                              ? { ...entry, phone: event.target.value }
+                              : entry,
+                          ),
+                        )
+                      }
+                    >
+                      <option value="">No number</option>
+                      {row.phones.map((phone) => (
+                        <option key={phone} value={phone}>
+                          {phone}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : (
+                    <p className="truncate text-[13px] text-ink-muted">
+                      {row.phone || "No number"}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Remove ${row.name}`}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-muted"
+                  onClick={() =>
+                    setImportRows((current) =>
+                      current.filter((_, entryIndex) => entryIndex !== index),
+                    )
+                  }
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {importResult ? (
+          <div className="spatial-banner rounded-xl bg-positive-50 border-positive-200 px-3 py-2 text-[13px] text-positive-700">
+            <p className="font-semibold">
+              Imported {importResult.created}{" "}
+              {importResult.created === 1 ? "customer" : "customers"}.
+            </p>
+            {importResult.skipped.length ? (
+              <ul className="mt-1 list-disc pl-4">
+                {importResult.skipped.map((row, index) => (
+                  <li key={index}>
+                    {row.name}
+                    {row.phone ? ` (${row.phone})` : ""} —{" "}
+                    {row.reason === "phone_exists"
+                      ? "already a customer with this number"
+                      : row.reason}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         ) : null}
         <TextInput
           label="Name"
@@ -744,6 +927,19 @@ function AddCustomerSheet({
             setForm((current) => ({ ...current, phone: event.target.value }));
           }}
         />
+        {existingByPhone ? (
+          <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
+            This number is already saved as{" "}
+            <strong>{existingByPhone.name}</strong>.{" "}
+            <Link
+              to={`/app/customers/${existingByPhone.id}`}
+              onClick={() => onOpenChange(false)}
+              className="font-semibold underline"
+            >
+              Open customer
+            </Link>
+          </p>
+        ) : null}
         <TextInput
           label="Email"
           hint="optional"
@@ -917,16 +1113,20 @@ function MergeCustomerSheet({
   );
 }
 
-function CustomerSheet({
+function CustomerDetail({
   customer,
   onClose,
+  embedded = false,
 }: {
   customer: CustomerRow | null;
-  onClose: () => void;
+  onClose?: () => void;
+  /** Page mode: render the content directly instead of in a sheet. */
+  embedded?: boolean;
 }) {
   const { merchantId } = useWorkspace();
   const { customerAddress } = useShopCapabilities(merchantId);
   const { membership } = useAuth();
+  const { params: detailParams, update: updateDetailParams } = useWorkspaceParams();
   const canBlock = hasPermission(membership, "customers.merge_and_block");
   const canWrite = hasPermission(membership, "customers.write");
   const canVoid = hasPermission(membership, "khata.entry.void");
@@ -983,13 +1183,24 @@ function CustomerSheet({
   const selectedKind =
     ledgerKinds.find((option) => option.value === kind) ?? ledgerKinds[0];
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<DetailTab>("ledger");
+  const [tab, setTab] = useState<DetailTab>(() =>
+    detailTabFromParam(detailParams.get("tab")),
+  );
+  const selectTab = (next: DetailTab) => {
+    setTab(next);
+    updateDetailParams((params) =>
+      setParam(params, "tab", next === "profile" ? null : next),
+    );
+  };
+  const [editProfile, setEditProfile] = useState(false);
   const [entryFilter, setEntryFilter] = useState<"all" | "charges" | "payments">("all");
   const [entryOpen, setEntryOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("cash");
   const [entryNote, setEntryNote] = useState("");
   const [entryReference, setEntryReference] = useState("");
+  const [voidingEntryId, setVoidingEntryId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState("");
   const [entryDate, setEntryDate] = useState("");
   const [blockReason, setBlockReason] = useState("");
   const [profile, setProfile] = useState({
@@ -1001,7 +1212,6 @@ function CustomerSheet({
     state_code: "",
   });
   const [notes, setNotes] = useState("");
-  const [pinnedNote, setPinnedNote] = useState("");
   const [tags, setTags] = useState("");
   const [followUpOpen, setFollowUpOpen] = useState(false);
   const [followUpDate, setFollowUpDate] = useState(() => dateInputAfter(1));
@@ -1022,7 +1232,6 @@ function CustomerSheet({
       state_code: customer?.state_code ?? "",
     });
     setNotes(customer?.notes ?? "");
-    setPinnedNote(customer?.pinned_note ?? "");
     setTags((customer?.tags ?? []).join(", "));
     setSnapshot(null);
     setBlockReason("");
@@ -1030,7 +1239,8 @@ function CustomerSheet({
     setEntryReference("");
     setEntryDate("");
     setEntryOpen(false);
-    setTab("ledger");
+    setTab(detailTabFromParam(detailParams.get("tab")));
+    setEditProfile(false);
     setEntryFilter("all");
     setFollowUpOpen(false);
     setFollowUpDate(dateInputAfter(1));
@@ -1133,7 +1343,7 @@ function CustomerSheet({
   };
 
   const reverse = async (entryId: string) => {
-    if (!customer) return;
+    if (!customer || !voidReason.trim()) return;
     setBusy(true);
     setError("");
     try {
@@ -1143,10 +1353,12 @@ function CustomerSheet({
           params: {
             path: { merchant_id: merchantId, customer_id: customer.id, entry_id: entryId },
           },
-          body: {},
+          body: { note: voidReason.trim() },
         },
       );
       if (apiError) throw apiError;
+      setVoidingEntryId(null);
+      setVoidReason("");
       await queryClient.invalidateQueries();
       await ledger.refetch();
     } catch (err) {
@@ -1172,11 +1384,16 @@ function CustomerSheet({
             company_name: profile.company_name.trim() || null,
             gstin: profile.gstin.trim() || null,
             state_code: profile.state_code.trim() || null,
+            tags: tags
+              .split(",")
+              .map((tag) => tag.trim())
+              .filter(Boolean),
           },
         },
       );
       if (apiError) throw apiError;
       setSnapshot(data as unknown as CustomerRow);
+      setEditProfile(false);
       await queryClient.invalidateQueries();
       await ledger.refetch();
     } catch (err) {
@@ -1220,11 +1437,6 @@ function CustomerSheet({
           params: { path: { merchant_id: merchantId, customer_id: customer.id } },
           body: {
             notes: notes.trim(),
-            pinned_note: pinnedNote.trim() || null,
-            tags: tags
-              .split(",")
-              .map((tag) => tag.trim())
-              .filter(Boolean),
           },
         },
       );
@@ -1278,7 +1490,7 @@ function CustomerSheet({
       );
       if (apiError) throw apiError;
       await queryClient.invalidateQueries();
-      onClose();
+      onClose?.();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -1317,7 +1529,7 @@ function CustomerSheet({
       );
       if (apiError) throw apiError;
       await queryClient.invalidateQueries();
-      onClose();
+      onClose?.();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -1328,6 +1540,38 @@ function CustomerSheet({
   const balance = Number(
     ledger.data?.pages[0]?.customer.balance_paise ?? current?.balance_paise ?? 0,
   );
+
+  const profileAddress =
+    [
+      current?.address_line1,
+      current?.address_line2,
+      current?.locality,
+      current?.city,
+      current?.state,
+      current?.pincode,
+      current?.country,
+    ]
+      .filter(Boolean)
+      .join(", ") ||
+    current?.address ||
+    null;
+
+  const summaryRows: Array<{ label: string; value: string | null }> = [
+    { label: "Phone", value: current?.phone ?? null },
+    { label: "Email", value: current?.email ?? null },
+    { label: "Company", value: current?.company_name ?? null },
+    {
+      label: "GSTIN",
+      value: current?.gstin
+        ? `${current.gstin}${current.state_code ? ` · ${current.state_code}` : ""}`
+        : null,
+    },
+    { label: "Address", value: profileAddress },
+    {
+      label: "Tags",
+      value: current?.tags?.length ? current.tags.join(", ") : null,
+    },
+  ];
 
   // Charges increase what the customer owes (+), credits decrease it (−).
   // Sign-based classification covers every backend entry type incl. waivers
@@ -1369,32 +1613,51 @@ function CustomerSheet({
     }
   };
 
-  return (
-    <AdaptiveSheet
-      open={customer !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={current?.name ?? "Customer"}
-      description={current?.phone ?? undefined}
-    >
+  const content = (
       <div className="space-y-3 pb-2">
-        <div className="spatial-inset rounded-xl p-3 text-center">
-          <p className="text-[13px] text-ink-secondary">
-            {balance > 0 ? copy.pendingDue : balance < 0 ? copy.advance : "Settled"}
-          </p>
-          <MoneyAmount
-            paise={Math.abs(balance)}
-            tone={balance > 0 ? "due" : balance < 0 ? "positive" : "muted"}
-            size="hero"
-          />
-          <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
-            {current?.is_blocked ? (
-              <StatusBadge status="blocked" tone="danger" label="Blocked" />
-            ) : null}
-            {current?.lifecycle_status && current.lifecycle_status !== "active" ? (
-              <StatusBadge status={current.lifecycle_status} />
-            ) : null}
+        {/* Identity header: who this is, what they owe, how to reach them. */}
+        <div className="spatial-card rounded-2xl p-3 shadow-e3">
+          <div className="flex items-start gap-3">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-brand-50 text-[15px] font-semibold text-brand-700">
+              {initials(current?.name ?? "?")}
+            </span>
+            <div className="min-w-0 flex-1">
+              {embedded ? (
+                <p className="truncate text-[16px] font-semibold">{current?.name}</p>
+              ) : null}
+              <p className="truncate text-xs text-ink-secondary">
+                {current?.phone ?? "No phone"}
+                {current?.last_activity_at
+                  ? ` · active ${formatDate(current.last_activity_at)}`
+                  : ""}
+              </p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {current?.is_blocked ? (
+                  <StatusBadge status="blocked" tone="danger" label="Blocked" />
+                ) : null}
+                {current?.lifecycle_status && current.lifecycle_status !== "active" ? (
+                  <StatusBadge status={current.lifecycle_status} />
+                ) : null}
+                {(current?.tags ?? []).slice(0, 3).map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full bg-surface-subtle px-1.5 py-0.5 text-[10px] text-ink-muted"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-ink-secondary">
+                {balance > 0 ? copy.pendingDue : balance < 0 ? copy.advance : "Settled"}
+              </p>
+              <MoneyAmount
+                paise={Math.abs(balance)}
+                tone={balance > 0 ? "due" : balance < 0 ? "positive" : "muted"}
+                size="hero"
+              />
+            </div>
           </div>
           {current?.is_blocked &&
           (current.blocked_reason || current.blocked_at) ? (
@@ -1406,18 +1669,38 @@ function CustomerSheet({
             </p>
           ) : null}
           {stats && stats.order_count > 0 ? (
-            <p className="mt-1 text-xs text-ink-muted">
-              Orders: {formatPaise(stats.paid_paise)} paid of{" "}
-              {formatPaise(stats.total_value_paise)} · manual entries and credits
-              in the statement adjust the balance above
+            <p className="mt-1.5 text-xs text-ink-muted">
+              {stats.order_count} {stats.order_count === 1 ? "order" : "orders"} ·{" "}
+              {formatPaise(stats.paid_paise)} paid of {formatPaise(stats.total_value_paise)}
             </p>
+          ) : null}
+          {current?.phone ? (
+            <div className="mt-2">
+              <ContactActions phone={current.phone} name={current.name} />
+            </div>
           ) : null}
         </div>
 
-        {current?.phone ? (
-          <ContactActions phone={current.phone} name={current.name} />
-        ) : null}
+        <div className="spatial-tray flex gap-1 rounded-xl p-1">
+          {detailTabs.map((entry) => (
+            <button
+              key={entry.key}
+              type="button"
+              onClick={() => selectTab(entry.key)}
+              className={cn(
+                "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
+                tab === entry.key
+                  ? "bg-surface text-ink-primary shadow-e3"
+                  : "text-ink-secondary hover:text-ink-primary",
+              )}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
 
+        {tab === "ledger" ? (
+          <>
         {balance > 0 && canCreateTask ? (
           <div className="spatial-card rounded-xl p-3">
             {followUpAdded ? (
@@ -1479,26 +1762,6 @@ function CustomerSheet({
           </div>
         ) : null}
 
-        <div className="spatial-tray flex gap-1 rounded-xl p-1">
-          {detailTabs.map((entry) => (
-            <button
-              key={entry.key}
-              type="button"
-              onClick={() => setTab(entry.key)}
-              className={cn(
-                "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
-                tab === entry.key
-                  ? "bg-surface text-ink-primary shadow-e3"
-                  : "text-ink-secondary hover:text-ink-primary",
-              )}
-            >
-              {entry.label}
-            </button>
-          ))}
-        </div>
-
-        {tab === "ledger" ? (
-          <>
             {!entryOpen ? (
               ledgerKinds.length ? (
                 <Button variant="secondary" className="w-full" onClick={() => setEntryOpen(true)}>
@@ -1641,7 +1904,9 @@ function CustomerSheet({
                   >
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-medium">
-                        {titleCase(String(entry.entry_type))}
+                        {String(entry.entry_type) === "void_reversal"
+                          ? "Reversal"
+                          : titleCase(String(entry.entry_type))}
                       </p>
                       <p className="truncate text-xs text-ink-muted">
                         {formatDateTime(String(entry.occurred_at ?? entry.created_at))}
@@ -1679,18 +1944,52 @@ function CustomerSheet({
                       ) &&
                       !entry.reference_order_id &&
                       canVoid ? (
-                        <ConfirmButton
-                          variant="ghost"
-                          className="h-8 min-h-8 px-1.5 text-xs text-danger-700 underline"
-                          disabled={busy}
-                          confirmLabel="Tap again to reverse"
-                          onConfirm={() => void reverse(String(entry.id))}
-                        >
-                          {copy.reverseEntry}
-                        </ConfirmButton>
+                        voidingEntryId === String(entry.id) ? (
+                          <span className="mt-1 block w-44 space-y-1">
+                            <TextInput
+                              aria-label="Reason for voiding"
+                              placeholder="Why void this entry?"
+                              value={voidReason}
+                              onChange={(event) => setVoidReason(event.target.value)}
+                            />
+                            <span className="flex gap-1">
+                              <Button
+                                variant="danger"
+                                className="h-8 min-h-8 flex-1 px-1.5 text-xs"
+                                disabled={busy || !voidReason.trim()}
+                                onClick={() => void reverse(String(entry.id))}
+                              >
+                                Void it
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                className="h-8 min-h-8 px-1.5 text-xs"
+                                disabled={busy}
+                                onClick={() => {
+                                  setVoidingEntryId(null);
+                                  setVoidReason("");
+                                }}
+                              >
+                                Cancel
+                              </Button>
+                            </span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mt-0.5 text-xs font-medium text-danger-700 underline"
+                            disabled={busy}
+                            onClick={() => {
+                              setVoidingEntryId(String(entry.id));
+                              setVoidReason("");
+                            }}
+                          >
+                            {copy.reverseEntry}
+                          </button>
+                        )
                       ) : entry.reference_order_id && !entry.voided_by_entry_id ? (
                         <span className="block text-[11px] text-ink-muted">
-                          Reverse from the order
+                          Void from the order
                         </span>
                       ) : null}
                     </div>
@@ -1790,27 +2089,12 @@ function CustomerSheet({
         {tab === "notes" ? (
           <div className="spatial-card space-y-2 rounded-xl p-3">
             <TextArea
-              label="Customer note"
-              hint="team only"
+              label="Customer Note (internal)"
+              hint="team only · shown on every order for this customer"
               rows={4}
               placeholder="Prefers UPI. Delivers on Sundays. Asked for a bulk quote."
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
-            />
-            <TextInput
-              label="Pinned note"
-              hint="shows wherever this customer appears"
-              placeholder="No onion/garlic · Tower B-402 · Pays on 5th"
-              maxLength={140}
-              value={pinnedNote}
-              onChange={(event) => setPinnedNote(event.target.value)}
-            />
-            <TextInput
-              label="Tags"
-              hint="comma separated"
-              placeholder="vip, wholesale"
-              value={tags}
-              onChange={(event) => setTags(event.target.value)}
             />
             <Button
               variant="secondary"
@@ -1828,6 +2112,52 @@ function CustomerSheet({
 
         {tab === "profile" ? (
           <div className="space-y-3">
+            {!editProfile ? (
+              <>
+                <div className="spatial-card space-y-2 rounded-xl p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[13px] font-medium text-ink-secondary">
+                      Customer Note (internal)
+                    </p>
+                    <button
+                      type="button"
+                      className="text-[13px] font-medium text-brand-700 underline"
+                      onClick={() => selectTab("notes")}
+                    >
+                      {notes.trim() ? "Edit" : "Add"}
+                    </button>
+                  </div>
+                  <p className="line-clamp-3 text-[14px] text-ink-secondary">
+                    {notes.trim() || "No internal note yet — preferences, follow-ups, anything the team should know."}
+                  </p>
+                </div>
+                <div className="spatial-card rounded-xl p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-[13px] font-medium text-ink-secondary">Details</p>
+                    <Button
+                      variant="secondary"
+                      className="h-8 min-h-8 px-2.5 text-[13px]"
+                      onClick={() => setEditProfile(true)}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                  <dl className="space-y-2">
+                    {summaryRows.map((row) => (
+                      <div key={row.label} className="flex gap-3">
+                        <dt className="w-20 shrink-0 text-[12px] font-medium uppercase tracking-wide text-ink-muted">
+                          {row.label}
+                        </dt>
+                        <dd className="min-w-0 flex-1 truncate text-[14px]">
+                          {row.value ?? <span className="text-ink-muted">—</span>}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              </>
+            ) : (
+              <>
             <div className="spatial-card rounded-xl p-3">
               <p className="mb-2 text-[13px] font-medium text-ink-secondary">Details</p>
               <div className="space-y-2">
@@ -1893,15 +2223,31 @@ function CustomerSheet({
                     }
                   />
                 </div>
-                <Button
-                  variant="secondary"
-                  className="w-full"
-                  loading={busy}
-                  disabled={!profile.name.trim()}
-                  onClick={() => void saveProfile()}
-                >
-                  Save details
-                </Button>
+                <TextInput
+                  label="Tags"
+                  hint="comma separated"
+                  placeholder="vip, wholesale"
+                  value={tags}
+                  onChange={(event) => setTags(event.target.value)}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    variant="secondary"
+                    className="flex-1"
+                    loading={busy}
+                    disabled={!profile.name.trim()}
+                    onClick={() => void saveProfile()}
+                  >
+                    Save details
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => setEditProfile(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
               </div>
             </div>
 
@@ -1919,6 +2265,9 @@ function CustomerSheet({
                 </Button>
               </div>
             ) : null}
+
+              </>
+            )}
 
             <div className="spatial-card rounded-xl p-3">
               <p className="mb-2 text-[13px] font-medium text-ink-secondary">Manage</p>
@@ -1999,6 +2348,52 @@ function CustomerSheet({
           </div>
         ) : null}
       </div>
+  );
+
+  if (embedded) return content;
+  return (
+    <AdaptiveSheet
+      open={customer !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose?.();
+      }}
+      title={current?.name ?? "Customer"}
+      description={current?.phone ?? undefined}
+    >
+      {content}
     </AdaptiveSheet>
+  );
+}
+
+/**
+ * Individual customer page (/app/customers/:id): the former sheet content
+ * (Ledger / Orders / Notes / Profile) as a full page with back navigation.
+ */
+export function CustomerDetailPage() {
+  const { merchantId } = useWorkspace();
+  const { customerId } = useParams();
+  const { data: customer, isLoading } = useCustomerQuery(merchantId, customerId ?? null);
+
+  return (
+    <div className="space-y-3">
+      <Link
+        to="/app/customers"
+        className="inline-flex min-h-11 items-center gap-1.5 text-[14px] font-medium text-brand-700"
+      >
+        <ArrowLeft className="h-4 w-4" /> All customers
+      </Link>
+      {isLoading ? (
+        <p className="py-6 text-center text-sm text-ink-muted">Loading customer…</p>
+      ) : !customer ? (
+        <div className="spatial-card rounded-2xl p-5 text-center shadow-e3">
+          <p className="text-[15px] font-semibold">Customer not found</p>
+          <p className="mt-1 text-[13px] text-ink-secondary">
+            This customer may have been merged or removed.
+          </p>
+        </div>
+      ) : (
+        <CustomerDetail customer={customer} embedded />
+      )}
+    </div>
   );
 }

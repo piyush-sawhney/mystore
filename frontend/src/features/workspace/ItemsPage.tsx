@@ -59,6 +59,7 @@ import { waShareLink } from "../../lib/customerLinks";
 import { buildCustomerMessage } from "../../lib/templates";
 import { compressImage, compressOgThumb } from "../../lib/imageCompress";
 import { useCopy } from "../../lib/useCopy";
+import { useShare } from "../../lib/useShare";
 import { rupeesToPaise, paiseToRupees, formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { cn } from "../../lib/utils";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
@@ -267,7 +268,7 @@ export function ItemsPage() {
         options={[
           { value: "shop", label: "Shop view" },
           { value: "manage", label: "Manage list" },
-          { value: "addons", label: "Add-ons" },
+          { value: "addons", label: "Extras" },
         ]}
         value={view}
         onChange={setView}
@@ -621,6 +622,7 @@ function ShareItemBody({
   copied: boolean;
   onCopy: (url: string) => void;
 }) {
+  const { share: nativeShare } = useShare();
   const itemUrl = slug ? `${window.location.origin}/${slug}/i/${item.slug}` : "";
   return (
     <div className="space-y-3 pb-2">
@@ -641,6 +643,22 @@ function ShareItemBody({
       >
         <MessageCircle className="h-4 w-4" /> Share on WhatsApp
       </a>
+      {"share" in navigator ? (
+        <Button
+          variant="secondary"
+          className="w-full"
+          leading={<Share2 className="h-4 w-4" />}
+          onClick={() =>
+            void nativeShare({
+              title: item.name,
+              text: `Check out ${item.name} at ${shopName}`,
+              url: itemUrl,
+            })
+          }
+        >
+          Share…
+        </Button>
+      ) : null}
       <Button
         variant="secondary"
         className="w-full"
@@ -983,6 +1001,8 @@ interface ItemCreateDraft {
   flowBooking: FlowBooking | null;
   flowStep: string;
   media: Array<{ key: string; thumbKey?: string; url: string }>;
+  variants?: VariantDraft;
+  modifierGroupIds?: string[];
   savedAt: number;
 }
 
@@ -1010,11 +1030,13 @@ function initialFlowKind(products: boolean, services: boolean): FlowKind | null 
   return null;
 }
 
-/** Booking shape for a service; null means the merchant must choose. */
+/**
+ * Booking shape for a service. When any bookable shape is enabled the
+ * merchant always chooses (including plain "Just enquire"); only when
+ * neither slots nor plans exist is a service plain by construction.
+ */
 function initialFlowBooking(slots: boolean, plans: boolean): FlowBooking | null {
-  if (slots && plans) return null;
-  if (slots) return "slot";
-  if (plans) return "plan";
+  if (slots || plans) return null;
   return "simple";
 }
 
@@ -1121,6 +1143,7 @@ function ItemSheet({
   } | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({ basics: true });
   const [draftRestored, setDraftRestored] = useState(false);
+  const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
   const draftKey = itemDraftKey(merchantId);
 
   const MAX_PHOTOS = 4;
@@ -1135,6 +1158,7 @@ function ItemSheet({
       // Autosave: resume an unfinished create-flow draft from this device.
       const draft = readItemDraft(merchantId);
       setDraftRestored(Boolean(draft));
+      setConfirmDiscardDraft(false);
       setForm(
         draft
           ? {
@@ -1171,9 +1195,9 @@ function ItemSheet({
         ),
       );
       setMediaDirty(false);
-      setVariants(emptyVariantDraft);
+      setVariants(draft?.variants ?? emptyVariantDraft);
       setVariantsDirty(false);
-      setModifierGroupIds([]);
+      setModifierGroupIds(draft?.modifierGroupIds ?? []);
       setModifiersDirty(false);
       setCategoryFormOpen(false);
       setCategoryName("");
@@ -1278,17 +1302,29 @@ function ItemSheet({
   }, [open, itemId, detail?.id]);
 
   // Autosave the create flow (debounced) so closing or reloading the sheet
-  // mid-entry resumes where the merchant left off. Cleared on save.
+  // mid-entry resumes where the merchant left off. Cleared on save, on
+  // discard, and whenever the form returns to pristine (see discardDraft).
   useEffect(() => {
     if (!open || editing) return;
     const timer = window.setTimeout(() => {
       try {
+        const pristine =
+          !form.name.trim() &&
+          !form.price &&
+          !form.description.trim() &&
+          media.length === 0;
+        if (pristine) {
+          localStorage.removeItem(draftKey);
+          return;
+        }
         const draft: ItemCreateDraft = {
           form,
           flowKind,
           flowBooking,
           flowStep,
           media: media.filter((photo) => !photo.url.startsWith("blob:")),
+          variants,
+          modifierGroupIds,
           savedAt: Date.now(),
         };
         localStorage.setItem(draftKey, JSON.stringify(draft));
@@ -1297,7 +1333,44 @@ function ItemSheet({
       }
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [open, editing, form, flowKind, flowBooking, flowStep, media, draftKey]);
+  }, [open, editing, form, flowKind, flowBooking, flowStep, media, variants, modifierGroupIds, draftKey]);
+
+  /** Start over: drop the autosaved draft and reset the create flow. */
+  const discardDraft = () => {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      /* best-effort */
+    }
+    setConfirmDiscardDraft(false);
+    setDraftRestored(false);
+    setError("");
+    const kind = initialFlowKind(productsEnabled, servicesEnabled);
+    const booking =
+      kind === "service" ? initialFlowBooking(slotsEnabled, plansEnabled) : null;
+    setForm({
+      ...emptyItemForm,
+      category_id: defaultCategoryId ?? "",
+      item_kind: flowItemKind(kind, booking),
+    });
+    setFlowKind(kind);
+    setFlowBooking(booking);
+    setFlowStep(
+      kind === null
+        ? "type"
+        : kind === "product"
+          ? "delivery-date"
+          : booking === null
+            ? "booking"
+            : "name",
+    );
+    setMedia([]);
+    setMediaDirty(false);
+    setVariants(emptyVariantDraft);
+    setVariantsDirty(false);
+    setModifierGroupIds([]);
+    setModifiersDirty(false);
+  };
 
   useEffect(() => {
     if (!open || !modifierGroups) return;
@@ -1513,7 +1586,7 @@ function ItemSheet({
       if (!editing) {
         Object.assign(payload, {
           sort_order: 0,
-          fulfillment_type: "physical",
+          fulfillment_type: flowKind === "service" ? "service" : "physical",
           min_order_qty: 1,
           qty_step: 1,
           buffer_mins: 0,
@@ -1741,8 +1814,8 @@ function ItemSheet({
           stock: "Stock",
           category: "Category",
           type: "Type",
-          variants: "Options",
-          addons: "Add-ons",
+          variants: "Choices",
+          addons: "Extras",
           cost: "Cost",
         })[key],
     );
@@ -1913,10 +1986,14 @@ function ItemSheet({
   const bothOffers = productsEnabled && servicesEnabled;
   const flowStepIds: string[] = [];
   if (bothOffers) flowStepIds.push("type");
-  if (flowKind === "service" && slotsEnabled && plansEnabled) flowStepIds.push("booking");
+  if (flowKind === "service" && (slotsEnabled || plansEnabled)) flowStepIds.push("booking");
   if (flowKind === "product") flowStepIds.push("delivery-date");
   if (flowKind === "service" && flowBooking === "slot") flowStepIds.push("duration");
-  if (flowKind === "service" && flowBooking === "plan") flowStepIds.push("interval");
+  if (
+    (flowKind === "service" && flowBooking === "plan") ||
+    (flowKind === "product" && form.item_kind === "plan")
+  )
+    flowStepIds.push("interval");
   flowStepIds.push("name", "price", "description", "photos", "category");
   if (flowKind === "product") flowStepIds.push("stock");
   flowStepIds.push("closing");
@@ -1926,7 +2003,7 @@ function ItemSheet({
   const nameAnswered = form.name.trim().length > 0;
   const durationAnswered = form.item_kind !== "slot" || Number(form.duration_mins) > 0;
   const bookingAnswered =
-    flowKind !== "service" || !slotsEnabled || !plansEnabled || flowBooking !== null;
+    flowKind !== "service" || (!slotsEnabled && !plansEnabled) || flowBooking !== null;
   const mandatoryComplete =
     flowKind !== null && nameAnswered && priceAnswered && durationAnswered && bookingAnswered;
 
@@ -2043,9 +2120,13 @@ function ItemSheet({
       case "booking":
         return flowQuestion("How do customers book it?", undefined, (
           <div className="space-y-2">
-            {flowChoice(flowBooking === "slot", () => chooseBooking("slot"), <CalendarClock className="h-5 w-5" />, "Appointment slots", "Customers pick a time from your opening hours")}
-            {flowChoice(flowBooking === "plan", () => chooseBooking("plan"), <Repeat className="h-5 w-5" />, "Monthly subscription", "Bills on repeat — good for regulars")}
-            {flowChoice(flowBooking === "simple", () => chooseBooking("simple"), <MessageCircle className="h-5 w-5" />, "Just enquire", "No fixed booking — customers ask first")}
+            {slotsEnabled
+              ? flowChoice(flowBooking === "slot", () => chooseBooking("slot"), <CalendarClock className="h-5 w-5" />, "Appointment slots", "Customers pick a time from your opening hours")
+              : null}
+            {plansEnabled
+              ? flowChoice(flowBooking === "plan", () => chooseBooking("plan"), <Repeat className="h-5 w-5" />, "Weekly / monthly subscription", "Bills on repeat — good for regulars")
+              : null}
+            {flowChoice(flowBooking === "simple", () => chooseBooking("simple"), <MessageCircle className="h-5 w-5" />, "Just enquire — plain service", "No fixed booking — customers order it like any item and ask first")}
           </div>
         ));
       case "delivery-date":
@@ -2053,8 +2134,11 @@ function ItemSheet({
           "Delivery or pickup date?",
           "Only if customers should choose a day — fresh bread for tomorrow, a cake for Friday, and so on.",
           <div className="space-y-2">
-            {flowChoice(form.needs_date, () => { update("needs_date", true); nextFlow(); }, <Truck className="h-5 w-5" />, "Yes — pick a date", "Customers choose a day when they order")}
-            {flowChoice(!form.needs_date, () => { update("needs_date", false); nextFlow(); }, <Package className="h-5 w-5" />, "No date needed", "Order anytime, ready when it is ready")}
+            {flowChoice(form.item_kind !== "plan" && form.needs_date, () => { update("item_kind", "simple"); update("needs_date", true); nextFlow(); }, <Truck className="h-5 w-5" />, "Yes — pick a date", "Customers choose a day when they order")}
+            {flowChoice(form.item_kind !== "plan" && !form.needs_date, () => { update("item_kind", "simple"); update("needs_date", false); nextFlow(); }, <Package className="h-5 w-5" />, "No date needed", "Order anytime, ready when it is ready")}
+            {plansEnabled
+              ? flowChoice(form.item_kind === "plan", () => { update("item_kind", "plan"); update("needs_date", false); nextFlow(); }, <Repeat className="h-5 w-5" />, "Subscription — bills on repeat", "Weekly or monthly repeat orders for regulars (milk, refills…)")
+              : null}
           </div>,
         );
       case "duration":
@@ -2329,7 +2413,7 @@ function ItemSheet({
             </span>
             <h3 className="text-base font-semibold text-ink-primary">That's enough to save.</h3>
             <p className="text-[13px] text-ink-secondary">
-              Sizes &amp; options, add-ons, GST and buying cost can be added
+              Sizes &amp; choices, extras, GST and buying cost can be added
               anytime — tap this item later and choose Edit. Nothing is lost
               by saving now.
             </p>
@@ -2346,8 +2430,8 @@ function ItemSheet({
     flowAnswers.push({
       step: "booking",
       label: "Booking",
-      value: flowBooking === "slot" ? "Appointment slots" : flowBooking === "plan" ? "Monthly subscription" : "Just enquire",
-      editable: slotsEnabled && plansEnabled,
+      value: flowBooking === "slot" ? "Appointment slots" : flowBooking === "plan" ? "Weekly / monthly subscription" : "Just enquire",
+      editable: slotsEnabled || plansEnabled,
     });
   }
   if (form.item_kind === "slot" && Number(form.duration_mins) > 0) {
@@ -2498,9 +2582,21 @@ function ItemSheet({
     >
       {flowSummary}
       {draftRestored ? (
-        <p className="spatial-banner rounded-xl bg-brand-50 border-brand-200 px-3 py-2 text-[13px] text-brand-700">
-          Draft restored — pick up where you left off. It clears when you save.
-        </p>
+        <div className="spatial-banner flex items-center gap-3 rounded-xl bg-brand-50 border-brand-200 px-3 py-2 text-[13px] text-brand-700">
+          <p className="min-w-0 flex-1">
+            Draft restored — pick up where you left off. It clears when you save.
+          </p>
+          <button
+            type="button"
+            className="shrink-0 font-semibold text-danger-700 underline underline-offset-2"
+            onClick={() => {
+              if (confirmDiscardDraft) discardDraft();
+              else setConfirmDiscardDraft(true);
+            }}
+          >
+            {confirmDiscardDraft ? "Tap again to discard" : "Discard draft"}
+          </button>
+        </div>
       ) : null}
       {renderFlowStep()}
       {flowFooter}
@@ -3129,7 +3225,7 @@ function ItemSheet({
           >
             {editSectionHead(
               "variants",
-              "Options & variants",
+              "Choices for this item",
               sectionDirty.variants,
               variants.axes.length > 0 ? `${variantCount} prices` : "None",
             )}
@@ -3138,7 +3234,7 @@ function ItemSheet({
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-ink-primary">Sizes, colours or plans?</p>
                   <p className="text-[13px] text-ink-secondary">
-                    Each option can have its own price{form.track_inventory ? " and stock" : ""}.
+                    Each choice can have its own price{form.track_inventory ? " and stock" : ""}.
                   </p>
                 </div>
                 <Button
@@ -3151,7 +3247,7 @@ function ItemSheet({
                     setOpenSections((prev) => ({ ...prev, variants: true }));
                   }}
                 >
-                  Add options
+                  Add choices
                 </Button>
               </div>
             ) : (
@@ -3171,7 +3267,7 @@ function ItemSheet({
             onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, addons: open })); }}
             className={editSectionClass("addons")}
           >
-            {editSectionHead("addons", "Add-ons", sectionDirty.addons, modifierGroupIds.length ? `${modifierGroupIds.length} attached` : "None")}
+            {editSectionHead("addons", "Extras (reusable)", sectionDirty.addons, modifierGroupIds.length ? `${modifierGroupIds.length} attached` : "None")}
             {attachedGroups.length ? (
               <div className="space-y-1.5">
                 {attachedGroups.map((group) => (

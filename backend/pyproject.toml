@@ -27,6 +27,7 @@ dependencies = [
     "python-multipart>=0.0.12",
     "cryptography>=43",
     "webauthn>=3.1",
+    "pillow>=13.0.0",
 ]
 
 [project.optional-dependencies]

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import { errorMessage } from "../../api/client";
@@ -6,6 +6,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
 import { PasswordInput, TextInput } from "../../components/ui/Field";
 import { copy } from "../../lib/copy";
+import { loginWithPasskey, PASSKEY_SUPPORTED } from "../../lib/passkey";
 import { LEGAL_DOC_VERSION } from "../../lib/legal";
 import { GoogleButton, GOOGLE_LOGIN_ENABLED } from "./GoogleButton";
 import { PasskeyButton } from "./PasskeyButton";
@@ -29,6 +30,45 @@ export function AuthPage() {
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
 
+  // Conditional-mediation passkey: the OS offers the passkey inline in the
+  // email field (best practice: passkey-first, zero typing). One pending
+  // conditional request at a time; aborted by the explicit button, a
+  // password submit, an MFA challenge, or unmount. Abort/cancel/unsupported
+  // are silent — the button and password paths remain.
+  const conditionalAbort = useRef<AbortController | null>(null);
+  const abortConditional = () => {
+    conditionalAbort.current?.abort();
+    conditionalAbort.current = null;
+  };
+
+  useEffect(() => {
+    if (mode !== "login" || challenge || !PASSKEY_SUPPORTED) return;
+    const controller = new AbortController();
+    conditionalAbort.current = controller;
+    let alive = true;
+    loginWithPasskey({ mediation: "conditional", signal: controller.signal })
+      .then(async (result) => {
+        if (!alive || controller.signal.aborted) return;
+        if (result.mfaRequired && result.challengeToken) {
+          setChallenge(result.challengeToken);
+          return;
+        }
+        await reload();
+        if (alive) navigate("/app", { replace: true });
+      })
+      .catch(() => {
+        // Aborted, dismissed, or unsupported: conditional mediation is
+        // ambient — never surface its outcome as an error.
+      });
+    return () => {
+      alive = false;
+      controller.abort();
+      if (conditionalAbort.current === controller) conditionalAbort.current = null;
+    };
+    // reload/navigate are stable auth/router handles; mode+challenge drive it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, challenge]);
+
   if (user) return <Navigate to={merchantId ? "/app" : "/onboarding"} replace />;
 
   const update = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) =>
@@ -36,6 +76,7 @@ export function AuthPage() {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    abortConditional();
     setBusy(true);
     setError("");
     try {
@@ -148,6 +189,7 @@ export function AuthPage() {
         {mode === "login" && (
           <div className="mb-4">
             <PasskeyButton
+              onBeforeRun={abortConditional}
               onDone={() => {
                 void reload().then(() => navigate("/app", { replace: true }));
               }}
@@ -188,7 +230,7 @@ export function AuthPage() {
             name="email"
             type="email"
             inputMode="email"
-            autoComplete="email"
+            autoComplete={mode === "login" ? "username webauthn" : "email"}
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}

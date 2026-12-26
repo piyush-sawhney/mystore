@@ -339,9 +339,6 @@ export function OrderEditSheet({
       const payload: OrderUpdate = {
         fulfillment_mode: (fulfillment || null) as OrderUpdate["fulfillment_mode"],
         customer_note: customerNote.trim() || null,
-        // This sheet no longer edits the order-level internal note, but the
-        // endpoint replaces both fields - keep the existing value.
-        internal_note: order.internal_note ?? null,
       };
       if (canPrice) {
         payload.discount_type = discountType as OrderUpdate["discount_type"];
@@ -757,7 +754,7 @@ export function OrderEditSheet({
             onChange={(event) => setCustomerNote(event.target.value)}
           />
           <TextArea
-            label="Customer Internal"
+            label="Customer Note (internal)"
             hint={order?.customer ? "all orders · team only" : "needs a customer"}
             rows={2}
             placeholder="Preferences, follow-up, anything the team should know"

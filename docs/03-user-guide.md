@@ -70,13 +70,19 @@ Open **Items** → **Add item**:
 **Buying Cost** is private. Helpers never see it; the owner uses it to compute
 profit.
 
-### Options (variants) vs add-ons
+### Choices vs extras
 
-- **Variants / Options** - when the item comes in different complete versions
-  (500 g / 1 kg, size S / M / L) each with its own price and stock. If an item
-  has variants, a customer **must** pick one.
-- **Add-ons** - extras on top of the item ("extra cheese +₹30", "gift wrap
-  +₹20"). They are optional unless you mark the group as required.
+- **Choices** (this item only) - when the item comes in different complete
+  versions (500 g / 1 kg, size S / M / L) each with its own price and stock.
+  If an item has choices, a customer **must** pick one.
+- **Extras** (reusable across items) - add-ons on top of the item ("extra
+  cheese +₹30", "gift wrap +₹20"). They are shared groups you attach to any
+  item; optional unless you mark the group as required.
+
+A service is always your choice: appointment slots, a weekly/monthly plan,
+or a plain service customers simply order ("just enquire"). Products can be
+subscriptions too (milk, refills). If you start adding an item and close the
+sheet, the draft is kept on this device — **Discard draft** starts over.
 
 ### Stock, photos and time slots
 
@@ -131,9 +137,12 @@ Canceling frees the stock and the slot again.
 
 ### GST invoice
 
-If GST is enabled in Settings, a completed bill can be issued as a GST invoice
+If GST is enabled in Settings, an accepted bill can be issued as a GST invoice
 with your GSTIN, HSN codes per line and CGST/SGST/IGST split. Once issued, the
-invoice is frozen - a mistake needs a credit note/reversal, not an edit.
+invoice is frozen - amounts never change, but the **Order Note** on it stays
+editable. To undo an invoice use **Credit this invoice**: a credit note (new
+number, same series) is issued against it and the invoice number stays for
+audit. Cancelling an invoiced order issues its credit note automatically.
 
 ## 6. The Digital Parchi
 
@@ -142,6 +151,7 @@ Every order gets a tracking link (`/o/...`). The customer can:
 - see the order status and payment status,
 - see the latest paper-slip style receipt,
 - open the printable bill / GST invoice,
+- add a booking to their phone calendar (or Google Calendar),
 - claim a UPI payment,
 - unlock digital delivery (a file, a code, a menu card) once it is paid.
 
@@ -163,19 +173,24 @@ What you can do:
 |---|---|
 | **Statement** | A clean list of every entry - perfect to share as a screenshot |
 | **Remind on WhatsApp** | Sends the due amount with a ready message |
-| **Reverse Entry** | Fixes a mistake; the original stays, a mirror entry is added |
+| **Void entry** | Fixes a mistake (reason required); the original stays, a mirror reversal entry is added |
 | **Merge customers** | Two profiles for one person? Merge them - balances move safely |
 | **Block** | Stop taking orders from a customer who does not pay |
 
 Phone numbers are stored in one standard format, so the same number written
-differently still matches the same customer.
+differently still matches the same customer. Tap a customer to open their own
+page (balance, orders, notes, profile). There are exactly two notes: the
+**Order Note** (this order only) and the **Customer Note (internal)** (team
+only, on every order for that customer — editable from the order itself).
+Import from contacts can pick several customers at once, with a preview
+before anything is saved.
 
 ## 8. Money: expenses, cash and profit
 
 **Money** is your daily cash diary:
 
 - **Money Out / Add Expense** - stock, rent, staff salary, chai, transport.
-  Categories are just labels; you can rename or hide them.
+  Categories are just labels; manage them in **Settings → Expense categories**.
 - **Money In / Other Income** - money that is not a sale bill.
 - **Cash Added** - you put your own money in the drawer.
 - **Personal Withdrawal (Owner)** - you take money home. This is *not* an
@@ -211,9 +226,11 @@ is not the security.
 ## 11. Regular / monthly bills
 
 For tiffin plans, classes, refills or memberships, set up a **recurring plan**
-on an order. It appears in **Regular / Monthly Bills** with a next due date;
+on an order — or directly from **Orders → Bills due → New subscription**
+(pick a customer, attach a product or service item or price it freely).
+Plans appear under **Regular / Monthly Bills** with a next due date;
 **Generate** creates the next order in one tap, so you do not rebuild the same
-bill every month.
+bill every month. Every recurring line on an accepted order gets its own plan.
 
 ## 12. Your plan and billing
 
@@ -234,24 +251,25 @@ The app is offline-first:
 - a "Pending sync" badge tells you what is not on the server yet.
 
 Keep the app installed (Add to Home screen) and open it once a day - the daily
-worker does reminders, recurring bills and cleanups on the server.
+worker does reminders, recurring bills and cleanups on the server. Customers
+can install your shop page from its **Add app** button — it lands on their
+home screen with your shop name and logo, opening your page.
 
 ## 14. Shop settings
 
-**Settings** is where the shop's identity lives:
-
-- shop name, WhatsApp number, address, opening hours,
-- shop link (slug),
-- UPI id (shown as a QR at checkout), GSTIN and GST on/off,
-- customer addresses on/off, storefront accepting orders on/off,
-- export your data.
+**Settings** is the one place app settings live (Money only records
+transactions). The **Shop** section holds your profile and shop page together
+(name, contact, tagline, shop link, description, address), and **Links** is
+its own section for website/Instagram/Maps links on your page. Also here:
+opening hours, what you offer, Payments & GST (UPI, GSTIN, invoice prefix,
+expense categories), security, message templates, notifications, and export.
 
 ## 15. Common mistakes and how to fix them
 
 | Mistake | Fix |
 |---|---|
-| Wrong credit amount | Add a **Reverse Entry**, then enter the correct one |
-| Wrong payment marked verified | Reverse/void the payment; never edit the ledger |
+| Wrong credit amount | **Void entry** (reason required), then enter the correct one |
+| Wrong payment marked verified | Void the payment with a reason; never edit the ledger |
 | Wrong item price on a bill | Edit the order *before* it is completed or invoiced |
 | Two customer profiles for one person | **Merge** them in Customers |
 | Customer says "I paid" but you see no money | Check UPI, then **Reject** - do not verify blindly |

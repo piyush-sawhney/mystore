@@ -35,7 +35,7 @@ export const copy = {
   settled: "Settled",
   youGave: "You Gave",
   youGot: "You Got",
-  reverseEntry: "Reverse Entry",
+  reverseEntry: "Void entry",
   remindOnWhatsApp: "Remind on WhatsApp",
 
   // === Items / catalog ---------------------------------------------------
@@ -88,7 +88,7 @@ export const copy = {
     canceled: "Canceled",
     cancelled: "Cancelled",
     rejected: "Rejected",
-    voided: "Reversed",
+    voided: "Voided",
     expired: "Expired",
     revoked: "Revoked",
     suspended: "Paused",

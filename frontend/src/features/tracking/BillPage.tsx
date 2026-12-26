@@ -1,14 +1,21 @@
-import { ArrowLeft, Check, Printer, Share2 } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Check, Printer, Share2 } from "lucide-react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { PlatformBrandingFooter } from "../../components/PlatformBrandingFooter";
 import { ThermalPrintButton } from "../growth/ThermalPrintButton";
 import { waLink } from "../../lib/customerLinks";
+import {
+  downloadIcs,
+  googleCalendarUrl,
+  type CalendarEvent,
+} from "../../lib/calendar";
 import { formatItemPriceLabel, formatPaise } from "../../lib/money";
 import { formatBookingLabel } from "../../lib/slots";
 import { buildCustomerMessage } from "../../lib/templates";
 import { useCopy } from "../../lib/useCopy";
 import { useWakeLock } from "../../lib/useWakeLock";
+import { useShare } from "../../lib/useShare";
 import { formatDateTime } from "../../lib/utils";
 import { BillView, type BillViewItem } from "./BillView";
 import { usePublicOrder } from "./usePublicOrder";
@@ -23,7 +30,12 @@ export function BillPage() {
   const { token = "" } = useParams();
   const order = usePublicOrder(token);
   const { copied: upiCopied, copy: copyUpi } = useCopy();
-  const { copied: linkCopied, copy: copyLink } = useCopy();
+  const { shared: billShared, share: shareBill } = useShare();
+  // "I've paid": one tap submits the claim for the full balance due and
+  // opens WhatsApp to the merchant with the proof message.
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [claimError, setClaimError] = useState("");
+  const [claimSent, setClaimSent] = useState(false);
   // Keep the screen awake while the customer scans the UPI QR.
   useWakeLock(Boolean(order.data?.upi_link) && (order.data?.balance_due_paise ?? 0) > 0);
 
@@ -103,17 +115,67 @@ export function BillPage() {
     };
   });
 
-  const share = async () => {
-    const payload = { title: `Order ${data.order_number}`, url: window.location.href };
-    if (navigator.share) {
-      try {
-        await navigator.share(payload);
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
+  const share = () =>
+    shareBill({ title: `Order ${data.order_number}`, url: window.location.href });
+
+  const canClaim =
+    !data.has_unfinalized_pricing && data.balance_due_paise > 0 && !closed;
+  // One pending confirmation at a time: while a claim awaits verification
+  // the button stays in its sent state (even after refresh/reopen), so a
+  // second tap can't create a duplicate. After verify/reject it returns.
+  const hasPendingClaim = data.payments.some((payment) => payment.status === "claimed");
+  const submitClaim = async () => {
+    // Open the WhatsApp window synchronously inside the tap gesture, then
+    // submit the claim; on failure close it and show the error in the bill.
+    const waWindow = window.open("", "_blank");
+    setClaimBusy(true);
+    setClaimError("");
+    try {
+      const response = await fetch(`/api/v1/public/o/${token}/claim`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount_paise: data.balance_due_paise,
+          payment_mode: data.upi_link ? "upi" : "other",
+          utr_reference: null,
+        }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as {
+          detail?: string;
+          message?: string;
+        } | null;
+        throw new Error(
+          body?.message ||
+            body?.detail ||
+            (response.status === 409
+              ? "The shop is already checking your earlier payment claims."
+              : "Could not send the claim. Try again."),
+        );
       }
+      setClaimSent(true);
+      void order.refetch();
+      if (data.merchant.whatsapp_number) {
+        const href = waLink(
+          data.merchant.whatsapp_number,
+          buildCustomerMessage("cust_payment_proof", "en", {
+            shop_name: data.merchant.display_name,
+            amount: formatPaise(data.balance_due_paise),
+            order_no: data.order_number,
+            utr_note: "",
+          }),
+        );
+        if (waWindow) waWindow.location.href = href;
+        else window.open(href, "_blank", "noopener,noreferrer");
+      } else {
+        waWindow?.close();
+      }
+    } catch (err) {
+      waWindow?.close();
+      setClaimError(err instanceof Error ? err.message : "Could not send the claim.");
+    } finally {
+      setClaimBusy(false);
     }
-    await copyLink(payload.url);
   };
 
   const payeeName = data.upi_link
@@ -150,11 +212,21 @@ export function BillPage() {
         legalName={data.merchant.gstin ? data.merchant.legal_name : null}
         gstin={data.merchant.gstin}
         logoUrl={data.merchant.logo_url}
-        tagline={data.merchant.tagline}
         phone={data.merchant.whatsapp_number}
         address={data.merchant.full_address || data.merchant.location_label}
-        docLabel={data.invoice_number ? "Tax Invoice" : "Bill / Parchi"}
-        billNo={data.invoice_number ?? data.order_number}
+        docLabel={
+          data.credit_note_number
+            ? "Credit Note"
+            : data.invoice_number
+              ? "Tax Invoice"
+              : "Bill"
+        }
+        billNo={data.credit_note_number ?? data.invoice_number ?? data.order_number}
+        footerNote={
+          data.credit_note_number && data.invoice_number
+            ? `Credit note against invoice ${data.invoice_number}`
+            : undefined
+        }
         dateIso={data.created_at}
         customerName={data.buyer_name}
         customerPhone={data.buyer_phone}
@@ -188,33 +260,32 @@ export function BillPage() {
         upiQrLabel={`Scan to pay ${formatPaise(data.balance_due_paise)}`}
         upiId={upiId}
         payeeName={payeeName}
-        paidActionHref={
-          !data.has_unfinalized_pricing && data.balance_due_paise > 0 && !closed
-            ? waLink(
-                data.merchant.whatsapp_number,
-                buildCustomerMessage("cust_payment_proof", "en", {
-                  shop_name: data.merchant.display_name,
-                  amount: formatPaise(data.balance_due_paise),
-                  order_no: data.order_number,
-                  utr_note: "",
-                }),
-              )
-            : null
-        }
         onCopyUpi={upiId ? () => void copyUpi(upiId) : undefined}
         upiCopied={upiCopied}
+        paidAction={
+          canClaim || hasPendingClaim
+            ? {
+                label: `I've paid ${formatPaise(data.balance_due_paise)}`,
+                busy: claimBusy,
+                done: claimSent || hasPendingClaim,
+                error: claimError || undefined,
+                onClick: () => void submitClaim(),
+              }
+            : null
+        }
         branding={<PlatformBrandingFooter surface="bill" merchantSlug={data.merchant.slug} />}
       />
 
       <div className="mx-auto mt-3 max-w-md space-y-3 no-print">
         {data.has_unfinalized_pricing && !closed ? (
-          <section className="rounded-xl border border-attention-200 bg-attention-50 p-3">
-            <p className="text-[13px] font-semibold text-attention-700">
-              Waiting for {data.merchant.display_name} to accept and finalize prices
+          <section className="rounded-xl border border-border-subtle bg-surface p-3">
+            <p className="text-[13px] font-semibold text-ink-primary">
+              Prices finalised on acceptance
             </p>
             <p className="mt-1 text-[13px] text-ink-secondary">
-              Some items are priced on acceptance. The shop will finalize the total
-              shortly, then you can pay.
+              Some items are priced when {data.merchant.display_name} accepts
+              the order. The shop will finalize the total shortly, then you
+              can pay.
             </p>
           </section>
         ) : null}
@@ -238,15 +309,60 @@ export function BillPage() {
           </section>
         ) : null}
 
-        {data.bookings.some((booking) => !booking.order_item_id) ? (
+        {data.bookings.filter((booking) => booking.starts_at).length ? (
+          <section className="space-y-2">
+            {data.bookings
+              .filter((booking) => booking.starts_at)
+              .map((booking, index) => {
+                const item = booking.order_item_id
+                  ? data.items.find((entry) => entry.id === booking.order_item_id)
+                  : null;
+                const event: CalendarEvent = {
+                  uid: `${data.public_token}-${booking.order_item_id ?? index}`,
+                  title: item
+                    ? `${item.name} at ${data.merchant.display_name}`
+                    : `Appointment at ${data.merchant.display_name}`,
+                  start: booking.starts_at!,
+                  end: booking.service_ends_at ?? booking.ends_at ?? booking.starts_at!,
+                  details: `Order ${data.order_number} at ${data.merchant.display_name}\n${window.location.origin}/o/${data.public_token}`,
+                  location: data.merchant.display_name,
+                };
+                return (
+                  <div
+                    key={index}
+                    className="flex flex-wrap items-center gap-2 spatial-card rounded-2xl p-3 shadow-e3"
+                  >
+                    <span className="min-w-0 flex-1 text-[13px] text-ink-secondary">
+                      {formatBookingLabel(booking, data.merchant.timezone)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => downloadIcs(event)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border-strong px-2.5 text-[13px] font-medium"
+                    >
+                      <CalendarPlus className="h-4 w-4" /> Add to calendar
+                    </button>
+                    <a
+                      href={googleCalendarUrl(event)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-9 items-center rounded-lg border border-border-strong px-2.5 text-[13px] font-medium"
+                    >
+                      Google Calendar
+                    </a>
+                  </div>
+                );
+              })}
+          </section>
+        ) : null}
+
+        {data.bookings.some((booking) => !booking.order_item_id && !booking.starts_at) ? (
           <section className="space-y-1">
             {data.bookings
-              .filter((booking) => !booking.order_item_id)
+              .filter((booking) => !booking.order_item_id && !booking.starts_at)
               .map((booking, index) => (
                 <p key={index} className="text-[13px] text-ink-secondary">
-                  {booking.starts_at
-                    ? `Booked: ${formatDateTime(booking.starts_at)}`
-                    : (booking.preferred_label ?? booking.schedule_label)}
+                  {booking.preferred_label ?? booking.schedule_label}
                 </p>
               ))}
           </section>
@@ -273,8 +389,8 @@ export function BillPage() {
           onClick={() => void share()}
           className="spatial-key spatial-key-secondary flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border-strong bg-surface text-[13px] font-medium"
         >
-          {linkCopied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
-          {linkCopied ? "Link copied" : "Share bill"}
+          {billShared ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+          {billShared ? "Link copied" : "Share bill"}
         </button>
       </div>
 

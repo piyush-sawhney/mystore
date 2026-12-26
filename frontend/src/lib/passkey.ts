@@ -159,12 +159,16 @@ export interface PasskeyLoginResult {
   challengeToken: string | null;
 }
 
-export async function loginWithPasskey(): Promise<PasskeyLoginResult> {
+export async function loginWithPasskey(
+  opts?: { mediation?: "conditional" | "optional"; signal?: AbortSignal },
+): Promise<PasskeyLoginResult> {
   try {
     const { data, error } = await api.POST("/api/v1/auth/passkey/login/options");
     if (error || !data) throw error ?? new Error("Passkey sign-in is unavailable.");
     const credential = (await navigator.credentials.get({
       publicKey: requestOptions(data.options),
+      ...(opts?.mediation ? { mediation: opts.mediation } : {}),
+      ...(opts?.signal ? { signal: opts.signal } : {}),
     })) as PublicKeyCredential | null;
     if (!credential) throw new Error("Passkey prompt was cancelled.");
     const { data: result, error: verifyError } = await api.POST("/api/v1/auth/passkey/login", {

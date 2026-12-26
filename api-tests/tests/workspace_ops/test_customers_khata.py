@@ -60,7 +60,7 @@ def test_phone_normalization_duplicate_and_ledger_math(owner: Account, create_cu
 
     again = owner.client.post(
         f"/api/v1/m/{owner.merchant_id}/customers/{customer['id']}/ledger/{got.json()['id']}/void",
-        json={},
+        json={"note": "Wrong entry"},
         expected=409,
     )
     assert problem(again).code == "LEDGER_ENTRY_ALREADY_VOIDED"

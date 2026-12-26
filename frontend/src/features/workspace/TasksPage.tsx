@@ -287,7 +287,7 @@ export function TasksPage() {
         {task.customer_id ? (
           <div className="mt-1 pl-3">
             <Link
-              to={`/app/customers?customer=${task.customer_id}`}
+              to={`/app/customers/${task.customer_id}`}
               className="inline-flex min-h-8 items-center gap-1 rounded-full bg-surface-subtle px-2.5 text-[12px] font-medium text-ink-secondary hover:text-brand-700"
             >
               <UserRound className="h-3.5 w-3.5" /> View customer

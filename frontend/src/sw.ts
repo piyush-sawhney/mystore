@@ -1,6 +1,11 @@
 /// <reference lib="webworker" />
 import { clientsClaim } from "workbox-core";
-import { cleanupOutdatedCaches, precacheAndRoute } from "workbox-precaching";
+import {
+  cleanupOutdatedCaches,
+  createHandlerBoundToURL,
+  precacheAndRoute,
+} from "workbox-precaching";
+import { NavigationRoute, registerRoute } from "workbox-routing";
 
 import { APP_NAME } from "./lib/brand";
 
@@ -12,6 +17,16 @@ self.skipWaiting();
 clientsClaim();
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
+
+// SPA shell fallback: a refresh or deep-link at any client route (e.g.
+// /admin/merchants/<id>, /app/orders) must boot the precached index.html
+// offline instead of failing as a network navigation. API/media/manifest
+// requests are not navigations we own and stay denylisted.
+registerRoute(
+  new NavigationRoute(createHandlerBoundToURL("/index.html"), {
+    denylist: [/^\/api\//, /^\/media\//, /^\/manifest/, /^\/sw\.js$/, /^\/icons\//],
+  }),
+);
 
 interface PushPayload {
   title?: string;

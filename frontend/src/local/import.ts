@@ -139,7 +139,7 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
         accepted: true,
         discount_type: "none",
         discount_value: 0,
-        internal_note: "Imported from this device",
+        customer_note: "Imported from this device",
       },
     });
     if (error || !data) {

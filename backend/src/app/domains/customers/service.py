@@ -74,7 +74,7 @@ def _gate_address(merchant: dict[str, Any], payload: dict[str, Any]) -> dict[str
 
 
 CUSTOMER_SELECT = """
-    SELECT id, name, phone, email, address, notes, pinned_note, tags, lifecycle_status,
+    SELECT id, name, phone, email, address, notes, tags, lifecycle_status,
            company_name, gstin, state_code, address_line1, address_line2,
            locality, city, state, country, pincode,
            balance_paise, last_activity_at, is_blocked, blocked_reason, blocked_at,
@@ -257,8 +257,8 @@ async def list_customers(
     }
 
 
-async def create_customer(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
-    ctx.require("customers.write")
+async def _insert_customer(ctx: WorkspaceContext, payload: dict[str, Any]) -> Any:
+    """One INSERT; UniqueViolation/CheckViolation propagate to the caller."""
     values = _clean_values(_with_composed_address(_gate_address(ctx.merchant, payload)))
     values["merchant_id"] = ctx.merchant_id
     values["created_by"] = ctx.user.user_id
@@ -266,17 +266,22 @@ async def create_customer(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
     columns = list(values)
     from psycopg import sql
 
-    adapted = list(values.values())
+    row = await (
+        await ctx.conn.execute(
+            sql.SQL("INSERT INTO customers ({}) VALUES ({}) RETURNING id").format(
+                sql.SQL(", ").join(sql.Identifier(column) for column in columns),
+                sql.SQL(", ").join(sql.Placeholder() for _ in columns),
+            ),
+            list(values.values()),
+        )
+    ).fetchone()
+    return row["id"]
+
+
+async def create_customer(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
+    ctx.require("customers.write")
     try:
-        row = await (
-            await ctx.conn.execute(
-                sql.SQL("INSERT INTO customers ({}) VALUES ({}) RETURNING id").format(
-                    sql.SQL(", ").join(sql.Identifier(column) for column in columns),
-                    sql.SQL(", ").join(sql.Placeholder() for _ in columns),
-                ),
-                adapted,
-            )
-        ).fetchone()
+        customer_id = await _insert_customer(ctx, payload)
     except pg_errors.UniqueViolation as exc:
         raise AppError(
             409,
@@ -288,7 +293,42 @@ async def create_customer(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
         raise AppError(
             422, "CUSTOMER_INVALID", "Invalid customer", exc.diag.message_primary or "Check the fields."
         ) from exc
-    return await _customer_row(ctx.conn, row["id"])
+    return await _customer_row(ctx.conn, customer_id)
+
+
+async def bulk_create_customers(
+    ctx: WorkspaceContext, payloads: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Contacts import: each row lands or is reported skipped — never fatal.
+
+    A row whose phone already exists in this shop (or collides with an
+    earlier row in the same batch) is skipped with reason ``phone_exists``;
+    other constraint violations are skipped with the database message.
+    """
+    ctx.require("customers.write")
+    created: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for payload in payloads:
+        label = str(payload.get("name") or "")
+        phone = payload.get("phone")
+        try:
+            # Savepoint per row so one violation doesn't poison the batch.
+            async with ctx.conn.transaction():
+                customer_id = await _insert_customer(ctx, payload)
+        except pg_errors.UniqueViolation:
+            skipped.append({"name": label, "phone": phone, "reason": "phone_exists"})
+            continue
+        except pg_errors.CheckViolation as exc:
+            skipped.append(
+                {
+                    "name": label,
+                    "phone": phone,
+                    "reason": exc.diag.message_primary or "invalid",
+                }
+            )
+            continue
+        created.append(await _customer_row(ctx.conn, customer_id))
+    return {"created": created, "skipped": skipped}
 
 
 async def get_customer(ctx: WorkspaceContext, customer_id: uuid.UUID) -> dict[str, Any]:

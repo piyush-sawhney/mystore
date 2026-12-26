@@ -46,7 +46,6 @@ class CustomerCreate(BaseModel):
     country: str | None = Field(default="India", max_length=80)
     pincode: str | None = Field(default=None, max_length=12)
     notes: str | None = None
-    pinned_note: str | None = Field(default=None, max_length=140)
     tags: list[str] = Field(default_factory=list)
     company_name: str | None = Field(default=None, max_length=160)
     gstin: str | None = None
@@ -79,6 +78,16 @@ class CustomerCreate(BaseModel):
         return _normalize_tags(value) or []
 
 
+class BulkCustomerCreate(BaseModel):
+    customers: list[CustomerCreate] = Field(min_length=1, max_length=200)
+
+
+class BulkSkipped(BaseModel):
+    name: str
+    phone: str | None = None
+    reason: str
+
+
 class CustomerUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     phone: str | None = None
@@ -92,7 +101,6 @@ class CustomerUpdate(BaseModel):
     country: str | None = Field(default=None, max_length=80)
     pincode: str | None = Field(default=None, max_length=12)
     notes: str | None = None
-    pinned_note: str | None = Field(default=None, max_length=140)
     tags: list[str] | None = Field(default=None, max_length=8)
     company_name: str | None = Field(default=None, max_length=160)
     gstin: str | None = None
@@ -139,7 +147,6 @@ class CustomerOut(BaseModel):
     country: str | None
     pincode: str | None
     notes: str | None
-    pinned_note: str | None = None
     tags: list[str]
     lifecycle_status: str
     company_name: str | None
@@ -153,6 +160,11 @@ class CustomerOut(BaseModel):
     merged_into_customer_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
+
+
+class BulkCustomerCreateResponse(BaseModel):
+    created: list[CustomerOut]
+    skipped: list[BulkSkipped]
 
 
 class CustomerListResponse(BaseModel):
@@ -206,7 +218,7 @@ class LedgerStatementResponse(BaseModel):
 
 
 class VoidRequest(BaseModel):
-    note: str | None = Field(default=None, max_length=240)
+    note: str = Field(min_length=1, max_length=240)
 
 
 class MergeRequest(BaseModel):

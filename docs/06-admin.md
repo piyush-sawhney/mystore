@@ -82,7 +82,15 @@ exactly as in production.
 6. **In-app link**: nothing to configure. The backend injects `ADMIN_HOST`
    into the SPA at request time, so the "Founder console" entry in the
    workspace links to the admin subdomain without a rebuild. Locally the tag
-   is absent and the entry points at `/admin` on the same origin.
+   is absent and the entry points at `/admin` on the same origin. Opening
+   `/admin` on the app host shows a handoff screen instead of the console
+   (the host gate would refuse every admin API call there anyway).
+
+7. **Installable founder app**: `/manifest.webmanifest` on the admin host
+   is a separate install identity (`start_url: /admin`, name
+   "{app} Founder Console", Shops/Audit shortcuts). Install from the admin
+   subdomain to keep the console as its own home-screen app; the workspace
+   PWA install is unchanged.
 
 ## 3. Two-factor authentication (Google Authenticator)
 

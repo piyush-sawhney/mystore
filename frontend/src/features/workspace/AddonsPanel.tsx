@@ -104,7 +104,7 @@ export function AddonsPanel() {
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3 spatial-card rounded-2xl p-4 shadow-e3">
         <div className="min-w-0">
-          <p className="text-[15px] font-semibold">Add-ons</p>
+          <p className="text-[15px] font-semibold">Extras</p>
           <p className="text-[13px] text-ink-secondary">
             Reusable groups of extras. Create once, attach to any item.
           </p>
@@ -425,9 +425,16 @@ export function AddonEditor({
           ? `Customers can pick ${draft.maxSelect ? `up to ${draft.maxSelect}` : "any number"}${draft.required ? ", and must pick at least one" : ""}.`
           : `Customers pick ${draft.required ? "exactly one" : "at most one"}.`}
       </p>
+      {!draft.multiple ? (
+        <p className="text-[12px] text-ink-muted">
+          One choice only, with a different price per choice? That&apos;s a
+          Choice on the item itself. Extras are add-ons on top — extra cheese,
+          gift wrap, a side dish.
+        </p>
+      ) : null}
 
       <div className="space-y-2">
-        <p className="text-[13px] font-medium text-ink-secondary">Add-on items</p>
+        <p className="text-[13px] font-medium text-ink-secondary">Extra items</p>
         {draft.options.map((option, index) => (
           <div key={index} className="spatial-card space-y-2 rounded-xl p-3">
             <div className="flex items-end gap-2">

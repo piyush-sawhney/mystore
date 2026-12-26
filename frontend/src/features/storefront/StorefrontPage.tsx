@@ -2,6 +2,7 @@ import {
   ArrowRight,
   Check,
   Clock,
+  Download,
   MapPin,
   Menu,
   MessageCircle,
@@ -56,6 +57,7 @@ import { formatCartSummary, formatPaise } from "../../lib/money";
 import { canonicalPhone, nationalPhone } from "../../lib/phone";
 import { formatSlotRange, groupSlotsByDay, timeZoneLabel } from "../../lib/slots";
 import { buildCustomerMessage } from "../../lib/templates";
+import { getInstallInstructions, isStandalone, useInstallPrompt } from "../../lib/install";
 import { useAsync } from "../../lib/useAsync";
 import { useShare } from "../../lib/useShare";
 import { cn, formatDate, initials } from "../../lib/utils";
@@ -158,6 +160,10 @@ export function StorefrontPage() {
   const [orderAgainNote, setOrderAgainNote] = useState("");
   const { shared, share: shareTracking } = useShare();
   const { shared: shopShared, share: shareShopLink } = useShare();
+  // Per-shop PWA install (manifest served at /{slug}/manifest.webmanifest).
+  const { canInstall, install } = useInstallPrompt();
+  const [installHelpOpen, setInstallHelpOpen] = useState(false);
+  const alreadyInstalled = isStandalone();
 
   const store = useAsync<StorefrontData>(
     async () => {
@@ -312,7 +318,13 @@ export function StorefrontPage() {
 
   const shareShop = (name: string) => {
     // Native sheet on phones, clipboard (with a legacy fallback) elsewhere.
-    void shareShopLink({ title: name, url: window.location.href });
+    // Canonical shop URL — never the current address, which may carry
+    // item/query params that shouldn't travel with a shop share.
+    void shareShopLink({
+      title: name,
+      text: `Check out ${name}`,
+      url: `${window.location.origin}/${slug}`,
+    });
   };
 
   if (store.isLoading) {
@@ -781,7 +793,34 @@ export function StorefrontPage() {
             >
               <Share2 className="h-4 w-4" /> {shopShared ? "Link copied" : "Share"}
             </button>
+            {!alreadyInstalled ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (canInstall) void install();
+                  else setInstallHelpOpen((open) => !open);
+                }}
+                className="flex h-11 items-center gap-1.5 rounded-full bg-sf-surface-container-low px-4 text-[13px] font-medium text-sf-on-surface-variant"
+              >
+                <Download className="h-4 w-4" /> Add app
+              </button>
+            ) : null}
           </div>
+          {installHelpOpen && !canInstall ? (
+            <div className="rounded-2xl bg-sf-surface-container-low p-3 text-[13px] text-sf-on-surface-variant">
+              <p className="font-semibold text-sf-on-surface">
+                {getInstallInstructions().title}
+              </p>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+                {getInstallInstructions().steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+              {getInstallInstructions().note ? (
+                <p className="mt-1">{getInstallInstructions().note}</p>
+              ) : null}
+            </div>
+          ) : null}
 
           {storefront.links?.length ? (
             <div>

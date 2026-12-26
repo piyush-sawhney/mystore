@@ -97,12 +97,32 @@ def config_script(settings: Settings) -> str:
     )
 
 
-def manifest(settings: Settings, dist: Path) -> dict[str, Any]:
+_ADMIN_SHORTCUTS: list[dict[str, Any]] = [
+    {
+        "name": "Shops",
+        "url": "/admin/merchants",
+        "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}],
+    },
+    {
+        "name": "Audit",
+        "url": "/admin/audit",
+        "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}],
+    },
+]
+
+
+def manifest(
+    settings: Settings, dist: Path, host: str | None = None
+) -> dict[str, Any]:
     """PWA manifest with the deployment's product name.
 
     The built manifest is the source for icons, shortcuts and colors; only the
     per-deployment fields are overridden. Missing dist (local development) or
     malformed JSON falls back to sensible defaults instead of failing the app.
+
+    On the admin host the manifest becomes the founder-console install
+    identity (``start_url`` ``/admin``) so the console installs as its own app
+    instead of exiting the workspace PWA cross-origin.
     """
     data: dict[str, Any] = {}
     path = dist / "manifest.webmanifest"
@@ -125,8 +145,17 @@ def manifest(settings: Settings, dist: Path) -> dict[str, Any]:
     data.setdefault("shortcuts", _DEFAULT_SHORTCUTS)
     data["name"] = settings.app_name
     data["short_name"] = settings.app_name
+    if settings.admin_host and host == settings.admin_host:
+        data["id"] = "/admin"
+        data["start_url"] = "/admin"
+        data["name"] = f"{settings.app_name} Founder Console"
+        data["short_name"] = "Console"
+        data["description"] = "Platform founder console."
+        data["shortcuts"] = _ADMIN_SHORTCUTS
     return data
 
 
-def manifest_json(settings: Settings, dist: Path) -> str:
-    return json.dumps(manifest(settings, dist), ensure_ascii=False)
+def manifest_json(
+    settings: Settings, dist: Path, host: str | None = None
+) -> str:
+    return json.dumps(manifest(settings, dist, host), ensure_ascii=False)

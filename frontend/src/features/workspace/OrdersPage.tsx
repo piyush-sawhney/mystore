@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BadgeCheck,
   CalendarClock,
   Check,
   CheckSquare,
   Download,
+  Phone,
   Plus,
   Repeat,
   SlidersHorizontal,
@@ -34,14 +34,15 @@ import { isStandalone, useInstallPrompt } from "../../lib/install";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { useAuth } from "../../auth/AuthProvider";
 import { hasPermission, moneyPermissions } from "../../lib/permissions";
+import { telLink } from "../../lib/customerLinks";
 import { cn, formatDate, formatDateTime, formatTime, titleCase } from "../../lib/utils";
+import { AsyncCombobox } from "../../components/ui/AsyncCombobox";
 import { OrderDetailSheet } from "./OrderDetailSheet";
 import { ShopSetupGuide } from "./ShopSetupGuide";
 import { useOrderActions } from "./orderActions";
 import {
   useCashflow,
   useCustomerQuery,
-  useCustomers,
   useItemDetail,
   useItems,
   useKhataSummary,
@@ -52,6 +53,8 @@ import {
   useToday,
   useWorkspace,
   type CustomerRow,
+  type ItemRow,
+  type TaskRow,
   type ModifierGroupRow,
   type OrderPaymentFilter,
   type OrderRow,
@@ -150,13 +153,22 @@ export function OrdersPage() {
   const showInstallBanner = !installed && !isStandalone();
   const { params, update } = useWorkspaceParams();
   const rawFilter = params.get("filter");
-  // Legacy deep links: ?filter=unpaid turns the payment toggle on,
-  // ?filter=claims opens the claims section (see below).
-  const claimsOpen = params.get("claims") === "1" || rawFilter === "claims";
-  const setClaimsOpen = (open: boolean) =>
-    update((next) => {
-      setParam(next, "claims", open ? "1" : null);
-      if (next.get("filter") === "claims") next.delete("filter");
+  // Attention triage panels: all four header chips open bottom sheets,
+  // driven by one ?panel= param so back/deep-links behave identically.
+  // Legacy ?claims=1 / ?filter=claims deep links map to the claims sheet.
+  const panelParam = params.get("panel");
+  const legacyClaims = params.get("claims") === "1" || rawFilter === "claims";
+  const panel: "claims" | "bills" | "credit" | "tasks" | null =
+    panelParam === "claims" || panelParam === "bills" || panelParam === "credit" || panelParam === "tasks"
+      ? panelParam
+      : legacyClaims
+        ? "claims"
+        : null;
+  const setPanel = (next: "claims" | "bills" | "credit" | "tasks" | null) =>
+    update((nextParams) => {
+      setParam(nextParams, "panel", next);
+      nextParams.delete("claims");
+      if (nextParams.get("filter") === "claims") nextParams.delete("filter");
     });
   const statusFilter =
     rawFilter && ["requested", "accepted", "cancelled"].includes(rawFilter) ? rawFilter : "all";
@@ -267,7 +279,7 @@ export function OrdersPage() {
   const { data: khata } = useKhataSummary(merchantId);
   const { data: subscriptionOverview } = useSubscription(merchantId);
   const orderActions = useOrderActions(merchantId);
-  const [billsOpen, setBillsOpen] = useState(false);
+  const [newSubOpen, setNewSubOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string } | null>(null);
   const canCashflow = hasPermission(membership, moneyPermissions.cashflowRead);
   const dayRange = useMemo(() => {
@@ -282,7 +294,7 @@ export function OrdersPage() {
   // Recurring bills due (moved here from the retired Today page).
   const plansQuery = useQuery({
     queryKey: ["recurring-plans", merchantId],
-    enabled: billsOpen,
+    enabled: panel === "bills",
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/recurring-plans", {
         params: {
@@ -652,7 +664,7 @@ export function OrdersPage() {
         {customerFilter ? (
           <div className="spatial-banner flex items-center justify-between rounded-xl bg-brand-50 border-brand-200 px-3 py-2 text-[13px] text-brand-700">
             <Link
-              to={`/app/customers?customer=${customerFilter}`}
+              to={`/app/customers/${customerFilter}`}
               className="flex items-center gap-1.5 underline"
             >
               <UserRound className="h-4 w-4" />
@@ -729,8 +741,7 @@ export function OrdersPage() {
           {today.counts.unverified_claims > 0 ? (
             <button
               type="button"
-              aria-pressed={claimsOpen}
-              onClick={() => setClaimsOpen(!claimsOpen)}
+              onClick={() => setPanel("claims")}
               className="min-h-9 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
             >
               {today.counts.unverified_claims}{" "}
@@ -740,7 +751,7 @@ export function OrdersPage() {
           {(today.counts.due_recurring ?? 0) > 0 ? (
             <button
               type="button"
-              onClick={() => setBillsOpen(true)}
+              onClick={() => setPanel("bills")}
               className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
             >
               <Repeat className="h-3.5 w-3.5" />
@@ -749,23 +760,25 @@ export function OrdersPage() {
             </button>
           ) : null}
           {(khata?.total_receivable_paise ?? 0) > 0 ? (
-            <Link
-              to="/app/customers?tab=dues"
+            <button
+              type="button"
+              onClick={() => setPanel("credit")}
               className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
             >
               <UserRound className="h-3.5 w-3.5" />
               {formatPaise(khata?.total_receivable_paise ?? 0)} credit due
-            </Link>
+            </button>
           ) : null}
           {(today.counts.open_tasks ?? 0) > 0 ? (
-            <Link
-              to="/app/tasks"
+            <button
+              type="button"
+              onClick={() => setPanel("tasks")}
               className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
             >
               <CheckSquare className="h-3.5 w-3.5" />
               {today.counts.open_tasks}{" "}
               {today.counts.open_tasks === 1 ? "task" : "tasks"} due
-            </Link>
+            </button>
           ) : null}
         </div>
       ) : null}
@@ -824,9 +837,6 @@ export function OrdersPage() {
               .trial_bonus_granted_at,
           )}
         />
-      ) : null}
-      {claimsOpen ? (
-        <ClaimsSection merchantId={merchantId} onClose={() => setClaimsOpen(false)} />
       ) : null}
       {orderActivity.isError ? (
         <p
@@ -1016,8 +1026,8 @@ export function OrdersPage() {
       <OrderDetailSheet orderId={selected} onOpenChange={() => setSelected(null)} />
 
       <AdaptiveSheet
-        open={billsOpen}
-        onOpenChange={setBillsOpen}
+        open={panel === "bills"}
+        onOpenChange={(open) => setPanel(open ? "bills" : null)}
         title="Bills due"
         description="Recurring plans whose next bill is due."
         footer={
@@ -1032,6 +1042,13 @@ export function OrdersPage() {
         }
       >
         <div className="space-y-2 pb-2">
+          <Button
+            variant="secondary"
+            className="w-full"
+            onClick={() => setNewSubOpen(true)}
+          >
+            + New subscription
+          </Button>
           {plansQuery.isLoading ? (
             <p className="text-sm text-ink-muted">Loading…</p>
           ) : duePlans.length === 0 ? (
@@ -1072,6 +1089,30 @@ export function OrdersPage() {
         </div>
       </AdaptiveSheet>
 
+      <ClaimsSheet
+        open={panel === "claims"}
+        onOpenChange={(open) => setPanel(open ? "claims" : null)}
+        onOpenOrder={(orderId) => {
+          setPanel(null);
+          setSelected(orderId);
+        }}
+      />
+      <CreditDuesSheet
+        open={panel === "credit"}
+        onOpenChange={(open) => setPanel(open ? "credit" : null)}
+        onNavigate={() => setPanel(null)}
+      />
+      <TasksDueSheet
+        open={panel === "tasks"}
+        onOpenChange={(open) => setPanel(open ? "tasks" : null)}
+        onNavigate={() => setPanel(null)}
+      />
+      <NewSubscriptionSheet
+        open={newSubOpen}
+        onOpenChange={setNewSubOpen}
+        onCreated={() => void plansQuery.refetch()}
+      />
+
       <UndoToast state={toast} onDismiss={() => setToast(null)} duration={2600} />
     </div>
   );
@@ -1110,51 +1151,84 @@ function emptyBillLine(): BillLine {
 }
 
 /** Payment claims awaiting verification (opened from Today / attention strip). */
-function ClaimsSection({
-  merchantId,
-  onClose,
+function ClaimsSheet({
+  open,
+  onOpenChange,
+  onOpenOrder,
 }: {
-  merchantId: string;
-  onClose: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onOpenOrder?: (orderId: string) => void;
 }) {
+  const { merchantId } = useWorkspace();
   const { data: today } = useToday(merchantId);
   const actions = useOrderActions(merchantId);
   const claims = today?.unverified_claims ?? [];
 
   return (
-    <section className="rounded-2xl border border-attention-200 bg-attention-50 p-3">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="flex items-center gap-1.5 text-[15px] font-semibold text-attention-700">
-          <BadgeCheck className="h-4 w-4" /> {copy.customerMarkedPaid}
-          {today ? (
-            <span className="text-sm font-normal">({today.counts.unverified_claims})</span>
-          ) : null}
-        </h2>
-        <button
-          onClick={onClose}
-          className="min-h-9 px-2 text-[13px] font-medium text-attention-700 underline"
-        >
-          Close
-        </button>
-      </div>
+    <AdaptiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={copy.customerMarkedPaid}
+      description={
+        today
+          ? `${today.counts.unverified_claims} ${
+              today.counts.unverified_claims === 1 ? "payment" : "payments"
+            } marked paid by customers — verify against your UPI/bank before confirming.`
+          : undefined
+      }
+    >
+      <div className="pb-2">
       {claims.length === 0 ? (
-        <p className="px-2 pb-2 text-[15px] text-attention-700">
+        <p className="px-2 pb-2 text-[15px] text-ink-secondary">
           Nothing to check. All clear!
         </p>
       ) : (
         <ul className="space-y-2">
-          {claims.map((claim) => (
+          {claims.map((claim) => {
+            const itemNames = claim.item_names ? String(claim.item_names) : null;
+            const itemCount = Number(claim.item_count ?? 0);
+            const extraItems = itemCount > 3 ? itemCount - 3 : 0;
+            const claimedPaise = Number(claim.amount_paise);
+            const balancePaise = Number(claim.balance_due_paise ?? 0);
+            const isFullPayment = claimedPaise >= balancePaise && balancePaise > 0;
+            return (
             <li key={String(claim.id)} className="spatial-card rounded-xl p-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[15px] font-medium">{String(claim.order_number)}</p>
-                  <p className="text-[13px] text-ink-secondary">
-                    {titleCase(String(claim.payment_mode))}
-                    {claim.utr_reference ? ` · UTR ${String(claim.utr_reference)}` : ""}
-                  </p>
-                </div>
-                <MoneyAmount paise={Number(claim.amount_paise)} />
-              </div>
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-2 text-left"
+                onClick={() => onOpenOrder?.(String(claim.order_id))}
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px] font-medium">
+                    {claim.buyer_name ? String(claim.buyer_name) : "Walk-in customer"}
+                    {claim.buyer_phone ? (
+                      <span className="font-normal text-ink-muted">
+                        {" · "}
+                        {String(claim.buyer_phone)}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="block truncate text-[13px] text-ink-secondary">
+                    {itemNames
+                      ? `${itemNames}${extraItems ? ` +${extraItems} more` : ""}`
+                      : "Order items"}
+                    {` · ${String(claim.order_number)}`}
+                  </span>
+                </span>
+                <MoneyAmount paise={claimedPaise} />
+              </button>
+              <p className="mt-1 text-[12px] text-ink-muted">
+                {titleCase(String(claim.payment_mode ?? "upi"))} claimed{" "}
+                {claim.occurred_at ? formatDateTime(String(claim.occurred_at)) : ""}
+                {claim.utr_reference ? ` · UTR ${String(claim.utr_reference)}` : ""}
+                {" · "}
+                {isFullPayment
+                  ? "covers the full balance due"
+                  : balancePaise > 0
+                    ? `order due ${formatPaise(balancePaise)}`
+                    : ""}
+              </p>
               <div className="mt-2 flex gap-2">
                 <Button
                   variant="secondary"
@@ -1185,7 +1259,8 @@ function ClaimsSection({
                 </Button>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {actions.error ? (
@@ -1193,7 +1268,198 @@ function ClaimsSection({
           {actions.error}
         </p>
       ) : null}
-    </section>
+      </div>
+    </AdaptiveSheet>
+  );
+}
+
+/** Credit-due triage sheet: top debtors with call/open actions. */
+function CreditDuesSheet({
+  open,
+  onOpenChange,
+  onNavigate,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onNavigate: () => void;
+}) {
+  const { merchantId } = useWorkspace();
+  const query = useQuery({
+    queryKey: ["credit-dues", merchantId],
+    enabled: open,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/m/{merchant_id}/customers", {
+        params: {
+          path: { merchant_id: merchantId },
+          query: { has_dues: true, sort: "dues", limit: 20 },
+        },
+      });
+      if (error) throw error;
+      return data as unknown as { items: CustomerRow[] };
+    },
+  });
+  const rows = query.data?.items ?? [];
+
+  return (
+    <AdaptiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Credit due"
+      description="Customers who owe you, biggest first. Tap a name for their khata."
+    >
+      <div className="space-y-2 pb-2">
+        {query.isLoading ? (
+          <p className="text-sm text-ink-muted">Loading…</p>
+        ) : rows.length === 0 ? (
+          <p className="text-[15px] text-ink-secondary">No dues. All clear!</p>
+        ) : (
+          <ul className="space-y-2">
+            {rows.map((customer) => (
+              <li
+                key={customer.id}
+                className="spatial-card flex items-center gap-2 rounded-xl px-3 py-2.5"
+              >
+                <Link
+                  to={`/app/customers/${customer.id}?tab=ledger`}
+                  onClick={onNavigate}
+                  className="min-w-0 flex-1"
+                >
+                  <span className="block truncate text-[15px] font-medium">
+                    {customer.name}
+                  </span>
+                  <span className="block truncate text-xs text-ink-secondary">
+                    {customer.phone ?? "No phone"}
+                  </span>
+                </Link>
+                <MoneyAmount paise={customer.balance_paise} tone="due" size="sm" />
+                {customer.phone ? (
+                  <a
+                    aria-label={`Call ${customer.name}`}
+                    href={telLink(customer.phone)}
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border-strong text-ink-secondary"
+                  >
+                    <Phone className="h-4 w-4" />
+                  </a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        <Link
+          to="/app/customers?tab=dues"
+          onClick={onNavigate}
+          className="spatial-key spatial-key-secondary flex h-11 w-full items-center justify-center rounded-xl border border-border-strong bg-surface text-[14px] font-medium"
+        >
+          Open Customers
+        </Link>
+      </div>
+    </AdaptiveSheet>
+  );
+}
+
+/** Open-tasks triage sheet: complete tasks without leaving Orders. */
+function TasksDueSheet({
+  open,
+  onOpenChange,
+  onNavigate,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onNavigate: () => void;
+}) {
+  const { merchantId } = useWorkspace();
+  const queryClient = useQueryClient();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  const query = useQuery({
+    queryKey: ["tasks-due-sheet", merchantId],
+    enabled: open,
+    queryFn: async () => {
+      const { data, error: apiError } = await api.GET("/api/v1/m/{merchant_id}/tasks", {
+        params: {
+          path: { merchant_id: merchantId },
+          query: { status: "open", scope: "all", limit: 20, offset: 0 },
+        },
+      });
+      if (apiError) throw apiError;
+      return data as unknown as { items: TaskRow[] };
+    },
+  });
+  const rows = query.data?.items ?? [];
+
+  const complete = async (task: TaskRow) => {
+    setBusyId(task.id);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/tasks/{task_id}/complete",
+        { params: { path: { merchant_id: merchantId, task_id: task.id } } },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <AdaptiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Tasks due"
+      description="Open tasks, soonest due first. Complete them right here."
+    >
+      <div className="space-y-2 pb-2">
+        {query.isLoading ? (
+          <p className="text-sm text-ink-muted">Loading…</p>
+        ) : rows.length === 0 ? (
+          <p className="text-[15px] text-ink-secondary">No open tasks. All clear!</p>
+        ) : (
+          <ul className="space-y-2">
+            {rows.map((task) => (
+              <li
+                key={task.id}
+                className="spatial-card flex items-center gap-2 rounded-xl px-3 py-2.5"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-medium">{task.title}</span>
+                  <span className="block text-xs text-ink-muted">
+                    {task.due_date ? `Due ${formatDate(task.due_date)}` : "No due date"}
+                    {task.priority && task.priority !== "normal"
+                      ? ` · ${titleCase(task.priority)}`
+                      : ""}
+                  </span>
+                </span>
+                <Button
+                  variant="secondary"
+                  className="h-9 min-h-9 shrink-0 px-2.5 text-[13px]"
+                  loading={busyId === task.id}
+                  disabled={busyId !== null}
+                  onClick={() => void complete(task)}
+                >
+                  <Check className="h-4 w-4" /> Done
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {error ? (
+          <p role="alert" className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
+            {error}
+          </p>
+        ) : null}
+        <Link
+          to="/app/tasks"
+          onClick={onNavigate}
+          className="spatial-key spatial-key-secondary flex h-11 w-full items-center justify-center rounded-xl border border-border-strong bg-surface text-[14px] font-medium"
+        >
+          Open Tasks
+        </Link>
+      </div>
+    </AdaptiveSheet>
   );
 }
 
@@ -1604,89 +1870,280 @@ function CustomerPicker({
   value: CustomerRow | null;
   onPick: (customer: CustomerRow | null) => void;
 }) {
-  const [search, setSearch] = useState("");
-  const [open, setOpen] = useState(false);
-
-  if (value) {
-    return (
-      <div className="spatial-banner flex items-center justify-between gap-2 rounded-xl bg-brand-50 border-brand-200 px-3 py-2 text-[13px] text-brand-700">
-        <span className="min-w-0 truncate">
-          Linked to {value.name}
-          {value.phone ? ` · ${value.phone}` : ""}
-        </span>
-        <button
-          type="button"
-          className="shrink-0 font-medium underline"
-          onClick={() => onPick(null)}
-        >
-          Change
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div>
-      <TextInput
-        label="Find customer"
-        hint="optional · links credit"
-        placeholder="Type name or phone"
-        value={search}
-        onChange={(event) => {
-          setSearch(event.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-      />
-      {open && search.trim() ? (
-        <CustomerResults
-          merchantId={merchantId}
-          search={search}
-          onPick={(customer) => {
-            onPick(customer);
-            setSearch("");
-            setOpen(false);
-          }}
-        />
-      ) : null}
-    </div>
+    <AsyncCombobox<CustomerRow>
+      label="Find customer"
+      hint="optional · links credit"
+      placeholder="Type name or phone"
+      cacheKey={`customers:${merchantId}`}
+      emptyText="No matches - this bill saves as a new customer."
+      value={
+        value
+          ? {
+              id: value.id,
+              primary: `Linked to ${value.name}`,
+              secondary: value.phone ?? undefined,
+              data: value,
+            }
+          : null
+      }
+      onChange={(option) => onPick(option?.data ?? null)}
+      load={async (search) => {
+        const { data, error } = await api.GET("/api/v1/m/{merchant_id}/customers", {
+          params: {
+            path: { merchant_id: merchantId },
+            query: { q: search, limit: 8 },
+          },
+        });
+        if (error || !data) return [];
+        return ((data as unknown as { items: CustomerRow[] }).items ?? []).map(
+          (customer) => ({
+            id: customer.id,
+            primary: customer.name,
+            secondary: customer.phone ?? undefined,
+            data: customer,
+          }),
+        );
+      }}
+    />
   );
 }
 
-function CustomerResults({
-  merchantId,
-  search,
-  onPick,
+/**
+ * Manual subscription creation (the API existed; only order-spawned plans
+ * had UI). Works for products and services alike — attach a catalog item
+ * or price it freely.
+ */
+function NewSubscriptionSheet({
+  open,
+  onOpenChange,
+  onCreated,
 }: {
-  merchantId: string;
-  search: string;
-  onPick: (customer: CustomerRow) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: () => void;
 }) {
-  const { data } = useCustomers(merchantId, search);
-  const results = (data?.items ?? []).slice(0, 8);
+  const { merchantId } = useWorkspace();
+  const queryClient = useQueryClient();
+  const [customer, setCustomer] = useState<CustomerRow | null>(null);
+  const [item, setItem] = useState<ItemRow | null>(null);
+  const [title, setTitle] = useState("");
+  const [interval, setInterval] = useState("monthly");
+  const [qty, setQty] = useState("1");
+  const [price, setPrice] = useState("");
+  const [dueDate, setDueDate] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setCustomer(null);
+    setItem(null);
+    setTitle("");
+    setInterval("monthly");
+    setQty("1");
+    setPrice("");
+    setDueDate(new Date().toISOString().slice(0, 10));
+    setError("");
+  }, [open]);
+
+  const submit = async () => {
+    if (!customer) {
+      setError("Pick the customer for this subscription.");
+      return;
+    }
+    if (!title.trim()) {
+      setError("Give the subscription a name.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/recurring-plans",
+        {
+          params: { path: { merchant_id: merchantId } },
+          body: {
+            customer_id: customer.id,
+            catalog_item_id: item?.id ?? null,
+            title: title.trim(),
+            recurring_interval: interval as
+              | "daily"
+              | "weekly"
+              | "monthly"
+              | "quarterly"
+              | "yearly",
+            qty: Number(qty) || 1,
+            unit_price_paise: price.trim() ? rupeesToPaise(price) : null,
+            tax_rate_bps: 0,
+            is_tax_inclusive: true,
+            next_due_date: dueDate ? `${dueDate}T00:00:00` : null,
+          },
+        },
+      );
+      if (apiError) throw apiError;
+      onCreated();
+      await queryClient.invalidateQueries({ queryKey: ["recurring-plans", merchantId] });
+      await queryClient.invalidateQueries({ queryKey: ["today", merchantId] });
+      onOpenChange(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <ul className="spatial-menu mt-1 max-h-44 overflow-y-auto rounded-xl py-1">
-      {results.length === 0 ? (
-        <li className="px-3 py-2 text-[13px] text-ink-muted">
-          No matches - this bill saves as a new customer.
-        </li>
-      ) : (
-        results.map((customer) => (
-          <li key={customer.id}>
-            <button
-              type="button"
-              className="spatial-row flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[14px]"
-              onClick={() => onPick(customer)}
-            >
-              <span className="min-w-0 truncate">{customer.name}</span>
-              <span className="shrink-0 text-xs text-ink-muted">
-                {customer.phone ?? ""}
-              </span>
-            </button>
-          </li>
-        ))
-      )}
-    </ul>
+    <AdaptiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="New subscription"
+      description="A weekly/monthly plan that bills itself on schedule — for products and services."
+      footer={
+        <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
+          Create subscription
+        </Button>
+      }
+    >
+      <div className="space-y-3 pb-2">
+        <AsyncCombobox<CustomerRow>
+          label="Customer"
+          hint="required"
+          placeholder="Type name or phone"
+          cacheKey={`customers:${merchantId}`}
+          value={
+            customer
+              ? {
+                  id: customer.id,
+                  primary: customer.name,
+                  secondary: customer.phone ?? undefined,
+                  data: customer,
+                }
+              : null
+          }
+          onChange={(option) => setCustomer(option?.data ?? null)}
+          load={async (search) => {
+            const { data, error: apiError } = await api.GET(
+              "/api/v1/m/{merchant_id}/customers",
+              {
+                params: {
+                  path: { merchant_id: merchantId },
+                  query: { q: search, limit: 8 },
+                },
+              },
+            );
+            if (apiError || !data) return [];
+            return ((data as unknown as { items: CustomerRow[] }).items ?? []).map(
+              (row) => ({
+                id: row.id,
+                primary: row.name,
+                secondary: row.phone ?? undefined,
+                data: row,
+              }),
+            );
+          }}
+        />
+        <AsyncCombobox<ItemRow>
+          label="Item (optional)"
+          hint="product or service"
+          placeholder="Type to search items"
+          cacheKey={`items:${merchantId}`}
+          emptyText="No items match — price it freely below."
+          value={
+            item
+              ? {
+                  id: item.id,
+                  primary: item.name,
+                  secondary:
+                    item.base_price_paise != null
+                      ? formatPaise(item.base_price_paise)
+                      : undefined,
+                  data: item,
+                }
+              : null
+          }
+          onChange={(option) => {
+            const picked = option?.data ?? null;
+            setItem(picked);
+            if (picked) {
+              if (!title.trim()) setTitle(picked.name);
+              if (picked.base_price_paise != null) {
+                setPrice(String(picked.base_price_paise / 100));
+              }
+            }
+          }}
+          load={async (search) => {
+            const { data, error: apiError } = await api.GET(
+              "/api/v1/m/{merchant_id}/catalog/items",
+              {
+                params: {
+                  path: { merchant_id: merchantId },
+                  query: { q: search, limit: 8 },
+                },
+              },
+            );
+            if (apiError || !data) return [];
+            return ((data as unknown as { items: ItemRow[] }).items ?? []).map(
+              (row) => ({
+                id: row.id,
+                primary: row.name,
+                secondary:
+                  row.base_price_paise != null
+                    ? formatPaise(row.base_price_paise)
+                    : undefined,
+                data: row,
+              }),
+            );
+          }}
+        />
+        <TextInput
+          label="Subscription name"
+          placeholder="Milk subscription · Morning tuition"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <Select
+            label="Bill every"
+            value={interval}
+            onChange={(event) => setInterval(event.target.value)}
+          >
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Every 3 months</option>
+            <option value="yearly">Yearly</option>
+            <option value="daily">Daily</option>
+          </Select>
+          <TextInput
+            label="Quantity"
+            inputMode="decimal"
+            value={qty}
+            onChange={(event) => setQty(event.target.value)}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <MoneyInput
+            label="Amount per bill (₹)"
+            placeholder="0"
+            value={price}
+            onChange={(event) => setPrice(event.target.value)}
+          />
+          <TextInput
+            label="First bill date"
+            type="date"
+            value={dueDate}
+            onChange={(event) => setDueDate(event.target.value)}
+          />
+        </div>
+        {error ? (
+          <p role="alert" className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </AdaptiveSheet>
   );
 }
 

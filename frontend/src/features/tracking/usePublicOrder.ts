@@ -28,6 +28,8 @@ export interface PublicOrder {
   paid_paise: number;
   balance_due_paise: number;
   invoice_number: string | null;
+  credit_note_number: string | null;
+  credited_at: string | null;
   items: Array<{
     id: string;
     name: string;

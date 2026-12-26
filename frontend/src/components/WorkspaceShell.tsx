@@ -32,6 +32,7 @@ import {
   useToday,
 } from "../features/workspace/hooks";
 import { WorkspaceShareHub } from "./WorkspaceShareHub";
+import { adminConsoleUrl } from "../lib/adminHost";
 import { useAppBadge } from "../lib/useAppBadge";
 import { cn, formatDate, formatDateTime, initials } from "../lib/utils";
 import { outboxAll } from "../offline/db";
@@ -57,13 +58,7 @@ const tabNav = [
 // The backend injects <meta name="mystore-admin-host"> from ADMIN_HOST, so
 // the founder-console link is right in every deployment without a rebuild.
 // Locally the meta tag is absent and the console is simply /admin.
-const ADMIN_CONSOLE_URL = (() => {
-  const host = document
-    .querySelector('meta[name="mystore-admin-host"]')
-    ?.getAttribute("content");
-  if (!host || host === window.location.hostname) return "/admin";
-  return `${window.location.protocol}//${host}/admin`;
-})();
+const ADMIN_CONSOLE_URL = adminConsoleUrl();
 
 function navItem(
   {

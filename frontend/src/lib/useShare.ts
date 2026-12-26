@@ -21,7 +21,10 @@ export function useShare() {
           if (err instanceof DOMException && err.name === "AbortError") return false;
         }
       }
-      return copy(data.url);
+      // Clipboard fallback copies the full message, not just the URL, so
+      // the recipient still gets the context the merchant composed.
+      const full = data.text ? `${data.text}\n${data.url}` : data.url;
+      return copy(full);
     },
     [copy],
   );

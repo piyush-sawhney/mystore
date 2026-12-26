@@ -266,11 +266,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
-    async def manifest_webmanifest() -> Response:
+    async def manifest_webmanifest(request: Request) -> Response:
         # Served from settings, not from dist: one image, many stages. The
         # built manifest supplies icons/shortcuts; the name is per deployment.
+        # On the admin host this is the founder-console install identity.
         return Response(
-            content=branding.manifest_json(settings, dist),
+            content=branding.manifest_json(settings, dist, request.url.hostname),
             media_type="application/manifest+json",
             headers={"Cache-Control": "no-cache"},
         )

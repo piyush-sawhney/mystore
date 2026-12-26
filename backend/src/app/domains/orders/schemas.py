@@ -90,7 +90,6 @@ class OrderCreate(BaseModel):
     extra_charges: list[ExtraChargeInput] = Field(default_factory=list, max_length=10)
     lines: list[LineInput] = Field(min_length=1, max_length=100)
     customer_note: str | None = Field(default=None, max_length=500)
-    internal_note: str | None = None
     accepted: bool = True
 
     @field_validator("discount_value")
@@ -145,7 +144,6 @@ class OrderUpdate(BaseModel):
     extra_charges: list[ExtraChargeInput] | None = Field(default=None, max_length=10)
     lines: list[LineInput] | None = Field(default=None, max_length=100)
     customer_note: str | None = Field(default=None, max_length=500)
-    internal_note: str | None = None
 
     @field_validator("discount_value")
     @classmethod
@@ -176,6 +174,10 @@ class PaymentVerify(BaseModel):
 
 class PaymentReject(BaseModel):
     reason: str = Field(min_length=1, max_length=160)
+
+
+class PaymentVoid(BaseModel):
+    reason: str = Field(min_length=1, max_length=240)
 
 
 class FinalizedItemPrice(BaseModel):

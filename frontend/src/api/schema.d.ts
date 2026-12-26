@@ -1280,6 +1280,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/customers/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk Create Customers */
+        post: operations["bulk_create_customers_api_v1_m__merchant_id__customers_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/customers/merge": {
         parameters: {
             query?: never;
@@ -1534,6 +1551,23 @@ export interface paths {
         put?: never;
         /** Finalize Invoice */
         post: operations["finalize_invoice_api_v1_m__merchant_id__orders__order_id__invoice_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/m/{merchant_id}/orders/{order_id}/invoice/credit-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Credit Invoice */
+        post: operations["credit_invoice_api_v1_m__merchant_id__orders__order_id__invoice_credit_note_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2588,6 +2622,27 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** BulkCustomerCreate */
+        BulkCustomerCreate: {
+            /** Customers */
+            customers: components["schemas"]["CustomerCreate"][];
+        };
+        /** BulkCustomerCreateResponse */
+        BulkCustomerCreateResponse: {
+            /** Created */
+            created: components["schemas"]["CustomerOut"][];
+            /** Skipped */
+            skipped: components["schemas"]["BulkSkipped"][];
+        };
+        /** BulkSkipped */
+        BulkSkipped: {
+            /** Name */
+            name: string;
+            /** Phone */
+            phone?: string | null;
+            /** Reason */
+            reason: string;
+        };
         /** CategoryCreate */
         CategoryCreate: {
             /** Parent Id */
@@ -2730,8 +2785,6 @@ export interface components {
             pincode?: string | null;
             /** Notes */
             notes?: string | null;
-            /** Pinned Note */
-            pinned_note?: string | null;
             /** Tags */
             tags?: string[];
             /** Company Name */
@@ -2837,8 +2890,6 @@ export interface components {
             pincode: string | null;
             /** Notes */
             notes: string | null;
-            /** Pinned Note */
-            pinned_note?: string | null;
             /** Tags */
             tags: string[];
             /** Lifecycle Status */
@@ -2901,8 +2952,6 @@ export interface components {
             pincode?: string | null;
             /** Notes */
             notes?: string | null;
-            /** Pinned Note */
-            pinned_note?: string | null;
             /** Tags */
             tags?: string[] | null;
             /** Company Name */
@@ -3982,8 +4031,6 @@ export interface components {
             lines: components["schemas"]["LineInput"][];
             /** Customer Note */
             customer_note?: string | null;
-            /** Internal Note */
-            internal_note?: string | null;
             /**
              * Accepted
              * @default true
@@ -4020,8 +4067,6 @@ export interface components {
             lines?: components["schemas"]["LineInput"][] | null;
             /** Customer Note */
             customer_note?: string | null;
-            /** Internal Note */
-            internal_note?: string | null;
         };
         /** PasskeyListResponse */
         PasskeyListResponse: {
@@ -4167,6 +4212,11 @@ export interface components {
             utr_reference?: string | null;
             /** Note */
             note?: string | null;
+        };
+        /** PaymentVoid */
+        PaymentVoid: {
+            /** Reason */
+            reason: string;
         };
         /** PresignRequest */
         PresignRequest: {
@@ -4900,7 +4950,7 @@ export interface components {
         /** VoidRequest */
         VoidRequest: {
             /** Note */
-            note?: string | null;
+            note: string;
         };
     };
     responses: never;
@@ -7881,6 +7931,42 @@ export interface operations {
             };
         };
     };
+    bulk_create_customers_api_v1_m__merchant_id__customers_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkCustomerCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkCustomerCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     merge_customers_api_v1_m__merchant_id__customers_merge_post: {
         parameters: {
             query?: never;
@@ -8610,6 +8696,41 @@ export interface operations {
             };
         };
     };
+    credit_invoice_api_v1_m__merchant_id__orders__order_id__invoice_credit_note_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bill_to_khata_api_v1_m__merchant_id__orders__order_id__bill_to_khata_post: {
         parameters: {
             query?: never;
@@ -8780,7 +8901,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentVoid"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

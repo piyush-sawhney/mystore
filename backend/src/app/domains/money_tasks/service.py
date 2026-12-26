@@ -1186,7 +1186,20 @@ async def today_queue(
         await ctx.conn.execute(
             """
             SELECT p.id, p.order_id, p.amount_paise, p.payment_mode, p.utr_reference,
-                   p.occurred_at, o.order_number
+                   p.occurred_at, o.order_number, o.buyer_name, o.buyer_phone,
+                   o.grand_total_paise, o.balance_due_paise,
+                   (
+                       SELECT string_agg(s.name, ', ')
+                         FROM (
+                             SELECT name FROM order_items
+                              WHERE order_id = o.id
+                              ORDER BY sort_order
+                              LIMIT 3
+                         ) s
+                   ) AS item_names,
+                   (
+                       SELECT count(*) FROM order_items oi2 WHERE oi2.order_id = o.id
+                   ) AS item_count
             FROM order_payments p JOIN orders o ON o.id = p.order_id
             WHERE p.merchant_id = %s AND p.status = 'claimed'
             ORDER BY p.created_at ASC LIMIT 5

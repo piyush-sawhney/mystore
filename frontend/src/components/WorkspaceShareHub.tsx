@@ -18,6 +18,7 @@ import { LoadMore } from "./ui/LoadMore";
 import { SearchInput } from "./ui/Field";
 import { SettingsRow } from "../features/workspace/settings/controls";
 import { PosterGeneratorModal } from "../features/growth/PosterGeneratorModal";
+import { ShareActions } from "./ShareActions";
 import {
   useItems,
   useMessageTemplateOverrides,
@@ -52,7 +53,7 @@ export function WorkspaceShareHub({
   const [posterOpen, setPosterOpen] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
-  const { copied, copy } = useCopy();
+  const { copy } = useCopy();
   const templateOverrides = useMessageTemplateOverrides(merchantId);
   const { logoUrl, tagline } = useShopBranding(merchantId);
   const { shopOpen, toggleShopOpen, busy: statusBusy } = useStoreStatus(merchantId);
@@ -160,32 +161,12 @@ export function WorkspaceShareHub({
 
             {/* Send the link */}
             <div className="spatial-card rounded-2xl p-3 shadow-e3">
-              <div className="flex items-center gap-2">
-                <p className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary" title={shopUrl}>
-                  {shopUrl.replace(/^https?:\/\//, "")}
-                </p>
-                <button
-                  type="button"
-                  aria-label={copied ? "Link copied" : "Copy shop link"}
-                  title="Copy shop link"
-                  className="spatial-icon-key grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-secondary"
-                  onClick={() => void copyText(shopUrl)}
-                >
-                  {copied ? (
-                    <Check className="h-4 w-4 text-positive-700" />
-                  ) : (
-                    <Copy className="h-4 w-4" />
-                  )}
-                </button>
+              <p className="truncate text-[13px] text-ink-secondary" title={shopUrl}>
+                {shopUrl.replace(/^https?:\/\//, "")}
+              </p>
+              <div className="mt-3">
+                <ShareActions title={shopName} text={shopMessage} url={shopUrl} />
               </div>
-              <a
-                href={waShareLink(shopMessage)}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-whatsapp-600 px-4 text-[15px] font-medium text-white hover:bg-whatsapp-700"
-              >
-                <MessageCircle className="h-5 w-5" /> Send on WhatsApp
-              </a>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <Button
                   variant="secondary"

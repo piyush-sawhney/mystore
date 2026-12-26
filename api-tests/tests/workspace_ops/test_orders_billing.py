@@ -70,10 +70,34 @@ def test_order_flow_stock_khata_payment_and_invoice_lock(
 
     locked = owner.client.patch(
         f"/api/v1/m/{owner.merchant_id}/orders/{order.id}",
-        json={"internal_note": "too late"},
+        json={"buyer_name": "Changed After Invoice"},
         expected=409,
     )
     assert problem(locked).code == "INVOICE_LOCKED"
+
+    # The Order Note is the one field that stays editable after invoicing.
+    noted = owner.client.patch(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}",
+        json={"customer_note": "gate delivery"},
+        expected=200,
+    )
+    assert noted.json()["customer_note"] == "gate delivery"
+
+    # Credit note: the invoice number stays, a credit note is issued once.
+    credited = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}/invoice/credit-note",
+        json={},
+        expected=200,
+    )
+    assert credited.json()["credit_note_number"]
+    assert credited.json()["invoice_number"]
+
+    again = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}/invoice/credit-note",
+        json={},
+        expected=409,
+    )
+    assert problem(again).code == "INVOICE_ALREADY_CREDITED"
 
 
 def test_cancel_restores_stock_and_khata(owner: Account, create_item, create_customer) -> None:

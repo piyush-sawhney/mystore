@@ -18,6 +18,7 @@ from app.domains.orders.schemas import (
     PaymentCreate,
     PaymentReject,
     PaymentVerify,
+    PaymentVoid,
     PublicClaimCreate,
     PublicOrderCreate,
     RecurringPlanCreate,
@@ -122,6 +123,11 @@ async def finalize_invoice(
     return await service.finalize_invoice(ctx, order_id, payload.model_dump())
 
 
+@workspace_router.post("/orders/{order_id}/invoice/credit-note")
+async def credit_invoice(ctx: WorkspaceDep, order_id: uuid.UUID) -> dict:
+    return await service.credit_invoice(ctx, order_id)
+
+
 @workspace_router.post("/orders/{order_id}/bill-to-khata")
 async def bill_to_khata(
     ctx: WorkspaceDep, order_id: uuid.UUID, payload: BillToKhataRequest
@@ -163,9 +169,12 @@ async def reject_payment(
 
 @workspace_router.post("/orders/{order_id}/payments/{payment_id}/void")
 async def void_payment(
-    ctx: WorkspaceDep, order_id: uuid.UUID, payment_id: uuid.UUID
+    ctx: WorkspaceDep,
+    order_id: uuid.UUID,
+    payment_id: uuid.UUID,
+    payload: PaymentVoid,
 ) -> dict:
-    return await service.void_payment(ctx, order_id, payment_id)
+    return await service.void_payment(ctx, order_id, payment_id, payload.reason)
 
 
 # ---------------------------------------------------------------------------

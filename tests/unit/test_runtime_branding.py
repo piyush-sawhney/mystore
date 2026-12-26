@@ -61,6 +61,28 @@ def test_manifest_overrides_only_the_deployment_fields(tmp_path: Path) -> None:
     assert data["icons"] == icons
 
 
+def test_manifest_on_admin_host_is_the_console_install(tmp_path: Path) -> None:
+    settings = Settings(app_name="Stage Store", admin_host="admin.stage.example.com")
+
+    admin = json.loads(
+        branding.manifest_json(settings, tmp_path, host="admin.stage.example.com")
+    )
+    assert admin["id"] == "/admin"
+    assert admin["start_url"] == "/admin"
+    assert admin["short_name"] == "Console"
+    assert [s["url"] for s in admin["shortcuts"]] == [
+        "/admin/merchants",
+        "/admin/audit",
+    ]
+
+    # The app host keeps the workspace install identity.
+    app = json.loads(
+        branding.manifest_json(settings, tmp_path, host="stage.example.com")
+    )
+    assert app["start_url"] == "/app"
+    assert app["name"] == "Stage Store"
+
+
 def test_manifest_falls_back_when_dist_is_missing(tmp_path: Path) -> None:
     data = json.loads(
         branding.manifest_json(Settings(app_name="Stage Store"), tmp_path)

@@ -1347,7 +1347,15 @@ async def sign_in(client: httpx.AsyncClient, email: str, owner: str) -> str:
     if registered.status_code < 400:
         return registered.json()["access_token"]
     login = await client.post(f"{API}/auth/login", json={"email": email, "password": PASSWORD})
-    return check(login, f"login {email}")["access_token"]
+    try:
+        return check(login, f"login {email}")["access_token"]
+    except RuntimeError as exc:
+        # A non-duplicate register failure (e.g. 400 PASSWORD_BREACHED) is the
+        # real cause; the login 401 that follows it only says "no such user".
+        raise RuntimeError(
+            f"{exc} (register also failed [{registered.status_code}]: "
+            f"{registered.text[:200]})"
+        ) from exc
 
 
 async def shift(conn: psycopg.Connection, table: str, key: str, value: str, days: int) -> None:
@@ -1467,9 +1475,17 @@ async def seed_business(
     if business["plan"][0].startswith("base_"):
         await db.execute(
             "UPDATE merchant_subscriptions SET plan_code = %s, billing_interval = %s, "
+            "extra_staff_seats = %s, "
             "status = 'active', current_period_start = now() - interval '10 days', "
             "current_period_end = now() + interval '20 days' WHERE merchant_id = %s",
-            (business["plan"][0], business["plan"][1], merchant_id),
+            (
+                business["plan"][0],
+                business["plan"][1],
+                # Every plan now includes only the owner seat; the superstore
+                # demo's staff helper needs one purchased extra seat.
+                1 if business["slug"] == "demo-superstore" else 0,
+                merchant_id,
+            ),
         )
 
     # ---- brand images (local media store) --------------------------------
@@ -3191,6 +3207,20 @@ async def main() -> None:
         # stop a full run at the 11th shop. Relax the limiter on this
         # process's own app instance only; a deployed API server is a
         # separate process and keeps its limits.
+        #
+        # The published demo password appears in known breach corpora, so the
+        # HIBP check would reject every new demo registration with
+        # 400 PASSWORD_BREACHED and the login fallback would then 401.
+        # Relax that check on this process's app instance only: this is a
+        # public, documented demo credential, and a deployed API server is a
+        # separate process that keeps the check for real signups.
+        #
+        # Demo owners stay unverified (their verification emails go nowhere),
+        # but inviting team members requires a verified owner, so the
+        # superstore helper invite would always be skipped. Relax that gate
+        # on this process's app instance only, for the same reason.
+        get_settings().password_breach_check_enabled = False
+        get_settings().email_verification_required = False
         if get_settings().app_env != "production":
             get_settings().auth_rate_limit_enabled = False
         async with app.router.lifespan_context(app):

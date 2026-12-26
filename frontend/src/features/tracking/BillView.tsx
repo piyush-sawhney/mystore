@@ -1,4 +1,4 @@
-import { Check, Copy, MessageCircle } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import { Fragment, type ReactNode } from "react";
 
@@ -29,7 +29,6 @@ export interface BillViewProps {
   legalName?: string | null;
   gstin?: string | null;
   logoUrl?: string | null;
-  tagline?: string | null;
   phone?: string | null;
   address?: string | null;
   docLabel: string;
@@ -64,10 +63,19 @@ export interface BillViewProps {
   /** Shown in the payee-verification warning beside the QR when known. */
   upiId?: string | null;
   payeeName?: string | null;
-  /** WhatsApp deep link for the "I've paid" button under the QR warning. */
-  paidActionHref?: string | null;
   onCopyUpi?: () => void;
   upiCopied?: boolean;
+  /**
+   * In-bill "I've paid" action (Digital Parchi only): one tap submits the
+   * payment claim and opens WhatsApp to the merchant. Never printed.
+   */
+  paidAction?: {
+    label: string;
+    busy?: boolean;
+    done?: boolean;
+    error?: string;
+    onClick: () => void;
+  } | null;
   footerNote?: string;
   branding?: ReactNode;
 }
@@ -78,54 +86,76 @@ export function BillView(props: BillViewProps) {
     charges.length === 0 && (props.extraChargesTotalPaise ?? 0) > 0;
   return (
     <article className="print-sheet mx-auto max-w-md spatial-card rounded-2xl p-5 text-[13px] shadow-e3 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
-      <header className="border-b border-border-strong pb-3 text-center">
-        {props.logoUrl ? (
-          <img
-            src={props.logoUrl}
-            alt=""
-            className="mx-auto mb-1.5 h-12 w-12 rounded-full object-cover"
-          />
-        ) : null}
-        <h2 className="text-lg font-semibold uppercase tracking-wide">{props.merchantName}</h2>
-        {props.legalName && props.legalName !== props.merchantName ? (
-          <p className="text-ink-secondary">{props.legalName}</p>
-        ) : null}
-        {props.tagline ? <p className="text-ink-secondary">{props.tagline}</p> : null}
-        {props.address ? <p className="text-ink-secondary">{props.address}</p> : null}
-        {props.phone ? <p className="text-ink-secondary">{props.phone}</p> : null}
-        {props.gstin ? <p className="text-ink-secondary">GSTIN {props.gstin}</p> : null}
-        <p className="mt-2 inline-block rounded border border-border-strong px-2 py-0.5 text-xs font-medium uppercase">
-          {props.docLabel}
-        </p>
-        {props.orderStatus ? (
-          <div
-            className={
-              props.orderStatus === "cancelled"
-                ? "spatial-banner mt-2 inline-block rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-left text-danger-700"
-                : props.orderStatus === "accepted"
-                  ? "spatial-banner mt-2 inline-block rounded-xl border border-positive-200 bg-positive-50 px-3 py-2 text-left text-positive-700"
-                  : "spatial-banner mt-2 inline-block rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-left text-attention-700"
-            }
-          >
-            <p className="text-xs font-bold uppercase tracking-wide">
-              {props.orderStatus === "cancelled"
-                ? "Cancelled"
-                : props.orderStatus === "accepted"
-                  ? "Accepted"
-                  : "Requested"}
-            </p>
-            {props.orderStatus === "requested" ? (
-              <p className="mt-0.5 text-[11px] font-medium">Waiting for the shop to accept</p>
-            ) : props.orderStatus === "cancelled" && props.statusReason ? (
-              <p className="mt-0.5 text-[11px] font-medium">{props.statusReason}</p>
+      {/* Columnar header: identity left, document status right, contact
+          line full-width below — keeps the parchi compact. */}
+      <header className="border-b border-border-strong pb-3">
+        <div className="flex items-start gap-3">
+          {props.logoUrl ? (
+            <img
+              src={props.logoUrl}
+              alt=""
+              className="h-11 w-11 shrink-0 rounded-full object-cover"
+            />
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-[15px] font-semibold uppercase tracking-wide">
+              {props.merchantName}
+            </h2>
+            {props.legalName && props.legalName !== props.merchantName ? (
+              <p className="truncate text-xs text-ink-secondary">{props.legalName}</p>
+            ) : null}
+            {props.gstin ? (
+              <p className="text-xs text-ink-muted">GSTIN {props.gstin}</p>
+            ) : null}
+            {props.address ? (
+              <p className="text-xs text-ink-muted">{props.address}</p>
+            ) : null}
+            {props.phone ? (
+              <p className="text-xs tabular-nums text-ink-muted">{props.phone}</p>
             ) : null}
           </div>
-        ) : props.statusLabel ? (
-          <p className="mt-1.5 text-xs font-medium text-ink-secondary">
-            {props.statusLabel}
-            {props.statusReason ? ` · ${props.statusReason}` : ""}
-          </p>
-        ) : null}
+          <div className="flex shrink-0 flex-col items-end text-right">
+            {props.docLabel !== "Bill" ? (
+              <p className="inline-block rounded border border-border-strong px-2 py-0.5 text-[11px] font-medium uppercase">
+                {props.docLabel}
+              </p>
+            ) : null}
+            {props.orderStatus ? (
+              <div className="mt-2.5 w-fit text-left">
+                <p
+                  className={
+                    "inline-block rounded border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide " +
+                    (props.orderStatus === "cancelled"
+                      ? "border-danger-200 bg-danger-50 text-danger-700"
+                      : props.orderStatus === "accepted"
+                        ? "border-positive-200 bg-positive-50 text-positive-700"
+                        : "border-attention-200 bg-attention-50 text-attention-700")
+                  }
+                >
+                  {props.orderStatus === "cancelled"
+                    ? "Cancelled"
+                    : props.orderStatus === "accepted"
+                      ? "Accepted"
+                      : "Requested"}
+                </p>
+                {props.orderStatus === "requested" ? (
+                  <p className="mt-1 max-w-36 text-[10px] leading-tight text-ink-muted">
+                    Waiting for the shop to accept
+                  </p>
+                ) : props.orderStatus === "cancelled" && props.statusReason ? (
+                  <p className="mt-0.5 max-w-36 text-[10px] leading-tight text-ink-muted">
+                    {props.statusReason}
+                  </p>
+                ) : null}
+              </div>
+            ) : props.statusLabel ? (
+              <p className="mt-1 text-[11px] font-medium text-ink-secondary">
+                {props.statusLabel}
+                {props.statusReason ? ` · ${props.statusReason}` : ""}
+              </p>
+            ) : null}
+          </div>
+        </div>
       </header>
 
       <section className="grid grid-cols-2 gap-2 border-b border-border-subtle py-2">
@@ -257,7 +287,7 @@ export function BillView(props: BillViewProps) {
 
       {(props.upiQrValue &&
         (props.balanceDuePaise === undefined || props.balanceDuePaise > 0)) ||
-      props.paidActionHref ? (
+      props.paidAction ? (
         <div className="mt-4 print:hidden">
           {props.upiQrValue &&
           (props.balanceDuePaise === undefined || props.balanceDuePaise > 0) ? (
@@ -287,16 +317,6 @@ export function BillView(props: BillViewProps) {
               </p>
             </div>
           ) : null}
-          {props.paidActionHref ? (
-            <a
-              href={props.paidActionHref}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-whatsapp-600 text-[15px] font-medium text-white"
-            >
-              <MessageCircle className="h-5 w-5" /> I've paid
-            </a>
-          ) : null}
           {props.onCopyUpi ? (
             <button
               type="button"
@@ -306,6 +326,29 @@ export function BillView(props: BillViewProps) {
               {props.upiCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
               {props.upiCopied ? "UPI ID copied" : "Copy UPI ID"}
             </button>
+          ) : null}
+          {props.paidAction ? (
+            props.paidAction.done ? (
+              <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-positive-700">
+                <Check className="h-3.5 w-3.5" /> Payment claim sent — the shop will verify it
+              </p>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={props.paidAction.busy}
+                  onClick={props.paidAction.onClick}
+                  className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-whatsapp-600 text-[15px] font-medium text-white disabled:opacity-60"
+                >
+                  {props.paidAction.busy ? "Sending…" : props.paidAction.label}
+                </button>
+                {props.paidAction.error ? (
+                  <p role="alert" className="mt-2 text-xs font-medium text-danger-700">
+                    {props.paidAction.error}
+                  </p>
+                ) : null}
+              </>
+            )
           ) : null}
         </div>
       ) : null}

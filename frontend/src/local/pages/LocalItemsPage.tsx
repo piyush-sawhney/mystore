@@ -469,7 +469,7 @@ export function LocalItemsPage({
     .filter(([, dirty]) => dirty)
     .map(
       ([key]) =>
-        ({ basics: "Basics", visibility: "Shop page", stock: "Stock", variants: "Options" })[key],
+        ({ basics: "Basics", visibility: "Shop page", stock: "Stock", variants: "Choices" })[key],
     );
 
   const editSectionClass = (_id: string) =>
@@ -667,7 +667,7 @@ export function LocalItemsPage({
           </details>
           <details id="edit-sec-variants" open={!!openSections.variants} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, variants: open })); }} className={editSectionClass("variants")}>
             {editSectionHead("variants", 
-              "Options & variants",
+              "Choices for this item",
               sectionDirty.variants,
               localVariantCount ? `${localVariantCount} options` : undefined,
             )}

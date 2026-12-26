@@ -6,7 +6,7 @@ import {
   ChevronRight,
   CreditCard,
   Download,
-  Globe,
+  Link2,
   Lock,
   LogOut,
   MessageSquareText,
@@ -20,6 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
@@ -32,7 +33,7 @@ import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
 import { downloadMerchantExport } from "../../lib/export";
-import { hasPermission } from "../../lib/permissions";
+import { canAny, hasPermission, moneyPermissions } from "../../lib/permissions";
 import { cn, formatDate, formatDateTime } from "../../lib/utils";
 import { useWorkspaceParams } from "../../lib/workspaceParams";
 import { isStandalone, useInstallPrompt } from "../../lib/install";
@@ -44,6 +45,7 @@ import { PasskeySettings } from "./settings/PasskeySettings";
 import { SchedulesManager } from "./settings/SchedulesManager";
 import { SessionSettings } from "./settings/SessionSettings";
 import { UpiStepupSheet } from "./settings/UpiStepupSheet";
+import { CategoryManager } from "./money/CategoryManager";
 import { SettingsSection } from "./settings/SettingsSection";
 import { WeekHoursEditor } from "./settings/WeekHoursEditor";
 import { SettingsRow, ToggleRow } from "./settings/controls";
@@ -57,6 +59,23 @@ interface SettingsPayload {
   entitlements: Record<string, unknown>;
   permissions: string[];
   push_public_key?: string | null;
+}
+
+/**
+ * Mirror of the server-side UPI validator (backend security.validate_upi_id)
+ * so a typo is caught inline instead of as a 422 after Save.
+ */
+function upiIdError(value: string): string | null {
+  const v = value.trim().toLowerCase();
+  if (!v) return null;
+  if (v.length > 120 || !/^[a-z0-9._-]{2,}@[a-z]{2,}$/.test(v)) {
+    return "UPI ID looks like shop@okbank — letters/numbers, then @, then your bank or app name.";
+  }
+  const local = v.split("@")[0];
+  if (/^[._-]|[._-]$/.test(local)) {
+    return "The part before @ can't start or end with . _ or -";
+  }
+  return null;
 }
 
 export function SettingsPage() {
@@ -125,9 +144,14 @@ export function SettingsPage() {
   // exact section a cross-section link pointed at.
   useEffect(() => {
     if (!sectionParam) return;
-    setOpenSections((current) => ({ ...current, [sectionParam]: true }));
+    // Legacy ids for the merged Shop section keep working.
+    const target =
+      sectionParam === "shop-profile" || sectionParam === "shop-page"
+        ? "shop"
+        : sectionParam;
+    setOpenSections((current) => ({ ...current, [target]: true }));
     const frame = requestAnimationFrame(() => {
-      document.getElementById(sectionParam)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     return () => cancelAnimationFrame(frame);
   }, [sectionParam]);
@@ -271,6 +295,11 @@ export function SettingsPage() {
     const serverFinance = (settings.data?.finance ?? {}) as Record<string, unknown>;
     const activeUpi = String(serverFinance.upi_id ?? "").trim().toLowerCase();
     const wantedUpi = form.upi_id.trim().toLowerCase();
+    const fieldError = upiIdError(form.upi_id);
+    if (fieldError) {
+      setError(fieldError);
+      return;
+    }
     // Editing an already-active UPI ID is the one save that needs fresh
     // confirmation; everything else (including first-time setup) is direct.
     if (activeUpi && wantedUpi && wantedUpi !== activeUpi) {
@@ -430,6 +459,7 @@ export function SettingsPage() {
   const upiQrPaused = Boolean(financeMeta.upi_qr_paused);
   const upiChangedAt = financeMeta.upi_changed_at ? String(financeMeta.upi_changed_at) : null;
   const currentUpiId = String(financeMeta.upi_id ?? form.upi_id ?? "").trim();
+  const upiFieldError = upiIdError(form.upi_id);
   const canManageTeam = hasPermission(membership, "team.staff.manage");
   const canManageBilling = hasPermission(membership, "subscription.manage");
   const productsEnabled = form.featureFlags.products !== false;
@@ -461,10 +491,10 @@ export function SettingsPage() {
       ) : null}
 
       <SettingsSection
-        {...sectionProps("shop-profile")}
+        {...sectionProps("shop")}
         icon={<Store className="h-4 w-4" />}
-        title="Shop profile"
-        description="Name, contact and your shop link"
+        title="Shop"
+        description="Profile and page — what customers see when they open your link"
       >
         <TextInput
           label="Business name"
@@ -511,14 +541,12 @@ export function SettingsPage() {
         >
           Preview my shop page <ChevronRight className="h-3 w-3" />
         </a>
-      </SettingsSection>
-
-      <SettingsSection
-        {...sectionProps("shop-page")}
-        icon={<Globe className="h-4 w-4" />}
-        title="Shop page"
-        description="What customers see when they open your link"
-      >
+        <Link
+          to="/app/items"
+          className="inline-flex items-center gap-1 text-[13px] text-brand-600 underline"
+        >
+          Edit how it looks in Items → Shop view <ChevronRight className="h-3 w-3" />
+        </Link>
         <p className="spatial-inset rounded-xl px-3 py-2.5 text-[13px] text-ink-secondary">
           Shop open/closed is a quick toggle — use{" "}
           <span className="font-medium text-ink-primary">Shop status</span> in the sidebar
@@ -560,13 +588,14 @@ export function SettingsPage() {
             onChange={(event) => update("full_address", event.target.value)}
           />
         ) : null}
-        <AccordionSection
-          title="Links"
-          hint={form.links.length ? String(form.links.length) : undefined}
-        >
-          <p className="text-[13px] text-ink-secondary">
-            Website, Instagram, Google Maps…
-          </p>
+      </SettingsSection>
+
+      <SettingsSection
+        {...sectionProps("shop-links")}
+        icon={<Link2 className="h-4 w-4" />}
+        title="Links"
+        description="Website, Instagram, Google Maps — shown on your shop page"
+      >
           {form.links.map((link, index) => (
             <div key={index} className="flex items-end gap-2">
               <div className="w-28 shrink-0">
@@ -630,7 +659,6 @@ export function SettingsPage() {
               Add link
             </Button>
           ) : null}
-        </AccordionSection>
       </SettingsSection>
 
       <SettingsSection
@@ -741,13 +769,21 @@ export function SettingsPage() {
               value={form.upi_payee_name}
               onChange={(event) => update("upi_payee_name", event.target.value)}
             />
-            <p className="col-span-2 -mt-1 text-[12px] text-ink-muted">
-              UPI ID and UPI name shown on bills created or updated after a change
-              takes effect.
-              {upiChangedAt
-                ? ` Current UPI last changed ${formatDate(upiChangedAt)}.`
-                : ""}
-            </p>
+            {upiFieldError ? (
+              <p role="alert" className="col-span-2 -mt-1 text-[12px] font-medium text-danger-700">
+                {upiFieldError}
+              </p>
+            ) : (
+              <p className="col-span-2 -mt-1 text-[12px] text-ink-muted">
+                Shown on bills created or updated after a change takes effect.
+                First-time setup applies instantly; changing an active UPI ID
+                needs confirmation and takes effect after 24 hours (your
+                current UPI ID keeps working until then).
+                {upiChangedAt
+                  ? ` Current UPI last changed ${formatDate(upiChangedAt)}.`
+                  : ""}
+              </p>
+            )}
           </div>
           {upiStatus === "unreadable" ? (
             <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
@@ -837,6 +873,15 @@ export function SettingsPage() {
             </p>
           </div>
         </SettingsSection>
+      ) : null}
+
+      {/* Expense categories moved here from Money: settings live in one
+          place; Money stays transaction-focused. */}
+      {canAny(membership, [
+        moneyPermissions.ledgerManage,
+        moneyPermissions.nonOperatingManage,
+      ]) ? (
+        <CategoryManager merchantId={merchantId} />
       ) : null}
 
       <SettingsSection

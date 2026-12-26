@@ -50,6 +50,11 @@ const OrdersPage = lazy(() =>
 const CustomersPage = lazy(() =>
   import("./features/workspace/CustomersPage").then((m) => ({ default: m.CustomersPage })),
 );
+const CustomerDetailPage = lazy(() =>
+  import("./features/workspace/CustomersPage").then((m) => ({
+    default: m.CustomerDetailPage,
+  })),
+);
 const ItemsPage = lazy(() => import("./features/workspace/ItemsPage").then((m) => ({ default: m.ItemsPage })));
 const SchedulePage = lazy(() =>
   import("./features/workspace/SchedulePage").then((m) => ({ default: m.SchedulePage })),
@@ -159,6 +164,7 @@ export function App() {
               <Route path="today" element={<RedirectWithSearch to="/app/orders" />} />
               <Route path="orders" element={<OrdersPage />} />
               <Route path="customers" element={<CustomersPage />} />
+              <Route path="customers/:customerId" element={<CustomerDetailPage />} />
               <Route path="items" element={<ItemsPage />} />
               <Route path="appointments" element={<SchedulePage />} />
               <Route path="schedule" element={<RedirectWithSearch to="/app/appointments" />} />

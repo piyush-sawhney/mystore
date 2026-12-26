@@ -8,10 +8,13 @@ import { loginWithPasskey, PASSKEY_SUPPORTED } from "../../lib/passkey";
 export function PasskeyButton({
   onDone,
   onMfaChallenge,
+  onBeforeRun,
 }: {
   onDone: () => void;
   /** Called instead of onDone when the account also has an authenticator. */
   onMfaChallenge?: (challengeToken: string) => void;
+  /** Abort any conditional-mediation prompt before this explicit one. */
+  onBeforeRun?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -19,6 +22,7 @@ export function PasskeyButton({
   if (!PASSKEY_SUPPORTED) return null;
 
   const run = async () => {
+    onBeforeRun?.();
     setBusy(true);
     setError("");
     try {

@@ -2,8 +2,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CreditCard,
-  Download,
   Landmark,
   ReceiptText,
   TrendingUp,
@@ -12,14 +10,10 @@ import {
 import { useState } from "react";
 
 import { errorMessage } from "../../../api/client";
-import { useAuth } from "../../../auth/AuthProvider";
 import { MoneyAmount } from "../../../components/ui/MoneyAmount";
-import { hasPermission } from "../../../lib/permissions";
-import { downloadMerchantExport } from "../../../lib/export";
 import { formatPaise } from "../../../lib/money";
 import { cn } from "../../../lib/utils";
 import { SettingsRow } from "../settings/controls";
-import { CategoryManager } from "./CategoryManager";
 import { currentMonth, monthLabel, shiftMonth } from "./month";
 import { MonthPickerSheet } from "./MonthPickerSheet";
 import { useCashflowSummary, useProfitSummary } from "./queries";
@@ -36,17 +30,17 @@ function modeLabel(mode: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Owner-only finance hub: profit, GST, cashflow, categories and billing links. */
+/**
+ * Owner-only finance hub: profit, GST and cashflow. App settings (categories,
+ * billing, export) live in Settings only — Money stays transaction-focused,
+ * with a single link through to Payments & GST settings.
+ */
 export function FinanceTab({ merchantId }: { merchantId: string }) {
-  const { membership } = useAuth();
   const [month, setMonth] = useState(currentMonth);
   const [monthOpen, setMonthOpen] = useState(false);
-  const [exportBusy, setExportBusy] = useState(false);
-  const [exportError, setExportError] = useState("");
 
   const profit = useProfitSummary(merchantId, { month });
   const cashflow = useCashflowSummary(merchantId, { month });
-  const canManageBilling = hasPermission(membership, "subscription.manage");
 
   const p = profit.data;
   const c = cashflow.data;
@@ -70,18 +64,6 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
   };
   collect(c?.inflows_by_mode, "inflow");
   collect(c?.outflows_by_mode, "outflow");
-
-  const exportData = async () => {
-    setExportBusy(true);
-    setExportError("");
-    try {
-      await downloadMerchantExport(merchantId, membership?.slug);
-    } catch (err) {
-      setExportError(errorMessage(err));
-    } finally {
-      setExportBusy(false);
-    }
-  };
 
   return (
     <div className="space-y-3">
@@ -258,36 +240,14 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
         ) : null}
       </section>
 
-      <CategoryManager merchantId={merchantId} />
-
-      <div className="divide-y divide-border-subtle overflow-hidden spatial-card rounded-2xl shadow-e3">
-        {canManageBilling ? (
-          <SettingsRow
-            to="/app/billing"
-            icon={<CreditCard className="h-4 w-4" />}
-            label="Plan & billing"
-            description="Your plan, payments and GST bills"
-          />
-        ) : null}
+      <div className="overflow-hidden spatial-card rounded-2xl shadow-e3">
         <SettingsRow
           to="/app/settings?section=payments-gst"
           icon={<Landmark className="h-4 w-4" />}
           label="Payments & GST details"
-          description="UPI id, GSTIN and invoice prefix"
-        />
-        <SettingsRow
-          icon={<Download className="h-4 w-4" />}
-          label={exportBusy ? "Preparing export…" : "Export all my data"}
-          description="Download a backup · free"
-          disabled={exportBusy}
-          onClick={() => void exportData()}
+          description="UPI id, GSTIN and invoice prefix — in Settings"
         />
       </div>
-      {exportError ? (
-        <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
-          {exportError}
-        </p>
-      ) : null}
     </div>
   );
 }

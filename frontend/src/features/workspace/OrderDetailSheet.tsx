@@ -18,13 +18,14 @@ import { Button } from "../../components/ui/Button";
 import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { MoneyInput, Select } from "../../components/ui/Field";
+import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import {
   emptyAddress,
   formatAddress,
   type AddressValue,
 } from "../../lib/address";
+import { waShareLink } from "../../lib/customerLinks";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { hasPermission } from "../../lib/permissions";
 import { cn, formatDateTime, titleCase } from "../../lib/utils";
@@ -65,6 +66,8 @@ export function OrderDetailSheet({
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentBusy, setPaymentBusy] = useState<string | null>(null);
+  const [voidingPaymentId, setVoidingPaymentId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState("");
   const [orderEditOpen, setOrderEditOpen] = useState(false);
   const [buyer, setBuyer] = useState({
     name: "",
@@ -243,18 +246,29 @@ export function OrderDetailSheet({
     setBusy(true);
     setError("");
     try {
-      const { error: apiError } = await api.PATCH(
-        "/api/v1/m/{merchant_id}/orders/{order_id}",
-        {
-          params: { path: { merchant_id: merchantId, order_id: orderId } },
-          body: {
-            customer_note: buyer.orderNote.trim() || null,
-            // The endpoint replaces both fields - keep the existing value.
-            internal_note: row?.internal_note ?? null,
+      if (editingNote === "internal") {
+        // Customer Note (internal): carried by the customer across orders.
+        const customerId = row?.customer?.id;
+        if (!customerId) throw new Error("Link a customer first.");
+        const { error: apiError } = await api.PATCH(
+          "/api/v1/m/{merchant_id}/customers/{customer_id}",
+          {
+            params: { path: { merchant_id: merchantId, customer_id: customerId } },
+            body: { notes: buyer.customerInternalNote.trim() || null },
           },
-        },
-      );
-      if (apiError) throw apiError;
+        );
+        if (apiError) throw apiError;
+      } else {
+        // Order Note: scoped to this order only.
+        const { error: apiError } = await api.PATCH(
+          "/api/v1/m/{merchant_id}/orders/{order_id}",
+          {
+            params: { path: { merchant_id: merchantId, order_id: orderId } },
+            body: { customer_note: buyer.orderNote.trim() || null },
+          },
+        );
+        if (apiError) throw apiError;
+      }
       setEditingNote(null);
       await queryClient.invalidateQueries();
     } catch (err) {
@@ -295,6 +309,24 @@ export function OrderDetailSheet({
     }
   };
 
+  const createCreditNote = async () => {
+    if (!orderId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/orders/{order_id}/invoice/credit-note",
+        { params: { path: { merchant_id: merchantId, order_id: orderId } } },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const decidePayment = async (
     paymentId: string,
     action: "verify" | "reject" | "void",
@@ -317,9 +349,13 @@ export function OrderDetailSheet({
               )
             : await api.POST(
                 "/api/v1/m/{merchant_id}/orders/{order_id}/payments/{payment_id}/void",
-                { params: { path } },
+                { params: { path }, body: { reason: voidReason.trim() } },
               );
       if (apiError) throw apiError;
+      if (action === "void") {
+        setVoidingPaymentId(null);
+        setVoidReason("");
+      }
       await queryClient.invalidateQueries();
     } catch (err) {
       setError(errorMessage(err));
@@ -335,8 +371,13 @@ export function OrderDetailSheet({
   const canInvoice =
     row != null &&
     !row.invoice_number &&
-    row.order_status !== "cancelled" &&
-    membership?.role === "owner";
+    row.order_status === "accepted" &&
+    hasPermission(membership, "orders.invoice.finalize");
+  const canCreditInvoice =
+    row != null &&
+    Boolean(row.invoice_number) &&
+    !row.credit_note_number &&
+    hasPermission(membership, "orders.invoice.finalize");
   const canCancelOrder = hasPermission(membership, "orders.cancel_accepted");
   const canVerifyPayment = hasPermission(membership, "orders.payment.verify");
   const canVoidPayment = hasPermission(membership, "orders.payment.refund_void");
@@ -358,6 +399,7 @@ export function OrderDetailSheet({
           ? [
               formatDateTime(row.created_at),
               row.invoice_number ? `Invoice ${row.invoice_number}` : "",
+              row.credit_note_number ? `Credited ${row.credit_note_number}` : "",
             ]
               .filter(Boolean)
               .join(" · ")
@@ -436,12 +478,12 @@ export function OrderDetailSheet({
             />
             <NoteSection
               tone="internal"
-              label="Customer Internal"
-              hint="all orders · edit in Customers"
+              label="Customer Note (internal)"
+              hint="all orders"
               value={buyer.customerInternalNote}
               editing={editingNote === "internal"}
               busy={busy}
-              canEdit={false}
+              canEdit={Boolean(row.customer)}
               placeholder="Preferences, follow-up, anything the team should know"
               empty={
                 row.customer
@@ -460,9 +502,9 @@ export function OrderDetailSheet({
             <div className="flex gap-2">
               {row.public_token ? (
                 <a
-                  href={`https://wa.me/?text=${encodeURIComponent(
+                  href={waShareLink(
                     `Order ${row.order_number} at ${membership?.display_name ?? "our shop"}: ${window.location.origin}/o/${row.public_token}`,
-                  )}`}
+                  )}
                   target="_blank"
                   rel="noreferrer"
                   className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-xl bg-whatsapp-600 px-1 py-2 text-center text-[11px] font-medium leading-tight text-white"
@@ -650,6 +692,25 @@ export function OrderDetailSheet({
               </Button>
             </div>
           ) : null}
+          {canCreditInvoice ? (
+            <div className="flex flex-wrap gap-2">
+              <ConfirmButton
+                variant="secondary"
+                className="flex-1"
+                loading={busy}
+                leading={<ReceiptText className="h-4 w-4" />}
+                confirmLabel="Confirm credit note"
+                onConfirm={() => void createCreditNote()}
+              >
+                Credit this invoice
+              </ConfirmButton>
+            </div>
+          ) : row.credit_note_number ? (
+            <p className="text-[13px] text-ink-secondary">
+              Credited by credit note <strong>{row.credit_note_number}</strong>
+              {row.credited_at ? ` · ${formatDateTime(row.credited_at)}` : ""}
+            </p>
+          ) : null}
           {row.invoice_number && row.public_token ? (
             <a
               href={`/o/${row.public_token}/bill`}
@@ -673,7 +734,7 @@ export function OrderDetailSheet({
               </p>
               {row.customer ? (
                 <Link
-                  to={`/app/customers?customer=${row.customer.id}`}
+                  to={`/app/customers/${row.customer.id}`}
                   className="shrink-0 text-[12px] font-medium text-brand-600 underline"
                 >
                   View / edit customer
@@ -763,16 +824,51 @@ export function OrderDetailSheet({
                             </button>
                           </span>
                         ) : String(payment.status) === "verified" && canVoidPayment ? (
-                          <ConfirmButton
-                            variant="danger"
-                            className="h-7 min-h-7 px-2 text-[11px]"
-                            confirmLabel="Tap to void"
-                            onConfirm={() =>
-                              void decidePayment(String(payment.id), "void")
-                            }
-                          >
-                            Void
-                          </ConfirmButton>
+                          voidingPaymentId === String(payment.id) ? (
+                            <span className="block w-44 space-y-1">
+                              <TextInput
+                                aria-label="Reason for voiding payment"
+                                placeholder="Why void this payment?"
+                                value={voidReason}
+                                onChange={(event) => setVoidReason(event.target.value)}
+                              />
+                              <span className="flex gap-1">
+                                <Button
+                                  variant="danger"
+                                  className="h-7 min-h-7 flex-1 px-2 text-[11px]"
+                                  disabled={paymentBusy !== null || !voidReason.trim()}
+                                  onClick={() =>
+                                    void decidePayment(String(payment.id), "void")
+                                  }
+                                >
+                                  Void it
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  className="h-7 min-h-7 px-2 text-[11px]"
+                                  disabled={paymentBusy !== null}
+                                  onClick={() => {
+                                    setVoidingPaymentId(null);
+                                    setVoidReason("");
+                                  }}
+                                >
+                                  Cancel
+                                </Button>
+                              </span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="rounded-full border border-danger-200 px-2 py-0.5 text-[11px] font-medium text-danger-700 disabled:opacity-50"
+                              disabled={paymentBusy !== null}
+                              onClick={() => {
+                                setVoidingPaymentId(String(payment.id));
+                                setVoidReason("");
+                              }}
+                            >
+                              Void
+                            </button>
+                          )
                         ) : null}
                       </span>
                     </li>

@@ -4693,6 +4693,61 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/customers/bulk": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Bulk Create Customers",
+        "operationId": "bulk_create_customers_api_v1_m__merchant_id__customers_bulk_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkCustomerCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkCustomerCreateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/customers/merge": {
       "post": {
         "tags": [
@@ -6079,6 +6134,63 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/orders/{order_id}/invoice/credit-note": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Credit Invoice",
+        "operationId": "credit_invoice_api_v1_m__merchant_id__orders__order_id__invoice_credit_note_post",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Credit Invoice Api V1 M  Merchant Id  Orders  Order Id  Invoice Credit Note Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/orders/{order_id}/bill-to-khata": {
       "post": {
         "tags": [
@@ -6408,6 +6520,16 @@
             "description": "Merchant tenant id"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentVoid"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -10054,6 +10176,77 @@
         ],
         "title": "BlockedTimeCreate"
       },
+      "BulkCustomerCreate": {
+        "properties": {
+          "customers": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerCreate"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Customers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "customers"
+        ],
+        "title": "BulkCustomerCreate"
+      },
+      "BulkCustomerCreateResponse": {
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerOut"
+            },
+            "type": "array",
+            "title": "Created"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/BulkSkipped"
+            },
+            "type": "array",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created",
+          "skipped"
+        ],
+        "title": "BulkCustomerCreateResponse"
+      },
+      "BulkSkipped": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "BulkSkipped"
+      },
       "CategoryCreate": {
         "properties": {
           "parent_id": {
@@ -10485,18 +10678,6 @@
             ],
             "title": "Notes"
           },
-          "pinned_note": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 140
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pinned Note"
-          },
           "tags": {
             "items": {
               "type": "string"
@@ -10835,17 +11016,6 @@
             ],
             "title": "Notes"
           },
-          "pinned_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pinned Note"
-          },
           "tags": {
             "items": {
               "type": "string"
@@ -11121,18 +11291,6 @@
               }
             ],
             "title": "Notes"
-          },
-          "pinned_note": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 140
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pinned Note"
           },
           "tags": {
             "anyOf": [
@@ -14930,17 +15088,6 @@
             ],
             "title": "Customer Note"
           },
-          "internal_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Internal Note"
-          },
           "accepted": {
             "type": "boolean",
             "title": "Accepted",
@@ -15133,17 +15280,6 @@
               }
             ],
             "title": "Customer Note"
-          },
-          "internal_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Internal Note"
           }
         },
         "type": "object",
@@ -15564,6 +15700,21 @@
         },
         "type": "object",
         "title": "PaymentVerify"
+      },
+      "PaymentVoid": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "PaymentVoid"
       },
       "PresignRequest": {
         "properties": {
@@ -18185,19 +18336,16 @@
       "VoidRequest": {
         "properties": {
           "note": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 240
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 1,
             "title": "Note"
           }
         },
         "type": "object",
+        "required": [
+          "note"
+        ],
         "title": "VoidRequest"
       }
     }

@@ -105,7 +105,7 @@ async def build_export(ctx: WorkspaceContext) -> tuple[bytes, str]:
                cgst_paise, sgst_paise, igst_paise, total_tax_paise,
                round_off_paise, grand_total_paise, paid_paise, balance_due_paise,
                billed_to_khata_paise, is_gst_invoice, invoice_number,
-               customer_note, internal_note, created_at, accepted_at,
+               customer_note, created_at, accepted_at,
                completed_at, canceled_at
         FROM orders
         ORDER BY created_at ASC, id ASC
@@ -199,7 +199,7 @@ async def build_export(ctx: WorkspaceContext) -> tuple[bytes, str]:
                 "igst_paise", "total_tax_paise", "round_off_paise",
                 "grand_total_paise", "paid_paise", "balance_due_paise",
                 "billed_to_khata_paise", "is_gst_invoice", "invoice_number",
-                "customer_note", "internal_note", "created_at", "accepted_at",
+                "customer_note", "created_at", "accepted_at",
                 "completed_at", "canceled_at",
             ],
             orders,

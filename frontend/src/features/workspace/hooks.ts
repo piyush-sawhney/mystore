@@ -77,6 +77,8 @@ export interface OrderRow {
   source?: string;
   customer_id?: string | null;
   invoice_number?: string | null;
+  credit_note_number?: string | null;
+  credited_at?: string | null;
   public_token?: string;
   created_at: string;
   item_count?: number;
@@ -169,7 +171,6 @@ export interface OrderDetailRow extends OrderRow {
   billed_to_khata_paise?: number;
   is_gst_invoice?: boolean;
   customer_note?: string | null;
-  internal_note?: string | null;
   fulfillment_mode?: string | null;
   discount_type?: string;
   discount_value?: number;
@@ -233,7 +234,6 @@ export interface CustomerRow {
   pincode?: string | null;
   email?: string | null;
   notes?: string | null;
-  pinned_note?: string | null;
   company_name?: string | null;
   gstin?: string | null;
   state_code?: string | null;
@@ -815,7 +815,9 @@ export function useShopCapabilities(merchantId: string): ShopCapabilities {
     products: flags.products !== false,
     services,
     slots: services && flags.slots === true,
-    plans: services && flags.plans !== false,
+    // Recurring billing is orthogonal to fulfilment: products (milk, refills)
+    // can be plans too, so this is not gated on services.
+    plans: flags.plans !== false,
     customerAddress: flags.customer_address !== false,
   };
 }
