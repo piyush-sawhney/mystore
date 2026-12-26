@@ -715,7 +715,7 @@ export function OrdersPage() {
           <span className="min-w-0 flex-1">
             <span className="block text-[15px] font-semibold">Install {APP_NAME}</span>
             <span className="block text-[13px] text-ink-secondary">
-              Quick access from your home screen — works offline too.
+              Quick access from your home screen — opens like an app.
             </span>
           </span>
           <InstallAppAction

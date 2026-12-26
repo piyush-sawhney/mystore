@@ -1,12 +1,15 @@
 import { type DBSchema, type IDBPDatabase, openDB, deleteDB } from "idb";
 
 /**
- * Tenant-scoped offline layer:
- * - `cache`: SWR API snapshots keyed `v1:<user_id>:<merchant_id>:<resource>`
- * - `drafts`: form drafts that survive navigation / refresh
- * - `outbox`: sequential FIFO mutations with pre-generated Idempotency-Key
+ * Tenant-scoped offline layer (schema only — not wired up yet):
+ * - `cache`: intended SWR API snapshots keyed `v1:<user_id>:<merchant_id>:<resource>`
+ * - `drafts`: intended form drafts that survive navigation / refresh
+ * - `outbox`: intended sequential FIFO mutations with pre-generated Idempotency-Key
  *
- * Everything is wiped on logout, `403`, or a role downgrade.
+ * `cacheGet`/`cacheSet`/`draft*`/`outboxAdd`/`outboxRemove` currently have no
+ * callers and there is no outbox flusher, so the signed-in workspace does not
+ * work offline (see docs/reference/pwa-roadmap.md). Everything is wiped on
+ * logout.
  */
 interface OfflineDB extends DBSchema {
   cache: {

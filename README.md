@@ -12,7 +12,9 @@ with one thumb.
 - **Khata** - the traditional credit ledger, with a running balance per customer
 - **Money diary** - expenses, cash in/out and an estimated profit
 - **Helpers** - invite staff with owner / manager / staff roles
-- **Offline-first PWA** - installable, keeps working without network
+- **Installable PWA + offline local counter** - installable; the no-sign-in
+  counter keeps working without network on this device, the signed-in
+  workspace needs a connection
 
 ## Stack
 

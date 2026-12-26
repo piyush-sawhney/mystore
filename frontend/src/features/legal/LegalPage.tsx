@@ -215,7 +215,7 @@ const DOCS: Record<LegalKind, Doc> = {
       {
         heading: "9. Availability",
         paragraphs: [
-          "We work to keep the service available and secure, but we do not promise uninterrupted service. The workspace is offline-first; the public shop page and payments need the internet. We may pause the service for maintenance or emergencies. Any paid service-level commitment would be agreed separately in writing.",
+          "We work to keep the service available and secure, but we do not promise uninterrupted service. The signed-in workspace, the public shop page and payments need an internet connection. The optional no-sign-in local counter stores data only in your browser on that device. We may pause the service for maintenance or emergencies. Any paid service-level commitment would be agreed separately in writing.",
         ],
       },
       {
@@ -358,7 +358,7 @@ const DOCS: Record<LegalKind, Doc> = {
       {
         heading: "4. Availability",
         paragraphs: [
-          "Delivery needs an internet connection and a supported browser. The workspace can work offline after it has been loaded, syncing when you reconnect.",
+          "Delivery needs an internet connection and a supported browser. The signed-in workspace needs an internet connection; only the optional no-sign-in local counter works without one, storing data in your browser on that device.",
         ],
       },
       {

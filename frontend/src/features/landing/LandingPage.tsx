@@ -120,7 +120,7 @@ const FAQS = [
   },
   {
     q: "Does it work without internet?",
-    a: "The workspace is built offline-first: you can keep billing and recording entries in your browser, and it syncs when you reconnect. The public shop page needs a connection.",
+    a: "Partly. Without signing in, the counter on this device (items, customers, bills) is saved in your browser and works without internet - sign in later if you want to bring it into your account. The signed-in workspace and the public shop page need a connection, and changes made there are not queued to sync later.",
   },
   {
     q: "How do I get paid?",
@@ -246,7 +246,7 @@ export function LandingPage() {
               </Link>
             </div>
             <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-ink-muted">
-              {["Free to start", "No card needed", "Works offline"].map((line) => (
+              {["Free to start", "No card needed", "Offline counter, no sign-in"].map((line) => (
                 <li key={line} className="flex items-center gap-1.5">
                   <Check className="h-3.5 w-3.5 text-positive-700" /> {line}
                 </li>

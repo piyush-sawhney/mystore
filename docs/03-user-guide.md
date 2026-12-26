@@ -42,7 +42,8 @@ customer first and signing up later. After you sign in, the app offers once to
 bring your local shop into your account.
 
 > **Android tip:** use the browser menu → *Add to Home screen*. The app then
-> opens like a normal app, works offline, and gets a place on your home screen.
+> opens like a normal app and gets a place on your home screen. In local mode
+> (before you sign in) the counter also keeps working without internet.
 
 ## 2. Create your shop
 
@@ -245,15 +246,20 @@ bill every month. Every recurring line on an accepted order gets its own plan.
 
 ## 13. Working without internet
 
-The app is offline-first:
+What works offline depends on whether you have signed in:
 
-- pages you opened before still open,
-- you can keep adding items, customers and bills,
-- changes queue in an **outbox** and sync when the network returns,
-- a "Pending sync" badge tells you what is not on the server yet.
+- **Local mode (no sign-in):** items, customers and bills are saved only in
+  this browser, so the counter keeps working without internet. This data
+  stays on this device — it is not backed up on the server — until you sign
+  in and choose to import it into your account.
+- **Signed-in workspace:** needs an internet connection. The installed app
+  may still open offline, but lists won't load and changes can't be saved,
+  and nothing is queued to sync later. Wait for the connection (the app
+  shows "You're offline") and try again. Losing the connection does not
+  sign you out: the app reloads your shop when you're back online.
+- **Public shop page:** always needs internet, for customers too.
 
-Keep the app installed (Add to Home screen) and open it once a day - the daily
-worker does reminders, recurring bills and cleanups on the server. Customers
+Keep the app installed (Add to Home screen) for one-tap access. Customers
 can install your shop page from its **Add app** button — it lands on their
 home screen with your shop name and logo, opening your page.
 
@@ -281,8 +287,10 @@ blocked while active appointment items exist — archive them first.
 
 ## 16. Questions shopkeepers ask
 
-**Does it work without internet?** Yes - it keeps working offline and syncs
-later.
+**Does it work without internet?** Partly. The no-sign-in counter saves to
+this browser and works offline (sign in later to import it). The signed-in
+workspace and your public shop page need a connection, and nothing is queued
+to sync later.
 
 **Can a customer change my shop page?** No. They can only browse and send a
 request; nothing is confirmed until you confirm it.

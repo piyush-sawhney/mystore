@@ -53,6 +53,42 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const MERCHANT_KEY = "mystore.current_merchant";
+const ME_SNAPSHOT_KEY = "mystore.me_snapshot";
+
+interface MeSnapshot {
+  user: AuthUser;
+  memberships: Membership[];
+}
+
+/** Last successful `/auth/me`, kept so an offline reload can restore the
+ * signed-in shell instead of bouncing the merchant into the guest counter. */
+function readMeSnapshot(): MeSnapshot | null {
+  try {
+    const raw = localStorage.getItem(ME_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MeSnapshot;
+    if (!parsed?.user?.id || !Array.isArray(parsed.memberships)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeMeSnapshot(snapshot: MeSnapshot): void {
+  try {
+    localStorage.setItem(ME_SNAPSHOT_KEY, JSON.stringify(snapshot));
+  } catch {
+    /* storage unavailable (private mode): session just isn't cached */
+  }
+}
+
+function clearMeSnapshot(): void {
+  try {
+    localStorage.removeItem(ME_SNAPSHOT_KEY);
+  } catch {
+    /* storage unavailable (private mode) */
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -64,22 +100,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     if (!tokenStore.isAuthenticated()) {
+      clearMeSnapshot();
       setUser(null);
       setMemberships([]);
       setLoading(false);
       return;
     }
-    const { data, error } = await api.GET("/api/v1/auth/me");
-    if (error || !data) {
-      tokenStore.clear();
-      setUser(null);
-      setMemberships([]);
-    } else {
-      setUser({
-        ...(data.user as Omit<AuthUser, "session_mfa_verified">),
-        session_mfa_verified: Boolean(data.session_mfa_verified),
-      });
-      const list = data.memberships as Membership[];
+    const applySession = (nextUser: AuthUser, list: Membership[]) => {
+      setUser(nextUser);
       setMemberships(list);
       setMerchantId((current) => {
         const valid = list.find((membership) => membership.merchant_id === current);
@@ -87,12 +115,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (next) localStorage.setItem(MERCHANT_KEY, next);
         return next;
       });
+    };
+    // Keep the token and restore the last known session: a dropped
+    // connection must not sign the merchant out or swap their shop for the
+    // empty guest counter. The next successful reload (see the `online`
+    // listener) replaces the snapshot.
+    const restoreSnapshot = () => {
+      const snapshot = readMeSnapshot();
+      if (snapshot) {
+        applySession(snapshot.user, snapshot.memberships);
+      } else {
+        setUser(null);
+        setMemberships([]);
+      }
+    };
+    try {
+      const { data, response } = await api.GET("/api/v1/auth/me");
+      if (data) {
+        const nextUser: AuthUser = {
+          ...(data.user as Omit<AuthUser, "session_mfa_verified">),
+          session_mfa_verified: Boolean(data.session_mfa_verified),
+        };
+        const list = data.memberships as Membership[];
+        writeMeSnapshot({ user: nextUser, memberships: list });
+        applySession(nextUser, list);
+      } else if (response?.status === 401) {
+        // The auth middleware already tried the refresh cookie and it failed:
+        // the session really is invalid, online or not.
+        tokenStore.clear();
+        clearMeSnapshot();
+        setUser(null);
+        setMemberships([]);
+      } else {
+        // A server error reply (e.g. 5xx): same treatment as offline.
+        restoreSnapshot();
+      }
+    } catch {
+      // Network failure: openapi-fetch rethrows the fetch TypeError (the
+      // client has no `onError` middleware), so this is not a server reply.
+      restoreSnapshot();
     }
     setLoading(false);
   }, []);
 
   useEffect(() => {
     void reload();
+  }, [reload]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (tokenStore.isAuthenticated()) void reload();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
   }, [reload]);
 
   const signIn = useCallback(
@@ -150,6 +225,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       /* offline logout still clears local state */
     }
     tokenStore.clear();
+    clearMeSnapshot();
     localStorage.removeItem(MERCHANT_KEY);
     setUser(null);
     setMemberships([]);

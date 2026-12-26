@@ -32,7 +32,7 @@ Everything is built for a ₹8,000 Android phone on patchy 4G, with one thumb.
 flowchart LR
     subgraph Client["On the phone / desktop"]
         PWA["React 19 PWA<br/>workspace · storefront · tracking"]
-        SW["Service worker<br/>offline cache + outbox"]
+        SW["Service worker<br/>precached app shell"]
         PWA --- SW
     end
 
