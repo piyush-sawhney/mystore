@@ -1591,7 +1591,9 @@ async def public_item(
 
 def presign_upload(settings: Settings, *, merchant_id: uuid.UUID, payload: dict[str, Any]) -> dict[str, Any]:
     content_type = payload.get("content_type") or "image/webp"
-    extension = "jpg" if content_type == "image/jpeg" else "webp"
+    extension = (
+        "jpg" if content_type == "image/jpeg" else "png" if content_type == "image/png" else "webp"
+    )
     key = (
         f"merchant/{merchant_id}/items/{payload.get('item_id') or 'staging'}/"
         f"{new_uuid7().hex}.{extension}"
@@ -1642,7 +1644,7 @@ def presign_upload(settings: Settings, *, merchant_id: uuid.UUID, payload: dict[
 
 
 MAX_LOCAL_MEDIA_BYTES = 200 * 1024
-_LOCAL_MEDIA_TYPES = frozenset({"image/webp", "image/jpeg"})
+_LOCAL_MEDIA_TYPES = frozenset({"image/webp", "image/jpeg", "image/png"})
 
 
 async def store_local_media(

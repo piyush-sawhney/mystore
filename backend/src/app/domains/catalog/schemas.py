@@ -245,7 +245,7 @@ class BlockedTimeCreate(BaseModel):
 
 
 class PresignRequest(BaseModel):
-    content_type: Literal["image/webp", "image/jpeg"] = "image/webp"
+    content_type: Literal["image/webp", "image/jpeg", "image/png"] = "image/webp"
     content_length: int = Field(gt=0, le=200 * 1024)
     item_id: uuid.UUID | None = None
 

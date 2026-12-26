@@ -61,6 +61,9 @@ class StorefrontUpdate(BaseModel):
     tagline: str | None = Field(default=None, max_length=160)
     description: str | None = None
     logo_key: str | None = None
+    icon_192_key: str | None = None
+    icon_512_key: str | None = None
+    icon_maskable_key: str | None = None
     banner_key: str | None = None
     pinned_notice: str | None = Field(default=None, max_length=160)
     shop_notice: str | None = Field(default=None, max_length=140)

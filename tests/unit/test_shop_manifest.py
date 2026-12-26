@@ -1,25 +1,32 @@
-"""Per-shop PWA manifest: shop name/icon identity at /{slug}."""
+"""Per-shop PWA manifest: shop name/icon identity at /{slug}.
+
+Icons are generated in the browser at logo-upload time and stored as media
+keys; the manifest just points at them (platform icons until a shop has
+uploaded them).
+"""
 
 from __future__ import annotations
 
-import io
-from pathlib import Path
-
 from app.config import Settings
-from app.og_injector import _generated_icon, _shop_manifest
+from app.og_injector import _shop_manifest
 
 
-def _png_bytes(width: int = 400, height: int = 200) -> bytes:
-    from PIL import Image
-
-    buffer = io.BytesIO()
-    Image.new("RGB", (width, height), (200, 40, 40)).save(buffer, format="PNG")
-    return buffer.getvalue()
-
-
-def test_shop_manifest_uses_shop_identity(tmp_path: Path) -> None:
-    settings = Settings(app_name="MyStore")
-    data = _shop_manifest(settings, "gupta-store", "Gupta Store", "logos/gupta.png")
+def test_shop_manifest_uses_stored_icon_keys() -> None:
+    settings = Settings(
+        app_name="MyStore",
+        media_storage="r2",
+        r2_public_base_url="https://cdn.example.com",
+    )
+    data = _shop_manifest(
+        settings,
+        "gupta-store",
+        "Gupta Store",
+        {
+            "icon_192_key": "icons/gupta-192.png",
+            "icon_512_key": "icons/gupta-512.png",
+            "icon_maskable_key": "icons/gupta-maskable.png",
+        },
+    )
 
     assert data["id"] == "/gupta-store"
     assert data["scope"] == "/gupta-store/"
@@ -27,36 +34,21 @@ def test_shop_manifest_uses_shop_identity(tmp_path: Path) -> None:
     assert data["name"] == "Gupta Store"
     assert data["short_name"] == "Gupta Store"
     assert [icon["sizes"] for icon in data["icons"]] == ["192x192", "512x512", "512x512"]
-    assert data["icons"][0]["src"] == "/gupta-store/manifest-icons/icon-192.png"
+    assert data["icons"][0]["src"] == "https://cdn.example.com/icons/gupta-192.png"
     assert data["icons"][2]["purpose"] == "maskable"
     assert "shortcuts" not in data
 
 
-def test_shop_manifest_without_logo_falls_back_to_platform_icons() -> None:
-    data = _shop_manifest(Settings(app_name="MyStore"), "no-logo", "No Logo Shop", None)
+def test_shop_manifest_without_icon_keys_falls_back_to_platform_icons() -> None:
+    settings = Settings(app_name="MyStore")
+    data = _shop_manifest(settings, "no-icons", "No Icons Shop", {})
     assert data["icons"]
     assert data["icons"][0]["src"].startswith("/icons/")
 
 
-def test_generated_icon_resizes_and_caches(tmp_path: Path) -> None:
-    media = tmp_path / "logos"
-    media.mkdir()
-    (media / "shop.png").write_bytes(_png_bytes())
-    settings = Settings(local_media_dir=str(tmp_path))
-
-    data = _generated_icon(settings, "logos/shop.png", 192, maskable=False)
-    assert data is not None
-
-    from PIL import Image
-
-    image = Image.open(io.BytesIO(data))
-    assert image.size == (192, 192)
-
-    maskable = _generated_icon(settings, "logos/shop.png", 512, maskable=True)
-    assert maskable is not None
-    assert Image.open(io.BytesIO(maskable)).size == (512, 512)
-
-
-def test_generated_icon_missing_logo_returns_none(tmp_path: Path) -> None:
-    settings = Settings(local_media_dir=str(tmp_path))
-    assert _generated_icon(settings, "logos/absent.png", 192, maskable=False) is None
+def test_shop_manifest_partial_icon_keys_fall_back() -> None:
+    settings = Settings(app_name="MyStore")
+    data = _shop_manifest(
+        settings, "partial", "Partial Shop", {"icon_192_key": "icons/only-192.png"}
+    )
+    assert data["icons"][0]["src"].startswith("/icons/")

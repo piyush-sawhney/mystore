@@ -15722,7 +15722,8 @@
             "type": "string",
             "enum": [
               "image/webp",
-              "image/jpeg"
+              "image/jpeg",
+              "image/png"
             ],
             "title": "Content Type",
             "default": "image/webp"
@@ -17019,6 +17020,39 @@
               }
             ],
             "title": "Logo Key"
+          },
+          "icon_192_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon 192 Key"
+          },
+          "icon_512_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon 512 Key"
+          },
+          "icon_maskable_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Maskable Key"
           },
           "banner_key": {
             "anyOf": [

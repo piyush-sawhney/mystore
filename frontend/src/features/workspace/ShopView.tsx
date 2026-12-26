@@ -21,7 +21,7 @@ import type { ReactNode } from "react";
 
 import { api, errorMessage, uploadHeaders } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
-import { compressImage } from "../../lib/imageCompress";
+import { compressImage, compressPwaIcons } from "../../lib/imageCompress";
 import { cn, formatDate, initials } from "../../lib/utils";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import {
@@ -236,41 +236,65 @@ export function ShopView({
     }
   };
 
+  const uploadBlob = async (blob: Blob): Promise<string> => {
+    const { data: presign, error: presignError } = await api.POST(
+      "/api/v1/m/{merchant_id}/catalog/presign",
+      {
+        params: { path: { merchant_id: merchantId } },
+        body: {
+          content_type:
+            blob.type === "image/jpeg"
+              ? "image/jpeg"
+              : blob.type === "image/png"
+                ? "image/png"
+                : "image/webp",
+          content_length: blob.size,
+        },
+      },
+    );
+    if (presignError || !presign) throw presignError ?? new Error("Upload unavailable");
+    const target = presign as unknown as {
+      upload_url: string;
+      media_key: string;
+      headers: Record<string, string>;
+    };
+    const put = await fetch(target.upload_url, {
+      method: "PUT",
+      headers: uploadHeaders(target.upload_url, target.headers),
+      body: blob,
+    });
+    if (!put.ok) throw new Error("Upload failed. Try again.");
+    return target.media_key;
+  };
+
   const uploadImage = async (kind: "logo" | "banner", file: File) => {
     setUploading(kind);
     setEditError("");
     try {
       const { blob } = await compressImage(file);
-      const { data: presign, error: presignError } = await api.POST(
-        "/api/v1/m/{merchant_id}/catalog/presign",
-        {
-          params: { path: { merchant_id: merchantId } },
-          body: {
-            content_type: blob.type === "image/jpeg" ? "image/jpeg" : "image/webp",
-            content_length: blob.size,
-          },
-        },
-      );
-      if (presignError || !presign) throw presignError ?? new Error("Upload unavailable");
-      const target = presign as unknown as {
-        upload_url: string;
-        media_key: string;
-        headers: Record<string, string>;
-      };
-      const put = await fetch(target.upload_url, {
-        method: "PUT",
-        headers: uploadHeaders(target.upload_url, target.headers),
-        body: blob,
-      });
-      if (!put.ok) throw new Error("Upload failed. Try again.");
+      const mediaKey = await uploadBlob(blob);
+      const storefront: Record<string, unknown> =
+        kind === "logo" ? { logo_key: mediaKey } : { banner_key: mediaKey };
+      if (kind === "logo") {
+        // Per-shop PWA icons, generated here so the backend needs no
+        // image library. Failure keeps the logo-only fallback.
+        try {
+          const icons = await compressPwaIcons(file);
+          const [icon192Key, icon512Key, iconMaskableKey] = await Promise.all([
+            uploadBlob(icons.icon192),
+            uploadBlob(icons.icon512),
+            uploadBlob(icons.iconMaskable512),
+          ]);
+          storefront.icon_192_key = icon192Key;
+          storefront.icon_512_key = icon512Key;
+          storefront.icon_maskable_key = iconMaskableKey;
+        } catch {
+          /* logo still saved; manifest falls back to platform icons */
+        }
+      }
       const { error } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
         params: { path: { merchant_id: merchantId } },
-        body: {
-          storefront:
-            kind === "logo"
-              ? { logo_key: target.media_key }
-              : { banner_key: target.media_key },
-        },
+        body: { storefront },
       });
       if (error) throw error;
       await refreshSettings();
@@ -436,7 +460,14 @@ export function ShopView({
                 type="button"
                 aria-label="Remove logo"
                 title="Remove logo"
-                onClick={() => void saveStorefront({ logo_key: "" })}
+                onClick={() =>
+                  void saveStorefront({
+                    logo_key: "",
+                    icon_192_key: "",
+                    icon_512_key: "",
+                    icon_maskable_key: "",
+                  })
+                }
                 className="absolute -right-1 -top-1 z-10 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-white"
               >
                 <X className="h-3 w-3" />

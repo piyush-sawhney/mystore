@@ -62,6 +62,58 @@ export async function compressOgThumb(file: File): Promise<Blob> {
     URL.revokeObjectURL(objectUrl);
   }
 }
+export interface PwaIcons {
+  icon192: Blob;
+  icon512: Blob;
+  iconMaskable512: Blob;
+}
+
+/**
+ * Per-shop PWA install icons (192/512 + maskable), generated in the browser
+ * at logo-upload time so the backend needs no image-processing library.
+ * Normal icons contain the artwork on transparency; the maskable variant
+ * sits at 80% on the app theme background (the safe zone).
+ */
+export async function compressPwaIcons(file: File): Promise<PwaIcons> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Please choose an image file");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await loadImage(objectUrl);
+    const render = async (
+      size: number,
+      scaleTo: number,
+      background: string | null,
+    ): Promise<Blob> => {
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Could not process that image");
+      if (background) {
+        context.fillStyle = background;
+        context.fillRect(0, 0, size, size);
+      }
+      const scale = Math.min(scaleTo / image.width, scaleTo / image.height, 1);
+      const width = Math.max(1, Math.round(image.width * scale));
+      const height = Math.max(1, Math.round(image.height * scale));
+      context.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+      const blob = await toBlob(canvas, "image/png", 1);
+      if (!blob) throw new Error("Could not process that image");
+      return blob;
+    };
+    const [icon192, icon512, iconMaskable512] = await Promise.all([
+      render(192, 192, null),
+      render(512, 512, null),
+      render(512, Math.round(512 * 0.8), "#FAF8F5"),
+    ]);
+    return { icon192, icon512, iconMaskable512 };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export async function compressImage(
   file: File,
   options: CompressImageOptions = {},

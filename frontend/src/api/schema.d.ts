@@ -4225,7 +4225,7 @@ export interface components {
              * @default image/webp
              * @enum {string}
              */
-            content_type: "image/webp" | "image/jpeg";
+            content_type: "image/webp" | "image/jpeg" | "image/png";
             /** Content Length */
             content_length: number;
             /** Item Id */
@@ -4591,6 +4591,12 @@ export interface components {
             description?: string | null;
             /** Logo Key */
             logo_key?: string | null;
+            /** Icon 192 Key */
+            icon_192_key?: string | null;
+            /** Icon 512 Key */
+            icon_512_key?: string | null;
+            /** Icon Maskable Key */
+            icon_maskable_key?: string | null;
             /** Banner Key */
             banner_key?: string | null;
             /** Pinned Notice */
