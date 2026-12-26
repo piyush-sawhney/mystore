@@ -80,6 +80,7 @@ class OrderCreate(BaseModel):
     buyer_phone: str | None = None
     buyer_address: str | None = None
     buyer_company_name: str | None = Field(default=None, max_length=160)
+    buyer_legal_name: str | None = Field(default=None, max_length=160)
     buyer_gstin: str | None = None
     buyer_state_code: str | None = None
     fulfillment_mode: FulfillmentMode | None = None
@@ -134,6 +135,7 @@ class OrderUpdate(BaseModel):
         return normalize_phone(value) if value else None
     buyer_address: str | None = None
     buyer_company_name: str | None = Field(default=None, max_length=160)
+    buyer_legal_name: str | None = Field(default=None, max_length=160)
     buyer_gstin: str | None = None
     buyer_state_code: str | None = None
     fulfillment_mode: FulfillmentMode | None = None

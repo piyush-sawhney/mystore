@@ -2789,6 +2789,8 @@ export interface components {
             tags?: string[];
             /** Company Name */
             company_name?: string | null;
+            /** Legal Name */
+            legal_name?: string | null;
             /** Gstin */
             gstin?: string | null;
             /** State Code */
@@ -2896,6 +2898,8 @@ export interface components {
             lifecycle_status: string;
             /** Company Name */
             company_name: string | null;
+            /** Legal Name */
+            legal_name: string | null;
             /** Gstin */
             gstin: string | null;
             /** State Code */
@@ -2956,6 +2960,8 @@ export interface components {
             tags?: string[] | null;
             /** Company Name */
             company_name?: string | null;
+            /** Legal Name */
+            legal_name?: string | null;
             /** Gstin */
             gstin?: string | null;
             /** State Code */
@@ -4004,6 +4010,8 @@ export interface components {
             buyer_address?: string | null;
             /** Buyer Company Name */
             buyer_company_name?: string | null;
+            /** Buyer Legal Name */
+            buyer_legal_name?: string | null;
             /** Buyer Gstin */
             buyer_gstin?: string | null;
             /** Buyer State Code */
@@ -4047,6 +4055,8 @@ export interface components {
             buyer_address?: string | null;
             /** Buyer Company Name */
             buyer_company_name?: string | null;
+            /** Buyer Legal Name */
+            buyer_legal_name?: string | null;
             /** Buyer Gstin */
             buyer_gstin?: string | null;
             /** Buyer State Code */

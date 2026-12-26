@@ -107,6 +107,8 @@ interface StorefrontData {
     show_hours?: boolean;
     /** False when the shop does not store customer addresses. */
     customer_address?: boolean;
+    /** False when the shop does no B2B billing (no customer GSTIN capture). */
+    customer_gst?: boolean;
   };
   categories: Array<{
     id: string;

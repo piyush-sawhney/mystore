@@ -40,7 +40,7 @@ _POSITIVE_TYPES = frozenset(
 _CUSTOMER_COLUMNS = frozenset(
     {
         "name", "phone", "email", "address", "notes", "tags", "lifecycle_status",
-        "company_name", "gstin", "state_code",
+        "company_name", "legal_name", "gstin", "state_code",
         "address_line1", "address_line2", "locality", "city", "state", "country",
         "pincode",
     }
@@ -73,9 +73,30 @@ def _gate_address(merchant: dict[str, Any], payload: dict[str, Any]) -> dict[str
     return {key: value for key, value in payload.items() if key not in _ADDRESS_COLUMNS}
 
 
+# Customer GST bundle: everything captured only for B2B/GST bills. The
+# company (trading) name is in here because it is asked for on the GST bill;
+# the legal name is the registered name a tax invoice must carry.
+_GST_FIELDS = ("gstin", "state_code", "legal_name", "company_name")
+
+
+def customer_gst_enabled(merchant: dict[str, Any]) -> bool:
+    """B2B/GST capture is opt-out like addresses: a missing flag means on,
+    so shops that already record customer GSTINs keep doing so."""
+    flags = merchant.get("feature_flags") or {}
+    return flags.get("customer_gst", True) is not False
+
+
+def _gate_gst(merchant: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Drop GST input when the merchant does no B2B billing. Values already
+    stored stay stored (and hidden); they are just not accepted or cleared."""
+    if customer_gst_enabled(merchant):
+        return payload
+    return {key: value for key, value in payload.items() if key not in _GST_FIELDS}
+
+
 CUSTOMER_SELECT = """
     SELECT id, name, phone, email, address, notes, tags, lifecycle_status,
-           company_name, gstin, state_code, address_line1, address_line2,
+           company_name, legal_name, gstin, state_code, address_line1, address_line2,
            locality, city, state, country, pincode,
            balance_paise, last_activity_at, is_blocked, blocked_reason, blocked_at,
            merged_into_customer_id, created_at, updated_at
@@ -160,6 +181,8 @@ def _clean_values(payload: dict[str, Any]) -> dict[str, Any]:
         values["address"] = payload["address"]
     if "company_name" in payload:
         values["company_name"] = payload["company_name"]
+    if "legal_name" in payload:
+        values["legal_name"] = payload["legal_name"]
     if "gstin" in payload:
         values["gstin"] = payload["gstin"]
     for key in _ADDRESS_FIELDS:
@@ -259,7 +282,9 @@ async def list_customers(
 
 async def _insert_customer(ctx: WorkspaceContext, payload: dict[str, Any]) -> Any:
     """One INSERT; UniqueViolation/CheckViolation propagate to the caller."""
-    values = _clean_values(_with_composed_address(_gate_address(ctx.merchant, payload)))
+    values = _clean_values(
+        _with_composed_address(_gate_gst(ctx.merchant, _gate_address(ctx.merchant, payload)))
+    )
     values["merchant_id"] = ctx.merchant_id
     values["created_by"] = ctx.user.user_id
     values.setdefault("lifecycle_status", "active")
@@ -341,7 +366,9 @@ async def update_customer(
     ctx.require("customers.write")
     existing = await _customer_row(ctx.conn, customer_id)
     values = _clean_values(
-        _with_composed_address(_gate_address(ctx.merchant, payload), existing)
+        _with_composed_address(
+            _gate_gst(ctx.merchant, _gate_address(ctx.merchant, payload)), existing
+        )
     )
     if values:
         from psycopg import sql
@@ -757,7 +784,7 @@ async def merge_customers(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
         )
 
     merged: dict[str, Any] = {}
-    for column in ("phone", "email", "address", "company_name", "gstin", "state_code"):
+    for column in ("phone", "email", "address", "company_name", "legal_name", "gstin", "state_code"):
         if target.get(column) is None and source.get(column) is not None:
             merged[column] = source[column]
     tags = list(dict.fromkeys([*(target.get("tags") or []), *(source.get("tags") or [])]))[:8]

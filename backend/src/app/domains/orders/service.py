@@ -28,7 +28,12 @@ from app.domains.bookings.service import (
     book_slot_atomic,
     effective_duration_mins,
 )
-from app.domains.customers.service import post_ledger_entry_tx, revert_ledger_entry_tx
+from app.domains.customers.service import (
+    customer_address_enabled,
+    customer_gst_enabled,
+    post_ledger_entry_tx,
+    revert_ledger_entry_tx,
+)
 from app.domains.orders.schemas import PublicOrderCreate
 from app.domains.orders.totals import (
     ExtraCharge,
@@ -568,14 +573,14 @@ async def _insert_order(
         INSERT INTO orders
             (id, merchant_id, order_number, public_token, source, customer_id,
              buyer_name, buyer_phone, buyer_address, buyer_company_name,
-             buyer_gstin, buyer_state_code, fulfillment_mode, order_status,
+             buyer_legal_name, buyer_gstin, buyer_state_code, fulfillment_mode, order_status,
              payment_status, accepted_at, discount_type, discount_value,
              discount_label, extra_charges, subtotal_paise, discount_paise,
              extra_charges_paise, taxable_paise, cgst_paise, sgst_paise,
              igst_paise, total_tax_paise, round_off_paise, grand_total_paise,
              is_gst_invoice, recurring_plan_id, customer_note,
              created_by, has_unfinalized_pricing)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s, %s, %s)
         """,
@@ -590,6 +595,7 @@ async def _insert_order(
             header.get("buyer_phone"),
             header.get("buyer_address"),
             header.get("buyer_company_name"),
+            header.get("buyer_legal_name"),
             header.get("buyer_gstin"),
             header.get("buyer_state_code"),
             header.get("fulfillment_mode"),
@@ -1472,18 +1478,53 @@ def _compose_customer_address(customer: dict[str, Any]) -> str | None:
     return line or customer.get("address")
 
 
-def _apply_customer_snapshot(header: dict[str, Any], customer: dict[str, Any]) -> None:
+# Buyer fields captured only under the matching merchant setting (the
+# customer-sheet toggles): address, and the B2B/GST bundle.
+_ORDER_ADDRESS_FIELDS = ("buyer_address",)
+_ORDER_GST_FIELDS = (
+    "buyer_company_name",
+    "buyer_legal_name",
+    "buyer_gstin",
+    "buyer_state_code",
+)
+
+
+def _gated_order_fields(merchant: dict[str, Any]) -> frozenset[str]:
+    gated: set[str] = set()
+    if not customer_address_enabled(merchant):
+        gated.update(_ORDER_ADDRESS_FIELDS)
+    if not customer_gst_enabled(merchant):
+        gated.update(_ORDER_GST_FIELDS)
+    return frozenset(gated)
+
+
+def _gate_order_header(header: dict[str, Any], merchant: dict[str, Any]) -> dict[str, Any]:
+    """New orders: drop buyer address/GST values the merchant opted out of,
+    whether they arrived in the payload or would be copied from the customer."""
+    for key in _gated_order_fields(merchant):
+        header[key] = None
+    return header
+
+
+def _apply_customer_snapshot(
+    header: dict[str, Any], customer: dict[str, Any], merchant: dict[str, Any]
+) -> None:
+    # Gate first: payload-supplied buyer fields must be dropped even when
+    # the order is not linked to a customer record.
+    _gate_order_header(header, merchant)
     if not customer:
         return
+    gated = _gated_order_fields(merchant)
     for key, source in (
         ("buyer_name", "name"),
         ("buyer_phone", "phone"),
         ("buyer_address", None),
         ("buyer_company_name", "company_name"),
+        ("buyer_legal_name", "legal_name"),
         ("buyer_gstin", "gstin"),
         ("buyer_state_code", "state_code"),
     ):
-        if header.get(key) is not None:
+        if key in gated or header.get(key) is not None:
             continue
         value = _compose_customer_address(customer) if source is None else customer.get(source)
         if value is not None:
@@ -1501,7 +1542,7 @@ async def create_order(
     header = {**payload}
     header["customer_id"] = payload.get("customer_id")
     customer = await _customer_snapshot(ctx.conn, ctx.merchant_id, payload.get("customer_id"))
-    _apply_customer_snapshot(header, customer)
+    _apply_customer_snapshot(header, customer, ctx.merchant)
 
     allow_price_override = "orders.edit_pricing_discounts" in ctx.permissions
     resolved = await _resolve_lines(
@@ -1646,7 +1687,13 @@ async def update_order(
         )
     ctx.require("orders.edit_qty_notes")
 
-    header = {**order, **{k: v for k, v in payload.items() if v is not None}}
+    # Gated buyer fields are not accepted on edit while the merchant has
+    # them off; values already on the order are left untouched.
+    gated = _gated_order_fields(ctx.merchant)
+    header = {
+        **order,
+        **{k: v for k, v in payload.items() if v is not None and k not in gated},
+    }
     if "extra_charges" in payload and payload["extra_charges"] is not None:
         header["extra_charges"] = payload["extra_charges"]
     lines_payload = payload.get("lines")
@@ -1674,7 +1721,8 @@ async def update_order(
         """
         UPDATE orders
            SET buyer_name = %s, buyer_phone = %s, buyer_address = %s,
-               buyer_company_name = %s, buyer_gstin = %s, buyer_state_code = %s,
+               buyer_company_name = %s, buyer_legal_name = %s, buyer_gstin = %s,
+               buyer_state_code = %s,
                fulfillment_mode = %s, discount_type = %s, discount_value = %s,
                discount_label = %s, extra_charges = %s, customer_note = %s
          WHERE id = %s
@@ -1684,6 +1732,7 @@ async def update_order(
             header.get("buyer_phone"),
             header.get("buyer_address"),
             header.get("buyer_company_name"),
+            header.get("buyer_legal_name"),
             header.get("buyer_gstin"),
             header.get("buyer_state_code"),
             header.get("fulfillment_mode"),
@@ -2182,6 +2231,7 @@ async def finalize_invoice(
         "seller_billing_address": finance.get("billing_address"),
         "buyer_name": order["buyer_name"],
         "buyer_company_name": order["buyer_company_name"],
+        "buyer_legal_name": order.get("buyer_legal_name"),
         "buyer_gstin": order["buyer_gstin"],
         "buyer_state_code": order["buyer_state_code"],
         "buyer_address": order["buyer_address"],
@@ -2646,21 +2696,31 @@ async def bill_recurring_now(
             "max_bookings_per_slot": 1,
         }
     resolved["sort_order"] = 0
-    header = {
-        "customer_id": customer["id"],
-        "buyer_name": customer["name"],
-        "buyer_phone": customer["phone"],
-        "buyer_address": _compose_customer_address(customer),
-        "buyer_company_name": customer["company_name"],
-        "buyer_gstin": customer["gstin"],
-        "buyer_state_code": customer["state_code"],
-        "discount_type": "none",
-        "discount_value": 0,
-        "extra_charges": [],
-        "customer_note": (
-            f"{plan['note']}\nRecurring: {plan['title']}" if plan.get("note") else f"Recurring: {plan['title']}"
-        ),
-    }
+    header = _gate_order_header(
+        {
+            "customer_id": customer["id"],
+            "buyer_name": customer["name"],
+            "buyer_phone": customer["phone"],
+            "buyer_address": _compose_customer_address(customer),
+            "buyer_company_name": customer["company_name"],
+            "buyer_legal_name": customer.get("legal_name"),
+            "buyer_gstin": customer["gstin"],
+            "buyer_state_code": customer["state_code"],
+        },
+        ctx.merchant,
+    )
+    header.update(
+        {
+            "discount_type": "none",
+            "discount_value": 0,
+            "extra_charges": [],
+            "customer_note": (
+                f"{plan['note']}\nRecurring: {plan['title']}"
+                if plan.get("note")
+                else f"Recurring: {plan['title']}"
+            ),
+        }
+    )
     totals = _compute_totals(
         [resolved],
         header=header,
@@ -2845,7 +2905,8 @@ async def submit_public_order(
     async with public_storefront_transaction(pool, merchant_id=merchant_id) as conn:
         merchant = await (
             await conn.execute(
-                "SELECT id, slug, display_name, timezone, currency FROM merchants WHERE id = %s",
+                "SELECT id, slug, display_name, timezone, currency, feature_flags "
+                "FROM merchants WHERE id = %s",
                 (merchant_id,),
             )
         ).fetchone()
@@ -2926,7 +2987,11 @@ async def submit_public_order(
             "customer_id": customer_id,
             "buyer_name": payload.buyer_name.strip(),
             "buyer_phone": payload.buyer_phone,
-            "buyer_address": payload.buyer_address,
+            # Shops that opted out of storing addresses never receive one,
+            # whatever the client sent (the checkout form hides it too).
+            "buyer_address": (
+                payload.buyer_address if customer_address_enabled(dict(merchant)) else None
+            ),
             "fulfillment_mode": payload.fulfillment_mode,
             "discount_type": "none",
             "discount_value": 0,

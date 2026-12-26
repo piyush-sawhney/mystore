@@ -278,6 +278,17 @@ stores customer addresses. When `merchants.feature_flags.customer_address` is
 and the customers API drops address values on write. Merchants can flip it in
 Settings → Customers.
 
+**Customer GST is optional per business.** When
+`merchants.feature_flags.customer_gst` is `false` (the shop does no B2B
+billing), the GST bundle — GSTIN, state code, legal name and company name —
+is hidden on customer forms and dropped on write by the customers API, and
+new orders do not snapshot buyer GST/address fields the shop opted out of.
+Values already stored are kept (hidden), never cleared, so turning the flag
+back on restores them. The buyer's registered name lives in
+`customers.legal_name` (copied to `orders.buyer_legal_name` at placement),
+mirroring the seller's `legal_name`: a tax invoice carries the legal name,
+not the contact name.
+
 **Why the ledger is special:** entries are immutable. Fixing a mistake
 inserts a mirror reversal that points back at the original
 (`reversal_of_entry_id`), and the original is marked `voided_by_entry_id`.

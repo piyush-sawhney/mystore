@@ -166,6 +166,7 @@ export interface OrderBookingDetail {
 export interface OrderDetailRow extends OrderRow {
   buyer_address?: string | null;
   buyer_company_name?: string | null;
+  buyer_legal_name?: string | null;
   buyer_gstin?: string | null;
   buyer_state_code?: string | null;
   billed_to_khata_paise?: number;
@@ -196,6 +197,7 @@ export interface OrderDetailRow extends OrderRow {
     notes?: string | null;
     tags?: string[];
     company_name?: string | null;
+    legal_name?: string | null;
     gstin?: string | null;
     state_code?: string | null;
     balance_paise?: number;
@@ -235,6 +237,7 @@ export interface CustomerRow {
   email?: string | null;
   notes?: string | null;
   company_name?: string | null;
+  legal_name?: string | null;
   gstin?: string | null;
   state_code?: string | null;
   lifecycle_status?: string;
@@ -801,6 +804,8 @@ export interface ShopCapabilities {
   plans: boolean;
   /** Asks for and stores customer addresses (forms and checkout). */
   customerAddress: boolean;
+  /** Does B2B billing: captures customer GSTIN/legal name for GST bills. */
+  customerGst: boolean;
 }
 
 /**
@@ -819,6 +824,7 @@ export function useShopCapabilities(merchantId: string): ShopCapabilities {
     // can be plans too, so this is not gated on services.
     plans: flags.plans !== false,
     customerAddress: flags.customer_address !== false,
+    customerGst: flags.customer_gst !== false,
   };
 }
 

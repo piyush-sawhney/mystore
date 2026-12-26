@@ -10697,6 +10697,18 @@
             ],
             "title": "Company Name"
           },
+          "legal_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
+          },
           "gstin": {
             "anyOf": [
               {
@@ -11038,6 +11050,17 @@
             ],
             "title": "Company Name"
           },
+          "legal_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
+          },
           "gstin": {
             "anyOf": [
               {
@@ -11137,6 +11160,7 @@
           "tags",
           "lifecycle_status",
           "company_name",
+          "legal_name",
           "gstin",
           "state_code",
           "balance_paise",
@@ -11318,6 +11342,18 @@
               }
             ],
             "title": "Company Name"
+          },
+          "legal_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
           },
           "gstin": {
             "anyOf": [
@@ -14980,6 +15016,18 @@
             ],
             "title": "Buyer Company Name"
           },
+          "buyer_legal_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buyer Legal Name"
+          },
           "buyer_gstin": {
             "anyOf": [
               {
@@ -15147,6 +15195,18 @@
               }
             ],
             "title": "Buyer Company Name"
+          },
+          "buyer_legal_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buyer Legal Name"
           },
           "buyer_gstin": {
             "anyOf": [

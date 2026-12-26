@@ -323,3 +323,54 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
             assert patched.status_code == 200, patched.text
             assert patched.json()["address_line1"] == "12 Gandhi Road"
             assert patched.json()["city"] == "Pune"
+
+            # Customer GST follows the same opt-out: with B2B off the whole
+            # GST bundle is dropped on write, and the public payload says so.
+            gst_off = await client.patch(
+                f"/api/v1/m/{services['merchant_id']}/settings",
+                headers=services["headers"],
+                json={"merchant": {"feature_flags": {"customer_gst": False}}},
+            )
+            assert gst_off.status_code == 200, gst_off.text
+            public_shop = await client.get(f"/api/v1/public/s/{services['slug']}")
+            assert public_shop.json()["storefront"]["customer_gst"] is False
+
+            gst_blocked = await client.post(
+                f"/api/v1/m/{services['merchant_id']}/customers",
+                headers=services["headers"],
+                json={
+                    "name": "No GST Buyer",
+                    "phone": _random_phone(),
+                    "company_name": "No GST Traders",
+                    "legal_name": "No GST Traders LLP",
+                    "gstin": "27AAPFU0939F1ZV",
+                    "state_code": "27",
+                },
+            )
+            assert gst_blocked.status_code == 201, gst_blocked.text
+            assert gst_blocked.json()["gstin"] is None
+            assert gst_blocked.json()["legal_name"] is None
+            assert gst_blocked.json()["company_name"] is None
+            gst_customer_id = gst_blocked.json()["id"]
+
+            # ... and the same PATCH stores the bundle once B2B is back on.
+            gst_on = await client.patch(
+                f"/api/v1/m/{services['merchant_id']}/settings",
+                headers=services["headers"],
+                json={"merchant": {"feature_flags": {"customer_gst": True}}},
+            )
+            assert gst_on.status_code == 200, gst_on.text
+            gst_patched = await client.patch(
+                f"/api/v1/m/{services['merchant_id']}/customers/{gst_customer_id}",
+                headers=services["headers"],
+                json={
+                    "company_name": "No GST Traders",
+                    "legal_name": "No GST Traders LLP",
+                    "gstin": "27AAPFU0939F1ZV",
+                    "state_code": "27",
+                },
+            )
+            assert gst_patched.status_code == 200, gst_patched.text
+            assert gst_patched.json()["gstin"] == "27AAPFU0939F1ZV"
+            assert gst_patched.json()["legal_name"] == "No GST Traders LLP"
+            assert gst_patched.json()["company_name"] == "No GST Traders"

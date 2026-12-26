@@ -61,7 +61,7 @@ export function OrderDetailSheet({
 }) {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
-  const { customerAddress } = useShopCapabilities(merchantId);
+  const { customerAddress, customerGst } = useShopCapabilities(merchantId);
   const gstEnabled = useGstEnabled(merchantId);
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -744,6 +744,12 @@ export function OrderDetailSheet({
             <div className="mt-0.5 space-y-0.5 text-[13px] leading-snug">
               <p className="truncate font-medium">{buyer.name || "No name"}</p>
               {buyer.phone ? <p className="text-ink-secondary">{buyer.phone}</p> : null}
+              {customerGst && (row.buyer_legal_name || row.buyer_company_name || row.buyer_gstin) ? (
+                <p className="truncate text-ink-secondary">
+                  {row.buyer_legal_name || row.buyer_company_name}
+                  {row.buyer_gstin ? ` · GSTIN ${row.buyer_gstin}` : ""}
+                </p>
+              ) : null}
               {customerAddress || row.buyer_address ? (
                 <p className="line-clamp-2 text-ink-secondary">
                   {(customerAddress ? formatAddress(address) : "") ||

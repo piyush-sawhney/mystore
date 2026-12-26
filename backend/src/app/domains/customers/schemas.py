@@ -48,6 +48,7 @@ class CustomerCreate(BaseModel):
     notes: str | None = None
     tags: list[str] = Field(default_factory=list)
     company_name: str | None = Field(default=None, max_length=160)
+    legal_name: str | None = Field(default=None, max_length=160)
     gstin: str | None = None
     state_code: str | None = None
     lifecycle_status: Literal["lead", "active", "archived"] = "active"
@@ -103,6 +104,7 @@ class CustomerUpdate(BaseModel):
     notes: str | None = None
     tags: list[str] | None = Field(default=None, max_length=8)
     company_name: str | None = Field(default=None, max_length=160)
+    legal_name: str | None = Field(default=None, max_length=160)
     gstin: str | None = None
     state_code: str | None = None
     lifecycle_status: Literal["lead", "active", "archived"] | None = None
@@ -150,6 +152,7 @@ class CustomerOut(BaseModel):
     tags: list[str]
     lifecycle_status: str
     company_name: str | None
+    legal_name: str | None
     gstin: str | None
     state_code: str | None
     balance_paise: int

@@ -467,6 +467,7 @@ export function SettingsPage() {
   const slotsEnabled = Boolean(form.featureFlags.slots);
   const plansEnabled = form.featureFlags.plans !== false;
   const customerAddressEnabled = form.featureFlags.customer_address !== false;
+  const customerGstEnabled = form.featureFlags.customer_gst !== false;
   const customTemplates = Object.values(form.templates).filter(Boolean).length;
   const now = new Date();
   const fiscalYearStart = now.getFullYear() - (now.getMonth() < 3 ? 1 : 0);
@@ -728,6 +729,12 @@ export function SettingsPage() {
           hint="Off hides address fields on customer forms and at checkout"
           checked={customerAddressEnabled}
           onChange={(value) => setFlag("customer_address", value)}
+        />
+        <ToggleRow
+          label="B2B billing (customer GSTIN)"
+          hint="Off hides GSTIN, legal name and company fields on customer forms and bills"
+          checked={customerGstEnabled}
+          onChange={(value) => setFlag("customer_gst", value)}
         />
       </SettingsSection>
 

@@ -1563,6 +1563,8 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
         # Off means the shop does not store addresses: checkout skips them.
         "customer_address": (merchant["feature_flags"] or {}).get("customer_address", True)
         is not False,
+        # Off means the shop does no B2B billing: no customer GSTIN capture.
+        "customer_gst": (merchant["feature_flags"] or {}).get("customer_gst", True) is not False,
     }
     return {
         "merchant": {

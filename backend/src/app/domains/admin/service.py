@@ -20,9 +20,6 @@ _SORTS = {
     "name": "m.display_name ASC",
 }
 
-_QUARTER_START = "date_trunc('quarter', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'"
-
-
 def _audit_json(value: Any) -> Jsonb:
     """JSONB that tolerates datetimes coming back from Postgres rows."""
     return Jsonb(value, dumps=lambda item: json.dumps(item, default=str))
@@ -107,9 +104,10 @@ async def list_merchants(
         )
     elif attention == "near_cap":
         # Micro-free shops within 2 orders of the quarterly cap (default 10): upgrade-ready.
+        # q is app.admin_quarterly_accepted_orders() (0069): app_admin has no
+        # grant on orders, so the count must come from that resolver.
         clauses.append(
-            "s.plan_code = 'micro_free' AND (SELECT count(*) FROM orders o "
-            f"WHERE o.merchant_id = m.id AND o.order_status = 'accepted' AND o.accepted_at >= {_QUARTER_START}) >= 8"
+            "s.plan_code = 'micro_free' AND COALESCE(q.quarterly_accepted_orders, 0) >= 8"
         )
     elif attention == "dormant":
         # Activated (>=10 accepted orders ever) but silent for 30+ days.
@@ -119,6 +117,12 @@ async def list_merchants(
             "AND u2.last_order_at < now() - interval '30 days')"
         )
     where = " AND ".join(clauses)
+    # The count query only needs the resolver join for the near_cap filter.
+    count_join = (
+        "LEFT JOIN app.admin_quarterly_accepted_orders() q ON q.merchant_id = m.id"
+        if attention == "near_cap"
+        else ""
+    )
     # Trial endings are the most urgent queue, whatever the requested sort.
     order = (
         "s.trial_ends_at ASC, m.id ASC"
@@ -144,13 +148,11 @@ async def list_merchants(
                        (SELECT COALESCE(sum(gross_amount_paise), 0) FROM billing_invoices bi
                          WHERE bi.merchant_id = m.id AND bi.status = 'paid')
                            AS revenue_collected_paise,
-                       (SELECT count(*) FROM orders o
-                         WHERE o.merchant_id = m.id AND o.order_status = 'accepted'
-                           AND o.accepted_at >= {_QUARTER_START})
-                           AS quarterly_accepted_orders
+                       COALESCE(q.quarterly_accepted_orders, 0) AS quarterly_accepted_orders
                 FROM merchants m
                 LEFT JOIN merchant_subscriptions s ON s.merchant_id = m.id
                 LEFT JOIN merchant_usage_snapshots u ON u.merchant_id = m.id
+                LEFT JOIN app.admin_quarterly_accepted_orders() q ON q.merchant_id = m.id
                 WHERE {where}
                 ORDER BY {order}
                 LIMIT %s OFFSET %s
@@ -164,6 +166,7 @@ async def list_merchants(
                 SELECT count(*) AS c
                 FROM merchants m
                 LEFT JOIN merchant_subscriptions s ON s.merchant_id = m.id
+                {count_join}
                 WHERE {where}
                 """,
                 params,

@@ -589,13 +589,14 @@ function AddCustomerSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const { merchantId } = useWorkspace();
-  const { customerAddress } = useShopCapabilities(merchantId);
+  const { customerAddress, customerGst } = useShopCapabilities(merchantId);
   const queryClient = useQueryClient();
   const [form, setForm] = useState({
     name: "",
     phone: "",
     email: "",
     company_name: "",
+    legal_name: "",
     gstin: "",
     state_code: "",
   });
@@ -722,9 +723,16 @@ function AddCustomerSheet({
         name: form.name.trim(),
         phone: form.phone || null,
         email: form.email.trim() || null,
-        company_name: form.company_name.trim() || null,
-        gstin: form.gstin.trim() || null,
-        state_code: form.state_code.trim() || null,
+        // GST bundle is omitted entirely when B2B is off (like addresses),
+        // so a saved GSTIN is never cleared by a form that hides it.
+        ...(customerGst
+          ? {
+              company_name: form.company_name.trim() || null,
+              legal_name: form.legal_name.trim() || null,
+              gstin: form.gstin.trim() || null,
+              state_code: form.state_code.trim() || null,
+            }
+          : {}),
         country: null,
         lifecycle_status: "active" as const,
       };
@@ -738,6 +746,7 @@ function AddCustomerSheet({
         phone: "",
         email: "",
         company_name: "",
+        legal_name: "",
         gstin: "",
         state_code: "",
       });
@@ -949,41 +958,53 @@ function AddCustomerSheet({
             setForm((current) => ({ ...current, email: event.target.value }))
           }
         />
-        <TextInput
-          label="Company / business name"
-          hint="optional · for GST bills"
-          value={form.company_name}
-          onChange={(event) =>
-            setForm((current) => ({ ...current, company_name: event.target.value }))
-          }
-        />
-        <div className="grid grid-cols-2 gap-2">
-          <TextInput
-            label="GSTIN"
-            hint="optional"
-            maxLength={15}
-            value={form.gstin}
-            onChange={(event) =>
-              setForm((current) => ({
-                ...current,
-                gstin: event.target.value.toUpperCase(),
-              }))
-            }
-          />
-          <TextInput
-            label="State code"
-            hint="e.g. 07"
-            maxLength={2}
-            inputMode="numeric"
-            value={form.state_code}
-            onChange={(event) =>
-              setForm((current) => ({
-                ...current,
-                state_code: event.target.value.replace(/[^0-9]/g, ""),
-              }))
-            }
-          />
-        </div>
+        {customerGst ? (
+          <>
+            <TextInput
+              label="Legal name"
+              hint="optional · as registered for GST bills"
+              value={form.legal_name}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, legal_name: event.target.value }))
+              }
+            />
+            <TextInput
+              label="Company / business name"
+              hint="optional · for GST bills"
+              value={form.company_name}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, company_name: event.target.value }))
+              }
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <TextInput
+                label="GSTIN"
+                hint="optional"
+                maxLength={15}
+                value={form.gstin}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    gstin: event.target.value.toUpperCase(),
+                  }))
+                }
+              />
+              <TextInput
+                label="State code"
+                hint="e.g. 07"
+                maxLength={2}
+                inputMode="numeric"
+                value={form.state_code}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    state_code: event.target.value.replace(/[^0-9]/g, ""),
+                  }))
+                }
+              />
+            </div>
+          </>
+        ) : null}
         {customerAddress ? (
           <AddressFields value={address} onChange={setAddress} compact />
         ) : null}
@@ -1124,7 +1145,7 @@ function CustomerDetail({
   embedded?: boolean;
 }) {
   const { merchantId } = useWorkspace();
-  const { customerAddress } = useShopCapabilities(merchantId);
+  const { customerAddress, customerGst } = useShopCapabilities(merchantId);
   const { membership } = useAuth();
   const { params: detailParams, update: updateDetailParams } = useWorkspaceParams();
   const canBlock = hasPermission(membership, "customers.merge_and_block");
@@ -1208,6 +1229,7 @@ function CustomerDetail({
     phone: "",
     email: "",
     company_name: "",
+    legal_name: "",
     gstin: "",
     state_code: "",
   });
@@ -1228,6 +1250,7 @@ function CustomerDetail({
       phone: customer?.phone ?? "",
       email: customer?.email ?? "",
       company_name: customer?.company_name ?? "",
+      legal_name: customer?.legal_name ?? "",
       gstin: customer?.gstin ?? "",
       state_code: customer?.state_code ?? "",
     });
@@ -1381,9 +1404,15 @@ function CustomerDetail({
             name: profile.name.trim(),
             phone: profile.phone.trim() || null,
             email: profile.email.trim() || null,
-            company_name: profile.company_name.trim() || null,
-            gstin: profile.gstin.trim() || null,
-            state_code: profile.state_code.trim() || null,
+            // Omitted when B2B is off so hidden GST values are not cleared.
+            ...(customerGst
+              ? {
+                  company_name: profile.company_name.trim() || null,
+                  legal_name: profile.legal_name.trim() || null,
+                  gstin: profile.gstin.trim() || null,
+                  state_code: profile.state_code.trim() || null,
+                }
+              : {}),
             tags: tags
               .split(",")
               .map((tag) => tag.trim())
@@ -1559,14 +1588,19 @@ function CustomerDetail({
   const summaryRows: Array<{ label: string; value: string | null }> = [
     { label: "Phone", value: current?.phone ?? null },
     { label: "Email", value: current?.email ?? null },
-    { label: "Company", value: current?.company_name ?? null },
-    {
-      label: "GSTIN",
-      value: current?.gstin
-        ? `${current.gstin}${current.state_code ? ` · ${current.state_code}` : ""}`
-        : null,
-    },
-    { label: "Address", value: profileAddress },
+    ...(customerGst
+      ? [
+          { label: "Legal name", value: current?.legal_name ?? null },
+          { label: "Company", value: current?.company_name ?? null },
+          {
+            label: "GSTIN",
+            value: current?.gstin
+              ? `${current.gstin}${current.state_code ? ` · ${current.state_code}` : ""}`
+              : null,
+          },
+        ]
+      : []),
+    ...(customerAddress ? [{ label: "Address", value: profileAddress }] : []),
     {
       label: "Tags",
       value: current?.tags?.length ? current.tags.join(", ") : null,
@@ -2185,44 +2219,59 @@ function CustomerDetail({
                     setProfile((previous) => ({ ...previous, email: event.target.value }))
                   }
                 />
-                <TextInput
-                  label="Company / business name"
-                  hint="optional · for GST bills"
-                  value={profile.company_name}
-                  onChange={(event) =>
-                    setProfile((previous) => ({
-                      ...previous,
-                      company_name: event.target.value,
-                    }))
-                  }
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <TextInput
-                    label="GSTIN"
-                    hint="optional"
-                    maxLength={15}
-                    value={profile.gstin}
-                    onChange={(event) =>
-                      setProfile((previous) => ({
-                        ...previous,
-                        gstin: event.target.value.toUpperCase(),
-                      }))
-                    }
-                  />
-                  <TextInput
-                    label="State code"
-                    hint="e.g. 07"
-                    maxLength={2}
-                    inputMode="numeric"
-                    value={profile.state_code}
-                    onChange={(event) =>
-                      setProfile((previous) => ({
-                        ...previous,
-                        state_code: event.target.value.replace(/[^0-9]/g, ""),
-                      }))
-                    }
-                  />
-                </div>
+                {customerGst ? (
+                  <>
+                    <TextInput
+                      label="Legal name"
+                      hint="optional · as registered for GST bills"
+                      value={profile.legal_name}
+                      onChange={(event) =>
+                        setProfile((previous) => ({
+                          ...previous,
+                          legal_name: event.target.value,
+                        }))
+                      }
+                    />
+                    <TextInput
+                      label="Company / business name"
+                      hint="optional · for GST bills"
+                      value={profile.company_name}
+                      onChange={(event) =>
+                        setProfile((previous) => ({
+                          ...previous,
+                          company_name: event.target.value,
+                        }))
+                      }
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <TextInput
+                        label="GSTIN"
+                        hint="optional"
+                        maxLength={15}
+                        value={profile.gstin}
+                        onChange={(event) =>
+                          setProfile((previous) => ({
+                            ...previous,
+                            gstin: event.target.value.toUpperCase(),
+                          }))
+                        }
+                      />
+                      <TextInput
+                        label="State code"
+                        hint="e.g. 07"
+                        maxLength={2}
+                        inputMode="numeric"
+                        value={profile.state_code}
+                        onChange={(event) =>
+                          setProfile((previous) => ({
+                            ...previous,
+                            state_code: event.target.value.replace(/[^0-9]/g, ""),
+                          }))
+                        }
+                      />
+                    </div>
+                  </>
+                ) : null}
                 <TextInput
                   label="Tags"
                   hint="comma separated"
