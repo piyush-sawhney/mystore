@@ -98,9 +98,16 @@ def test_full_item_edit_and_clear(owner: Account, create_item) -> None:
 
 def test_presign_validates_media_type_and_size(owner: Account) -> None:
     path = f"/api/v1/m/{owner.merchant_id}/catalog/presign"
+    # PNG is allowlisted (PWA icons are generated as PNG in the browser);
+    # a type outside webp/jpeg/png is rejected.
     owner.client.post(
-        path, json={"content_type": "image/png", "content_length": 1000}, expected=422
+        path, json={"content_type": "image/gif", "content_length": 1000}, expected=422
     )
     owner.client.post(
         path, json={"content_type": "image/webp", "content_length": 300000}, expected=422
     )
+    presigned = owner.client.post(
+        path, json={"content_type": "image/png", "content_length": 1000}, expected=200
+    ).json()
+    assert presigned["media_key"].endswith(".png")
+    assert presigned["headers"] == {"Content-Type": "image/png"}

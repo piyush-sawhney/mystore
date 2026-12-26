@@ -1669,7 +1669,7 @@ async def store_local_media(
     mime = (content_type or "").split(";")[0].strip().lower()
     if mime not in _LOCAL_MEDIA_TYPES:
         raise AppError(
-            422, "MEDIA_TYPE_INVALID", "Unsupported file", "Upload a WebP or JPEG image."
+            422, "MEDIA_TYPE_INVALID", "Unsupported file", "Upload a WebP, JPEG or PNG image."
         )
     if not body or len(body) > MAX_LOCAL_MEDIA_BYTES:
         raise AppError(
