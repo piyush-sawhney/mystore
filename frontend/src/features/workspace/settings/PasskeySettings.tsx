@@ -1,11 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fingerprint, Trash2 } from "lucide-react";
 
 import { api, errorMessage } from "../../../api/client";
 import { Button } from "../../../components/ui/Button";
 import { PasswordInput, TextInput } from "../../../components/ui/Field";
-import { PASSKEY_SUPPORTED, PasskeyError, registerPasskey } from "../../../lib/passkey";
+import {
+  canRegisterPasskey,
+  PASSKEY_SUPPORTED,
+  PasskeyError,
+  registerPasskey,
+  resetPasskeyPrompt,
+} from "../../../lib/passkey";
 
 /** Passkey management for the signed-in owner (account-level, not shop-level). */
 export function PasskeySettings() {
@@ -17,6 +23,20 @@ export function PasskeySettings() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  // null = still checking. When WebAuthn or a platform authenticator is
+  // unavailable we say so instead of silently hiding the whole section.
+  const [available, setAvailable] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!PASSKEY_SUPPORTED) return;
+    let alive = true;
+    void canRegisterPasskey().then((value) => {
+      if (alive) setAvailable(value);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const credentials = useQuery({
     queryKey: ["passkeys"],
     queryFn: async () => {
@@ -25,8 +45,6 @@ export function PasskeySettings() {
       return data.credentials;
     },
   });
-
-  if (!PASSKEY_SUPPORTED) return null;
 
   const add = async () => {
     setBusy(true);
@@ -66,6 +84,8 @@ export function PasskeySettings() {
         params: { path: { passkey_id: id } },
       });
       if (apiError) throw apiError;
+      // No passkey left: let the post-login invitation reconsider showing.
+      resetPasskeyPrompt();
       await queryClient.invalidateQueries({ queryKey: ["passkeys"] });
     } catch (err) {
       setError(errorMessage(err));
@@ -75,6 +95,11 @@ export function PasskeySettings() {
   };
 
   const rows = credentials.data ?? [];
+  const unavailableReason = !PASSKEY_SUPPORTED
+    ? "Passkeys aren't available in this browser or app view. Open MyStore in Chrome or Safari over https, then add your passkey here."
+    : available === false
+      ? "No fingerprint, face, or device-PIN unlock was found on this device, so a passkey can't be created here yet. Set one up in your phone or computer settings, then come back."
+      : null;
 
   return (
     <div className="space-y-3">
@@ -89,6 +114,11 @@ export function PasskeySettings() {
       ) : null}
       {notice ? (
         <p className="spatial-banner rounded-xl bg-positive-50 border-positive-200 px-3 py-2 text-[13px] text-positive-700">{notice}</p>
+      ) : null}
+      {unavailableReason ? (
+        <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
+          {unavailableReason}
+        </p>
       ) : null}
       {rows.length > 0 ? (
         <ul className="space-y-2">
@@ -122,26 +152,28 @@ export function PasskeySettings() {
           ))}
         </ul>
       ) : null}
-      <div className="space-y-3">
-        <TextInput
-          label="Name (optional)"
-          placeholder="This phone"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        {needsPassword ? (
-          <PasswordInput
-            label="Account password"
-            name="passkey_password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
+      {!unavailableReason ? (
+        <div className="space-y-3">
+          <TextInput
+            label="Name (optional)"
+            placeholder="This phone"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
           />
-        ) : null}
-        <Button type="button" disabled={busy} loading={busy} onClick={() => void add()}>
-          Add passkey
-        </Button>
-      </div>
+          {needsPassword ? (
+            <PasswordInput
+              label="Account password"
+              name="passkey_password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          ) : null}
+          <Button type="button" disabled={busy} loading={busy} onClick={() => void add()}>
+            Add passkey
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

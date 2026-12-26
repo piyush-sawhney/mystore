@@ -37,7 +37,6 @@ import { canAny, hasPermission, moneyPermissions } from "../../lib/permissions";
 import { cn, formatDate, formatDateTime } from "../../lib/utils";
 import { useWorkspaceParams } from "../../lib/workspaceParams";
 import { isStandalone, useInstallPrompt } from "../../lib/install";
-import { PASSKEY_SUPPORTED } from "../../lib/passkey";
 import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
 import { MESSAGE_TEMPLATES, TEMPLATE_KEYS, fillTemplate } from "../../lib/templates";
 import { useWorkspace } from "./hooks";
@@ -217,7 +216,15 @@ export function SettingsPage() {
   const setOffer = (products: boolean, services: boolean) =>
     setForm((current) => ({
       ...current,
-      featureFlags: { ...current.featureFlags, products, services },
+      // Appointments only exist for services: switching back to
+      // products-only turns slots off in the same step (the server also
+      // blocks the save while active appointment items exist).
+      featureFlags: {
+        ...current.featureFlags,
+        products,
+        services,
+        ...(services ? {} : { slots: false }),
+      },
     }));
 
   const togglePush = async () => {
@@ -465,9 +472,9 @@ export function SettingsPage() {
   const productsEnabled = form.featureFlags.products !== false;
   const servicesEnabled = form.featureFlags.services !== false;
   const slotsEnabled = Boolean(form.featureFlags.slots);
-  const plansEnabled = form.featureFlags.plans !== false;
+  const plansEnabled = form.featureFlags.plans === true;
   const customerAddressEnabled = form.featureFlags.customer_address !== false;
-  const customerGstEnabled = form.featureFlags.customer_gst !== false;
+  const customerGstEnabled = form.featureFlags.customer_gst === true;
   const customTemplates = Object.values(form.templates).filter(Boolean).length;
   const now = new Date();
   const fiscalYearStart = now.getFullYear() - (now.getMonth() < 3 ? 1 : 0);
@@ -701,20 +708,25 @@ export function SettingsPage() {
           </div>
         </div>
         {servicesEnabled ? (
-          <>
-            <ToggleRow
-              label="Appointments & time slots"
-              hint="Adds the Appointments page"
-              checked={slotsEnabled}
-              onChange={(value) => setFlag("slots", value)}
-            />
-            <ToggleRow
-              label="Monthly / weekly plans"
-              hint="Recurring service plans"
-              checked={plansEnabled}
-              onChange={(value) => setFlag("plans", value)}
-            />
-          </>
+          <ToggleRow
+            label="Appointments & time slots"
+            hint="Adds the Appointments page"
+            checked={slotsEnabled}
+            onChange={(value) => setFlag("slots", value)}
+          />
+        ) : (
+          <p className="text-[12px] text-ink-muted">
+            Appointments turn off with services. If the shop has active appointment
+            items, the save is blocked until they are archived.
+          </p>
+        )}
+        {productsEnabled || servicesEnabled ? (
+          <ToggleRow
+            label="Subscriptions (weekly / monthly)"
+            hint="Repeat billing for products like milk refills and for recurring services"
+            checked={plansEnabled}
+            onChange={(value) => setFlag("plans", value)}
+          />
         ) : null}
       </SettingsSection>
 
@@ -897,7 +909,9 @@ export function SettingsPage() {
         title="Security"
         description="Passkeys and signed-in devices"
       >
-        {PASSKEY_SUPPORTED ? <PasskeySettings /> : null}
+        {/* Always rendered: PasskeySettings explains itself when this
+            browser/device cannot create a passkey, instead of vanishing. */}
+        <PasskeySettings />
         <div className="mt-5 border-t border-border-subtle pt-4">
           <h3 className="mb-2 text-[14px] font-semibold text-ink-primary">Active sessions</h3>
           <SessionSettings />

@@ -1479,13 +1479,14 @@ def _compose_customer_address(customer: dict[str, Any]) -> str | None:
 
 
 # Buyer fields captured only under the matching merchant setting (the
-# customer-sheet toggles): address, and the B2B/GST bundle.
+# customer-sheet toggles): address, and the B2B/GST bundle. buyer_state_code
+# is deliberately not gated: on an order it is the place of supply for the
+# seller's own GST math, needed even for B2C bills.
 _ORDER_ADDRESS_FIELDS = ("buyer_address",)
 _ORDER_GST_FIELDS = (
     "buyer_company_name",
     "buyer_legal_name",
     "buyer_gstin",
-    "buyer_state_code",
 )
 
 

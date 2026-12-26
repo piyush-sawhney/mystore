@@ -75,7 +75,7 @@ flowchart LR
 mindmap
   root((MyStore))
     Shop setup
-      Onboarding in two fields
+      Short onboarding (shop, offerings, customers)
       Public shop page
       Change your link
     Catalog
@@ -126,7 +126,7 @@ mindmap
 | Web path | Screen | Who sees it |
 |---|---|---|
 | `/login`, `/signup` | Sign in / create account | Anyone |
-| `/onboarding` | Create the shop (name + WhatsApp number) | New owner |
+| `/onboarding` | Create the shop (name, WhatsApp, what you sell) | New owner |
 | `/join/:token` | Accept a helper invite | Invited person |
 | `/app` | Redirects to `/app/orders` (the main page). Opens in **local mode** (no account) with an optional sign-in. | Everyone |
 | `/app/today` | Today summary: tappable count cards (pending requests, claims, today's orders/sales, meetings, active/unpaid, dues) that deep-link to the work screens | Team |

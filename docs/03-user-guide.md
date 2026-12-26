@@ -47,8 +47,10 @@ bring your local shop into your account.
 ## 2. Create your shop
 
 1. Sign up with your email and password (or Google).
-2. Onboarding asks only two things: your **shop name** and your **WhatsApp
-   number**. That is deliberate - everything else can change later.
+2. Onboarding asks for your **shop name** and **WhatsApp number**, what you
+   sell (products, services, or both — including subscriptions for either,
+   and appointments for services), and whether you store customer addresses
+   or bill other businesses (B2B). Everything can change later in Settings.
 3. Your shop page is live immediately at a link like
    `https://yourdomain/shyam-kirana`. A customer can open it without any login.
 
@@ -261,8 +263,10 @@ home screen with your shop name and logo, opening your page.
 transactions). The **Shop** section holds your profile and shop page together
 (name, contact, tagline, shop link, description, address), and **Links** is
 its own section for website/Instagram/Maps links on your page. Also here:
-opening hours, what you offer, Payments & GST (UPI, GSTIN, invoice prefix,
-expense categories), security, message templates, notifications, and export.
+opening hours, what you offer, Customers (save addresses, B2B billing/GSTIN),
+Payments & GST (UPI, GSTIN, invoice prefix, expense categories), security,
+message templates, notifications, and export. Turning appointments off is
+blocked while active appointment items exist — archive them first.
 
 ## 15. Common mistakes and how to fix them
 

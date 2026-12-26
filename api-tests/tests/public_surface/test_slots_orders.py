@@ -86,7 +86,10 @@ def test_concurrent_double_booking_only_one_wins(
 ) -> None:
     owner.client.patch(
         f"/api/v1/m/{owner.merchant_id}/settings",
-        json={"storefront": {"weekly_hours": ALL_WEEK}},
+        json={
+            "merchant": {"feature_flags": {"services": True, "slots": True}},
+            "storefront": {"weekly_hours": ALL_WEEK},
+        },
         expected=200,
     )
     item = create_item(

@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 
 from app.config import Settings
 from app.db.context import public_storefront_transaction
-from app.deps import WorkspaceContext
+from app.deps import WorkspaceContext, appointments_enabled
 from app.domains.billing.entitlements import check_item_cap, require_feature
 from app.domains.bookings.service import ensure_default_resource, public_item_slots
 from app.errors import AppError
@@ -129,6 +129,19 @@ def _apply_billing(payload: dict[str, Any]) -> None:
             "RECURRING_INTERVAL_REQUIRED",
             "Billing cycle required",
             "Choose weekly, monthly, quarterly or yearly.",
+        )
+
+
+def _require_appointments(ctx: WorkspaceContext) -> None:
+    """Slot items need appointments on; name the fix instead of failing later
+    at booking time with a generic error."""
+    if not appointments_enabled(ctx.merchant.get("feature_flags")):
+        raise AppError(
+            422,
+            "APPOINTMENTS_DISABLED",
+            "Appointments are off",
+            "Turn on Services and Appointments in Settings before using "
+            "time slots.",
         )
 
 
@@ -536,6 +549,8 @@ async def create_item(
     if payload.get("visibility", "public") != "public":
         payload["is_featured"] = False
     _validate_item_payload(payload)
+    if payload.get("timing_mode") == "exact_slot":
+        _require_appointments(ctx)
 
     if payload.get("is_featured"):
         await _check_featured_cap(ctx.conn, ctx.merchant_id, exclude_item_id=None)
@@ -648,6 +663,10 @@ async def update_item(
         },
     }
     _validate_item_payload(merged)
+    if merged.get("timing_mode") == "exact_slot" and merged.get("visibility") != "archived":
+        # Covers editing an item into a slot item and unarchiving one via
+        # visibility: both need appointments on.
+        _require_appointments(ctx)
     if merged.get("is_featured") and not existing.get("is_featured"):
         await _check_featured_cap(ctx.conn, ctx.merchant_id, exclude_item_id=item_id)
     if variants is not None:
@@ -828,6 +847,8 @@ async def restore_item(ctx: WorkspaceContext, item_id: uuid.UUID) -> dict[str, A
             "id": str(item_id),
             "visibility": item["visibility"],
         }
+    if item.get("timing_mode") == "exact_slot":
+        _require_appointments(ctx)
     target = item["archived_from_visibility"] or "internal"
     await ctx.conn.execute(
         """
@@ -1563,8 +1584,8 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
         # Off means the shop does not store addresses: checkout skips them.
         "customer_address": (merchant["feature_flags"] or {}).get("customer_address", True)
         is not False,
-        # Off means the shop does no B2B billing: no customer GSTIN capture.
-        "customer_gst": (merchant["feature_flags"] or {}).get("customer_gst", True) is not False,
+        # Off (the onboarding default) means no B2B billing: no GSTIN capture.
+        "customer_gst": (merchant["feature_flags"] or {}).get("customer_gst") is True,
     }
     return {
         "merchant": {

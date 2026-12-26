@@ -7,24 +7,24 @@ import { Button } from "../../components/ui/Button";
 import { PasswordInput } from "../../components/ui/Field";
 import {
   canRegisterPasskey,
+  dismissPasskeyPrompt,
   PasskeyError,
+  PASSKEY_PROMPT_RESET_EVENT,
+  passkeyPromptDismissed,
   PASSKEY_SUPPORTED,
   registerPasskey,
 } from "../../lib/passkey";
 
-const DISMISS_KEY = "mystore.passkey_prompt_dismissed";
-
 /**
- * Non-blocking invitation shown once per device after a successful sign-in
- * when the account has no passkey yet. Registering a passkey needs an
- * authenticated session, so this cannot live on the login form itself.
+ * Non-blocking invitation shown after a successful sign-in when the account
+ * has no passkey yet. Dismissing it hides it for that account for 30 days,
+ * not forever. Registering a passkey needs an authenticated session, so
+ * this cannot live on the login form itself.
  */
 export function PasskeyPrompt() {
   const { user, reload } = useAuth();
   const [available, setAvailable] = useState(false);
-  const [dismissed, setDismissed] = useState(
-    () => localStorage.getItem(DISMISS_KEY) === "1",
-  );
+  const [dismissed, setDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [password, setPassword] = useState("");
@@ -41,12 +41,24 @@ export function PasskeyPrompt() {
     };
   }, []);
 
+  // Dismissal is per account and expires; recompute once the user is known.
+  useEffect(() => {
+    setDismissed(passkeyPromptDismissed(user?.id));
+  }, [user?.id]);
+
+  // Settings removing the last passkey resets the gate while we are mounted.
+  useEffect(() => {
+    const showAgain = () => setDismissed(false);
+    window.addEventListener(PASSKEY_PROMPT_RESET_EVENT, showAgain);
+    return () => window.removeEventListener(PASSKEY_PROMPT_RESET_EVENT, showAgain);
+  }, []);
+
   if (!user || user.has_passkey || dismissed || !available || !PASSKEY_SUPPORTED) {
     return null;
   }
 
   const dismiss = () => {
-    localStorage.setItem(DISMISS_KEY, "1");
+    dismissPasskeyPrompt(user?.id);
     setDismissed(true);
   };
 

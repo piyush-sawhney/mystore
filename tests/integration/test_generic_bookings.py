@@ -51,7 +51,14 @@ async def test_slot_capacity_overlap_block_and_reschedule() -> None:
             onboard = await client.post(
                 "/api/v1/merchants",
                 headers=headers,
-                json={"display_name": "Slots Shop", "whatsapp_number": phone, "slug": slug},
+                json={
+                    "display_name": "Slots Shop",
+                    "whatsapp_number": phone,
+                    "slug": slug,
+                    # Slot items require appointments on (opted in here).
+                    "offers": "services",
+                    "service_modes": ["slots"],
+                },
             )
             assert onboard.status_code == 201, onboard.text
             merchant_id = onboard.json()["merchant_id"]

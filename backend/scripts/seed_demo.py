@@ -1511,7 +1511,11 @@ async def seed_business(
             json={
                 "merchant": {
                     "display_name": business["name"],
-                    "feature_flags": {"slots": takes_bookings},
+                    "feature_flags": {
+                        "slots": takes_bookings,
+                        "plans": True,
+                        "customer_gst": True,
+                    },
                 },
                 "storefront": {
                     "is_live": True,

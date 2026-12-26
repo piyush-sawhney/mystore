@@ -156,6 +156,15 @@ async def workspace_context(
         yield ctx
 
 
+def appointments_enabled(flags: dict[str, Any] | None) -> bool:
+    """Appointments & time slots are on only for service shops that opted in:
+    `services` (missing means on) plus an explicit `slots=true`. Mirrors the
+    frontend capability hook so API and UI agree on the invariant
+    slots ⇒ services."""
+    flags = flags or {}
+    return flags.get("services", True) is not False and flags.get("slots") is True
+
+
 _workspace = Annotated[WorkspaceContext, Depends(workspace_context)]
 
 

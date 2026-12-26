@@ -149,7 +149,7 @@ erDiagram
 
 | Table | Holds |
 |---|---|
-| `merchants` | The shop itself: name, public link (`slug`), timezone, feature flags. Feature flags (`stock`, `slots`, `khata`, `products`, `services`, `plans`, `customer_address`, …) turn optional product surfaces on and off; a missing flag means "on". |
+| `merchants` | The shop itself: name, public link (`slug`), timezone, feature flags. Feature flags (`stock`, `slots`, `khata`, `products`, `services`, `plans`, `customer_address`, `customer_gst`, …) turn optional product surfaces on and off. Onboarding writes them explicitly: `products`/`services`/`customer_address` default on, while the opt-in capabilities (`slots`, `plans`, `customer_gst`) default off. `plans` (subscriptions) is orthogonal to fulfilment — products-only shops (a dairy's weekly milk) can enable it without services; `slots` (appointments) requires `services`. |
 | `merchant_members` | Who works here and with which role. A shop always keeps at least one active owner (DB trigger). |
 | `merchant_storefronts` | The public page: live/closed, WhatsApp number, address, opening hours, notes, links. |
 | `merchant_finance_profiles` | UPI id, GST details and the invoice/order counters. |
@@ -278,9 +278,10 @@ stores customer addresses. When `merchants.feature_flags.customer_address` is
 and the customers API drops address values on write. Merchants can flip it in
 Settings → Customers.
 
-**Customer GST is optional per business.** When
-`merchants.feature_flags.customer_gst` is `false` (the shop does no B2B
-billing), the GST bundle — GSTIN, state code, legal name and company name —
+**Customer GST is optional per business.** Onboarding asks whether the shop
+does B2B billing (default off). When `merchants.feature_flags.customer_gst`
+is not `true` (the shop does no B2B billing), the GST bundle — GSTIN, state
+code, legal name and company name —
 is hidden on customer forms and dropped on write by the customers API, and
 new orders do not snapshot buyer GST/address fields the shop opted out of.
 Values already stored are kept (hidden), never cleared, so turning the flag
@@ -288,6 +289,12 @@ back on restores them. The buyer's registered name lives in
 `customers.legal_name` (copied to `orders.buyer_legal_name` at placement),
 mirroring the seller's `legal_name`: a tax invoice carries the legal name,
 not the contact name.
+
+**Appointments cannot be switched off under live slot items.** Turning
+services or appointments off in Settings is rejected (naming the items)
+while active `exact_slot` items exist; with none, `slots` prunes to false.
+Slot items also cannot be created, edited into slots, or unarchived while
+appointments are off — each rejection names the Settings fix.
 
 **Why the ledger is special:** entries are immutable. Fixing a mistake
 inserts a mirror reversal that points back at the original

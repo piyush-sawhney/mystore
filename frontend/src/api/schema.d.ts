@@ -3950,8 +3950,12 @@ export interface components {
             offers?: ("products" | "products_services" | "services") | null;
             /** Service Modes */
             service_modes?: ("slots" | "plans")[] | null;
+            /** Product Modes */
+            product_modes?: "plans"[] | null;
             /** Collect Customer Address */
             collect_customer_address?: boolean | null;
+            /** Collect Customer Gst */
+            collect_customer_gst?: boolean | null;
             /** Accepts Bookings */
             accepts_bookings?: boolean | null;
             /** Weekly Hours */

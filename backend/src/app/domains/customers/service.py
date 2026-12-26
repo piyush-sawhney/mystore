@@ -80,10 +80,10 @@ _GST_FIELDS = ("gstin", "state_code", "legal_name", "company_name")
 
 
 def customer_gst_enabled(merchant: dict[str, Any]) -> bool:
-    """B2B/GST capture is opt-out like addresses: a missing flag means on,
-    so shops that already record customer GSTINs keep doing so."""
+    """B2B/GST capture is opt-in: onboarding asks and defaults off, so only
+    an explicit `customer_gst=true` captures GSTIN/legal name."""
     flags = merchant.get("feature_flags") or {}
-    return flags.get("customer_gst", True) is not False
+    return flags.get("customer_gst") is True
 
 
 def _gate_gst(merchant: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:

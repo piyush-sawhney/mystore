@@ -85,6 +85,29 @@ async function refreshTokens(): Promise<boolean> {
   return refreshing;
 }
 
+/**
+ * Fold the response's X-Request-ID into the problem body so error text can
+ * quote a reference support can look up in server logs. The typed client
+ * only exposes the parsed body, never response headers.
+ */
+async function withRequestId(response: Response): Promise<Response> {
+  const requestId = response.headers.get("x-request-id");
+  if (response.ok || !requestId) return response;
+  try {
+    const body = (await response.clone().json()) as Record<string, unknown>;
+    if (!body || typeof body !== "object" || "request_id" in body) return response;
+    const headers = new Headers(response.headers);
+    headers.delete("content-length"); // body grew: never reuse the stale length
+    return new Response(JSON.stringify({ ...body, request_id: requestId }), {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  } catch {
+    return response;
+  }
+}
+
 const authMiddleware: Middleware = {
   onRequest({ request }) {
     const token = tokenStore.access;
@@ -92,12 +115,14 @@ const authMiddleware: Middleware = {
     return request;
   },
   async onResponse({ request, response }) {
-    if (response.status !== 401 || request.headers.has("x-retried")) return response;
-    if (!(await refreshTokens())) return response;
+    if (response.status !== 401 || request.headers.has("x-retried")) {
+      return withRequestId(response);
+    }
+    if (!(await refreshTokens())) return withRequestId(response);
     const retry = request.clone();
     retry.headers.set("Authorization", `Bearer ${tokenStore.access}`);
     retry.headers.set("x-retried", "1");
-    return fetch(retry);
+    return withRequestId(await fetch(retry));
   },
 };
 
@@ -127,6 +152,7 @@ export interface Problem {
   detail?: string;
   code?: string;
   instance?: string;
+  request_id?: string;
   [key: string]: unknown;
 }
 
@@ -136,6 +162,14 @@ export function problemFrom(error: unknown): Problem {
 }
 
 export function errorMessage(error: unknown): string {
+  // Network failures never reach the API: name the actual problem (and the
+  // fix) instead of the generic server-error text.
+  if (
+    error instanceof TypeError ||
+    (error instanceof DOMException && error.name === "AbortError")
+  ) {
+    return "Couldn't reach the server — check your connection and try again.";
+  }
   const problem = problemFrom(error);
   // Validation problems carry per-field errors; surface the first one so the
   // merchant sees e.g. "content_length: Input should be less than or equal
@@ -152,5 +186,21 @@ export function errorMessage(error: unknown): string {
     const msg = typeof first.msg === "string" ? first.msg : "";
     if (msg) return loc ? `${loc}: ${msg}` : msg;
   }
-  return problem.detail || problem.title || "Something went wrong. Please retry.";
+  if (problem.detail || problem.title) {
+    const text = problem.detail || problem.title || "";
+    // Server faults intentionally hide internals; say what to do next and
+    // quote the request id so support can find the exact failure in logs.
+    if (typeof problem.status === "number" && problem.status >= 500) {
+      const ref =
+        typeof problem.request_id === "string" && problem.request_id
+          ? ` (reference ${problem.request_id})`
+          : "";
+      return `${text} Try again in a moment; if it keeps happening, contact support${ref}.`;
+    }
+    return text;
+  }
+  // Plain Errors thrown locally (e.g. "Add at least one item") carry their
+  // own actionable message — surface it instead of masking it as a fault.
+  if (error instanceof Error && error.message) return error.message;
+  return "Something went wrong. Please retry.";
 }

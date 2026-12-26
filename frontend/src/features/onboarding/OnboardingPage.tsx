@@ -22,6 +22,7 @@ const WEEKDAYS = [
 
 type Offers = "products" | "products_services" | "services";
 type ServiceMode = "slots" | "plans";
+type ProductMode = "plans";
 
 function ChoiceButton({
   active,
@@ -76,7 +77,10 @@ export function OnboardingPage() {
   const [form, setForm] = useState({ display_name: "", whatsapp_number: "" });
   const [offers, setOffers] = useState<Offers | null>(null);
   const [serviceModes, setServiceModes] = useState<ServiceMode[]>([]);
+  const [productModes, setProductModes] = useState<ProductMode[]>([]);
   const [collectAddress, setCollectAddress] = useState(true);
+  // B2B billing is opt-in: most shops bill personal customers only.
+  const [collectCustomerGst, setCollectCustomerGst] = useState(false);
   const [openTime, setOpenTime] = useState("10:00");
   const [closeTime, setCloseTime] = useState("19:00");
   const [days, setDays] = useState<string[]>(WEEKDAYS.slice(0, 6).map((day) => day.key));
@@ -89,11 +93,16 @@ export function OnboardingPage() {
   if (!user) return <Navigate to="/login" replace />;
   if (merchantId) return <Navigate to="/app" replace />;
 
+  const takesProducts = offers === "products" || offers === "products_services";
   const takesServices = offers === "products_services" || offers === "services";
   const takesSlots = takesServices && serviceModes.includes("slots");
 
   const toggleMode = (mode: ServiceMode) =>
     setServiceModes((current) =>
+      current.includes(mode) ? current.filter((entry) => entry !== mode) : [...current, mode],
+    );
+  const toggleProductMode = (mode: ProductMode) =>
+    setProductModes((current) =>
       current.includes(mode) ? current.filter((entry) => entry !== mode) : [...current, mode],
     );
 
@@ -120,7 +129,9 @@ export function OnboardingPage() {
           whatsapp_number: form.whatsapp_number.trim(),
           offers,
           service_modes: takesServices ? serviceModes : undefined,
+          product_modes: takesProducts ? productModes : undefined,
           collect_customer_address: collectAddress,
+          collect_customer_gst: collectCustomerGst,
           weekly_hours: takesSlots
             ? Object.fromEntries(
                 days.map((day) => [day, { open: openTime, close: closeTime }]),
@@ -197,6 +208,21 @@ export function OnboardingPage() {
             </div>
           </div>
 
+          {takesProducts ? (
+            <div className="space-y-1 spatial-inset rounded-xl p-3">
+              <p className="text-[15px] font-medium">Do your products include</p>
+              <p className="text-[12px] text-ink-muted">
+                Pick any that apply - you can change this later.
+              </p>
+              <CheckRow
+                label="Subscriptions"
+                hint="Weekly / monthly repeat orders — milk, refills, newspapers"
+                checked={productModes.includes("plans")}
+                onChange={() => toggleProductMode("plans")}
+              />
+            </div>
+          ) : null}
+
           {takesServices ? (
             <div className="space-y-1 spatial-inset rounded-xl p-3">
               <p className="text-[15px] font-medium">Do your services include</p>
@@ -236,6 +262,28 @@ export function OnboardingPage() {
                 onClick={() => setCollectAddress(false)}
               >
                 No, skip them
+              </ChoiceButton>
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            <p className="text-[15px] font-medium">Do you bill other businesses (B2B)?</p>
+            <p className="text-[12px] text-ink-muted">
+              Yes asks customers for a GSTIN and legal name on bills. Most shops selling
+              to personal customers can leave this off.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <ChoiceButton
+                active={collectCustomerGst}
+                onClick={() => setCollectCustomerGst(true)}
+              >
+                Yes, B2B billing
+              </ChoiceButton>
+              <ChoiceButton
+                active={!collectCustomerGst}
+                onClick={() => setCollectCustomerGst(false)}
+              >
+                No, personal customers only
               </ChoiceButton>
             </div>
           </div>

@@ -36,6 +36,9 @@ export class ErrorBoundary extends Component<Props, State> {
           </div>
           <h1 className="spatial-title text-xl font-semibold">Something went wrong</h1>
           <p className="mt-2 text-[15px] text-ink-secondary">
+            {this.state.error.message
+              ? `${this.state.error.message} `
+              : ""}
             Your data is safe. Try again, or go back to the home screen.
           </p>
           <div className="mt-5 flex flex-col gap-2">

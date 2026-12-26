@@ -14819,6 +14819,21 @@
             ],
             "title": "Service Modes"
           },
+          "product_modes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "const": "plans"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Modes"
+          },
           "collect_customer_address": {
             "anyOf": [
               {
@@ -14829,6 +14844,17 @@
               }
             ],
             "title": "Collect Customer Address"
+          },
+          "collect_customer_gst": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collect Customer Gst"
           },
           "accepts_bookings": {
             "anyOf": [

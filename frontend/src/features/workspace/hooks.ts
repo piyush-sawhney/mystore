@@ -809,8 +809,9 @@ export interface ShopCapabilities {
 }
 
 /**
- * What the shop offers, from the merchant feature flags. A missing flag means
- * "on", so shops created before a capability existed keep it.
+ * What the shop offers, from the merchant feature flags. Onboarding writes
+ * every flag explicitly; a missing flag means on for products/services/
+ * addresses, and off for the opt-in capabilities (slots, plans, B2B GST).
  */
 export function useShopCapabilities(merchantId: string): ShopCapabilities {
   const { data } = useSettingsSummary(merchantId, Boolean(merchantId));
@@ -821,10 +822,11 @@ export function useShopCapabilities(merchantId: string): ShopCapabilities {
     services,
     slots: services && flags.slots === true,
     // Recurring billing is orthogonal to fulfilment: products (milk, refills)
-    // can be plans too, so this is not gated on services.
-    plans: flags.plans !== false,
+    // can be plans too, so this is not gated on services. Opt-in like slots:
+    // onboarding sets it explicitly when the shop offers subscriptions.
+    plans: flags.plans === true,
     customerAddress: flags.customer_address !== false,
-    customerGst: flags.customer_gst !== false,
+    customerGst: flags.customer_gst === true,
   };
 }
 

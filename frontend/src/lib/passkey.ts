@@ -58,6 +58,52 @@ function friendlyError(err: unknown): Error {
   return new PasskeyError(errorMessage(err));
 }
 
+// ---------------------------------------------------------------------------
+// Post-login enrollment prompt dismissal. Dismissing is per user and expires
+// after 30 days: a permanent, device-wide dismissal meant the invitation
+// could never come back once tapped away (or inherited from a stale value).
+// ---------------------------------------------------------------------------
+
+export const PASSKEY_PROMPT_DISMISSED_KEY = "mystore.passkey_prompt_dismissed";
+export const PASSKEY_PROMPT_RESET_EVENT = "mystore:passkey-prompt-reset";
+
+const PASSKEY_PROMPT_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function passkeyPromptDismissed(userId: string | undefined): boolean {
+  if (!userId) return false;
+  try {
+    const raw = localStorage.getItem(PASSKEY_PROMPT_DISMISSED_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { user_id?: unknown; at?: unknown };
+    if (parsed.user_id !== userId || typeof parsed.at !== "number") return false;
+    return Date.now() - parsed.at < PASSKEY_PROMPT_COOLDOWN_MS;
+  } catch {
+    // Legacy/corrupt values (e.g. a bare "1") count as long-expired.
+    return false;
+  }
+}
+
+export function dismissPasskeyPrompt(userId: string | undefined): void {
+  try {
+    localStorage.setItem(
+      PASSKEY_PROMPT_DISMISSED_KEY,
+      JSON.stringify({ user_id: userId ?? "", at: Date.now() }),
+    );
+  } catch {
+    /* storage unavailable (private mode) */
+  }
+}
+
+/** Forget any dismissal and tell a mounted prompt to reconsider showing. */
+export function resetPasskeyPrompt(): void {
+  try {
+    localStorage.removeItem(PASSKEY_PROMPT_DISMISSED_KEY);
+  } catch {
+    /* storage unavailable (private mode) */
+  }
+  window.dispatchEvent(new Event(PASSKEY_PROMPT_RESET_EVENT));
+}
+
 /** True when this browser can create a passkey backed by device biometrics/PIN. */
 export async function canRegisterPasskey(): Promise<boolean> {
   if (!PASSKEY_SUPPORTED) return false;

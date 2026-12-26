@@ -207,8 +207,9 @@ python -m app.worker.runner --once # one pass, then exit
    in this browser only.
 2. When you want the server-backed workspace (shareable shop page, helpers,
    billing, sync), tap **Sign in** and sign up with any email/password.
-3. Onboarding asks only for a **shop name** and **WhatsApp number** - that is
-   deliberate. Your storefront goes live immediately at `/:slug`.
+3. Onboarding asks for a **shop name**, **WhatsApp number**, and **what you
+   sell** - that is deliberate. Your storefront goes live immediately at
+   `/:slug`.
 4. After signing in, the app offers to bring your local items, customers and
    orders into the new shop. Nothing is uploaded until you tap the button.
 5. In **Items**, add an item with a name and price (variants live under

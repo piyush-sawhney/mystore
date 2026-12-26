@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 from app.config import Settings
 from app.config import get_settings as get_app_settings
 from app.db.context import auth_transaction, tenant_transaction, worker_transaction
-from app.deps import WorkspaceContext
+from app.deps import WorkspaceContext, appointments_enabled
 from app.domains.auth.passkeys import passkey_stepup_options, verify_passkey_assertion
 from app.domains.auth.service import (
     consume_totp_code,
@@ -246,7 +246,9 @@ async def create_onboarding(
     slug: str | None,
     offers: str | None = None,
     service_modes: list[str] | None = None,
+    product_modes: list[str] | None = None,
     collect_customer_address: bool | None = None,
+    collect_customer_gst: bool | None = None,
     accepts_bookings: bool | None = None,
     weekly_hours: dict[str, Any] | list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -266,14 +268,19 @@ async def create_onboarding(
         flags_update: dict[str, bool] = {}
         if offers is not None:
             modes = set(service_modes or [])
+            product_modes_set = set(product_modes or [])
             sells_products = offers in ("products", "products_services")
             sells_services = offers in ("products_services", "services")
             flags_update["products"] = sells_products
             flags_update["services"] = sells_services
             flags_update["slots"] = sells_services and "slots" in modes
-            flags_update["plans"] = sells_services and "plans" in modes
+            # Subscriptions are orthogonal to fulfilment: a products-only
+            # dairy gets weekly plans just like a service gets monthly ones.
+            flags_update["plans"] = "plans" in modes or "plans" in product_modes_set
         if collect_customer_address is not None:
             flags_update["customer_address"] = bool(collect_customer_address)
+        if collect_customer_gst is not None:
+            flags_update["customer_gst"] = bool(collect_customer_gst)
         if accepts_bookings is not None:
             # Legacy single question still wins when both are sent.
             flags_update["slots"] = bool(accepts_bookings)
@@ -460,8 +467,43 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
         if "feature_flags" in values:
             # Merge so toggling one capability never drops the others.
             current_flags = dict(ctx.merchant.get("feature_flags") or {})
-            current_flags.update(values["feature_flags"])
-            values["feature_flags"] = current_flags
+            merged_flags = {**current_flags, **values["feature_flags"]}
+            if merged_flags.get("products") is False and merged_flags.get("services") is False:
+                raise AppError(
+                    422,
+                    "OFFER_REQUIRED",
+                    "Pick what you sell",
+                    "Choose products, services, or both before saving.",
+                )
+            if appointments_enabled(current_flags) and not appointments_enabled(merged_flags):
+                # Turning appointments off is blocked while active slot items
+                # exist; with none, slots simply prunes to false below.
+                slot_items = await (
+                    await ctx.conn.execute(
+                        """
+                        SELECT name FROM catalog_items
+                        WHERE merchant_id = %s AND deleted_at IS NULL
+                          AND visibility IN ('public', 'internal')
+                          AND timing_mode = 'exact_slot'
+                        ORDER BY name
+                        LIMIT 4
+                        """,
+                        (ctx.merchant_id,),
+                    )
+                ).fetchall()
+                if slot_items:
+                    names = ", ".join(str(row["name"]) for row in slot_items)
+                    raise AppError(
+                        422,
+                        "APPOINTMENTS_IN_USE",
+                        "Appointments still in use",
+                        f"Archive these appointment items first, then turn "
+                        f"appointments off: {names}.",
+                    )
+            if not appointments_enabled(merged_flags):
+                # Invariant slots ⇒ services: never store slots without services.
+                merged_flags["slots"] = False
+            values["feature_flags"] = merged_flags
         if "settings" in values:
             # Merge instead of replacing, so a setup-guide patch never drops
             # message-template overrides (and vice versa).

@@ -190,7 +190,7 @@ passed two-factor.
 |---|---|---|
 | `GET` | `/api/v1/admin/platform-stats` | Platform KPIs: shops, plan mix, grace period, revenue, GMV, orders |
 | `GET` | `/api/v1/admin/daily-series` | 30 days of new shops / collected revenue / accepted orders per day |
-| `GET` | `/api/v1/admin/merchants` | `q` (name/slug), `status` (`active`/`paused`/`suspended`), `plan_code`, `attention` (`trial_ending`/`grace`/`paying`/`suspended`), `sort` (`newest`/`oldest`/`gmv`/`name`), `limit` (1-200), `offset` |
+| `GET` | `/api/v1/admin/merchants` | `q` (name/slug), `status` (`active`/`paused`/`suspended`), `plan_code`, `attention` (`trial_ending`/`grace`/`paying`/`suspended`/`renewing`/`near_cap`/`dormant`), `sort` (`newest`/`oldest`/`gmv`/`revenue`/`name`), `limit` (1-200), `offset` |
 | `GET` | `/api/v1/admin/merchants/{merchant_id}` | Shop + subscription + usage + last 50 audit rows |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/extend` | Body: `days` (1-3650); extends the trial or the paid period |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/seats` | Body: `seats` (0-22); allocates extra staff seats |

@@ -192,7 +192,23 @@ async def test_onboarding_with_bookings_sets_hours_and_schedule() -> None:
 
             assert await _worker_can_run_hold_sweep() >= 0
 
-            # Toggling bookings off keeps the other feature flags untouched.
+            # Toggling bookings off is blocked while the Consultation slot
+            # item is active; archiving it first lets the toggle through and
+            # keeps the other feature flags untouched.
+            blocked = await client.patch(
+                f"{base}/settings",
+                headers=headers,
+                json={"merchant": {"feature_flags": {"slots": False}}},
+            )
+            assert blocked.status_code == 422, blocked.text
+            assert blocked.json()["code"] == "APPOINTMENTS_IN_USE"
+            assert "Consultation" in blocked.json()["detail"]
+
+            archived = await client.delete(
+                f"{base}/catalog/items/{item.json()['id']}", headers=headers
+            )
+            assert archived.status_code == 200, archived.text
+
             patched = await client.patch(
                 f"{base}/settings",
                 headers=headers,
@@ -216,7 +232,11 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
 
             async def onboard(
-                offers: str, modes: list[str] | None, collect_customer_address: bool | None = None
+                offers: str,
+                modes: list[str] | None,
+                collect_customer_address: bool | None = None,
+                product_modes: list[str] | None = None,
+                collect_customer_gst: bool | None = None,
             ) -> dict:
                 suffix = uuid.uuid4().hex[:10]
                 phone = _random_phone()
@@ -240,7 +260,9 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
                         "slug": f"offer-{suffix}",
                         "offers": offers,
                         "service_modes": modes,
+                        "product_modes": product_modes,
                         "collect_customer_address": collect_customer_address,
+                        "collect_customer_gst": collect_customer_gst,
                     },
                 )
                 assert created.status_code == 201, created.text
@@ -266,6 +288,37 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
             assert products["flags"]["plans"] is False
             assert products["flags"]["customer_address"] is True
             assert products["resources"] == []
+
+            # A products-only shop can still sell subscriptions (weekly milk):
+            # product_modes sets plans without touching services/slots.
+            dairy = await onboard(
+                "products",
+                None,
+                collect_customer_address=True,
+                product_modes=["plans"],
+                collect_customer_gst=True,
+            )
+            assert dairy["flags"]["products"] is True
+            assert dairy["flags"]["services"] is False
+            assert dairy["flags"]["slots"] is False
+            assert dairy["flags"]["plans"] is True
+            assert dairy["flags"]["customer_gst"] is True
+
+            # B2B defaults off: without an explicit opt-in, a GSTIN sent on
+            # customer create is dropped (products shop above never opted in).
+            no_b2b = await client.post(
+                f"/api/v1/m/{products['merchant_id']}/customers",
+                headers=products["headers"],
+                json={
+                    "name": "Default Off Buyer",
+                    "phone": _random_phone(),
+                    "gstin": "27AAPFU0939F1ZV",
+                    "legal_name": "Default Off LLP",
+                },
+            )
+            assert no_b2b.status_code == 201, no_b2b.text
+            assert no_b2b.json()["gstin"] is None
+            assert no_b2b.json()["legal_name"] is None
 
             plans = await onboard("products_services", ["plans"], collect_customer_address=True)
             assert plans["flags"]["services"] is True
@@ -374,3 +427,115 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
             assert gst_patched.json()["gstin"] == "27AAPFU0939F1ZV"
             assert gst_patched.json()["legal_name"] == "No GST Traders LLP"
             assert gst_patched.json()["company_name"] == "No GST Traders"
+
+
+@pytest.mark.asyncio
+async def test_appointments_off_blocked_by_active_slot_items() -> None:
+    """Switching to products-only prunes slots — unless active slot items
+    exist, in which case the save is rejected naming them; slot items then
+    cannot be restored or created while appointments are off."""
+    settings = get_settings()
+    settings.app_env = "test"
+    app = create_app(settings)
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            suffix = uuid.uuid4().hex[:10]
+            phone = _random_phone()
+            register = await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": f"slots-off-{suffix}@example.com",
+                    "password": "S3cure-pass!",
+                    "full_name": "Slots Off Owner",
+                    "phone": phone,
+                },
+            )
+            assert register.status_code == 201, register.text
+            headers = {"Authorization": f"Bearer {register.json()['access_token']}"}
+            created = await client.post(
+                "/api/v1/merchants",
+                headers=headers,
+                json={
+                    "display_name": "Slots Off Shop",
+                    "whatsapp_number": phone,
+                    "slug": f"slots-off-{suffix}",
+                    "offers": "services",
+                    "service_modes": ["slots"],
+                    "weekly_hours": _all_week("09:00", "18:00"),
+                },
+            )
+            assert created.status_code == 201, created.text
+            merchant_id = created.json()["merchant_id"]
+            base = f"/api/v1/m/{merchant_id}"
+
+            item = await client.post(
+                f"{base}/catalog/items",
+                headers=headers,
+                json={
+                    "name": "Haircut",
+                    "pricing_mode": "fixed",
+                    "base_price_paise": 50000,
+                    "timing_mode": "exact_slot",
+                    "duration_mins": 30,
+                    "fulfillment_type": "service",
+                },
+            )
+            assert item.status_code == 201, item.text
+            item_id = item.json()["id"]
+
+            blocked = await client.patch(
+                f"{base}/settings",
+                headers=headers,
+                json={"merchant": {"feature_flags": {"products": True, "services": False}}},
+            )
+            assert blocked.status_code == 422, blocked.text
+            assert blocked.json()["code"] == "APPOINTMENTS_IN_USE"
+            assert "Haircut" in blocked.json()["detail"]
+
+            archived = await client.delete(f"{base}/catalog/items/{item_id}", headers=headers)
+            assert archived.status_code == 200, archived.text
+
+            switched = await client.patch(
+                f"{base}/settings",
+                headers=headers,
+                json={"merchant": {"feature_flags": {"products": True, "services": False}}},
+            )
+            assert switched.status_code == 200, switched.text
+            flags = switched.json()["merchant"]["feature_flags"]
+            assert flags["services"] is False
+            assert flags["slots"] is False
+
+            restore = await client.post(
+                f"{base}/catalog/items/{item_id}/restore", headers=headers
+            )
+            assert restore.status_code == 422, restore.text
+            assert restore.json()["code"] == "APPOINTMENTS_DISABLED"
+
+            recreate = await client.post(
+                f"{base}/catalog/items",
+                headers=headers,
+                json={
+                    "name": "Massage",
+                    "pricing_mode": "fixed",
+                    "base_price_paise": 80000,
+                    "timing_mode": "exact_slot",
+                    "duration_mins": 45,
+                    "fulfillment_type": "service",
+                },
+            )
+            assert recreate.status_code == 422, recreate.text
+            assert recreate.json()["code"] == "APPOINTMENTS_DISABLED"
+
+            back_on = await client.patch(
+                f"{base}/settings",
+                headers=headers,
+                json={"merchant": {"feature_flags": {"services": True, "slots": True}}},
+            )
+            assert back_on.status_code == 200, back_on.text
+            restored = await client.post(
+                f"{base}/catalog/items/{item_id}/restore", headers=headers
+            )
+            assert restored.status_code == 200, restored.text
+            assert restored.json()["visibility"] != "archived"
