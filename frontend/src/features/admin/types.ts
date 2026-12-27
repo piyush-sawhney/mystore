@@ -16,6 +16,8 @@ export interface AdminMerchantSummary {
   current_period_end: string | null;
   comp_until: string | null;
   comp_plan_code: string | null;
+  comp_active?: boolean;
+  has_overrides?: boolean;
   orders_accepted_total: number;
   quarterly_accepted_orders: number;
   revenue_collected_paise: number;
@@ -25,6 +27,7 @@ export interface AdminMerchantSummary {
   khata_debits_this_month: number;
   last_order_at: string | null;
   extra_staff_seats: number;
+  extra_storage_packs?: number;
 }
 
 export interface AdminMerchantList {
@@ -37,6 +40,9 @@ export interface AdminMerchantList {
 export interface AdminAuditEntry {
   id: string;
   actor_user_id: string | null;
+  actor_email?: string | null;
+  actor_ip?: string | null;
+  actor_user_agent?: string | null;
   action: string;
   target_merchant_id?: string | null;
   details: Record<string, unknown>;
@@ -61,11 +67,91 @@ export interface AdminMerchantRecord {
   updated_at: string;
 }
 
+export interface AdminUsageAggregates {
+  seats_active: number;
+  storage_bytes_used: number;
+  quarterly_accepted_orders: number;
+  orders_accepted_30d: number;
+  invoices_paid_count: number;
+  invoices_paid_paise: number;
+}
+
+export interface AdminEntitlements {
+  effective_plan: string;
+  status: string;
+  in_grace_period: boolean;
+  days_remaining: number;
+  trial_ends_at: string | null;
+  current_period_end: string | null;
+  max_active_seats: number;
+  limits: Record<string, unknown>;
+  plan_price_paise: number;
+  extra_staff_seats: number;
+  scheduled_extra_staff_seats: number | null;
+  autopay_enabled: boolean;
+  active_seats_count: number;
+  quarterly_accepted_orders: number;
+  storage_bytes_used: number;
+  max_storage_bytes: number;
+}
+
+export interface AdminInvoice {
+  id: string;
+  payment_purpose: string;
+  target_plan_code: string | null;
+  target_interval: string | null;
+  status: string;
+  gross_amount_paise: number;
+  subtotal_paise: number;
+  net_payable_paise: number;
+  payment_method: string | null;
+  razorpay_payment_id: string | null;
+  platform_invoice_number: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface AdminCreditEntry {
+  id: string;
+  delta_paise: number;
+  source: string;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface AdminPlanDefault {
+  plan_code: string;
+  billing_interval: string;
+  display_name: string;
+  base_price_paise: number;
+  included_seats: number;
+  included_storage_mb?: number;
+  default_limits?: Record<string, unknown>;
+}
+
+export interface AdminPlatformDefaults {
+  trial_days: number;
+  trial_bonus_days: number;
+  trial_bonus_orders: number;
+  micro_free_order_cap: number;
+  micro_free_storage_mb: number;
+  is_gst_registered: boolean;
+  gst_rate_bps: number;
+}
+
 export interface AdminMerchantDetail {
   merchant: AdminMerchantRecord;
   subscription: Record<string, unknown> | null;
   usage: Record<string, unknown> | null;
   audit: AdminAuditEntry[];
+  usage_aggregates: AdminUsageAggregates;
+  entitlements: AdminEntitlements | null;
+  invoices: AdminInvoice[];
+  credit_ledger: AdminCreditEntry[];
+  credit_balance_paise: number;
+  plan_defaults: AdminPlanDefault[];
+  platform_defaults: AdminPlatformDefaults;
 }
 
 export interface AdminGrowthMetrics {
@@ -102,6 +188,22 @@ export interface AdminPlatformStats {
   renewals_ending_7d: number;
   near_cap_shops: number;
   dormant_shops: number;
+  shops_new_7d: number;
+  shops_new_90d: number;
+  trials_ending_24h: number;
+  trials_ending_30d: number;
+  comped_shops: number;
+  overridden_shops: number;
+  active_shops_7d: number;
+  active_shops_30d: number;
+  storage_used_bytes_total: number;
+  snapshot_last_updated_at: string | null;
+  stale_snapshot_shops: number;
+  arr_paise: number;
+  revenue_this_month_paise: number;
+  manual_revenue_30d_paise: number;
+  online_revenue_30d_paise: number;
+  refunded_amount_paise: number;
 }
 
 /** Body for PATCH /admin/merchants/{id}/entitlements. */
@@ -121,6 +223,20 @@ export interface AdminManualPayment {
   note?: string | null;
 }
 
+/** Body for POST /admin/merchants/{id}/plan. */
+export interface AdminChangePlanRequest {
+  plan_code: "trial_90_plus_90" | "micro_free" | "base_qtr_v1" | "base_yr_v1";
+  period_end?: string | null;
+  days?: number | null;
+  reason: string;
+}
+
+/** Body for POST /admin/merchants/{id}/credit. */
+export interface AdminAdjustCreditRequest {
+  delta_paise: number;
+  note: string;
+}
+
 export const PLAN_CODES = [
   "trial_90_plus_90",
   "micro_free",
@@ -133,6 +249,13 @@ export const PLAN_LABELS: Record<string, string> = {
   micro_free: "Micro Free",
   base_qtr_v1: "Base · Quarterly",
   base_yr_v1: "Base · Yearly",
+  base: "Base (effective)",
+};
+
+export const EFFECTIVE_PLAN_LABELS: Record<string, string> = {
+  base: "Base",
+  trial_90_plus_90: "Trial",
+  micro_free: "Micro Free",
 };
 
 export interface AdminDailyPoint {
@@ -149,7 +272,10 @@ export type AttentionFilter =
   | "suspended"
   | "renewing"
   | "near_cap"
-  | "dormant";
+  | "dormant"
+  | "comped"
+  | "overridden"
+  | "new_7d";
 
 export const ATTENTION_LABELS: Record<AttentionFilter, string> = {
   trial_ending: "Trials ending in 7 days",
@@ -159,6 +285,9 @@ export const ATTENTION_LABELS: Record<AttentionFilter, string> = {
   renewing: "Paid plans ending in 7 days",
   near_cap: "Free shops near quarterly cap",
   dormant: "Dormant activated shops",
+  comped: "Comped shops",
+  overridden: "Shops with limit overrides",
+  new_7d: "New shops (7 days)",
 };
 
 export interface PlanCatalogEntry {
@@ -167,8 +296,16 @@ export interface PlanCatalogEntry {
   display_name: string;
   base_price_paise: number;
   included_seats: number;
-  extra_seat_price_paise: number;
+  extra_seat_price_paise?: number | null;
   included_storage_mb?: number;
+  period_days?: number;
+  default_limits?: Record<string, unknown>;
+  kind?: string;
+}
+
+export interface AdminPlansOverview {
+  plans: PlanCatalogEntry[];
+  config: AdminPlatformDefaults & { updated_at?: string };
 }
 
 export interface PlanLimitField {
@@ -199,3 +336,97 @@ export const FORCED_FEATURE_KEYS = [
   "recurring_bills",
   "money_tasks",
 ] as const;
+
+export interface AdminAccount {
+  id: string;
+  email: string | null;
+  status: string;
+  mfa_enabled: boolean;
+  created_at: string;
+  last_admin_action_at: string | null;
+  is_you: boolean;
+}
+
+export interface AdminAuthCounts {
+  logins: number;
+  login_failures: number;
+  mfa_verifies: number;
+  mfa_failures: number;
+  registrations: number;
+  password_resets: number;
+  passkey_events: number;
+  session_revocations: number;
+  rate_limited: number;
+  admin_access_denied: number;
+}
+
+export interface AdminAuthMetrics {
+  last_24h: AdminAuthCounts;
+  last_7d: AdminAuthCounts;
+  last_30d: AdminAuthCounts;
+}
+
+export interface AdminSecurityPosture {
+  app_env: string;
+  admin_host_configured: boolean;
+  admin_host: string | null;
+  network_allowlist_configured: boolean;
+  network_allowlist_count: number;
+  admin_rate_limit_per_minute: number;
+  auth_rate_limit_enabled: boolean;
+  mfa_secret_key_configured: boolean;
+}
+
+export interface AdminTopIp {
+  ip_address: string | null;
+  failures: number;
+}
+
+export interface AdminAuthEvent {
+  id: string;
+  event: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  email_hash_prefix: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AdminSecurityOverview {
+  posture: AdminSecurityPosture;
+  admins: AdminAccount[];
+  metrics: AdminAuthMetrics;
+  top_failed_ips: AdminTopIp[];
+  recent_events: AdminAuthEvent[];
+  failed_logins_last_hour: number;
+  burst_warning: boolean;
+}
+
+export interface AdminAuthEventList {
+  items: AdminAuthEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export const AUTH_EVENT_LABELS: Record<string, string> = {
+  login: "Sign-in succeeded",
+  login_failed: "Sign-in failed",
+  register: "Registered",
+  mfa_verify: "Two-factor passed",
+  mfa_verify_failed: "Two-factor failed",
+  mfa_setup_started: "Two-factor setup started",
+  mfa_enabled: "Two-factor turned on",
+  mfa_disabled: "Two-factor turned off",
+  password_reset_requested: "Password reset requested",
+  password_reset: "Password reset completed",
+  logout: "Signed out",
+  logout_all: "Signed out everywhere",
+  session_revoked: "Session revoked",
+  passkey_added: "Passkey added",
+  passkey_removed: "Passkey removed",
+  email_verified: "Email verified",
+  email_verification_resent: "Verification email resent",
+  rate_limited: "Rate limit hit",
+  admin_access_denied: "Admin access denied",
+};

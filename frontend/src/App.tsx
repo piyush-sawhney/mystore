@@ -108,6 +108,11 @@ const AdminMerchantDetailPage = lazy(() =>
 const AdminAuditPage = lazy(() =>
   import("./features/admin/AdminAuditPage").then((m) => ({ default: m.AdminAuditPage })),
 );
+const AdminSecurityPage = lazy(() =>
+  import("./features/admin/AdminSecurityPage").then((m) => ({
+    default: m.AdminSecurityPage,
+  })),
+);
 
 function NotFoundPage() {
   return (
@@ -208,6 +213,7 @@ export function App() {
               <Route index element={<AdminOverviewPage />} />
               <Route path="merchants" element={<AdminMerchantsPage />} />
               <Route path="merchants/:merchantId" element={<AdminMerchantDetailPage />} />
+              <Route path="security" element={<AdminSecurityPage />} />
               <Route path="audit" element={<AdminAuditPage />} />
             </Route>
           </Route>

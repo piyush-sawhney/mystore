@@ -9043,7 +9043,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^(trial_ending|grace|paying|suspended|renewing|near_cap|dormant)$"
+                  "pattern": "^(trial_ending|grace|paying|suspended|renewing|near_cap|dormant|comped|overridden|new_7d)$"
                 },
                 {
                   "type": "null"
@@ -9058,9 +9058,26 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(newest|oldest|gmv|revenue|name)$",
+              "pattern": "^(newest|oldest|gmv|revenue|name|orders|last_order|trial_end|period_end)$",
               "default": "newest",
               "title": "Sort"
+            }
+          },
+          {
+            "name": "sort_dir",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(asc|desc)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort Dir"
             }
           },
           {
@@ -9095,6 +9112,134 @@
                 "schema": {
                   "$ref": "#/components/schemas/AdminMerchantList"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/merchants/export.csv": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Export Merchants",
+        "description": "CSV of the filtered shop list. Audited as an admin action.",
+        "operationId": "export_merchants_api_v1_admin_merchants_export_csv_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(active|paused|suspended)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "plan_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(trial_90_plus_90|micro_free|base_qtr_v1|base_yr_v1)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Plan Code"
+            }
+          },
+          {
+            "name": "attention",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(trial_ending|grace|paying|suspended|renewing|near_cap|dormant|comped|overridden|new_7d)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attention"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(newest|oldest|gmv|revenue|name|orders|last_order|trial_end|period_end)$",
+              "default": "newest",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "sort_dir",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(asc|desc)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort Dir"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -9194,6 +9339,174 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Update Entitlements Api V1 Admin Merchants  Merchant Id  Entitlements Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/merchants/{merchant_id}/plan": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Change Plan",
+        "description": "Direct plan override (audited). Does not create an invoice.",
+        "operationId": "change_plan_api_v1_admin_merchants__merchant_id__plan_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Merchant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminChangePlan"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Change Plan Api V1 Admin Merchants  Merchant Id  Plan Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/merchants/{merchant_id}/reset-overrides": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reset Overrides",
+        "description": "Clear comp plan, plan limits, extra seats/storage and notes.",
+        "operationId": "reset_overrides_api_v1_admin_merchants__merchant_id__reset_overrides_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Merchant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminResetOverrides"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Reset Overrides Api V1 Admin Merchants  Merchant Id  Reset Overrides Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/merchants/{merchant_id}/credit": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adjust Credit",
+        "description": "Add or remove billing credit for one shop.",
+        "operationId": "adjust_credit_api_v1_admin_merchants__merchant_id__credit_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Merchant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAdjustCredit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Adjust Credit Api V1 Admin Merchants  Merchant Id  Credit Post"
                 }
               }
             }
@@ -9518,17 +9831,41 @@
         ],
         "summary": "Daily Series",
         "operationId": "daily_series_api_v1_admin_daily_series_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 365,
+              "minimum": 1,
+              "default": 60,
+              "title": "Days"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/AdminDailyPoint"
                   },
-                  "type": "array",
                   "title": "Response Daily Series Api V1 Admin Daily Series Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -9552,6 +9889,200 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Growth Metrics Api V1 Admin Growth Metrics Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/admins": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Admins",
+        "operationId": "list_admins_api_v1_admin_admins_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response List Admins Api V1 Admin Admins Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plans": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Plans Overview",
+        "operationId": "plans_overview_api_v1_admin_plans_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Plans Overview Api V1 Admin Plans Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/security/overview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Security Overview",
+        "operationId": "security_overview_api_v1_admin_security_overview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSecurityOverview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/security/auth-events": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Auth Events",
+        "operationId": "list_auth_events_api_v1_admin_security_auth_events_get",
+        "parameters": [
+          {
+            "name": "event",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "name": "ip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAuthEventList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -9602,6 +10133,57 @@
             }
           },
           {
+            "name": "actor_user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor User Id"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -9648,10 +10230,207 @@
           }
         }
       }
+    },
+    "/api/v1/admin/audit/export.csv": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Export Audit",
+        "description": "CSV of the filtered admin audit log. Audited as an admin action.",
+        "operationId": "export_audit_api_v1_admin_audit_export_csv_get",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Merchant Id"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "name": "actor_user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor User Id"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AdminAccount": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "mfa_enabled": {
+            "type": "boolean",
+            "title": "Mfa Enabled"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_admin_action_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Admin Action At"
+          },
+          "is_you": {
+            "type": "boolean",
+            "title": "Is You",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "mfa_enabled",
+          "created_at"
+        ],
+        "title": "AdminAccount"
+      },
+      "AdminAdjustCredit": {
+        "properties": {
+          "delta_paise": {
+            "type": "integer",
+            "maximum": 5000000.0,
+            "minimum": -5000000.0,
+            "title": "Delta Paise"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 3,
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "delta_paise",
+          "note"
+        ],
+        "title": "AdminAdjustCredit"
+      },
       "AdminAuditList": {
         "properties": {
           "items": {
@@ -9683,6 +10462,230 @@
           "offset"
         ],
         "title": "AdminAuditList"
+      },
+      "AdminAuthCounts": {
+        "properties": {
+          "logins": {
+            "type": "integer",
+            "title": "Logins"
+          },
+          "login_failures": {
+            "type": "integer",
+            "title": "Login Failures"
+          },
+          "mfa_verifies": {
+            "type": "integer",
+            "title": "Mfa Verifies"
+          },
+          "mfa_failures": {
+            "type": "integer",
+            "title": "Mfa Failures"
+          },
+          "registrations": {
+            "type": "integer",
+            "title": "Registrations"
+          },
+          "password_resets": {
+            "type": "integer",
+            "title": "Password Resets"
+          },
+          "passkey_events": {
+            "type": "integer",
+            "title": "Passkey Events"
+          },
+          "session_revocations": {
+            "type": "integer",
+            "title": "Session Revocations"
+          },
+          "rate_limited": {
+            "type": "integer",
+            "title": "Rate Limited"
+          },
+          "admin_access_denied": {
+            "type": "integer",
+            "title": "Admin Access Denied"
+          }
+        },
+        "type": "object",
+        "required": [
+          "logins",
+          "login_failures",
+          "mfa_verifies",
+          "mfa_failures",
+          "registrations",
+          "password_resets",
+          "passkey_events",
+          "session_revocations",
+          "rate_limited",
+          "admin_access_denied"
+        ],
+        "title": "AdminAuthCounts"
+      },
+      "AdminAuthEvent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "event": {
+            "type": "string",
+            "title": "Event"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          },
+          "email_hash_prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Hash Prefix"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event",
+          "created_at"
+        ],
+        "title": "AdminAuthEvent"
+      },
+      "AdminAuthEventList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminAuthEvent"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "AdminAuthEventList"
+      },
+      "AdminAuthMetrics": {
+        "properties": {
+          "last_24h": {
+            "$ref": "#/components/schemas/AdminAuthCounts"
+          },
+          "last_7d": {
+            "$ref": "#/components/schemas/AdminAuthCounts"
+          },
+          "last_30d": {
+            "$ref": "#/components/schemas/AdminAuthCounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "last_24h",
+          "last_7d",
+          "last_30d"
+        ],
+        "title": "AdminAuthMetrics"
+      },
+      "AdminChangePlan": {
+        "properties": {
+          "plan_code": {
+            "type": "string",
+            "enum": [
+              "trial_90_plus_90",
+              "micro_free",
+              "base_qtr_v1",
+              "base_yr_v1"
+            ],
+            "title": "Plan Code"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan_code",
+          "reason"
+        ],
+        "title": "AdminChangePlan",
+        "description": "Direct plan override. Does not create an invoice - that is manual payment."
       },
       "AdminDailyPoint": {
         "properties": {
@@ -9935,6 +10938,94 @@
           "revenue_total_paise": {
             "type": "integer",
             "title": "Revenue Total Paise"
+          },
+          "mrr_paise": {
+            "type": "integer",
+            "title": "Mrr Paise"
+          },
+          "renewals_ending_7d": {
+            "type": "integer",
+            "title": "Renewals Ending 7D"
+          },
+          "near_cap_shops": {
+            "type": "integer",
+            "title": "Near Cap Shops"
+          },
+          "dormant_shops": {
+            "type": "integer",
+            "title": "Dormant Shops"
+          },
+          "shops_new_7d": {
+            "type": "integer",
+            "title": "Shops New 7D"
+          },
+          "shops_new_90d": {
+            "type": "integer",
+            "title": "Shops New 90D"
+          },
+          "trials_ending_24h": {
+            "type": "integer",
+            "title": "Trials Ending 24H"
+          },
+          "trials_ending_30d": {
+            "type": "integer",
+            "title": "Trials Ending 30D"
+          },
+          "comped_shops": {
+            "type": "integer",
+            "title": "Comped Shops"
+          },
+          "overridden_shops": {
+            "type": "integer",
+            "title": "Overridden Shops"
+          },
+          "active_shops_7d": {
+            "type": "integer",
+            "title": "Active Shops 7D"
+          },
+          "active_shops_30d": {
+            "type": "integer",
+            "title": "Active Shops 30D"
+          },
+          "storage_used_bytes_total": {
+            "type": "integer",
+            "title": "Storage Used Bytes Total"
+          },
+          "snapshot_last_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Last Updated At"
+          },
+          "stale_snapshot_shops": {
+            "type": "integer",
+            "title": "Stale Snapshot Shops"
+          },
+          "arr_paise": {
+            "type": "integer",
+            "title": "Arr Paise"
+          },
+          "revenue_this_month_paise": {
+            "type": "integer",
+            "title": "Revenue This Month Paise"
+          },
+          "manual_revenue_30d_paise": {
+            "type": "integer",
+            "title": "Manual Revenue 30D Paise"
+          },
+          "online_revenue_30d_paise": {
+            "type": "integer",
+            "title": "Online Revenue 30D Paise"
+          },
+          "refunded_amount_paise": {
+            "type": "integer",
+            "title": "Refunded Amount Paise"
           }
         },
         "type": "object",
@@ -9955,9 +11046,147 @@
           "gmv_total_paise",
           "active_items",
           "revenue_30d_paise",
-          "revenue_total_paise"
+          "revenue_total_paise",
+          "mrr_paise",
+          "renewals_ending_7d",
+          "near_cap_shops",
+          "dormant_shops",
+          "shops_new_7d",
+          "shops_new_90d",
+          "trials_ending_24h",
+          "trials_ending_30d",
+          "comped_shops",
+          "overridden_shops",
+          "active_shops_7d",
+          "active_shops_30d",
+          "storage_used_bytes_total",
+          "stale_snapshot_shops",
+          "arr_paise",
+          "revenue_this_month_paise",
+          "manual_revenue_30d_paise",
+          "online_revenue_30d_paise",
+          "refunded_amount_paise"
         ],
         "title": "AdminPlatformStats"
+      },
+      "AdminResetOverrides": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "AdminResetOverrides"
+      },
+      "AdminSecurityOverview": {
+        "properties": {
+          "posture": {
+            "$ref": "#/components/schemas/AdminSecurityPosture"
+          },
+          "admins": {
+            "items": {
+              "$ref": "#/components/schemas/AdminAccount"
+            },
+            "type": "array",
+            "title": "Admins"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/AdminAuthMetrics"
+          },
+          "top_failed_ips": {
+            "items": {
+              "$ref": "#/components/schemas/AdminTopIp"
+            },
+            "type": "array",
+            "title": "Top Failed Ips"
+          },
+          "recent_events": {
+            "items": {
+              "$ref": "#/components/schemas/AdminAuthEvent"
+            },
+            "type": "array",
+            "title": "Recent Events"
+          },
+          "failed_logins_last_hour": {
+            "type": "integer",
+            "title": "Failed Logins Last Hour"
+          },
+          "burst_warning": {
+            "type": "boolean",
+            "title": "Burst Warning"
+          }
+        },
+        "type": "object",
+        "required": [
+          "posture",
+          "admins",
+          "metrics",
+          "top_failed_ips",
+          "recent_events",
+          "failed_logins_last_hour",
+          "burst_warning"
+        ],
+        "title": "AdminSecurityOverview"
+      },
+      "AdminSecurityPosture": {
+        "properties": {
+          "app_env": {
+            "type": "string",
+            "title": "App Env"
+          },
+          "admin_host_configured": {
+            "type": "boolean",
+            "title": "Admin Host Configured"
+          },
+          "admin_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Host"
+          },
+          "network_allowlist_configured": {
+            "type": "boolean",
+            "title": "Network Allowlist Configured"
+          },
+          "network_allowlist_count": {
+            "type": "integer",
+            "title": "Network Allowlist Count"
+          },
+          "admin_rate_limit_per_minute": {
+            "type": "integer",
+            "title": "Admin Rate Limit Per Minute"
+          },
+          "auth_rate_limit_enabled": {
+            "type": "boolean",
+            "title": "Auth Rate Limit Enabled"
+          },
+          "mfa_secret_key_configured": {
+            "type": "boolean",
+            "title": "Mfa Secret Key Configured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app_env",
+          "admin_host_configured",
+          "network_allowlist_configured",
+          "network_allowlist_count",
+          "admin_rate_limit_per_minute",
+          "auth_rate_limit_enabled",
+          "mfa_secret_key_configured"
+        ],
+        "title": "AdminSecurityPosture"
       },
       "AdminSetSeats": {
         "properties": {
@@ -10017,6 +11246,30 @@
           "packs"
         ],
         "title": "AdminSetStorage"
+      },
+      "AdminTopIp": {
+        "properties": {
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "failures": {
+            "type": "integer",
+            "title": "Failures"
+          }
+        },
+        "type": "object",
+        "required": [
+          "failures"
+        ],
+        "title": "AdminTopIp"
       },
       "AutopayVerifyRequest": {
         "properties": {

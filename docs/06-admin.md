@@ -18,14 +18,45 @@ lost phone.
 
 | Screen | Route | Purpose |
 |---|---|---|
-| Overview | `/admin` | Platform KPIs (shops, plan mix, subscription health, money), a "Needs attention" list that links into filtered shop lists, 30-day trends, activation metrics and MFA status. |
-| Shops | `/admin/merchants` | Every shop on the platform: search, status/plan filters, attention presets from the dashboard (`?attention=trial_ending`), sortable columns, pagination. |
-| Shop detail | `/admin/merchants/:id` | One shop: subscription, usage snapshot, recent admin actions (with a link to its full audit), plan actions (extend, seats, suspend), guided plan overrides, manual payment. |
-| Audit | `/admin/audit` | Every admin write, newest first, readable summaries, filterable by shop (typeahead) and action. |
+| Overview | `/admin` | Platform KPIs (shops, plan mix, subscription health, money, activation, security) with a 7/30/90-day toggle and deltas vs the prior period, a "Needs attention" queue that links into filtered shop lists, trend charts, security summary and usage-snapshot freshness. Auto-refreshes every 60s. |
+| Shops | `/admin/merchants` | Every shop on the platform. All filters live in the URL (`q`, `status`, `plan_code`, `attention`, `sort`, `dir`) so views are shareable. Quick-view chips, health badges per row, sortable columns with direction, keyboard-accessible rows, CSV export (audited). |
+| Shop detail | `/admin/merchants/:id` | One shop in tabs: **Summary** (identity, subscription, effective limits vs usage), **Plan & overrides** (direct plan change, comp plan, limit overrides, clear overrides, extend / seats / storage / suspend), **Billing** (manual payment, credit adjustments, invoices, credit ledger), **Usage**, **Audit**. |
+| Security | `/admin/security` | Server security posture, platform-admin accounts (with full emails), 24h/7d/30d auth metrics, top failed-sign-in IPs, failed-login burst warning, filterable auth-event log, and the two-factor controls. |
+| Audit | `/admin/audit` | Every admin write, newest first, readable summaries, before→after diffs, filterable by shop (typeahead), action, admin and date range, with CSV export. |
 
 A subscription is three knobs - the base plan, extra staff seats and extra
 storage packs - so the shop detail has one audited action for each, plus
 extending the period and suspending the shop.
+
+### Plan change vs. manual payment
+
+- **Change plan** (`POST /admin/merchants/{id}/plan`) is an explicit override:
+  it sets the subscription's plan, interval, status and period (or trial end),
+  requires a reason, and never creates an invoice. Use it for corrections and
+  comps-like plan switches.
+- **Record a manual payment** (`POST /admin/merchants/{id}/manual-payment`) is
+  the money path: it creates a paid platform invoice (at the exact catalog
+  price, idempotent on the UTR) and grants the plan through the normal
+  settlement function.
+- Both are audited; the UI states the distinction on the plan-change form.
+
+### Metrics definitions
+
+- **Plan mix** (`trial_shops`, `micro_shops`, `base_qtr_shops`,
+  `base_yr_shops`) counts `merchant_subscriptions.plan_code`; **subscription
+  health** (`trialing_shops`, `grace_period_shops`, `paying_shops`) counts
+  `status`, so a shop whose trial ended but is still on the trial plan shows in
+  the plan mix while its health reflects the actual state.
+- **MRR** is the catalog price of active paid plans prorated to 30 days; **ARR**
+  is MRR × 12; **ARPU** is MRR / active paying shops.
+- **Near cap** is `micro_free_order_cap - 2` accepted orders in the current
+  quarter (Asia/Kolkata), read from `platform_billing_config`.
+- **Active shops (7d/30d)** count usage snapshots with a `last_order_at` inside
+  the window; **stale snapshots** count snapshots whose `updated_at` is more
+  than an hour old.
+- **Activation** stays: activated = 10 accepted orders within 90 days of
+  signup; weekly habit = activated shops with 3+ orders/bookings in the last 7
+  days.
 
 Every product feature (GST invoicing, cost price, message templates, recurring
 bills, money & tasks) is included on every plan - `entitlements.py` forces them
@@ -171,15 +202,30 @@ Further hardening:
 
 - Admin API traffic is rate-limited per admin user
   (`ADMIN_RATE_LIMIT_PER_MINUTE`, default 120/min). Authenticator attempts are
-  limited per IP (10/min) and per user (5/min).
+  limited per IP (10/min) and per user (5/min). Blocked attempts are recorded as
+  `rate_limited` auth events (deduplicated to one per IP/scope per minute), and
+  admin gate rejections as `admin_access_denied` (metadata carries the error
+  code only - never an email, password or token).
+- Admin audit rows store the actor's IP and user agent
+  (`admin_audit_log.actor_ip`, `actor_user_agent`; migration 0071) alongside the
+  existing actor, action, target shop and JSON details.
+- Platform-admin emails are visible only to the founder console through the
+  `app.admin_list_admins()` SECURITY DEFINER resolver. End-customer PII is still
+  never exposed to the admin role.
 - Authenticator secrets are encrypted at rest (AES via Fernet, key derived
   from `MFA_SECRET_KEY`/`JWT_SECRET`); the database alone never exposes them.
+  The Security page's posture checklist shows whether `MFA_SECRET_KEY`,
+  `ADMIN_HOST`, `ADMIN_ALLOWED_CIDRS` and rate limiting are actually configured.
 - The admin subdomain is a separate origin with its own sign-in - session
   isolation is intentional.
 - Tokens live in `localStorage`, so any XSS is a session compromise. Keep the
   admin bundle dependency-light and consider a strict CSP.
 - Grant the flag only through a controlled database change, never from the
   app.
+- The platform credit ledger (`billing_credit_ledger`, re-created in
+  migration 0071 after 0061 removed the old one) is readable by `app_admin` and
+  writable only through `app.admin_adjust_credit()`; adjustments are capped at
+  ±₹50,000 each.
 
 ## 5. API reference
 
@@ -188,18 +234,27 @@ passed two-factor.
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/api/v1/admin/platform-stats` | Platform KPIs: shops, plan mix, grace period, revenue, GMV, orders |
-| `GET` | `/api/v1/admin/daily-series` | 30 days of new shops / collected revenue / accepted orders per day |
-| `GET` | `/api/v1/admin/merchants` | `q` (name/slug), `status` (`active`/`paused`/`suspended`), `plan_code`, `attention` (`trial_ending`/`grace`/`paying`/`suspended`/`renewing`/`near_cap`/`dormant`), `sort` (`newest`/`oldest`/`gmv`/`revenue`/`name`), `limit` (1-200), `offset` |
-| `GET` | `/api/v1/admin/merchants/{merchant_id}` | Shop + subscription + usage + last 50 audit rows |
+| `GET` | `/api/v1/admin/platform-stats` | Platform KPIs: shops, plan mix, subscription health, MRR/ARR, revenue mix, activity, storage, snapshot freshness, activation counters, attention counts |
+| `GET` | `/api/v1/admin/daily-series` | `days` (1-365, default 60): new shops / collected revenue / accepted orders per day |
+| `GET` | `/api/v1/admin/merchants` | `q` (name/slug), `status` (`active`/`paused`/`suspended`), `plan_code`, `attention` (`trial_ending`/`grace`/`paying`/`suspended`/`renewing`/`near_cap`/`dormant`/`comped`/`overridden`/`new_7d`), `sort` (`newest`/`oldest`/`gmv`/`revenue`/`name`/`orders`/`last_order`/`trial_end`/`period_end`), `sort_dir` (`asc`/`desc`), `limit` (1-200), `offset` |
+| `GET` | `/api/v1/admin/merchants/export.csv` | Same filters as the list; CSV (max 5,000 rows); audited as `export_merchants` |
+| `GET` | `/api/v1/admin/merchants/{merchant_id}` | Shop + subscription + usage + effective `entitlements`, `usage_aggregates`, `invoices`, `credit_ledger`, `credit_balance_paise`, `plan_defaults`, `platform_defaults` and last 50 audit rows |
+| `PATCH` | `/api/v1/admin/merchants/{merchant_id}/entitlements` | Body: `comp_until`, `comp_plan_code` (`base_qtr_v1`/`base_yr_v1`), `plan_limits`, `override_notes` |
+| `POST` | `/api/v1/admin/merchants/{merchant_id}/plan` | Body: `plan_code` (`trial_90_plus_90`/`micro_free`/`base_qtr_v1`/`base_yr_v1`), `period_end` or `days` (1-3650, paid plans need one), `reason` (3-240 chars). Direct override, no invoice. |
+| `POST` | `/api/v1/admin/merchants/{merchant_id}/reset-overrides` | Body: `reason` (3-240 chars). Clears comp plan/date, `plan_limits`, notes, extra seats and extra storage packs. |
+| `POST` | `/api/v1/admin/merchants/{merchant_id}/credit` | Body: `delta_paise` (±5,00,000, non-zero), `note` (3-240 chars). Writes `billing_credit_ledger` with `source='admin_adjustment'`. |
+| `POST` | `/api/v1/admin/merchants/{merchant_id}/manual-payment` | Body: `amount_paise` (must equal the active catalog price), `plan_code`, `billing_interval` (`quarterly`/`yearly`), `utr` (4-40 chars), `note`. Retrying the same UTR with the same merchant/plan/amount returns the existing paid invoice; mismatched reuse is rejected. |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/extend` | Body: `days` (1-3650); extends the trial or the paid period |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/seats` | Body: `seats` (0-22); allocates extra staff seats |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/storage` | Body: `packs` (0-100); allocates extra storage packs |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/status` | Body: `status` (`active`/`suspended`), `reason?` |
-| `PATCH` | `/api/v1/admin/merchants/{merchant_id}/entitlements` | Body: `comp_until`, `comp_plan_code` (`base_qtr_v1`/`base_yr_v1`), `plan_limits`, `override_notes` |
-| `POST` | `/api/v1/admin/merchants/{merchant_id}/manual-payment` | Body: `amount_paise` (must equal the active catalog price), `plan_code`, `billing_interval` (`quarterly`/`yearly`), `utr` (4-40 chars), `note`. Retrying the same UTR with the same merchant/plan/amount returns the existing paid invoice; mismatched reuse is rejected. |
 | `GET` | `/api/v1/admin/growth-metrics` | Activation KPIs |
-| `GET` | `/api/v1/admin/audit` | `merchant_id`, `action`, `limit`, `offset` |
+| `GET` | `/api/v1/admin/admins` | Platform-admin directory (id, email, status, MFA, created, last admin action) |
+| `GET` | `/api/v1/admin/plans` | Active plan catalog + platform billing config defaults |
+| `GET` | `/api/v1/admin/security/overview` | Posture, admin accounts, 24h/7d/30d auth metrics, top failed-sign-in IPs, recent auth events, burst warning |
+| `GET` | `/api/v1/admin/security/auth-events` | `event`, `since`, `until`, `ip`, `limit`, `offset` - auth event log (email hashes/IPs/metadata only) |
+| `GET` | `/api/v1/admin/audit` | `merchant_id`, `action`, `actor_user_id`, `since`, `until`, `limit`, `offset` |
+| `GET` | `/api/v1/admin/audit/export.csv` | Same filters as the audit list; CSV (max 10,000 rows); audited as `export_audit` |
 
 Allowed `plan_limits` keys: `max_staff`, `max_items`, `max_images_per_item`,
 `max_manual_orders_mo`, `max_quarterly_accepted_orders`, `max_khata_debits_mo`,
@@ -236,20 +291,33 @@ curl -s http://localhost:8000/api/v1/admin/merchants \
 ## 6. Audit log
 
 `admin_audit_log` records `actor_user_id`, `action`, `target_merchant_id`,
-`details` (JSON) and `created_at`. Current actions: `update_entitlements`,
-`manual_payment`, `extend_subscription`, `set_extra_seats`,
-`set_storage_packs`, `set_merchant_status`. The shop detail shows that shop's
-rows; `/admin/audit` shows everything. Rows are append-only from the admin
-role (select + insert only).
+`details` (JSON), `actor_ip`, `actor_user_agent` and `created_at`. Current
+actions: `update_entitlements`, `manual_payment`, `extend_subscription`,
+`set_extra_seats`, `set_storage_packs`, `set_merchant_status`, `change_plan`,
+`reset_overrides`, `adjust_credit`, `export_merchants`, `export_audit`. The shop
+detail shows that shop's rows; `/admin/audit` shows everything with filters for
+shop, action, admin and date range. Rows are append-only from the admin role
+(select + insert only).
+
+`update_entitlements`, `change_plan` and `reset_overrides` store `before` and
+`after` snapshots in `details`; the UI renders a readable before→after diff.
+Actor labels come from `app.admin_list_admins()` so the log shows the admin's
+email instead of a UUID prefix.
 
 ## 7. Testing
 
 - `tests/unit/test_mfa.py` - TOTP vectors, replay, recovery codes, encryption,
   challenge tokens.
 - `tests/unit/test_rate_limit.py` - admin API throttle.
-- `api-tests/tests/platform_infra/test_admin_privacy.py` - admin requires auth,
-  regular merchants get 403, and admin reads expose no end-customer PII
-  (needs `ADMIN_API_TOKEN` to run the happy path).
+- `tests/unit/test_admin.py` - override key guards, plan-change and credit
+  validation, sort-clause whitelist and CSV formula-injection guard.
+- `api-tests/tests/platform_infra/test_admin_privacy.py` - every admin read
+  requires auth, regular merchants get `403 ADMIN_FORBIDDEN`, and admin reads
+  (including the new security/plans/admins/merchant-detail endpoints) expose
+  no end-customer PII (needs `ADMIN_API_TOKEN` to run the happy path).
+- `backend/db/verification/0011_rls_and_pg19_verification.sql` - RLS,
+  privileges and PG19 invariants (also run in CI against a fresh migrated
+  database).
 
 Run locally:
 
@@ -271,4 +339,24 @@ MYSTORE_INTEGRATION=1 DATABASE_URL_RUNTIME=... backend/.venv/bin/python -m pytes
 | `401 MFA_CODE_INVALID` | Wrong/expired code, or a code already used: wait for the next 30s code or use a recovery code. |
 | `401 MFA_CHALLENGE_INVALID` | Challenge older than 5 minutes: log in again. |
 | `500 MFA_SECRET_UNREADABLE` | `MFA_SECRET_KEY`/`JWT_SECRET` changed: reset the `users.totp_*` columns and enroll again. |
-| `permission denied for table ...` from an admin call | A new table was added to an admin query without a grant/RLS policy for `app_admin` - see migrations 0046-0048 for the pattern (policy fix, definer resolvers). |
+| `422 ADMIN_PERIOD_INVALID` | Plan change period end is in the past: choose a future date or a positive number of days. |
+| `404 SUBSCRIPTION_NOT_FOUND` | The shop has no `merchant_subscriptions` row: only shops created through the app have one. |
+| `permission denied for table ...` from an admin call | A new table was added to an admin query without a grant/RLS policy for `app_admin` - see migrations 0046-0048 and 0071 for the pattern (policy fix, definer resolvers). |
+
+## 9. Database objects added by migration 0071
+
+`backend/db/migrations/0071_admin_console_v2.sql`:
+
+- `admin_audit_log`: adds `actor_ip inet`, `actor_user_agent text`.
+- `billing_credit_ledger` (re-created; dropped in 0061): `merchant_id`,
+  `delta_paise`, `source = 'admin_adjustment'`, `note`, `created_by`,
+  `created_at`; RLS enabled, `app_admin` has SELECT only, writes go through
+  `app.admin_adjust_credit()`.
+- `auth_events_created_idx` on `(created_at DESC, id DESC)`.
+- Functions (all `SECURITY DEFINER`, `REVOKE ALL FROM PUBLIC`, granted to
+  `app_admin` only): `app.admin_platform_stats()`,
+  `app.admin_daily_series(integer)`, `app.admin_merchant_usage(uuid)`,
+  `app.admin_set_subscription_plan(uuid, text, timestamptz)`,
+  `app.admin_reset_overrides(uuid)`,
+  `app.admin_adjust_credit(uuid, bigint, varchar)`,
+  `app.admin_list_admins()`.

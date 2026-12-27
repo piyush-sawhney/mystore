@@ -17,6 +17,18 @@ END_CUSTOMER_PII_KEYS = {
     "customer_primary_phone",
 }
 
+ADMIN_READ_PATHS = (
+    "/api/v1/admin/merchants",
+    "/api/v1/admin/audit",
+    "/api/v1/admin/platform-stats",
+    "/api/v1/admin/daily-series?days=14",
+    "/api/v1/admin/growth-metrics",
+    "/api/v1/admin/admins",
+    "/api/v1/admin/plans",
+    "/api/v1/admin/security/overview",
+    "/api/v1/admin/security/auth-events",
+)
+
 
 def _walk_keys(node: object, path: str = "$") -> None:
     if isinstance(node, dict):
@@ -29,11 +41,12 @@ def _walk_keys(node: object, path: str = "$") -> None:
 
 
 def test_admin_requires_authentication(api: ApiClient) -> None:
-    assert problem(api.get("/api/v1/admin/merchants", expected=401)).status == 401
+    for path in ADMIN_READ_PATHS:
+        assert problem(api.get(path, expected=401)).status == 401
 
 
 def test_admin_rejects_a_regular_merchant(owner: Account) -> None:
-    for path in ("/api/v1/admin/merchants", "/api/v1/admin/audit"):
+    for path in ADMIN_READ_PATHS:
         response = owner.client.get(path, expected=403)
         assert problem(response).code == "ADMIN_FORBIDDEN"
         assert "items" not in response.text
@@ -46,9 +59,13 @@ def test_admin_reads_expose_no_end_customer_pii(
         pytest.skip("ADMIN_API_TOKEN not configured")
     client = api.fork(settings.admin_api_token)
     try:
+        for path in ADMIN_READ_PATHS:
+            _walk_keys(client.get(path, expected=200).json())
         merchants = client.get("/api/v1/admin/merchants", expected=200).json()
-        _walk_keys(merchants)
-        audit = client.get("/api/v1/admin/audit", expected=200).json()
-        _walk_keys(audit)
+        if merchants.get("items"):
+            merchant_id = merchants["items"][0]["id"]
+            _walk_keys(
+                client.get(f"/api/v1/admin/merchants/{merchant_id}", expected=200).json()
+            )
     finally:
         client.close()

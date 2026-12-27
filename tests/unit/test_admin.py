@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from pydantic import ValidationError
 
-from app.domains.admin.schemas import AdminMerchantUpdate
+from app.domains.admin.schemas import (
+    AdminAdjustCredit,
+    AdminChangePlan,
+    AdminMerchantUpdate,
+    AdminResetOverrides,
+)
+from app.domains.admin.service import _csv_cell, _order_clause
 
 
 @pytest.mark.parametrize(
@@ -51,3 +59,78 @@ def test_explicit_nulls_are_preserved_in_entitlement_updates() -> None:
         "comp_plan_code": None,
         "override_notes": None,
     }
+
+
+def test_change_plan_paid_requires_a_period() -> None:
+    with pytest.raises(ValidationError, match="needs period_end or days"):
+        AdminChangePlan(plan_code="base_qtr_v1", reason="support fix")
+
+
+def test_change_plan_rejects_both_period_end_and_days() -> None:
+    with pytest.raises(ValidationError, match="either period_end or days"):
+        AdminChangePlan(
+            plan_code="base_yr_v1",
+            period_end=datetime.now(UTC) + timedelta(days=30),
+            days=30,
+            reason="support fix",
+        )
+
+
+def test_change_plan_trial_defaults_to_no_period_and_trims_reason() -> None:
+    payload = AdminChangePlan(plan_code="trial_90_plus_90", reason="  reset trial  ")
+    assert payload.period_end is None
+    assert payload.days is None
+    assert payload.reason == "reset trial"
+
+
+@pytest.mark.parametrize("plan_code", ["trial_90_plus_90", "micro_free", "base_qtr_v1", "base_yr_v1"])
+def test_change_plan_requires_a_real_reason(plan_code: str) -> None:
+    with pytest.raises(ValidationError):
+        AdminChangePlan(plan_code=plan_code, days=30, reason="  ")
+
+
+def test_change_plan_days_bounds() -> None:
+    assert AdminChangePlan(plan_code="base_qtr_v1", days=90, reason="x" * 3).days == 90
+    with pytest.raises(ValidationError):
+        AdminChangePlan(plan_code="base_qtr_v1", days=0, reason="support")
+
+
+def test_reset_overrides_requires_reason() -> None:
+    assert AdminResetOverrides(reason="clean up").reason == "clean up"
+    with pytest.raises(ValidationError):
+        AdminResetOverrides(reason="no")
+
+
+def test_adjust_credit_rejects_zero_and_out_of_bounds() -> None:
+    with pytest.raises(ValidationError, match="must not be 0"):
+        AdminAdjustCredit(delta_paise=0, note="goodwill")
+    with pytest.raises(ValidationError):
+        AdminAdjustCredit(delta_paise=5_000_001, note="goodwill")
+    with pytest.raises(ValidationError):
+        AdminAdjustCredit(delta_paise=-5_000_001, note="goodwill")
+
+
+def test_adjust_credit_accepts_negative_and_trims_note() -> None:
+    payload = AdminAdjustCredit(delta_paise=-10100, note="  reversal  ")
+    assert payload.delta_paise == -10100
+    assert payload.note == "reversal"
+
+
+def test_order_clause_direction_and_attention_override() -> None:
+    assert _order_clause("name", None, None) == "m.display_name ASC, m.id ASC"
+    assert _order_clause("name", "desc", None) == "m.display_name DESC, m.id ASC"
+    assert _order_clause("gmv", "asc", None) == "u.gmv_paise_total ASC NULLS LAST, m.id DESC"
+    assert _order_clause("newest", "asc", None) == "m.created_at ASC, m.id ASC"
+    assert _order_clause("newest", None, "trial_ending") == (
+        "s.trial_ends_at ASC NULLS LAST, m.id ASC"
+    )
+    assert _order_clause("orders", None, None) == (
+        "COALESCE(u.orders_accepted_total, 0) DESC NULLS LAST, m.id DESC"
+    )
+
+
+def test_csv_cell_guards_formula_injection() -> None:
+    assert _csv_cell(None) == ""
+    assert _csv_cell("shop") == "shop"
+    assert _csv_cell("=cmd()") == "'=cmd()"
+    assert _csv_cell("@SUM(A1)") == "'@SUM(A1)"

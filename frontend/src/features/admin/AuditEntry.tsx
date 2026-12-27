@@ -6,17 +6,31 @@ import { formatDate, formatDateTime, timeAgo, titleCase } from "../../lib/utils"
 import { JsonBlock } from "./adminUi";
 import { PLAN_LABELS, type AdminAuditEntry } from "./types";
 
-const ACTION_LABELS: Record<string, string> = {
+export const ACTION_LABELS: Record<string, string> = {
   update_entitlements: "Entitlements",
   manual_payment: "Manual payment",
   extend_subscription: "Extended",
   set_extra_seats: "Seats",
   set_storage_packs: "Storage",
   set_merchant_status: "Shop status",
+  change_plan: "Plan changed",
+  reset_overrides: "Overrides cleared",
+  adjust_credit: "Credit adjusted",
+  export_merchants: "Export shops",
+  export_audit: "Export audit",
 };
+
+export const AUDIT_ACTION_OPTIONS = Object.entries(ACTION_LABELS);
 
 const text = (value: unknown): string =>
   value === null || value === undefined ? "" : String(value);
+
+function valueText(value: unknown): string {
+  if (value === null || value === undefined || value === "") return " - ";
+  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return String(value);
+}
 
 /** One human-readable line per audit action, so the log reads like history. */
 export function auditSummary(action: string, details: Record<string, unknown>): string {
@@ -50,9 +64,60 @@ export function auditSummary(action: string, details: Record<string, unknown>): 
       if (details.override_notes) parts.push("notes updated");
       return parts.join(" · ") || "Entitlements updated";
     }
+    case "change_plan": {
+      const before = (details.before ?? {}) as Record<string, unknown>;
+      const after = (details.after ?? {}) as Record<string, unknown>;
+      const fromPlan = PLAN_LABELS[text(before.plan_code)] ?? titleCase(text(before.plan_code));
+      const toPlan = PLAN_LABELS[text(after.plan_code)] ?? titleCase(text(after.plan_code));
+      const reason = text(details.reason);
+      return `${fromPlan || " - "} → ${toPlan || " - "}${reason ? ` · ${reason}` : ""}`;
+    }
+    case "reset_overrides": {
+      const reason = text(details.reason);
+      return `Cleared comp, limits, extra seats/storage${reason ? ` · ${reason}` : ""}`;
+    }
+    case "adjust_credit": {
+      const delta = Number(details.delta_paise ?? 0);
+      const note = text(details.note);
+      return `${delta >= 0 ? "+" : ""}${formatPaise(delta)} credit${note ? ` · ${note}` : ""}`;
+    }
+    case "export_merchants":
+    case "export_audit":
+      return `Exported ${Number(details.rows ?? 0)} rows`;
     default:
       return titleCase(action);
   }
+}
+
+function ChangedFields({
+  before,
+  after,
+}: {
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+}) {
+  const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
+  const changed = keys.filter(
+    (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
+  );
+  if (changed.length === 0) return null;
+  return (
+    <details className="mt-1">
+      <summary className="cursor-pointer text-[12px] font-medium text-brand-700 underline-offset-2 hover:underline">
+        Before → after ({changed.length})
+      </summary>
+      <ul className="spatial-inset mt-1 space-y-1 rounded-lg p-2 text-[12px]">
+        {changed.map((key) => (
+          <li key={key} className="break-words">
+            <span className="font-medium text-ink-secondary">{key}:</span>{" "}
+            <span className="text-ink-muted line-through">{valueText(before[key])}</span>{" "}
+            <span aria-hidden>→</span>{" "}
+            <span className="font-medium text-ink-primary">{valueText(after[key])}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 export function AuditEntryCard({
@@ -62,6 +127,15 @@ export function AuditEntryCard({
   entry: AdminAuditEntry;
   showMerchant?: boolean;
 }) {
+  const details = entry.details ?? {};
+  const before =
+    details.before && typeof details.before === "object"
+      ? (details.before as Record<string, unknown>)
+      : null;
+  const after =
+    details.after && typeof details.after === "object"
+      ? (details.after as Record<string, unknown>)
+      : null;
   return (
     <li className="spatial-card rounded-2xl p-3 shadow-e3">
       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -70,13 +144,17 @@ export function AuditEntryCard({
           tone="attention"
           label={ACTION_LABELS[entry.action] ?? titleCase(entry.action)}
         />
-        <span className="text-[11px] text-ink-muted" title={formatDateTime(entry.created_at)}>
+        <span
+          className="text-[11px] text-ink-muted"
+          title={formatDateTime(entry.created_at)}
+        >
           {timeAgo(entry.created_at)}
         </span>
       </div>
       <p className="mt-1 text-[13px] text-ink-primary">
-        {auditSummary(entry.action, entry.details ?? {})}
+        {auditSummary(entry.action, details)}
       </p>
+      {before && after ? <ChangedFields before={before} after={after} /> : null}
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-ink-muted">
         {showMerchant && entry.target_merchant_id ? (
           <Link
@@ -88,8 +166,16 @@ export function AuditEntryCard({
         ) : null}
         <span className="truncate">
           actor{" "}
-          {entry.actor_user_id ? `${entry.actor_user_id.slice(0, 8)}…` : "unknown"}
+          {entry.actor_email
+            ? entry.actor_email
+            : entry.actor_user_id
+              ? `${entry.actor_user_id.slice(0, 8)}…`
+              : "unknown"}
         </span>
+        {entry.actor_ip ? (
+          <span className="font-mono">from {entry.actor_ip}</span>
+        ) : null}
+        <span>{formatDateTime(entry.created_at)}</span>
       </div>
       <div className="mt-1">
         <JsonBlock summary="Raw details" value={entry.details} />

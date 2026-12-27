@@ -2,19 +2,26 @@ from __future__ import annotations
 
 import ipaddress
 import uuid
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
+from app.auth_audit import record_auth_event
 from app.domains.admin import service
 from app.domains.admin.schemas import (
+    AdminAdjustCredit,
     AdminAuditList,
+    AdminAuthEventList,
+    AdminChangePlan,
     AdminDailyPoint,
     AdminExtendSubscription,
     AdminManualPayment,
     AdminMerchantList,
     AdminMerchantUpdate,
     AdminPlatformStats,
+    AdminResetOverrides,
+    AdminSecurityOverview,
     AdminSetSeats,
     AdminSetStatus,
     AdminSetStorage,
@@ -24,6 +31,35 @@ from app.middleware.auth import AuthUser, require_user
 from app.rate_limit import enforce_admin_rate_limit
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+ATTENTION_PATTERN = (
+    "^(trial_ending|grace|paying|suspended|renewing|near_cap|dormant|"
+    "comped|overridden|new_7d)$"
+)
+SORT_PATTERN = "^(newest|oldest|gmv|revenue|name|orders|last_order|trial_end|period_end)$"
+
+
+def _safe_ip(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        return None
+
+
+def _client_ip(request: Request) -> str | None:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    candidate = forwarded.split(",")[0].strip()
+    if candidate:
+        safe = _safe_ip(candidate)
+        if safe:
+            return safe
+    return _safe_ip(request.client.host if request.client else None)
+
+
+def _user_agent(request: Request) -> str | None:
+    return request.headers.get("user-agent")
 
 
 def _check_network(settings, request: Request) -> None:
@@ -49,9 +85,21 @@ def _check_network(settings, request: Request) -> None:
 
 async def admin_user(request: Request) -> AuthUser:
     user = await require_user(request)
-    service.ensure_platform_admin(user)
-    service.ensure_admin_mfa(user)
-    _check_network(request.app.state.settings, request)
+    try:
+        service.ensure_platform_admin(user)
+        service.ensure_admin_mfa(user)
+        _check_network(request.app.state.settings, request)
+    except AppError as exc:
+        if exc.status_code == 403:
+            await record_auth_event(
+                request.app.state.pools.runtime,
+                event="admin_access_denied",
+                user_id=user.user_id,
+                client_ip=_client_ip(request),
+                user_agent=_user_agent(request),
+                metadata={"code": exc.code},
+            )
+        raise
     await enforce_admin_rate_limit(request, str(user.user_id))
     return user
 
@@ -71,10 +119,9 @@ async def list_merchants(
         str | None,
         Query(pattern="^(trial_90_plus_90|micro_free|base_qtr_v1|base_yr_v1)$"),
     ] = None,
-    attention: Annotated[
-        str | None, Query(pattern="^(trial_ending|grace|paying|suspended|renewing|near_cap|dormant)$")
-    ] = None,
-    sort: Annotated[str, Query(pattern="^(newest|oldest|gmv|revenue|name)$")] = "newest",
+    attention: Annotated[str | None, Query(pattern=ATTENTION_PATTERN)] = None,
+    sort: Annotated[str, Query(pattern=SORT_PATTERN)] = "newest",
+    sort_dir: Annotated[str | None, Query(pattern="^(asc|desc)$")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:
@@ -86,8 +133,45 @@ async def list_merchants(
         plan_code=plan_code,
         attention=attention,
         sort=sort,
+        sort_dir=sort_dir,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/merchants/export.csv")
+async def export_merchants(
+    request: Request,
+    user: AdminDep,
+    q: str | None = Query(default=None, max_length=120),
+    merchant_status: Annotated[
+        str | None, Query(alias="status", pattern="^(active|paused|suspended)$")
+    ] = None,
+    plan_code: Annotated[
+        str | None,
+        Query(pattern="^(trial_90_plus_90|micro_free|base_qtr_v1|base_yr_v1)$"),
+    ] = None,
+    attention: Annotated[str | None, Query(pattern=ATTENTION_PATTERN)] = None,
+    sort: Annotated[str, Query(pattern=SORT_PATTERN)] = "newest",
+    sort_dir: Annotated[str | None, Query(pattern="^(asc|desc)$")] = None,
+) -> Response:
+    """CSV of the filtered shop list. Audited as an admin action."""
+    content = await service.export_merchants_csv(
+        request.app.state.pools.admin,
+        user,
+        q=q,
+        status=merchant_status,
+        plan_code=plan_code,
+        attention=attention,
+        sort=sort,
+        sort_dir=sort_dir,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mystore-shops.csv"'},
     )
 
 
@@ -112,6 +196,66 @@ async def update_entitlements(
         user,
         merchant_id,
         payload.model_dump(exclude_unset=True),
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+
+
+@router.post("/merchants/{merchant_id}/plan")
+async def change_plan(
+    request: Request,
+    user: AdminDep,
+    merchant_id: uuid.UUID,
+    payload: AdminChangePlan,
+) -> dict:
+    """Direct plan override (audited). Does not create an invoice."""
+    return await service.change_plan(
+        request.app.state.pools.admin,
+        user,
+        merchant_id,
+        plan_code=payload.plan_code,
+        period_end=payload.period_end,
+        days=payload.days,
+        reason=payload.reason,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+
+
+@router.post("/merchants/{merchant_id}/reset-overrides")
+async def reset_overrides(
+    request: Request,
+    user: AdminDep,
+    merchant_id: uuid.UUID,
+    payload: AdminResetOverrides,
+) -> dict:
+    """Clear comp plan, plan limits, extra seats/storage and notes."""
+    return await service.reset_overrides(
+        request.app.state.pools.admin,
+        user,
+        merchant_id,
+        reason=payload.reason,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+
+
+@router.post("/merchants/{merchant_id}/credit")
+async def adjust_credit(
+    request: Request,
+    user: AdminDep,
+    merchant_id: uuid.UUID,
+    payload: AdminAdjustCredit,
+) -> dict:
+    """Add or remove billing credit for one shop."""
+    return await service.adjust_credit(
+        request.app.state.pools.admin,
+        user,
+        merchant_id,
+        delta_paise=payload.delta_paise,
+        note=payload.note,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
     )
 
 
@@ -127,6 +271,8 @@ async def record_manual_payment(
         user,
         merchant_id,
         payload.model_dump(exclude_none=True),
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
     )
 
 
@@ -139,7 +285,12 @@ async def extend_subscription(
 ) -> dict:
     """Add days to the running trial or paid period (support gesture)."""
     return await service.extend_subscription(
-        request.app.state.pools.admin, user, merchant_id, days=payload.days
+        request.app.state.pools.admin,
+        user,
+        merchant_id,
+        days=payload.days,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
     )
 
 
@@ -152,7 +303,12 @@ async def set_extra_seats(
 ) -> dict:
     """Allocate extra staff seats to one shop."""
     return await service.set_extra_seats(
-        request.app.state.pools.admin, user, merchant_id, seats=payload.seats
+        request.app.state.pools.admin,
+        user,
+        merchant_id,
+        seats=payload.seats,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
     )
 
 
@@ -165,7 +321,12 @@ async def set_storage_packs(
 ) -> dict:
     """Allocate extra storage packs to one shop."""
     return await service.set_storage_packs(
-        request.app.state.pools.admin, user, merchant_id, packs=payload.packs
+        request.app.state.pools.admin,
+        user,
+        merchant_id,
+        packs=payload.packs,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
     )
 
 
@@ -183,6 +344,8 @@ async def set_merchant_status(
         merchant_id,
         status=payload.status,
         reason=payload.reason,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
     )
 
 
@@ -192,13 +355,59 @@ async def platform_stats(request: Request, user: AdminDep) -> dict:
 
 
 @router.get("/daily-series", response_model=list[AdminDailyPoint])
-async def daily_series(request: Request, user: AdminDep) -> list[dict]:
-    return await service.daily_series(request.app.state.pools.admin, user)
+async def daily_series(
+    request: Request,
+    user: AdminDep,
+    days: Annotated[int, Query(ge=1, le=365)] = 60,
+) -> list[dict]:
+    return await service.daily_series(
+        request.app.state.pools.admin, user, days=days
+    )
 
 
 @router.get("/growth-metrics")
 async def growth_metrics(request: Request, user: AdminDep) -> dict:
     return await service.growth_metrics(request.app.state.pools.admin, user)
+
+
+@router.get("/admins")
+async def list_admins(request: Request, user: AdminDep) -> list[dict]:
+    return await service.list_admins(request.app.state.pools.admin, user)
+
+
+@router.get("/plans")
+async def plans_overview(request: Request, user: AdminDep) -> dict:
+    return await service.plans_overview(request.app.state.pools.admin, user)
+
+
+@router.get("/security/overview", response_model=AdminSecurityOverview)
+async def security_overview(request: Request, user: AdminDep) -> dict:
+    return await service.security_overview(
+        request.app.state.pools.admin, user, request.app.state.settings
+    )
+
+
+@router.get("/security/auth-events", response_model=AdminAuthEventList)
+async def list_auth_events(
+    request: Request,
+    user: AdminDep,
+    event: str | None = Query(default=None, max_length=80),
+    since: datetime | None = None,
+    until: datetime | None = None,
+    ip: str | None = Query(default=None, max_length=64),
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    return await service.list_auth_events(
+        request.app.state.pools.admin,
+        user,
+        event=event,
+        since=since,
+        until=until,
+        ip=ip,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/audit", response_model=AdminAuditList)
@@ -207,6 +416,9 @@ async def list_audit(
     user: AdminDep,
     merchant_id: uuid.UUID | None = None,
     action: str | None = Query(default=None, max_length=80),
+    actor_user_id: uuid.UUID | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:
@@ -215,6 +427,38 @@ async def list_audit(
         user,
         merchant_id=merchant_id,
         action=action,
+        actor_user_id=actor_user_id,
+        since=since,
+        until=until,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/audit/export.csv")
+async def export_audit(
+    request: Request,
+    user: AdminDep,
+    merchant_id: uuid.UUID | None = None,
+    action: str | None = Query(default=None, max_length=80),
+    actor_user_id: uuid.UUID | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+) -> Response:
+    """CSV of the filtered admin audit log. Audited as an admin action."""
+    content = await service.export_audit_csv(
+        request.app.state.pools.admin,
+        user,
+        merchant_id=merchant_id,
+        action=action,
+        actor_user_id=actor_user_id,
+        since=since,
+        until=until,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mystore-admin-audit.csv"'},
     )

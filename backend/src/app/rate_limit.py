@@ -16,9 +16,11 @@ import asyncio
 import math
 import time
 from collections import deque
+from contextlib import suppress
 
 from fastapi import Request
 
+from app.auth_audit import record_auth_event
 from app.errors import AppError
 
 
@@ -92,6 +94,32 @@ def rate_limited(retry_after: int) -> AppError:
     )
 
 
+# One auth event per blocked IP/scope per minute: a flood of blocked
+# requests must never turn into a flood of audit rows.
+_rate_limit_audit_seen: dict[str, float] = {}
+
+
+async def _record_rate_limit(request: Request, scope: str) -> None:
+    now = time.monotonic()
+    key = f"{scope}:{client_ip(request)}"
+    last = _rate_limit_audit_seen.get(key)
+    if last is not None and now - last < 60:
+        return
+    if len(_rate_limit_audit_seen) > 5000:
+        ordered = sorted(_rate_limit_audit_seen, key=_rate_limit_audit_seen.__getitem__)
+        for stale in ordered[: len(ordered) // 4]:
+            _rate_limit_audit_seen.pop(stale, None)
+    _rate_limit_audit_seen[key] = now
+    with suppress(Exception):  # auditing must never mask the 429
+        await record_auth_event(
+            request.app.state.pools.runtime,
+            event="rate_limited",
+            client_ip=client_ip(request),
+            user_agent=request.headers.get("user-agent"),
+            metadata={"scope": scope},
+        )
+
+
 async def enforce_admin_rate_limit(request: Request, user_id: str) -> None:
     """Cap founder-admin API traffic per admin user.
 
@@ -107,6 +135,7 @@ async def enforce_admin_rate_limit(request: Request, user_id: str) -> None:
         window_seconds=60,
     )
     if retry_after:
+        await _record_rate_limit(request, "admin")
         raise rate_limited(retry_after)
 
 
@@ -126,6 +155,7 @@ async def enforce_mfa_rate_limit(request: Request, user_id: str | None = None) -
             await _limiter.retry_after(key, limit=limit, window_seconds=window),
         )
     if retry_after:
+        await _record_rate_limit(request, "mfa")
         raise rate_limited(retry_after)
 
 
@@ -196,4 +226,5 @@ async def enforce_auth_rate_limit(
             await _limiter.retry_after(key, limit=limit, window_seconds=window),
         )
     if retry_after:
+        await _record_rate_limit(request, scope)
         raise rate_limited(retry_after)

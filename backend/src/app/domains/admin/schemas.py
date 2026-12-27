@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class AdminMerchantUpdate(BaseModel):
@@ -93,6 +93,67 @@ class AdminSetStatus(BaseModel):
     reason: str | None = Field(default=None, max_length=240)
 
 
+class AdminChangePlan(BaseModel):
+    """Direct plan override. Does not create an invoice - that is manual payment."""
+
+    plan_code: Literal["trial_90_plus_90", "micro_free", "base_qtr_v1", "base_yr_v1"]
+    period_end: datetime | None = None
+    days: int | None = Field(default=None, ge=1, le=3650)
+    reason: str = Field(min_length=3, max_length=240)
+
+    @field_validator("reason")
+    @classmethod
+    def _trim_reason(cls, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 3:
+            raise ValueError("reason must be at least 3 characters")
+        return trimmed
+
+    @model_validator(mode="after")
+    def _period_rules(self) -> AdminChangePlan:
+        if self.period_end is not None and self.days is not None:
+            raise ValueError("give either period_end or days, not both")
+        if (
+            self.plan_code in ("base_qtr_v1", "base_yr_v1")
+            and self.period_end is None
+            and self.days is None
+        ):
+            raise ValueError("a paid plan needs period_end or days")
+        return self
+
+
+class AdminResetOverrides(BaseModel):
+    reason: str = Field(min_length=3, max_length=240)
+
+    @field_validator("reason")
+    @classmethod
+    def _trim_reason(cls, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 3:
+            raise ValueError("reason must be at least 3 characters")
+        return trimmed
+
+
+class AdminAdjustCredit(BaseModel):
+    delta_paise: int = Field(ge=-5_000_000, le=5_000_000)
+    note: str = Field(min_length=3, max_length=240)
+
+    @field_validator("delta_paise")
+    @classmethod
+    def _non_zero(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("delta_paise must not be 0")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def _trim_note(cls, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 3:
+            raise ValueError("note must be at least 3 characters")
+        return trimmed
+
+
 class AdminPlatformStats(BaseModel):
     shops_total: int
     shops_active: int
@@ -111,6 +172,26 @@ class AdminPlatformStats(BaseModel):
     active_items: int
     revenue_30d_paise: int
     revenue_total_paise: int
+    mrr_paise: int
+    renewals_ending_7d: int
+    near_cap_shops: int
+    dormant_shops: int
+    shops_new_7d: int
+    shops_new_90d: int
+    trials_ending_24h: int
+    trials_ending_30d: int
+    comped_shops: int
+    overridden_shops: int
+    active_shops_7d: int
+    active_shops_30d: int
+    storage_used_bytes_total: int
+    snapshot_last_updated_at: datetime | None = None
+    stale_snapshot_shops: int
+    arr_paise: int
+    revenue_this_month_paise: int
+    manual_revenue_30d_paise: int
+    online_revenue_30d_paise: int
+    refunded_amount_paise: int
 
 
 class AdminDailyPoint(BaseModel):
@@ -137,11 +218,14 @@ class AdminMerchantSummary(BaseModel):
     comp_until: datetime | None = None
     comp_plan_code: str | None = None
     orders_accepted_total: int = 0
+    quarterly_accepted_orders: int = 0
+    revenue_collected_paise: int = 0
     gmv_paise_total: int = 0
     active_items: int = 0
     manual_orders_this_month: int = 0
     khata_debits_this_month: int = 0
     last_order_at: datetime | None = None
+    extra_staff_seats: int = 0
 
 
 class AdminMerchantList(BaseModel):
@@ -153,6 +237,78 @@ class AdminMerchantList(BaseModel):
 
 class AdminAuditList(BaseModel):
     items: list[dict[str, Any]]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminSecurityPosture(BaseModel):
+    app_env: str
+    admin_host_configured: bool
+    admin_host: str | None = None
+    network_allowlist_configured: bool
+    network_allowlist_count: int
+    admin_rate_limit_per_minute: int
+    auth_rate_limit_enabled: bool
+    mfa_secret_key_configured: bool
+
+
+class AdminAccount(BaseModel):
+    id: uuid.UUID
+    email: str | None = None
+    status: str
+    mfa_enabled: bool
+    created_at: datetime
+    last_admin_action_at: datetime | None = None
+    is_you: bool = False
+
+
+class AdminAuthCounts(BaseModel):
+    logins: int
+    login_failures: int
+    mfa_verifies: int
+    mfa_failures: int
+    registrations: int
+    password_resets: int
+    passkey_events: int
+    session_revocations: int
+    rate_limited: int
+    admin_access_denied: int
+
+
+class AdminAuthMetrics(BaseModel):
+    last_24h: AdminAuthCounts
+    last_7d: AdminAuthCounts
+    last_30d: AdminAuthCounts
+
+
+class AdminTopIp(BaseModel):
+    ip_address: str | None = None
+    failures: int
+
+
+class AdminAuthEvent(BaseModel):
+    id: uuid.UUID
+    event: str
+    ip_address: str | None = None
+    user_agent: str | None = None
+    email_hash_prefix: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class AdminSecurityOverview(BaseModel):
+    posture: AdminSecurityPosture
+    admins: list[AdminAccount]
+    metrics: AdminAuthMetrics
+    top_failed_ips: list[AdminTopIp]
+    recent_events: list[AdminAuthEvent]
+    failed_logins_last_hour: int
+    burst_warning: bool
+
+
+class AdminAuthEventList(BaseModel):
+    items: list[AdminAuthEvent]
     total: int
     limit: int
     offset: int

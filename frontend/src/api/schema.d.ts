@@ -2227,6 +2227,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/merchants/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Merchants
+         * @description CSV of the filtered shop list. Audited as an admin action.
+         */
+        get: operations["export_merchants_api_v1_admin_merchants_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/merchants/{merchant_id}": {
         parameters: {
             query?: never;
@@ -2259,6 +2279,66 @@ export interface paths {
         head?: never;
         /** Update Entitlements */
         patch: operations["update_entitlements_api_v1_admin_merchants__merchant_id__entitlements_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/merchants/{merchant_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Plan
+         * @description Direct plan override (audited). Does not create an invoice.
+         */
+        post: operations["change_plan_api_v1_admin_merchants__merchant_id__plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/merchants/{merchant_id}/reset-overrides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Overrides
+         * @description Clear comp plan, plan limits, extra seats/storage and notes.
+         */
+        post: operations["reset_overrides_api_v1_admin_merchants__merchant_id__reset_overrides_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/merchants/{merchant_id}/credit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adjust Credit
+         * @description Add or remove billing credit for one shop.
+         */
+        post: operations["adjust_credit_api_v1_admin_merchants__merchant_id__credit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/merchants/{merchant_id}/manual-payment": {
@@ -2409,6 +2489,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/admins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Admins */
+        get: operations["list_admins_api_v1_admin_admins_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plans Overview */
+        get: operations["plans_overview_api_v1_admin_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/security/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Security Overview */
+        get: operations["security_overview_api_v1_admin_security_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/security/auth-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Auth Events */
+        get: operations["list_auth_events_api_v1_admin_security_auth_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -2426,10 +2574,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Audit
+         * @description CSV of the filtered admin audit log. Audited as an admin action.
+         */
+        get: operations["export_audit_api_v1_admin_audit_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminAccount */
+        AdminAccount: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email?: string | null;
+            /** Status */
+            status: string;
+            /** Mfa Enabled */
+            mfa_enabled: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Last Admin Action At */
+            last_admin_action_at?: string | null;
+            /**
+             * Is You
+             * @default false
+             */
+            is_you: boolean;
+        };
+        /** AdminAdjustCredit */
+        AdminAdjustCredit: {
+            /** Delta Paise */
+            delta_paise: number;
+            /** Note */
+            note: string;
+        };
         /** AdminAuditList */
         AdminAuditList: {
             /** Items */
@@ -2442,6 +2643,88 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
+        };
+        /** AdminAuthCounts */
+        AdminAuthCounts: {
+            /** Logins */
+            logins: number;
+            /** Login Failures */
+            login_failures: number;
+            /** Mfa Verifies */
+            mfa_verifies: number;
+            /** Mfa Failures */
+            mfa_failures: number;
+            /** Registrations */
+            registrations: number;
+            /** Password Resets */
+            password_resets: number;
+            /** Passkey Events */
+            passkey_events: number;
+            /** Session Revocations */
+            session_revocations: number;
+            /** Rate Limited */
+            rate_limited: number;
+            /** Admin Access Denied */
+            admin_access_denied: number;
+        };
+        /** AdminAuthEvent */
+        AdminAuthEvent: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Event */
+            event: string;
+            /** Ip Address */
+            ip_address?: string | null;
+            /** User Agent */
+            user_agent?: string | null;
+            /** Email Hash Prefix */
+            email_hash_prefix?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** AdminAuthEventList */
+        AdminAuthEventList: {
+            /** Items */
+            items: components["schemas"]["AdminAuthEvent"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** AdminAuthMetrics */
+        AdminAuthMetrics: {
+            last_24h: components["schemas"]["AdminAuthCounts"];
+            last_7d: components["schemas"]["AdminAuthCounts"];
+            last_30d: components["schemas"]["AdminAuthCounts"];
+        };
+        /**
+         * AdminChangePlan
+         * @description Direct plan override. Does not create an invoice - that is manual payment.
+         */
+        AdminChangePlan: {
+            /**
+             * Plan Code
+             * @enum {string}
+             */
+            plan_code: "trial_90_plus_90" | "micro_free" | "base_qtr_v1" | "base_yr_v1";
+            /** Period End */
+            period_end?: string | null;
+            /** Days */
+            days?: number | null;
+            /** Reason */
+            reason: string;
         };
         /** AdminDailyPoint */
         AdminDailyPoint: {
@@ -2543,6 +2826,85 @@ export interface components {
             revenue_30d_paise: number;
             /** Revenue Total Paise */
             revenue_total_paise: number;
+            /** Mrr Paise */
+            mrr_paise: number;
+            /** Renewals Ending 7D */
+            renewals_ending_7d: number;
+            /** Near Cap Shops */
+            near_cap_shops: number;
+            /** Dormant Shops */
+            dormant_shops: number;
+            /** Shops New 7D */
+            shops_new_7d: number;
+            /** Shops New 90D */
+            shops_new_90d: number;
+            /** Trials Ending 24H */
+            trials_ending_24h: number;
+            /** Trials Ending 30D */
+            trials_ending_30d: number;
+            /** Comped Shops */
+            comped_shops: number;
+            /** Overridden Shops */
+            overridden_shops: number;
+            /** Active Shops 7D */
+            active_shops_7d: number;
+            /** Active Shops 30D */
+            active_shops_30d: number;
+            /** Storage Used Bytes Total */
+            storage_used_bytes_total: number;
+            /** Snapshot Last Updated At */
+            snapshot_last_updated_at?: string | null;
+            /** Stale Snapshot Shops */
+            stale_snapshot_shops: number;
+            /** Arr Paise */
+            arr_paise: number;
+            /** Revenue This Month Paise */
+            revenue_this_month_paise: number;
+            /** Manual Revenue 30D Paise */
+            manual_revenue_30d_paise: number;
+            /** Online Revenue 30D Paise */
+            online_revenue_30d_paise: number;
+            /** Refunded Amount Paise */
+            refunded_amount_paise: number;
+        };
+        /** AdminResetOverrides */
+        AdminResetOverrides: {
+            /** Reason */
+            reason: string;
+        };
+        /** AdminSecurityOverview */
+        AdminSecurityOverview: {
+            posture: components["schemas"]["AdminSecurityPosture"];
+            /** Admins */
+            admins: components["schemas"]["AdminAccount"][];
+            metrics: components["schemas"]["AdminAuthMetrics"];
+            /** Top Failed Ips */
+            top_failed_ips: components["schemas"]["AdminTopIp"][];
+            /** Recent Events */
+            recent_events: components["schemas"]["AdminAuthEvent"][];
+            /** Failed Logins Last Hour */
+            failed_logins_last_hour: number;
+            /** Burst Warning */
+            burst_warning: boolean;
+        };
+        /** AdminSecurityPosture */
+        AdminSecurityPosture: {
+            /** App Env */
+            app_env: string;
+            /** Admin Host Configured */
+            admin_host_configured: boolean;
+            /** Admin Host */
+            admin_host?: string | null;
+            /** Network Allowlist Configured */
+            network_allowlist_configured: boolean;
+            /** Network Allowlist Count */
+            network_allowlist_count: number;
+            /** Admin Rate Limit Per Minute */
+            admin_rate_limit_per_minute: number;
+            /** Auth Rate Limit Enabled */
+            auth_rate_limit_enabled: boolean;
+            /** Mfa Secret Key Configured */
+            mfa_secret_key_configured: boolean;
         };
         /** AdminSetSeats */
         AdminSetSeats: {
@@ -2563,6 +2925,13 @@ export interface components {
         AdminSetStorage: {
             /** Packs */
             packs: number;
+        };
+        /** AdminTopIp */
+        AdminTopIp: {
+            /** Ip Address */
+            ip_address?: string | null;
+            /** Failures */
+            failures: number;
         };
         /** AutopayVerifyRequest */
         AutopayVerifyRequest: {
@@ -10351,6 +10720,7 @@ export interface operations {
                 plan_code?: string | null;
                 attention?: string | null;
                 sort?: string;
+                sort_dir?: string | null;
                 limit?: number;
                 offset?: number;
             };
@@ -10367,6 +10737,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminMerchantList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_merchants_api_v1_admin_merchants_export_csv_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                status?: string | null;
+                plan_code?: string | null;
+                attention?: string | null;
+                sort?: string;
+                sort_dir?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -10425,6 +10831,117 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AdminMerchantUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_plan_api_v1_admin_merchants__merchant_id__plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminChangePlan"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_overrides_api_v1_admin_merchants__merchant_id__reset_overrides_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminResetOverrides"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adjust_credit_api_v1_admin_merchants__merchant_id__credit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAdjustCredit"];
             };
         };
         responses: {
@@ -10657,7 +11174,9 @@ export interface operations {
     };
     daily_series_api_v1_admin_daily_series_get: {
         parameters: {
-            query?: never;
+            query?: {
+                days?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10671,6 +11190,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminDailyPoint"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -10697,11 +11225,114 @@ export interface operations {
             };
         };
     };
+    list_admins_api_v1_admin_admins_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
+    plans_overview_api_v1_admin_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    security_overview_api_v1_admin_security_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSecurityOverview"];
+                };
+            };
+        };
+    };
+    list_auth_events_api_v1_admin_security_auth_events_get: {
+        parameters: {
+            query?: {
+                event?: string | null;
+                since?: string | null;
+                until?: string | null;
+                ip?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAuthEventList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_audit_api_v1_admin_audit_get: {
         parameters: {
             query?: {
                 merchant_id?: string | null;
                 action?: string | null;
+                actor_user_id?: string | null;
+                since?: string | null;
+                until?: string | null;
                 limit?: number;
                 offset?: number;
             };
@@ -10718,6 +11349,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminAuditList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_audit_api_v1_admin_audit_export_csv_get: {
+        parameters: {
+            query?: {
+                merchant_id?: string | null;
+                action?: string | null;
+                actor_user_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
