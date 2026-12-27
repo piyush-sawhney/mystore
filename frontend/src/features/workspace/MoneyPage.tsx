@@ -1,4 +1,5 @@
-import { Plus } from "lucide-react";
+import { Plus, Tags } from "lucide-react";
+import { useState } from "react";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 
 import { useAuth } from "../../auth/AuthProvider";
@@ -12,6 +13,7 @@ import {
 } from "../../lib/permissions";
 import { useWorkspace } from "./hooks";
 import { AddExpenseSheet } from "./money/AddExpenseSheet";
+import { CategoriesSheet } from "./money/CategoryManager";
 import { DayToDayTab } from "./money/DayToDayTab";
 import { FinanceTab } from "./money/FinanceTab";
 import { useMoneyCategories } from "./money/queries";
@@ -30,10 +32,14 @@ export function MoneyPage() {
   const { membership } = useAuth();
   const { params, update } = useWorkspaceParams();
   const categories = useMoneyCategories(merchantId);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
 
   const canUseFinance = hasPermission(membership, moneyPermissions.profitRead);
   const canAdd = canRecordMoney(membership);
   const canAddIncome = hasPermission(membership, moneyPermissions.ledgerManage);
+  const canManageCategories =
+    hasPermission(membership, moneyPermissions.ledgerManage) ||
+    hasPermission(membership, moneyPermissions.nonOperatingManage);
   const addOpen = params.get("new") === "1";
   const tab: MoneyTab =
     params.get("tab") === "finance" && canUseFinance ? "finance" : "day-to-day";
@@ -46,13 +52,26 @@ export function MoneyPage() {
       <PageHeader
         title="Money"
         actions={
-          canAdd ? (
-            <Button
-              leading={<Plus className="h-4 w-4" />}
-              onClick={() => updateParam("new", "1")}
-            >
-              Expense
-            </Button>
+          canAdd || canManageCategories ? (
+            <>
+              {canManageCategories ? (
+                <Button
+                  variant="secondary"
+                  leading={<Tags className="h-4 w-4" />}
+                  onClick={() => setCategoriesOpen(true)}
+                >
+                  Categories
+                </Button>
+              ) : null}
+              {canAdd ? (
+                <Button
+                  leading={<Plus className="h-4 w-4" />}
+                  onClick={() => updateParam("new", "1")}
+                >
+                  Expense
+                </Button>
+              ) : null}
+            </>
           ) : undefined
         }
       />
@@ -83,6 +102,13 @@ export function MoneyPage() {
           onOpenChange={(open) => updateParam("new", open ? "1" : null)}
           categories={categories.data ?? []}
           canAddIncome={canAddIncome}
+        />
+      ) : null}
+      {canManageCategories ? (
+        <CategoriesSheet
+          open={categoriesOpen}
+          onOpenChange={setCategoriesOpen}
+          merchantId={merchantId}
         />
       ) : null}
     </div>

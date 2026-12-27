@@ -222,7 +222,7 @@ async def test_onboarding_with_bookings_sets_hours_and_schedule() -> None:
 
 @pytest.mark.asyncio
 async def test_onboarding_offer_answers_set_feature_flags() -> None:
-    """Products only turns services off; slots/plans follow the service modes."""
+    """Offers and capabilities map to independent products/services/slots/plans flags."""
     settings = get_settings()
     settings.app_env = "test"
     app = create_app(settings)
@@ -233,10 +233,13 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
 
             async def onboard(
                 offers: str,
-                modes: list[str] | None,
+                modes: list[str] | None = None,
                 collect_customer_address: bool | None = None,
                 product_modes: list[str] | None = None,
                 collect_customer_gst: bool | None = None,
+                subscriptions: bool | None = None,
+                appointments: bool | None = None,
+                expect_status: int = 201,
             ) -> dict:
                 suffix = uuid.uuid4().hex[:10]
                 phone = _random_phone()
@@ -259,12 +262,16 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
                         "whatsapp_number": phone,
                         "slug": f"offer-{suffix}",
                         "offers": offers,
+                        "subscriptions": subscriptions,
+                        "appointments": appointments,
                         "service_modes": modes,
                         "product_modes": product_modes,
                         "collect_customer_address": collect_customer_address,
                         "collect_customer_gst": collect_customer_gst,
                     },
                 )
+                if expect_status != 201:
+                    return {"status": created.status_code, "body": created.json()}
                 assert created.status_code == 201, created.text
                 merchant_id = created.json()["merchant_id"]
                 setup = await client.get(f"/api/v1/m/{merchant_id}/settings", headers=headers)
@@ -339,6 +346,57 @@ async def test_onboarding_offer_answers_set_feature_flags() -> None:
             assert services["flags"]["plans"] is True
             assert services["flags"]["customer_address"] is False
             assert len(services["resources"]) == 1
+
+            # Canonical onboarding fields express subscriptions once for both
+            # products and services, and appointments as a service-only flag.
+            subscription_products = await onboard("products", subscriptions=True)
+            assert subscription_products["flags"]["products"] is True
+            assert subscription_products["flags"]["services"] is False
+            assert subscription_products["flags"]["slots"] is False
+            assert subscription_products["flags"]["plans"] is True
+
+            simple_services = await onboard("services")
+            assert simple_services["flags"]["products"] is False
+            assert simple_services["flags"]["services"] is True
+            assert simple_services["flags"]["slots"] is False
+            assert simple_services["flags"]["plans"] is False
+            assert simple_services["resources"] == []
+
+            subscription_services = await onboard("services", subscriptions=True)
+            assert subscription_services["flags"]["services"] is True
+            assert subscription_services["flags"]["slots"] is False
+            assert subscription_services["flags"]["plans"] is True
+
+            appointment_services = await onboard("services", appointments=True)
+            assert appointment_services["flags"]["services"] is True
+            assert appointment_services["flags"]["slots"] is True
+            assert appointment_services["flags"]["plans"] is False
+            assert len(appointment_services["resources"]) == 1
+
+            both_subscriptions = await onboard("products_services", subscriptions=True)
+            assert both_subscriptions["flags"]["products"] is True
+            assert both_subscriptions["flags"]["services"] is True
+            assert both_subscriptions["flags"]["slots"] is False
+            assert both_subscriptions["flags"]["plans"] is True
+
+            both_everything = await onboard(
+                "products_services", subscriptions=True, appointments=True
+            )
+            assert both_everything["flags"]["products"] is True
+            assert both_everything["flags"]["services"] is True
+            assert both_everything["flags"]["slots"] is True
+            assert both_everything["flags"]["plans"] is True
+            assert len(both_everything["resources"]) == 1
+
+            canonical_wins = await onboard(
+                "products", product_modes=["plans"], subscriptions=False
+            )
+            assert canonical_wins["flags"]["plans"] is False
+
+            invalid_appointments = await onboard(
+                "products", subscriptions=True, appointments=True, expect_status=422
+            )
+            assert invalid_appointments["status"] == 422
 
             public_shop = await client.get(f"/api/v1/public/s/{services['slug']}")
             assert public_shop.status_code == 200, public_shop.text

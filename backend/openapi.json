@@ -14801,6 +14801,28 @@
             ],
             "title": "Offers"
           },
+          "subscriptions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscriptions"
+          },
+          "appointments": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appointments"
+          },
           "service_modes": {
             "anyOf": [
               {

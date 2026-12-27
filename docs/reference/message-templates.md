@@ -18,7 +18,7 @@ metered. Prices in push copy always come from `billing_plans` /
 | WhatsApp / SMS deep links | `frontend/src/lib/templates.ts` (+ `customerLinks.ts` for the URL builders) |
 | Merchant body overrides | `merchants.settings.message_templates` (flat `{key: text}`, body only) |
 | Server-rendered WhatsApp links + push bodies | `backend/src/app/message_templates.py` |
-| Settings UI | Settings → Message templates (owner/manager) |
+| Settings UI | Quick settings → Message templates (owner/manager) |
 
 Every customer-facing template ships with **English (`en`)**, **Hinglish
 (`hinglish`)** and **Hindi (`hi`)** presets. A merchant override is one shared

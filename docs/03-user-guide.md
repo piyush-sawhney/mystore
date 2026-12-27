@@ -84,7 +84,7 @@ profit.
 
 A service is always your choice: appointment slots, a weekly/monthly plan,
 or a plain service customers simply order ("just enquire"). Products can be
-subscriptions too (milk, refills). If you start adding an item and close the
+subscriptions too. If you start adding an item and close the
 sheet, the draft is kept on this device — **Discard draft** starts over.
 
 ### Stock, photos and time slots
@@ -176,7 +176,7 @@ What you can do:
 |---|---|
 | **Statement** | A clean list of every entry - perfect to share as a screenshot |
 | **Remind on WhatsApp** | Sends the due amount with a ready message |
-| **Void entry** | Fixes a mistake (reason required); the original stays, a mirror reversal entry is added |
+| **Cancel entry** | Fixes a mistake (reason required); the original stays and a correction entry is added |
 | **Merge customers** | Two profiles for one person? Merge them - balances move safely |
 | **Block** | Stop taking orders from a customer who does not pay |
 
@@ -193,7 +193,7 @@ before anything is saved.
 **Money** is your daily cash diary:
 
 - **Money Out / Add Expense** - stock, rent, staff salary, chai, transport.
-  Categories are just labels; manage them in **Settings → Expense categories**.
+  Categories are just labels; manage them in **Money → Categories**.
 - **Money In / Other Income** - money that is not a sale bill.
 - **Cash Added** - you put your own money in the drawer.
 - **Personal Withdrawal (Owner)** - you take money home. This is *not* an
@@ -228,7 +228,7 @@ is not the security.
 
 ## 11. Regular / monthly bills
 
-For tiffin plans, classes, refills or memberships, set up a **recurring plan**
+For tiffin plans, classes or memberships, set up a **recurring plan**
 on an order — or directly from **Orders → Bills due → New subscription**
 (pick a customer, attach a product or service item or price it freely).
 Plans appear under **Regular / Monthly Bills** with a next due date;
@@ -265,21 +265,23 @@ home screen with your shop name and logo, opening your page.
 
 ## 14. Shop settings
 
-**Settings** is the one place app settings live (Money only records
-transactions). The **Shop** section holds your profile and shop page together
-(name, contact, tagline, shop link, description, address), and **Links** is
-its own section for website/Instagram/Maps links on your page. Also here:
-opening hours, what you offer, Customers (save addresses, B2B billing/GSTIN),
-Payments & GST (UPI, GSTIN, invoice prefix, expense categories), security,
-message templates, notifications, and export. Turning appointments off is
-blocked while active appointment items exist — archive them first.
+**Settings** holds your shop profile and page together (name, contact, tagline,
+shop link, description, address), with **Links** as its own section for
+website/Instagram/Maps links. Also here: opening hours, what you offer,
+Customers (save addresses, B2B billing/GSTIN), Payment setup (UPI, GSTIN,
+invoice prefix), security, notifications, and sign out.
+
+**Quick settings** in the menu has Appointments (when enabled), Message
+templates, Export data, Plan & Billing and Helpers & Staff. Message templates
+and the other Quick settings open outside Shop settings. Turning appointments
+off is blocked while active appointment items exist — archive them first.
 
 ## 15. Common mistakes and how to fix them
 
 | Mistake | Fix |
 |---|---|
-| Wrong credit amount | **Void entry** (reason required), then enter the correct one |
-| Wrong payment marked verified | Void the payment with a reason; never edit the ledger |
+| Wrong credit amount | **Cancel entry** (reason required), then enter the correct one |
+| Wrong payment marked verified | Cancel the payment with a reason; never edit the ledger |
 | Wrong item price on a bill | Edit the order *before* it is completed or invoiced |
 | Two customer profiles for one person | **Merge** them in Customers |
 | Customer says "I paid" but you see no money | Check UPI, then **Reject** - do not verify blindly |

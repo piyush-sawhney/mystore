@@ -32,7 +32,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage, uploadHeaders } from "../../api/client";
@@ -57,10 +57,21 @@ import {
 import { copy } from "../../lib/copy";
 import { waShareLink } from "../../lib/customerLinks";
 import { buildCustomerMessage } from "../../lib/templates";
-import { compressImage, compressOgThumb } from "../../lib/imageCompress";
+import {
+  PRESIGN_MAX_BYTES,
+  compressImage,
+  compressOgThumb,
+} from "../../lib/imageCompress";
 import { useCopy } from "../../lib/useCopy";
 import { useShare } from "../../lib/useShare";
-import { rupeesToPaise, paiseToRupees, formatItemPriceLabel, formatPaise } from "../../lib/money";
+import { useStepSwipe } from "../../lib/useStepSwipe";
+import {
+  formatItemPriceLabel,
+  formatPaise,
+  formatRupeeInput,
+  paiseToRupees,
+  rupeesToPaise,
+} from "../../lib/money";
 import { cn } from "../../lib/utils";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import {
@@ -739,7 +750,11 @@ function ItemCard({
   };
 
   const startPriceEdit = () => {
-    setPriceDraft(item.base_price_paise != null ? paiseToRupees(item.base_price_paise) : "");
+    setPriceDraft(
+      item.base_price_paise != null
+        ? formatRupeeInput(paiseToRupees(item.base_price_paise))
+        : "",
+    );
     setPriceEditing(true);
   };
 
@@ -784,6 +799,8 @@ function ItemCard({
           <img
             src={item.primary_media_url}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="h-12 w-12 shrink-0 rounded-xl object-cover"
           />
         ) : (
@@ -893,6 +910,7 @@ function ItemCard({
             <MoneyInput
               label="Price"
               autoFocus
+              formatIndian
               value={priceDraft}
               onChange={(event) => setPriceDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -1209,12 +1227,15 @@ function ItemSheet({
     if (!detail) return;
     const nextForm = {
       name: detail.name,
-      price: detail.base_price_paise != null ? paiseToRupees(detail.base_price_paise) : "",
+      price:
+        detail.base_price_paise != null
+          ? formatRupeeInput(paiseToRupees(detail.base_price_paise))
+          : "",
       pricing_mode: detail.pricing_mode ?? "fixed",
       is_featured: Boolean(detail.is_featured),
       compare:
         detail.compare_at_price_paise != null
-          ? paiseToRupees(detail.compare_at_price_paise)
+          ? formatRupeeInput(paiseToRupees(detail.compare_at_price_paise))
           : "",
       category_id: detail.category_id ?? "",
       visibility: detail.visibility,
@@ -1226,7 +1247,9 @@ function ItemSheet({
       out_of_stock: Boolean(detail.is_out_of_stock),
       show_when_out_of_stock: detail.show_when_out_of_stock !== false,
       cost_price:
-        detail.cost_price_paise != null ? paiseToRupees(detail.cost_price_paise) : "",
+        detail.cost_price_paise != null
+          ? formatRupeeInput(paiseToRupees(detail.cost_price_paise))
+          : "",
       tax_rate: detail.tax_rate_bps ? String(detail.tax_rate_bps / 100) : "",
       hsn: detail.hsn_sac_code ?? "",
       tax_inclusive: detail.is_tax_inclusive !== false,
@@ -1268,7 +1291,10 @@ function ItemSheet({
         .join(" / ");
       rows[variantKey([variant.option1, variant.option2 ?? null, variant.option3 ?? null])] = {
         label: variant.label && variant.label !== raw ? variant.label : "",
-        price: variant.price_paise != null ? paiseToRupees(variant.price_paise) : "",
+        price:
+          variant.price_paise != null
+            ? formatRupeeInput(paiseToRupees(variant.price_paise))
+            : "",
         stock: variant.stock_qty != null ? String(variant.stock_qty) : "",
       };
     }
@@ -1287,7 +1313,7 @@ function ItemSheet({
       if (variant.cost_price_paise == null) continue;
       seededVariantCosts[
         variantKey([variant.option1, variant.option2 ?? null, variant.option3 ?? null])
-      ] = paiseToRupees(variant.cost_price_paise);
+      ] = formatRupeeInput(paiseToRupees(variant.cost_price_paise));
     }
     setVariantCosts(seededVariantCosts);
     const initialTrackCost =
@@ -1422,6 +1448,9 @@ function ItemSheet({
       for (const file of files.slice(0, MAX_PHOTOS - media.length)) {
         const { blob } = await compressImage(file);
         const ogThumb = await compressOgThumb(file);
+        if (blob.size > PRESIGN_MAX_BYTES || ogThumb.size > PRESIGN_MAX_BYTES) {
+          throw new Error("This photo is too large. Please choose another photo.");
+        }
         const [{ data: presign, error: presignError }, { data: thumbPresign }] =
           await Promise.all([
             api.POST("/api/v1/m/{merchant_id}/catalog/presign", {
@@ -1475,7 +1504,12 @@ function ItemSheet({
         setMediaDirty(true);
       }
     } catch (err) {
-      setError(errorMessage(err));
+      const text = errorMessage(err);
+      setError(
+        text.includes("content_length") || text.includes("204800")
+          ? "This photo is too large. Please choose another photo."
+          : text,
+      );
     } finally {
       setUploading(false);
     }
@@ -1821,7 +1855,7 @@ function ItemSheet({
     );
 
   const editSectionClass = (_id: string) =>
-    "spatial-card scroll-mt-14 space-y-2.5 rounded-2xl px-4 py-3 transition-shadow";
+    "spatial-card scroll-mt-14 min-w-0 space-y-2.5 rounded-2xl px-3 py-3 transition-shadow sm:px-4";
 
   const editSectionHead = (
     id: string,
@@ -1853,13 +1887,15 @@ function ItemSheet({
             <SectionIcon className="h-4 w-4" />
           </span>
         ) : null}
-        <span className="text-[15px] font-semibold text-ink-primary">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink-primary">
+          {title}
+        </span>
         {dirty ? (
           <span className="h-2 w-2 shrink-0 rounded-full bg-attention-600" title="Unsaved changes" />
         ) : null}
-        <span className="ml-auto flex items-center gap-2">
+        <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
           {summary ? (
-            <span className="spatial-badge max-w-44 truncate rounded-full bg-surface-subtle px-2.5 py-1 text-ink-secondary">
+            <span className="spatial-badge max-w-24 truncate rounded-full bg-surface-subtle px-2 py-1 text-[11px] text-ink-secondary sm:max-w-44 sm:px-2.5 sm:text-[12px]">
               {summary}
             </span>
           ) : null}
@@ -1877,9 +1913,9 @@ function ItemSheet({
       </>
     );
     return collapsible ? (
-      <summary className="flex cursor-pointer list-none items-center gap-2">{inner}</summary>
+      <summary className="flex min-w-0 cursor-pointer list-none items-center gap-2">{inner}</summary>
     ) : (
-      <div className="flex items-center gap-2">{inner}</div>
+      <div className="flex min-w-0 items-center gap-2">{inner}</div>
     );
   };
 
@@ -2111,38 +2147,38 @@ function ItemSheet({
   const renderFlowStep = () => {
     switch (currentFlowStep) {
       case "type":
-        return flowQuestion("What are you selling?", "Pick one — it shapes the next questions.", (
+        return flowQuestion("What are you selling?", "Choose one.", (
           <div className="space-y-2">
-            {flowChoice(flowKind === "product", () => chooseKind("product"), <Package className="h-5 w-5" />, "Product", "A thing customers buy — food, clothes, groceries…")}
-            {flowChoice(flowKind === "service", () => chooseKind("service"), <CalendarClock className="h-5 w-5" />, "Service", "Your time or skill — appointments, classes, repairs…")}
+            {flowChoice(flowKind === "product", () => chooseKind("product"), <Package className="h-5 w-5" />, "Product", "A thing you sell")}
+            {flowChoice(flowKind === "service", () => chooseKind("service"), <CalendarClock className="h-5 w-5" />, "Service", "Work you do for the customer")}
           </div>
         ));
       case "booking":
-        return flowQuestion("How do customers book it?", undefined, (
+        return flowQuestion("How do customers order?", undefined, (
           <div className="space-y-2">
             {slotsEnabled
-              ? flowChoice(flowBooking === "slot", () => chooseBooking("slot"), <CalendarClock className="h-5 w-5" />, "Appointment slots", "Customers pick a time from your opening hours")
+              ? flowChoice(flowBooking === "slot", () => chooseBooking("slot"), <CalendarClock className="h-5 w-5" />, "Pick a time", "Customers choose a time slot")
               : null}
             {plansEnabled
-              ? flowChoice(flowBooking === "plan", () => chooseBooking("plan"), <Repeat className="h-5 w-5" />, "Weekly / monthly subscription", "Bills on repeat — good for regulars")
+              ? flowChoice(flowBooking === "plan", () => chooseBooking("plan"), <Repeat className="h-5 w-5" />, "Weekly / monthly plan", "Billed again each week or month")
               : null}
-            {flowChoice(flowBooking === "simple", () => chooseBooking("simple"), <MessageCircle className="h-5 w-5" />, "Just enquire — plain service", "No fixed booking — customers order it like any item and ask first")}
+            {flowChoice(flowBooking === "simple", () => chooseBooking("simple"), <MessageCircle className="h-5 w-5" />, "Ask first", "No fixed time or plan")}
           </div>
         ));
       case "delivery-date":
         return flowQuestion(
-          "Delivery or pickup date?",
-          "Only if customers should choose a day — fresh bread for tomorrow, a cake for Friday, and so on.",
+          "Should customers pick a date?",
+          "Use this for delivery or pickup.",
           <div className="space-y-2">
-            {flowChoice(form.item_kind !== "plan" && form.needs_date, () => { update("item_kind", "simple"); update("needs_date", true); nextFlow(); }, <Truck className="h-5 w-5" />, "Yes — pick a date", "Customers choose a day when they order")}
-            {flowChoice(form.item_kind !== "plan" && !form.needs_date, () => { update("item_kind", "simple"); update("needs_date", false); nextFlow(); }, <Package className="h-5 w-5" />, "No date needed", "Order anytime, ready when it is ready")}
+            {flowChoice(form.item_kind !== "plan" && form.needs_date, () => { update("item_kind", "simple"); update("needs_date", true); nextFlow(); }, <Truck className="h-5 w-5" />, "Yes, pick a day", "For delivery or pickup")}
+            {flowChoice(form.item_kind !== "plan" && !form.needs_date, () => { update("item_kind", "simple"); update("needs_date", false); nextFlow(); }, <Package className="h-5 w-5" />, "No date needed", "Order anytime")}
             {plansEnabled
-              ? flowChoice(form.item_kind === "plan", () => { update("item_kind", "plan"); update("needs_date", false); nextFlow(); }, <Repeat className="h-5 w-5" />, "Subscription — bills on repeat", "Weekly or monthly repeat orders for regulars (milk, refills…)")
+              ? flowChoice(form.item_kind === "plan", () => { update("item_kind", "plan"); update("needs_date", false); nextFlow(); }, <Repeat className="h-5 w-5" />, "Subscription", "Repeats every week or month")
               : null}
           </div>,
         );
       case "duration":
-        return flowQuestion("How long is one appointment?", "Customers pick a start time; this is how long one booking lasts.", (
+        return flowQuestion("How long is one appointment?", "How much time one booking takes.", (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5">
               {[15, 30, 45, 60, 90].map((mins) => (
@@ -2182,7 +2218,7 @@ function ItemSheet({
           { value: "daily", label: "Daily" },
         ];
         const selected = form.recurring_interval || "monthly";
-        return flowQuestion("Bill every how often?", undefined, (
+        return flowQuestion("How often do you bill?", undefined, (
           <div className="flex flex-wrap gap-1.5">
             {intervals.map((entry) => (
               <button
@@ -2204,7 +2240,7 @@ function ItemSheet({
         ));
       }
       case "name":
-        return flowQuestion("What's it called?", "Customers see this name on your shop page.", (
+        return flowQuestion("What's it called?", "This is shown on your shop page.", (
           <TextInput
             aria-label="Item name"
             required
@@ -2217,9 +2253,9 @@ function ItemSheet({
           />
         ), true);
       case "price":
-        return flowQuestion("How should the price show?", "Pick Ask for price when the price depends on the job.", (
+        return flowQuestion("Set the price", "Choose Ask for price if it depends on the job.", (
           <div className="space-y-3">
-            <div role="group" aria-label="Pricing mode" className="spatial-tray flex gap-1 rounded-xl p-1">
+            <div role="group" aria-label="Pricing mode" className="spatial-tray grid grid-cols-3 gap-1 rounded-xl p-1">
               {[
                 { value: "fixed", label: "Fixed" },
                 { value: "starts_from", label: "Starts from" },
@@ -2231,7 +2267,7 @@ function ItemSheet({
                   aria-pressed={form.pricing_mode === entry.value}
                   onClick={() => update("pricing_mode", entry.value)}
                   className={cn(
-                    "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
+                    "min-h-10 min-w-0 rounded-lg px-1 text-[11px] font-medium leading-tight transition-colors sm:text-[13px]",
                     form.pricing_mode === entry.value
                       ? "bg-surface text-brand-700 shadow-e3 ring-1 ring-border-subtle"
                       : "text-ink-secondary",
@@ -2242,10 +2278,11 @@ function ItemSheet({
               ))}
             </div>
             {form.pricing_mode !== "ask_price" ? (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <MoneyInput
                   aria-label={form.pricing_mode === "starts_from" ? "Starting price" : "Price"}
                   required={form.pricing_mode !== "ask_price"}
+                  formatIndian
                   className="h-14 rounded-2xl text-xl"
                   value={form.price}
                   onChange={(event) => update("price", event.target.value)}
@@ -2255,6 +2292,7 @@ function ItemSheet({
                   <MoneyInput
                     aria-label="Old price (compare at)"
                     placeholder="Old price"
+                    formatIndian
                     className="h-14 rounded-2xl"
                     value={form.compare}
                     onChange={(event) => update("compare", event.target.value)}
@@ -2271,11 +2309,11 @@ function ItemSheet({
               </div>
             ) : (
               <p className="spatial-inset rounded-xl px-3 py-2 text-[13px] text-ink-secondary">
-                You quote the price when the request comes in.
+                You can give the price when the customer asks.
               </p>
             )}
             <p className="text-[12px] text-ink-muted">
-              Customers see:{" "}
+              Customers will see:{" "}
               <span className="font-medium text-ink-secondary">
                 {formatItemPriceLabel(form.pricing_mode, previewPricePaise || null)}
               </span>
@@ -2291,10 +2329,10 @@ function ItemSheet({
           </div>
         ), form.pricing_mode !== "ask_price");
       case "description":
-        return flowQuestion("Anything customers should know?", "This is the description customers read on your shop page — ingredients, what's included.", (
+        return flowQuestion("Add a description?", "Optional. Tell customers what is included.", (
           <TextArea
             aria-label="Description"
-            placeholder="Size, ingredients, what's included…"
+            placeholder="Size, ingredients, what is included…"
             className="min-h-28 rounded-2xl border-transparent bg-surface-subtle px-4 py-3 text-base focus:border-brand-600 focus:bg-surface"
             rows={3}
             value={form.description}
@@ -2302,10 +2340,10 @@ function ItemSheet({
           />
         ));
       case "photos":
-        return flowQuestion("Add photos?", "Items with photos get more orders. You can add them later too.", photoPicker);
+        return flowQuestion("Add photos?", "Optional. You can add them later.", photoPicker);
       case "category": {
         const selectedCategory = categories.find((entry) => entry.id === form.category_id);
-        return flowQuestion("Which category?", undefined, (
+        return flowQuestion("Choose a category", "Optional. Group similar items together.", (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5">
               <button
@@ -2350,7 +2388,7 @@ function ItemSheet({
                     aria-label="New category name"
                     autoFocus
                     className="h-12 rounded-2xl border-transparent bg-surface-subtle px-4 focus:border-brand-600 focus:bg-surface"
-                    placeholder="e.g. Snacks"
+                    placeholder="Category name"
                     value={categoryName}
                     onChange={(event) => setCategoryName(event.target.value)}
                     onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createCategory(); } }}
@@ -2379,17 +2417,17 @@ function ItemSheet({
                 </button>
               </div>
             ) : selectedCategory ? (
-              <p className="text-[12px] text-ink-muted">In {selectedCategory.name} — tap another to move it.</p>
+              <p className="text-[12px] text-ink-muted">In {selectedCategory.name}. Tap another to change.</p>
             ) : null}
           </div>
         ));
       }
       case "stock":
-        return flowQuestion("Keep stock count?", "Only if you count what's left. Most services can leave this off.", (
+        return flowQuestion("Track stock?", "Turn this on only if you count what is left.", (
           <div className="space-y-2">
             <SwitchRow
               label="Track stock"
-              hint={form.track_inventory ? "Stock goes down when you confirm an order and comes back if it is cancelled." : "Count what is left and get low-stock alerts."}
+              hint={form.track_inventory ? "Goes down when an order is confirmed, and back if it is cancelled." : "Count what is left and get low-stock alerts."}
               checked={form.track_inventory}
               onChange={(next) => update("track_inventory", next)}
             />
@@ -2411,11 +2449,9 @@ function ItemSheet({
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-positive-50 text-positive-700">
               <Check className="h-6 w-6" />
             </span>
-            <h3 className="text-base font-semibold text-ink-primary">That's enough to save.</h3>
+            <h3 className="text-base font-semibold text-ink-primary">Ready to save</h3>
             <p className="text-[13px] text-ink-secondary">
-              Sizes &amp; choices, extras, GST and buying cost can be added
-              anytime — tap this item later and choose Edit. Nothing is lost
-              by saving now.
+              You can add sizes, extras, GST and buying cost later.
             </p>
           </div>
         );
@@ -2430,7 +2466,7 @@ function ItemSheet({
     flowAnswers.push({
       step: "booking",
       label: "Booking",
-      value: flowBooking === "slot" ? "Appointment slots" : flowBooking === "plan" ? "Weekly / monthly subscription" : "Just enquire",
+      value: flowBooking === "slot" ? "Pick a time" : flowBooking === "plan" ? "Weekly / monthly plan" : "Ask first",
       editable: slotsEnabled || plansEnabled,
     });
   }
@@ -2442,7 +2478,7 @@ function ItemSheet({
     flowAnswers.push({ step: "interval", label: "Subscription", value: label, editable: true });
   }
   if (form.needs_date) {
-    flowAnswers.push({ step: "delivery-date", label: "Delivery / pickup", value: "Pick a date", editable: true });
+    flowAnswers.push({ step: "delivery-date", label: "Date", value: "Customer picks a day", editable: true });
   }
   if (nameAnswered) flowAnswers.push({ step: "name", label: "Name", value: form.name.trim(), editable: true });
   if (priceAnswered) {
@@ -2473,7 +2509,7 @@ function ItemSheet({
       <div className="flex items-center gap-2.5">
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
           <div
-            className="h-full rounded-full bg-brand-600 transition-all duration-300"
+            className="h-full rounded-full bg-brand-600 transition-[width] duration-300"
             style={{ width: `${Math.round(((flowIndex + 1) / flowStepIds.length) * 100)}%` }}
           />
         </div>
@@ -2514,60 +2550,54 @@ function ItemSheet({
     </div>
   );
 
-  const flowTouchX = useRef<number | null>(null);
-  const onFlowTouchStart = (event: TouchEvent<HTMLDivElement>) => {
-    flowTouchX.current = event.touches[0]?.clientX ?? null;
-  };
-  const onFlowTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
-    if (flowTouchX.current === null) return;
-    const dx = (event.changedTouches[0]?.clientX ?? 0) - flowTouchX.current;
-    flowTouchX.current = null;
-    // The photo strip scrolls itself — never hijack its horizontal swipes.
-    if ((event.target as HTMLElement).closest(".no-scrollbar")) return;
-    if (dx < -56 && !busy && stepCanContinue(currentFlowStep)) nextFlow();
-    else if (dx > 56 && flowIndex > 0) backFlow();
-  };
+  const flowSwipe = useStepSwipe({
+    canNext: !busy && currentFlowStep !== "closing" && stepCanContinue(currentFlowStep),
+    canPrev: flowIndex > 0,
+    onNext: nextFlow,
+    onPrev: backFlow,
+  });
 
   const flowFooter = (
-    <div className="flex items-center pt-1">
-      <span className="flex-1" />
-      <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+      <div>
         {flowIndex > 0 ? (
           <button
             type="button"
             aria-label="Back"
             disabled={busy}
             onClick={backFlow}
-            className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary transition hover:bg-surface-hover disabled:opacity-50"
+            className="inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full bg-surface-subtle px-4 text-sm font-medium text-ink-secondary transition active:scale-[0.98] hover:bg-surface-hover disabled:opacity-50"
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-4 w-4" />
+            Back
           </button>
         ) : null}
+      </div>
+      <div className="flex items-center gap-2">
         {currentFlowStep !== "closing" ? (
           <button
             type="button"
-            aria-label="Continue"
+            aria-label="Next"
             disabled={busy || !stepCanContinue(currentFlowStep)}
             onClick={nextFlow}
-            className={`grid h-12 w-12 shrink-0 place-items-center rounded-full transition disabled:cursor-not-allowed ${
+            className={`inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed ${
               mandatoryComplete
                 ? "bg-surface-subtle text-ink-secondary hover:bg-surface-hover disabled:opacity-70"
                 : "bg-brand-600 text-white hover:bg-brand-700 disabled:bg-surface-subtle disabled:text-ink-muted"
             }`}
           >
-            <ArrowRight className="h-5 w-5" />
+            Next
+            <ArrowRight className="h-4 w-4" />
           </button>
         ) : null}
-      </div>
-      <div className="flex flex-1 items-center justify-end">
         {mandatoryComplete || currentFlowStep === "closing" ? (
           <button
             type="button"
             disabled={busy || uploading || !mandatoryComplete}
             onClick={() => void submit()}
-            className="h-12 shrink-0 rounded-full bg-brand-600 px-5 text-base font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+            className="h-12 shrink-0 rounded-full bg-brand-600 px-5 text-sm font-semibold text-white transition active:scale-[0.98] hover:bg-brand-700 disabled:opacity-60"
           >
-            {busy ? "Saving…" : "Save now"}
+            {busy ? "Saving…" : "Save"}
           </button>
         ) : null}
       </div>
@@ -2575,11 +2605,7 @@ function ItemSheet({
   );
 
   const flowBody = (
-    <div
-      className="space-y-3 touch-pan-y"
-      onTouchStart={onFlowTouchStart}
-      onTouchEnd={onFlowTouchEnd}
-    >
+    <div className="space-y-3">
       {flowSummary}
       {draftRestored ? (
         <div className="spatial-banner flex items-center gap-3 rounded-xl bg-brand-50 border-brand-200 px-3 py-2 text-[13px] text-brand-700">
@@ -2598,7 +2624,14 @@ function ItemSheet({
           </button>
         </div>
       ) : null}
-      {renderFlowStep()}
+      <div
+        ref={flowSwipe.ref}
+        {...flowSwipe.handlers}
+        className="flow-swipe"
+        style={{ touchAction: "pan-y pinch-zoom" }}
+      >
+        {renderFlowStep()}
+      </div>
       {flowFooter}
       {error ? (
         <p role="alert" className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
@@ -2610,11 +2643,11 @@ function ItemSheet({
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title={editing ? (detail?.name ?? "Edit item") : "Add Item"}
+      title={editing ? (detail?.name ?? "Edit item") : "Add item"}
       description={
         editing
           ? "Changes appear on your shop page right away."
-          : "A few quick questions — name and price are enough to save."
+          : "Name and price are enough. You can add more later."
       }
     >
       {!editing ? (
@@ -2628,7 +2661,7 @@ function ItemSheet({
       ) : (
         <div className="space-y-2.5">
           {isArchived ? (
-            <div className="flex items-center gap-3 rounded-2xl border border-danger-200 bg-danger-50/60 p-4">
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-danger-200 bg-danger-50/60 p-4">
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-semibold text-danger-700">This item is archived</p>
                 <p className="text-[13px] text-danger-700">
@@ -2648,7 +2681,7 @@ function ItemSheet({
             </div>
           ) : null}
           {dirtySectionCount > 0 ? (
-            <div className="spatial-glass sticky top-2 z-10 flex items-center gap-2 rounded-full p-1.5 pl-3 shadow-e3">
+            <div className="spatial-glass sticky top-2 z-10 flex items-center gap-2 rounded-2xl p-1.5 pl-3 shadow-e3 sm:rounded-full">
               <span className="h-2 w-2 shrink-0 rounded-full bg-attention-600" />
               <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
                 <span className="font-medium text-ink-primary">
@@ -2660,9 +2693,9 @@ function ItemSheet({
                 type="button"
                 disabled={busy || uploading}
                 onClick={() => void submit()}
-                className="h-9 shrink-0 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+                className="h-10 shrink-0 rounded-full bg-brand-600 px-3 text-[13px] font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
               >
-                {busy ? "Saving…" : "Save now"}
+                {busy ? "Saving…" : "Save"}
               </button>
             </div>
           ) : null}
@@ -2680,7 +2713,7 @@ function ItemSheet({
             aria-label="Visibility and highlights"
             className="space-y-3"
           >
-            <div className="flex gap-0.5 rounded-full bg-surface-subtle p-0.5">
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-surface-subtle p-1">
               {[
                 { value: "public", label: "Public", hint: "Shown on your shop page" },
                 { value: "internal", label: "Internal", hint: "Only in your workspace" },
@@ -2700,7 +2733,7 @@ function ItemSheet({
                     if (entry.value !== "public") update("is_featured", false);
                   }}
                   className={cn(
-                    "h-7 rounded-full px-2.5 text-[11px] font-medium transition-colors",
+                    "min-h-10 min-w-0 rounded-lg px-1 text-[11px] font-medium leading-tight transition-colors",
                     form.visibility !== entry.value
                       ? "text-ink-secondary hover:text-ink-primary"
                       : entry.value === "public"
@@ -2729,7 +2762,7 @@ function ItemSheet({
               }
               onClick={() => update("is_featured", !form.is_featured)}
               className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors disabled:opacity-40",
+                "inline-flex min-h-10 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors disabled:opacity-40",
                 form.is_featured
                   ? "bg-attention-50 text-attention-700 ring-1 ring-attention-200"
                   : "bg-surface-subtle text-ink-secondary",
@@ -2813,7 +2846,7 @@ function ItemSheet({
                     Stock is tracked per option in Options or Variants below.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <TextInput
                       label="Stock quantity"
                       inputMode="numeric"
@@ -2844,7 +2877,7 @@ function ItemSheet({
           <div
             role="group"
             aria-label="Pricing mode"
-            className="spatial-tray flex gap-1 rounded-xl p-1"
+            className="spatial-tray grid grid-cols-3 gap-1 rounded-xl p-1"
           >
             {[
               { value: "fixed", label: "Fixed" },
@@ -2857,7 +2890,7 @@ function ItemSheet({
                 aria-pressed={form.pricing_mode === entry.value}
                 onClick={() => update("pricing_mode", entry.value)}
                 className={cn(
-                  "min-h-9 flex-1 rounded-lg px-2 text-[13px] font-medium transition-colors",
+                  "min-h-10 min-w-0 rounded-lg px-1 text-[11px] font-medium leading-tight transition-colors sm:text-[13px]",
                   form.pricing_mode === entry.value
                     ? "bg-surface text-brand-700 shadow-e3 ring-1 ring-border-subtle"
                     : "text-ink-secondary",
@@ -2868,10 +2901,11 @@ function ItemSheet({
             ))}
           </div>
           {form.pricing_mode !== "ask_price" ? (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <MoneyInput
                 label={form.pricing_mode === "starts_from" ? "Starting price" : "Price"}
                 required
+                formatIndian
                 hint={form.pricing_mode === "starts_from" ? "estimate" : undefined}
                 value={form.price}
                 onChange={(event) => update("price", event.target.value)}
@@ -2879,6 +2913,7 @@ function ItemSheet({
               <MoneyInput
                 label="Compare at"
                 hint="optional"
+                formatIndian
                 value={form.compare}
                 onChange={(event) => update("compare", event.target.value)}
               />
@@ -2889,7 +2924,7 @@ function ItemSheet({
             </p>
           )}
           <p className="text-[12px] text-ink-muted">
-            Customers see:{" "}
+            Customers will see:{" "}
             <span className="font-medium text-ink-secondary">
               {formatItemPriceLabel(form.pricing_mode, previewPricePaise || null)}
             </span>
@@ -2907,7 +2942,7 @@ function ItemSheet({
           {gstEnabled ? (
               <details id="edit-sec-gst" open={!!openSections.gst} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, gst: open })); }} className={editSectionClass("gst")}>
                 {editSectionHead("gst", "GST", sectionDirty.gst, form.tax_rate ? `${form.tax_rate}%` : "Not set")}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <TextInput
                   label="GST rate (%)"
                   hint="optional"
@@ -3027,7 +3062,7 @@ function ItemSheet({
             <div
               role="group"
               aria-label="What are you selling?"
-              className="spatial-tray flex gap-1 rounded-xl p-1"
+              className="spatial-tray flex flex-wrap gap-1 rounded-xl p-1"
             >
               {[
                 {
@@ -3048,7 +3083,7 @@ function ItemSheet({
                     aria-pressed={form.item_kind === entry.value}
                     onClick={() => update("item_kind", entry.value)}
                     className={cn(
-                      "min-h-10 flex-1 rounded-lg px-1 text-[12px] font-medium leading-tight transition-colors",
+                      "min-h-10 min-w-0 flex-1 basis-24 rounded-lg px-1 text-[12px] font-medium leading-tight transition-colors",
                       form.item_kind === entry.value
                         ? "bg-surface text-brand-700 shadow-e3 ring-1 ring-border-subtle"
                         : "text-ink-secondary",
@@ -3096,7 +3131,7 @@ function ItemSheet({
                   />
                 </label>
                 {form.needs_date ? (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <TextInput
                       label="Max per day"
                       hint="optional"
@@ -3147,7 +3182,7 @@ function ItemSheet({
                     value={form.duration_mins}
                     onChange={(event) => update("duration_mins", event.target.value)}
                   />
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <TextInput
                       label="Buffer after (min)"
                       hint="optional"
@@ -3175,7 +3210,7 @@ function ItemSheet({
                       Back-to-back time (1-on-1, rental)
                     </option>
                   </Select>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <TextInput
                       label="Book ahead (min)"
                       hint="optional"
@@ -3225,7 +3260,7 @@ function ItemSheet({
           >
             {editSectionHead(
               "variants",
-              "Choices for this item",
+              "Choices",
               sectionDirty.variants,
               variants.axes.length > 0 ? `${variantCount} prices` : "None",
             )}
@@ -3457,6 +3492,7 @@ function ItemSheet({
                 <>
                   <MoneyInput
                     label={copy.buyingCost}
+                    formatIndian
                     value={form.cost_price}
                     onChange={(event) => update("cost_price", event.target.value)}
                   />
@@ -3481,14 +3517,14 @@ function ItemSheet({
                             ? optionPrice - optionCost
                             : null;
                         return (
-                          <div key={key} className="flex items-center gap-2">
-                            <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
+                          <div key={key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="min-w-0 flex-1 basis-full truncate text-[13px] text-ink-secondary sm:basis-auto">
                               {key || "Default"}
                             </span>
                             {optionMargin != null ? (
                               <span
                                 className={cn(
-                                  "w-20 shrink-0 text-right text-[11px] tabular-nums",
+                                  "shrink-0 text-[11px] tabular-nums sm:w-20 sm:text-right",
                                   optionMargin >= 0
                                     ? "text-positive-700"
                                     : "text-danger-700",
@@ -3497,10 +3533,11 @@ function ItemSheet({
                                 {formatPaise(optionMargin)}
                               </span>
                             ) : null}
-                            <div className="w-32 shrink-0">
+                            <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
                               <MoneyInput
                                 aria-label={`Cost for ${key || "default"}`}
                                 placeholder="0"
+                                formatIndian
                                 value={variantCosts[key] ?? ""}
                                 onChange={(event) =>
                                   setVariantCosts((current) => ({
@@ -3528,14 +3565,15 @@ function ItemSheet({
                           group.options.map((option) => ({ group, option })),
                         )
                         .map(({ group, option }) => (
-                          <div key={option.id} className="flex items-center gap-2">
-                            <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
+                          <div key={option.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="min-w-0 flex-1 basis-full truncate text-[13px] text-ink-secondary sm:basis-auto">
                               {group.name} · {option.label}
                             </span>
-                            <div className="w-32 shrink-0">
+                            <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
                               <MoneyInput
                                 aria-label={`Cost for ${option.label}`}
                                 placeholder="0"
+                                formatIndian
                                 value={addonCosts[option.id] ?? ""}
                                 onChange={(event) =>
                                   setAddonCosts((current) => ({

@@ -2100,7 +2100,7 @@ function NewSubscriptionSheet({
         />
         <TextInput
           label="Subscription name"
-          placeholder="Milk subscription · Morning tuition"
+          placeholder="Monthly subscription · Morning tuition"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />

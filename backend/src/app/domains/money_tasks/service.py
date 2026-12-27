@@ -409,7 +409,9 @@ async def void_entry(
         raise AppError(404, "MONEY_ENTRY_NOT_FOUND", "Entry not found", "It may have been removed.")
     ctx.require(_permission_for_kind(row["accounting_kind"], write=True))
     if row["status"] == "voided":
-        raise AppError(409, "MONEY_ENTRY_ALREADY_VOID", "Already voided", "This entry is void.")
+        raise AppError(
+            409, "MONEY_ENTRY_ALREADY_VOID", "Already cancelled", "This entry is cancelled."
+        )
     await ctx.conn.execute(
         """
         UPDATE money_entries

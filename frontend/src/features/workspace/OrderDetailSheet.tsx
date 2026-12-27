@@ -551,6 +551,8 @@ export function OrderDetailSheet({
                     <img
                       src={mediaByItemId.get(item.catalog_item_id)!}
                       alt=""
+                      loading="lazy"
+                      decoding="async"
                       className="h-10 w-10 shrink-0 rounded-lg object-cover"
                     />
                   ) : (
@@ -793,7 +795,7 @@ export function OrderDetailSheet({
                           {titleCase(String(payment.payment_mode ?? "other"))}
                         </span>
                         <span className="block truncate text-xs text-ink-muted">
-                          {titleCase(String(payment.status ?? ""))}
+                          {statusLabel(String(payment.status ?? ""))}
                           {payment.utr_reference
                             ? ` · UTR ${String(payment.utr_reference)}`
                             : ""}
@@ -833,11 +835,14 @@ export function OrderDetailSheet({
                           voidingPaymentId === String(payment.id) ? (
                             <span className="block w-44 space-y-1">
                               <TextInput
-                                aria-label="Reason for voiding payment"
-                                placeholder="Why void this payment?"
+                                aria-label="Why are you cancelling this payment?"
+                                placeholder="Why are you cancelling this payment?"
                                 value={voidReason}
                                 onChange={(event) => setVoidReason(event.target.value)}
                               />
+                              <span className="block text-[11px] text-ink-muted">
+                                It will stay in your records but will not count as paid.
+                              </span>
                               <span className="flex gap-1">
                                 <Button
                                   variant="danger"
@@ -847,7 +852,7 @@ export function OrderDetailSheet({
                                     void decidePayment(String(payment.id), "void")
                                   }
                                 >
-                                  Void it
+                                  Cancel payment
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -858,7 +863,7 @@ export function OrderDetailSheet({
                                     setVoidReason("");
                                   }}
                                 >
-                                  Cancel
+                                  Keep payment
                                 </Button>
                               </span>
                             </span>
@@ -872,7 +877,7 @@ export function OrderDetailSheet({
                                 setVoidReason("");
                               }}
                             >
-                              Void
+                              Cancel payment
                             </button>
                           )
                         ) : null}

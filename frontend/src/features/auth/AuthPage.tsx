@@ -20,8 +20,6 @@ export function AuthPage() {
   const mode: "login" | "register" = location.pathname.startsWith("/signup")
     ? "register"
     : "login";
-  const setMode = (next: "login" | "register") =>
-    navigate(next === "register" ? "/signup" : "/login");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ full_name: "", email: "", password: "" });
@@ -29,6 +27,16 @@ export function AuthPage() {
   // Set after a correct password when the account has an authenticator.
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const setMode = (next: "login" | "register") => {
+    setError("");
+    navigate(next === "register" ? "/signup" : "/login");
+  };
+
+  // Switching between sign-up and sign-in (including browser back/forward)
+  // starts clean; a sign-up error must not follow the user to sign-in.
+  useEffect(() => {
+    setError("");
+  }, [mode]);
 
   // Conditional-mediation passkey: the OS offers the passkey inline in the
   // email field (best practice: passkey-first, zero typing). One pending
@@ -250,9 +258,6 @@ export function AuthPage() {
           />
           {mode === "register" && (
             <>
-              <p className="spatial-inset rounded-xl px-3 py-2 text-[13px] text-ink-secondary">
-                You'll add your shop's phone number in the next step.
-              </p>
               <label className="flex items-start gap-2 text-[13px] text-ink-secondary">
                 <input
                   type="checkbox"

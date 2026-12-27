@@ -3948,6 +3948,10 @@ export interface components {
             slug?: string | null;
             /** Offers */
             offers?: ("products" | "products_services" | "services") | null;
+            /** Subscriptions */
+            subscriptions?: boolean | null;
+            /** Appointments */
+            appointments?: boolean | null;
             /** Service Modes */
             service_modes?: ("slots" | "plans")[] | null;
             /** Product Modes */

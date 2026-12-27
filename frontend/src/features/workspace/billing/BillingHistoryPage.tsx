@@ -129,7 +129,7 @@ export function BillingHistoryPage() {
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Plan & Billing" back backTo="/app/settings" />
+      <PageHeader title="Plan & Billing" back backTo="/app/orders" />
       {overview?.payment_mode === "test" ? (
         <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
           Razorpay test mode. Use test cards or UPI success@razorpay - no money moves.

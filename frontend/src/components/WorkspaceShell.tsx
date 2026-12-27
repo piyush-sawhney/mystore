@@ -13,7 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -141,6 +141,7 @@ function useOutboxCount(): number {
   useEffect(() => {
     let alive = true;
     const tick = async () => {
+      if (document.visibilityState !== "visible") return;
       try {
         const entries = await outboxAll();
         if (alive) setCount(entries.length);
@@ -148,14 +149,33 @@ function useOutboxCount(): number {
         /* IndexedDB unavailable (private mode): ignore */
       }
     };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void tick();
+    };
     void tick();
     const timer = window.setInterval(tick, 5000);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
   return count;
+}
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window === "undefined" ? false : window.matchMedia(query).matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [query]);
+  return matches;
 }
 
 /**
@@ -174,6 +194,9 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
   const location = useLocation();
   const online = useOnline();
   const queued = useOutboxCount();
+  const isDesktop = useMediaQuery("(min-width: 768px)");
+  const topbarRef = useRef<HTMLDivElement | null>(null);
+  const scrolledRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -190,6 +213,27 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
     if (!new URLSearchParams(window.location.search).has("section")) window.scrollTo(0, 0);
   }, [location.pathname]);
 
+  useEffect(() => {
+    if (isDesktop) return;
+    let frame: number | null = null;
+    const update = () => {
+      frame = null;
+      const next = window.scrollY > 4;
+      if (next === scrolledRef.current) return;
+      scrolledRef.current = next;
+      topbarRef.current?.toggleAttribute("data-scrolled", next);
+    };
+    const onScroll = () => {
+      if (frame === null) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [isDesktop]);
+
   if (!merchantId) return <Navigate to="/onboarding" replace />;
 
   return (
@@ -198,7 +242,10 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
     <div className="min-h-dvh bg-canvas">
       {/* Mobile top bar */}
       <header className="sticky top-0 z-30 safe-top md:hidden">
-        <div className="spatial-topbar flex h-14 items-center justify-between px-4">
+        <div
+          ref={topbarRef}
+          className="spatial-topbar flex h-14 items-center justify-between px-4"
+        >
           <button
             aria-label="Open menu"
             aria-expanded={menuOpen}
@@ -267,7 +314,9 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
         )}
       </header>
 
-      {/* Desktop rail: same nav content as the mobile drawer, always visible. */}
+      {/* Desktop rail: same nav content as the mobile drawer, mounted only at
+          desktop widths so phones do not pay for its hooks and queries. */}
+      {isDesktop ? (
       <aside className="spatial-sheet spatial-rail fixed inset-y-3 left-3 z-30 hidden w-60 flex-col rounded-[var(--radius-sheet)] md:flex">
         <div className="flex items-center gap-2 px-4 py-5">
           <span className="spatial-inset grid h-9 w-9 place-items-center rounded-full text-sm font-semibold text-brand-700">
@@ -297,6 +346,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
           />
         </div>
       </aside>
+      ) : null}
 
       <main className="mx-auto w-full max-w-2xl px-4 pb-nav pt-3 md:ml-64 md:w-auto md:max-w-5xl md:px-8 md:pb-10">
         {user && !user.email_verified ? <EmailVerificationBanner /> : null}
@@ -421,7 +471,7 @@ function UpiChangeBanner({ merchantId }: { merchantId: string }) {
         <p>
           UPI QR is paused by a safety check.{" "}
           <Link to="/app/settings?section=payments-gst" className="font-medium underline">
-            Review in Payments settings
+            Review in Payment setup
           </Link>
           .
         </p>

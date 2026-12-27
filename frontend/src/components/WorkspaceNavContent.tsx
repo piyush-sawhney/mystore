@@ -5,6 +5,7 @@ import {
   Download,
   ListOrdered,
   LogOut,
+  MessageSquareText,
   Package,
   Settings,
   Share2,
@@ -13,12 +14,15 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 
+import { errorMessage } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import { useShopCapabilities, useToday } from "../features/workspace/hooks";
 import { SettingsRow } from "../features/workspace/settings/controls";
+import { downloadMerchantExport } from "../lib/export";
 import { hasPermission } from "../lib/permissions";
 import { cn } from "../lib/utils";
 import { isStandalone, useInstallPrompt } from "../lib/install";
@@ -110,8 +114,23 @@ export function WorkspaceNavContent({
   const { data: today } = useToday(merchantId);
   const { slots } = useShopCapabilities(merchantId);
   const { canInstall, install } = useInstallPrompt();
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const showInstall = !isStandalone();
   const isLocalAdmin = adminConsoleUrl.startsWith("/");
+
+  const exportData = async () => {
+    setExporting(true);
+    setExportError("");
+    try {
+      await downloadMerchantExport(merchantId, membership?.slug);
+      onNavigate?.();
+    } catch (err) {
+      setExportError(errorMessage(err));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const ordersBadge =
     (today?.counts.pending_orders ?? 0) + (today?.counts.unverified_claims ?? 0);
@@ -154,18 +173,59 @@ export function WorkspaceNavContent({
       </Section>
       ) : null}
 
-      {slots ? (
-        <Section title="Quick settings">
-          <nav className="space-y-0.5" aria-label="Quick settings">
-            <NavRow
+      <Section title="Quick settings">
+        <div className="spatial-card divide-y divide-border-subtle overflow-hidden rounded-2xl">
+          {slots ? (
+            <SettingsRow
               to="/app/appointments"
+              onClick={onNavigate}
+              icon={<CalendarClock className="h-4 w-4" />}
               label="Appointments"
-              icon={CalendarClock}
-              onNavigate={onNavigate}
+              description="Bookings and time slots"
             />
-          </nav>
-        </Section>
-      ) : null}
+          ) : null}
+          <SettingsRow
+            to="/app/message-templates"
+            onClick={onNavigate}
+            icon={<MessageSquareText className="h-4 w-4" />}
+            label="Message templates"
+            description="Wording for chat and SMS messages"
+          />
+          <SettingsRow
+            icon={<Download className="h-4 w-4" />}
+            label={exporting ? "Preparing export…" : "Export data"}
+            description="Download a CSV backup · free"
+            disabled={exporting}
+            onClick={() => void exportData()}
+          />
+          {hasPermission(membership, "subscription.manage") ? (
+            <SettingsRow
+              to="/app/billing"
+              onClick={onNavigate}
+              icon={<Wallet className="h-4 w-4" />}
+              label="Plan & Billing"
+              description="Your plan, invoices and payments"
+            />
+          ) : null}
+          {hasPermission(membership, "team.staff.manage") ? (
+            <SettingsRow
+              to="/app/team"
+              onClick={onNavigate}
+              icon={<Users className="h-4 w-4" />}
+              label="Helpers & Staff"
+              description="Invite and manage your team"
+            />
+          ) : null}
+        </div>
+        {exportError ? (
+          <p
+            role="alert"
+            className="spatial-banner mt-2 rounded-xl border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+          >
+            {exportError}
+          </p>
+        ) : null}
+      </Section>
 
       <Section title="Manage">
         <div className="spatial-card divide-y divide-border-subtle overflow-hidden rounded-2xl">
@@ -176,24 +236,6 @@ export function WorkspaceNavContent({
             label="Shop settings"
             description="Profile, shop page, hours and payments"
           />
-          {hasPermission(membership, "team.staff.manage") ? (
-            <SettingsRow
-              to="/app/team"
-              onClick={onNavigate}
-              icon={<Users className="h-4 w-4" />}
-              label="Helpers & Staff"
-              description="Invite and manage your team"
-            />
-          ) : null}
-          {hasPermission(membership, "subscription.manage") ? (
-            <SettingsRow
-              to="/app/billing"
-              onClick={onNavigate}
-              icon={<Wallet className="h-4 w-4" />}
-              label="Plan & Billing"
-              description="Your plan, invoices and payments"
-            />
-          ) : null}
         </div>
       </Section>
 
@@ -202,7 +244,7 @@ export function WorkspaceNavContent({
           <SettingsRow
             icon={<Share2 className="h-4 w-4" />}
             label="Share & promote"
-            description="Shop link, items, Today’s Card and status poster"
+            description="WhatsApp, shop preview, items and shop card"
             onClick={() => {
               onNavigate?.();
               onShare();

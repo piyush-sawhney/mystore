@@ -1,5 +1,5 @@
 import { AlignLeft, ArrowLeft, ArrowRight, Check, ChevronDown, Eye, EyeOff, Layers, Package, Pencil, Plus, Store, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
@@ -17,7 +17,13 @@ import {
   variantKey,
   type VariantDraft,
 } from "../../components/ui/VariantEditor";
-import { rupeesToPaise } from "../../lib/money";
+import {
+  formatItemPriceLabel,
+  formatRupeeInput,
+  paiseToRupees,
+  rupeesToPaise,
+} from "../../lib/money";
+import { useStepSwipe } from "../../lib/useStepSwipe";
 import { cn } from "../../lib/utils";
 import { useLocal, type ItemInput } from "../LocalProvider";
 import type { LocalItem } from "../types";
@@ -49,7 +55,10 @@ function draftFromItem(item: LocalItem): VariantDraft {
         variantKey([variant.option1, variant.option2, variant.option3]),
         {
           label: variant.label ?? "",
-          price: variant.pricePaise != null ? String(variant.pricePaise / 100) : "",
+          price:
+            variant.pricePaise != null
+              ? formatRupeeInput(paiseToRupees(variant.pricePaise))
+              : "",
           stock: variant.stockQty != null ? String(variant.stockQty) : "",
         },
       ]),
@@ -97,7 +106,7 @@ export function LocalItemsPage({
     setEditing(item);
     setForm({
       name: item.name,
-      price: String(item.pricePaise / 100),
+      price: formatRupeeInput(paiseToRupees(item.pricePaise)),
       trackStock: item.trackStock,
       stock: item.stockQty != null ? String(item.stockQty) : "",
       isPublic: item.isPublic,
@@ -107,7 +116,7 @@ export function LocalItemsPage({
     setEditSnapshot({
       form: {
         name: item.name,
-        price: String(item.pricePaise / 100),
+        price: formatRupeeInput(paiseToRupees(item.pricePaise)),
         trackStock: item.trackStock,
         stock: item.stockQty != null ? String(item.stockQty) : "",
         isPublic: item.isPublic,
@@ -180,7 +189,13 @@ export function LocalItemsPage({
 
   const flowAnswers: Array<{ step: string; label: string; value: string }> = [];
   if (nameAnswered) flowAnswers.push({ step: "name", label: "Name", value: form.name.trim() });
-  if (priceAnswered) flowAnswers.push({ step: "price", label: "Price", value: `₹${priceValue}` });
+  if (priceAnswered) {
+    flowAnswers.push({
+      step: "price",
+      label: "Price",
+      value: formatItemPriceLabel("fixed", rupeesToPaise(form.price)),
+    });
+  }
   if (flowTouched.visibility) {
     flowAnswers.push({
       step: "visibility",
@@ -247,10 +262,11 @@ export function LocalItemsPage({
   const renderFlowStep = () => {
     switch (currentFlowStep) {
       case "price":
-        return flowQuestion("What's the price?", undefined, (
+        return flowQuestion("Set the price", undefined, (
           <MoneyInput
             aria-label="Price"
             autoFocus
+            formatIndian
             className="h-14 rounded-2xl text-xl"
             placeholder="40"
             value={form.price}
@@ -291,7 +307,7 @@ export function LocalItemsPage({
           </div>
         ));
       case "stock":
-        return flowQuestion("Keep stock count?", "Only if you count what's left.", (
+        return flowQuestion("Track stock?", "Turn this on only if you count what is left.", (
           <div className="space-y-3">
             <div className="space-y-2">
               {flowChoice(
@@ -301,7 +317,7 @@ export function LocalItemsPage({
                   setFlowTouched((current) => ({ ...current, stock: true }));
                 },
                 <Package className="h-5 w-5" />,
-                "Yes, count stock",
+                "Yes, track stock",
                 "Count what is left as orders come in",
               )}
               {flowChoice(
@@ -336,10 +352,9 @@ export function LocalItemsPage({
             <span className="spatial-icon-tile mx-auto grid h-12 w-12 place-items-center rounded-full border-positive-200 bg-positive-50 text-positive-700">
               <Check className="h-6 w-6" />
             </span>
-            <h3 className="text-base font-semibold text-ink-primary">That's enough to save.</h3>
+            <h3 className="text-base font-semibold text-ink-primary">Ready to save</h3>
             <p className="text-[13px] text-ink-secondary">
-              Sizes &amp; options can be added anytime — tap this item later and
-              choose Edit. Nothing is lost by saving now.
+              You can add sizes and options later.
             </p>
           </div>
         );
@@ -368,7 +383,7 @@ export function LocalItemsPage({
       <div className="flex items-center gap-2.5">
         <div className="spatial-inset h-2 flex-1 overflow-hidden rounded-full">
           <div
-            className="h-full rounded-full bg-brand-600 transition-all duration-300"
+            className="h-full rounded-full bg-brand-600 transition-[width] duration-300"
             style={{ width: `${Math.round(((flowIndex + 1) / flowSteps.length) * 100)}%` }}
           />
         </div>
@@ -396,57 +411,53 @@ export function LocalItemsPage({
     </div>
   );
 
-  const flowTouchX = useRef<number | null>(null);
-  const onFlowTouchStart = (event: TouchEvent<HTMLDivElement>) => {
-    flowTouchX.current = event.touches[0]?.clientX ?? null;
-  };
-  const onFlowTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
-    if (flowTouchX.current === null) return;
-    const dx = (event.changedTouches[0]?.clientX ?? 0) - flowTouchX.current;
-    flowTouchX.current = null;
-    if (dx < -56 && stepCanContinue) nextFlow();
-    else if (dx > 56 && flowIndex > 0) backFlow();
-  };
+  const flowSwipe = useStepSwipe({
+    canNext: currentFlowStep !== "closing" && stepCanContinue,
+    canPrev: flowIndex > 0,
+    onNext: nextFlow,
+    onPrev: backFlow,
+  });
 
   const flowFooter = (
-    <div className="flex items-center pt-1">
-      <span className="flex-1" />
-      <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+      <div>
         {flowIndex > 0 ? (
           <button
             type="button"
             aria-label="Back"
             onClick={backFlow}
-            className="spatial-icon-key grid h-12 w-12 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+            className="spatial-icon-key inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-medium text-ink-secondary outline-none transition active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-brand-200"
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-4 w-4" />
+            Back
           </button>
         ) : null}
+      </div>
+      <div className="flex items-center gap-2">
         {currentFlowStep !== "closing" ? (
           <button
             type="button"
-            aria-label="Continue"
+            aria-label="Next"
             disabled={!stepCanContinue}
             onClick={nextFlow}
-            className={`grid h-12 w-12 shrink-0 place-items-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-brand-200 disabled:cursor-not-allowed ${
+            className={`inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-semibold outline-none transition active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-brand-200 disabled:cursor-not-allowed ${
               mandatoryComplete
                 ? "spatial-icon-key text-ink-secondary disabled:opacity-70"
                 : "spatial-orb disabled:opacity-50"
             }`}
           >
-            <ArrowRight className="h-5 w-5" />
+            Next
+            <ArrowRight className="h-4 w-4" />
           </button>
         ) : null}
-      </div>
-      <div className="flex flex-1 items-center justify-end">
         {mandatoryComplete || currentFlowStep === "closing" ? (
           <button
             type="button"
             disabled={!mandatoryComplete}
             onClick={() => void save()}
-            className="spatial-key spatial-key-primary h-12 shrink-0 rounded-full px-5 text-base font-semibold disabled:opacity-60"
+            className="spatial-key spatial-key-primary h-12 shrink-0 rounded-full px-5 text-sm font-semibold transition active:scale-[0.98] disabled:opacity-60"
           >
-            Save now
+            Save
           </button>
         ) : null}
       </div>
@@ -473,24 +484,24 @@ export function LocalItemsPage({
     );
 
   const editSectionClass = (_id: string) =>
-    "spatial-card scroll-mt-14 space-y-2.5 rounded-2xl px-4 py-3 transition-shadow";
+    "spatial-card scroll-mt-14 min-w-0 space-y-2.5 rounded-2xl px-3 py-3 transition-shadow sm:px-4";
 
   const editSectionHead = (id: string, title: string, dirty: boolean, summary?: string) => {
     const SectionIcon = (
       { basics: AlignLeft, visibility: Store, stock: Package, variants: Layers } as const
     )[id as "basics" | "visibility" | "stock" | "variants"];
     return (
-      <summary className="flex cursor-pointer list-none items-center gap-2">
+      <summary className="flex min-w-0 cursor-pointer list-none items-center gap-2">
         <span className="spatial-icon-tile grid h-8 w-8 shrink-0 place-items-center rounded-xl text-ink-secondary">
           <SectionIcon className="h-4 w-4" />
         </span>
-        <span className="text-[15px] font-semibold text-ink-primary">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink-primary">{title}</span>
         {dirty ? (
           <span className="h-2 w-2 shrink-0 rounded-full bg-attention-600" title="Unsaved changes" />
         ) : null}
-        <span className="ml-auto flex items-center gap-2">
+        <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
           {summary ? (
-            <span className="spatial-badge max-w-44 truncate rounded-full bg-surface-subtle px-2.5 py-1 text-ink-secondary">
+            <span className="spatial-badge max-w-24 truncate rounded-full bg-surface-subtle px-2 py-1 text-[11px] text-ink-secondary sm:max-w-44 sm:px-2.5 sm:text-[12px]">
               {summary}
             </span>
           ) : null}
@@ -509,13 +520,16 @@ export function LocalItemsPage({
 
   const localVariantCount = variantCombinations(parseVariantAxes(variants.axes)).length;
   const flowBody = (
-    <div
-      className="space-y-3 touch-pan-y"
-      onTouchStart={onFlowTouchStart}
-      onTouchEnd={onFlowTouchEnd}
-    >
+    <div className="space-y-3">
       {flowSummary}
-      {renderFlowStep()}
+      <div
+        ref={flowSwipe.ref}
+        {...flowSwipe.handlers}
+        className="flow-swipe"
+        style={{ touchAction: "pan-y pinch-zoom" }}
+      >
+        {renderFlowStep()}
+      </div>
       {flowFooter}
       {error ? (
         <Banner tone="danger">{error}</Banner>
@@ -598,7 +612,7 @@ export function LocalItemsPage({
         ) : (
           <div className="space-y-2.5">
           {dirtySectionCount > 0 ? (
-            <div className="spatial-glass sticky top-2 z-10 flex items-center gap-2 rounded-full p-1.5 pl-3 shadow-e3">
+            <div className="spatial-glass sticky top-2 z-10 flex items-center gap-2 rounded-2xl p-1.5 pl-3 shadow-e3 sm:rounded-full">
               <span className="h-2 w-2 shrink-0 rounded-full bg-attention-600" />
               <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">
                 <span className="font-medium text-ink-primary">
@@ -609,14 +623,14 @@ export function LocalItemsPage({
               <button
                 type="button"
                 onClick={() => void save()}
-                className="h-9 shrink-0 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700"
+                className="h-10 shrink-0 rounded-full bg-brand-600 px-3 text-[13px] font-semibold text-white transition hover:bg-brand-700"
               >
-                Save now
+                Save
               </button>
             </div>
           ) : null}
           <details id="edit-sec-basics" open={!!openSections.basics} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, basics: open })); }} className={editSectionClass("basics")}>
-            {editSectionHead("basics", "Basics", sectionDirty.basics, form.price.trim() ? `₹${form.price}` : undefined)}
+            {editSectionHead("basics", "Basics", sectionDirty.basics, form.price.trim() ? formatItemPriceLabel("fixed", rupeesToPaise(form.price)) : undefined)}
           <TextInput
             label="Item name"
             autoFocus
@@ -626,6 +640,7 @@ export function LocalItemsPage({
           />
           <MoneyInput
             label="Price"
+            formatIndian
             placeholder="40"
             value={form.price}
             onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))}

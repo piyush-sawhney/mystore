@@ -633,15 +633,19 @@ async def void_ledger_entry(
         )
     ).fetchone()
     if entry is None:
-        raise AppError(404, "LEDGER_ENTRY_NOT_FOUND", "Entry not found", "It may already be voided.")
+        raise AppError(
+            404, "LEDGER_ENTRY_NOT_FOUND", "Entry not found", "It may already be cancelled."
+        )
     if entry["voided_by_entry_id"] is not None:
-        raise AppError(409, "LEDGER_ENTRY_ALREADY_VOIDED", "Already voided", "This entry was voided.")
+        raise AppError(
+            409, "LEDGER_ENTRY_ALREADY_VOIDED", "Already cancelled", "This entry was cancelled."
+        )
     if entry["entry_type"] in ("void_reversal", "merge_transfer"):
         raise AppError(
             409,
             "LEDGER_ENTRY_NOT_VOIDABLE",
-            "Entry cannot be voided",
-            "System reversal and merge entries are not manually voidable.",
+            "Entry cannot be cancelled",
+            "System correction and merge entries cannot be cancelled manually.",
         )
     if entry["reference_order_id"] is not None and not from_order_workflow:
         raise AppError(

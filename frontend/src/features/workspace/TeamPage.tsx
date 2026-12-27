@@ -130,7 +130,7 @@ export function TeamPage() {
       <PageHeader
         title={copy.addHelper}
         back
-        backTo="/app/settings"
+        backTo="/app/orders"
         actions={
           <Button leading={<UserPlus className="h-4 w-4" />} onClick={() => setInviteOpen(true)}>
             Invite

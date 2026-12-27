@@ -414,7 +414,10 @@ async def register_user(
                 "Use a different number or sign in to the existing account.",
             ) from exc
         raise AppError(
-            409, "EMAIL_IN_USE", "Email already registered", "Sign in instead."
+            409,
+            "EMAIL_IN_USE",
+            "Account already exists",
+            "This account already exists. Sign in to continue.",
         ) from exc
 
 

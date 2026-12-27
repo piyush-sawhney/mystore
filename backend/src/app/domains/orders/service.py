@@ -2441,13 +2441,15 @@ async def void_payment(
     if payment is None:
         raise AppError(404, "PAYMENT_NOT_FOUND", "Payment not found", "It may be gone.")
     if payment["status"] == "voided":
-        raise AppError(409, "PAYMENT_ALREADY_VOID", "Already voided", "This payment is void.")
+        raise AppError(
+            409, "PAYMENT_ALREADY_VOID", "Already cancelled", "This payment is cancelled."
+        )
     if payment["status"] != "verified":
         raise AppError(
             409,
             "PAYMENT_NOT_VERIFIED",
             "Not verified",
-            "Only verified payments can be voided. Reject a pending claim instead.",
+            "Only verified payments can be cancelled. Reject a pending claim instead.",
         )
     if payment["ledger_entry_id"] is not None:
         entry = await (
@@ -2463,9 +2465,9 @@ async def void_payment(
                 customer_id=entry["customer_id"],
                 entry=dict(entry),
                 actor_user_id=ctx.user.user_id,
-                note=f"Order payment voided: {reason}",
+                note=f"Order payment cancelled: {reason}",
             )
-    note = reason if not payment.get("note") else f"{payment['note']} · Voided: {reason}"
+    note = reason if not payment.get("note") else f"{payment['note']} · Cancelled: {reason}"
     await ctx.conn.execute(
         "UPDATE order_payments SET status = 'voided', voided_by = %s, voided_at = now(), note = %s WHERE id = %s",
         (ctx.user.user_id, note, payment_id),

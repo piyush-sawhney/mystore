@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.security import normalize_phone, validate_gstin, validate_state_code
 
@@ -13,12 +13,18 @@ class OnboardingRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=120)
     whatsapp_number: str
     slug: str | None = Field(default=None, min_length=3, max_length=50)
-    # What the shop sells, and which service modes it uses. These set the
-    # merchant feature flags that gate Schedule, booking and plan UI.
+    # What the shop sells. These set the merchant feature flags that gate
+    # Schedule, booking and plan UI.
     offers: Literal["products", "products_services", "services"] | None = None
+    # Capabilities independent of what the shop sells. Subscriptions work for
+    # products and services; appointments are service-only. Neither means
+    # simple one-time selling.
+    subscriptions: bool | None = None
+    appointments: bool | None = None
+    # Deprecated: older clients split subscriptions by what was sold. Kept so
+    # existing payloads still map to the same flags when the canonical fields
+    # above are absent.
     service_modes: list[Literal["slots", "plans"]] | None = None
-    # Products can be subscriptions too (weekly milk, refills): the product
-    # counterpart of service_modes, for shops that sell products.
     product_modes: list[Literal["plans"]] | None = None
     # Whether the business needs to store customer addresses. Off hides the
     # address fields on customer forms and storefront checkout.
@@ -34,6 +40,12 @@ class OnboardingRequest(BaseModel):
     @classmethod
     def _whatsapp(cls, value: str) -> str:
         return normalize_phone(value)
+
+    @model_validator(mode="after")
+    def _appointments_need_services(self) -> OnboardingRequest:
+        if self.appointments and self.offers not in ("services", "products_services"):
+            raise ValueError("Appointments are only available when the shop offers services.")
+        return self
 
 
 class OnboardingResponse(BaseModel):

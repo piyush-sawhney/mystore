@@ -245,6 +245,8 @@ async def create_onboarding(
     whatsapp_number: str,
     slug: str | None,
     offers: str | None = None,
+    subscriptions: bool | None = None,
+    appointments: bool | None = None,
     service_modes: list[str] | None = None,
     product_modes: list[str] | None = None,
     collect_customer_address: bool | None = None,
@@ -273,10 +275,19 @@ async def create_onboarding(
             sells_services = offers in ("products_services", "services")
             flags_update["products"] = sells_products
             flags_update["services"] = sells_services
-            flags_update["slots"] = sells_services and "slots" in modes
+            # Appointments are service-only; falling back to the legacy
+            # service_modes keeps older onboarding clients working.
+            flags_update["slots"] = (
+                sells_services
+                and (appointments if appointments is not None else "slots" in modes)
+            )
             # Subscriptions are orthogonal to fulfilment: a products-only
             # dairy gets weekly plans just like a service gets monthly ones.
-            flags_update["plans"] = "plans" in modes or "plans" in product_modes_set
+            flags_update["plans"] = (
+                subscriptions
+                if subscriptions is not None
+                else "plans" in modes or "plans" in product_modes_set
+            )
         if collect_customer_address is not None:
             flags_update["customer_address"] = bool(collect_customer_address)
         if collect_customer_gst is not None:

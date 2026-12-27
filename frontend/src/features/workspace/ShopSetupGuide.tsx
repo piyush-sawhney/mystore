@@ -226,7 +226,7 @@ export function ShopSetupGuide({
         aria-valuenow={completed}
       >
         <div
-          className="h-full rounded-full bg-brand-600 transition-all"
+          className="h-full rounded-full bg-brand-600 transition-[width]"
           style={{ width: `${progress}%` }}
         />
       </div>

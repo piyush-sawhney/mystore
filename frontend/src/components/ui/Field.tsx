@@ -8,6 +8,7 @@ import type {
   TextareaHTMLAttributes,
 } from "react";
 
+import { formatRupeeInput } from "../../lib/money";
 import { canonicalPhone, nationalPhone } from "../../lib/phone";
 import { cn } from "../../lib/utils";
 
@@ -124,9 +125,38 @@ export function MoneyInput({
   id,
   className,
   required,
+  formatIndian = false,
+  onChange,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label?: string; hint?: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & {
+  label?: string;
+  hint?: string;
+  /** Group whole rupees Indian-style while typing ("125000" -> "1,25,000"). */
+  formatIndian?: boolean;
+}) {
   const inputId = id ?? props.name;
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (formatIndian) {
+      const input = event.target;
+      const raw = input.value;
+      const caret = input.selectionStart ?? raw.length;
+      const significantBefore = raw.slice(0, caret).replace(/[^\d.]/g, "").length;
+      const formatted = formatRupeeInput(raw);
+      input.value = formatted;
+      if (document.activeElement === input) {
+        let position = 0;
+        let seen = 0;
+        while (position < formatted.length && seen < significantBefore) {
+          if (/[\d.]/.test(formatted[position] ?? "")) seen += 1;
+          position += 1;
+        }
+        requestAnimationFrame(() => {
+          if (document.activeElement === input) input.setSelectionRange(position, position);
+        });
+      }
+    }
+    onChange?.(event);
+  };
   return (
     <div>
       {label ? (
@@ -144,6 +174,7 @@ export function MoneyInput({
           inputMode="decimal"
           className={cn(control, "h-12 pl-8 text-lg font-semibold tabular-nums", className)}
           {...props}
+          onChange={handleChange}
         />
       </div>
     </div>

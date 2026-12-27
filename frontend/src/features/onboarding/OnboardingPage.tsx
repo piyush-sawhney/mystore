@@ -21,8 +21,6 @@ const WEEKDAYS = [
 ] as const;
 
 type Offers = "products" | "products_services" | "services";
-type ServiceMode = "slots" | "plans";
-type ProductMode = "plans";
 
 function ChoiceButton({
   active,
@@ -66,18 +64,19 @@ function CheckRow({
 }
 
 /**
- * Day-1 onboarding: name, WhatsApp and what the shop offers. The service
- * answers set the feature flags that gate Appointments, booking and plan UI.
- * Businesses that take appointments also set their opening hours right away,
- * otherwise the slot picker would have nothing to show.
+ * Day-1 onboarding: name, WhatsApp and what the shop sells. Offer answers set
+ * the feature flags that gate Appointments, booking and plan UI. Subscriptions
+ * are one capability for both products and services; appointments are
+ * service-only. Businesses that take appointments also set their opening hours
+ * right away, otherwise the slot picker would have nothing to show.
  */
 export function OnboardingPage() {
   const { user, merchantId, loading, reload, switchMerchant } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ display_name: "", whatsapp_number: "" });
   const [offers, setOffers] = useState<Offers | null>(null);
-  const [serviceModes, setServiceModes] = useState<ServiceMode[]>([]);
-  const [productModes, setProductModes] = useState<ProductMode[]>([]);
+  const [subscriptions, setSubscriptions] = useState(false);
+  const [appointments, setAppointments] = useState(false);
   const [collectAddress, setCollectAddress] = useState(true);
   // B2B billing is opt-in: most shops bill personal customers only.
   const [collectCustomerGst, setCollectCustomerGst] = useState(false);
@@ -93,18 +92,15 @@ export function OnboardingPage() {
   if (!user) return <Navigate to="/login" replace />;
   if (merchantId) return <Navigate to="/app" replace />;
 
-  const takesProducts = offers === "products" || offers === "products_services";
   const takesServices = offers === "products_services" || offers === "services";
-  const takesSlots = takesServices && serviceModes.includes("slots");
+  const takesAppointments = takesServices && appointments;
 
-  const toggleMode = (mode: ServiceMode) =>
-    setServiceModes((current) =>
-      current.includes(mode) ? current.filter((entry) => entry !== mode) : [...current, mode],
-    );
-  const toggleProductMode = (mode: ProductMode) =>
-    setProductModes((current) =>
-      current.includes(mode) ? current.filter((entry) => entry !== mode) : [...current, mode],
-    );
+  const chooseOffer = (next: Offers) => {
+    setOffers(next);
+    // Appointments only exist for services; clear the hidden answer when the
+    // shop switches to products-only so switching back does not revive it.
+    if (next === "products") setAppointments(false);
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -112,11 +108,11 @@ export function OnboardingPage() {
       setError("Tell us what you sell.");
       return;
     }
-    if (takesSlots && days.length === 0) {
+    if (takesAppointments && days.length === 0) {
       setError("Pick at least one working day.");
       return;
     }
-    if (takesSlots && closeTime <= openTime) {
+    if (takesAppointments && closeTime <= openTime) {
       setError("Closing time must be after opening time.");
       return;
     }
@@ -128,11 +124,11 @@ export function OnboardingPage() {
           display_name: form.display_name.trim(),
           whatsapp_number: form.whatsapp_number.trim(),
           offers,
-          service_modes: takesServices ? serviceModes : undefined,
-          product_modes: takesProducts ? productModes : undefined,
+          subscriptions,
+          appointments: takesAppointments,
           collect_customer_address: collectAddress,
           collect_customer_gst: collectCustomerGst,
-          weekly_hours: takesSlots
+          weekly_hours: takesAppointments
             ? Object.fromEntries(
                 days.map((day) => [day, { open: openTime, close: closeTime }]),
               )
@@ -187,20 +183,20 @@ export function OnboardingPage() {
             <div className="grid grid-cols-2 gap-2">
               <ChoiceButton
                 active={offers === "products"}
-                onClick={() => setOffers("products")}
+                onClick={() => chooseOffer("products")}
               >
                 Products
               </ChoiceButton>
               <ChoiceButton
                 active={offers === "services"}
-                onClick={() => setOffers("services")}
+                onClick={() => chooseOffer("services")}
               >
                 Services
               </ChoiceButton>
               <div className="col-span-2">
                 <ChoiceButton
                   active={offers === "products_services"}
-                  onClick={() => setOffers("products_services")}
+                  onClick={() => chooseOffer("products_services")}
                 >
                   Both products and services
                 </ChoiceButton>
@@ -208,41 +204,27 @@ export function OnboardingPage() {
             </div>
           </div>
 
-          {takesProducts ? (
-            <div className="space-y-1 spatial-inset rounded-xl p-3">
-              <p className="text-[15px] font-medium">Do your products include</p>
-              <p className="text-[12px] text-ink-muted">
-                Pick any that apply - you can change this later.
-              </p>
-              <CheckRow
-                label="Subscriptions"
-                hint="Weekly / monthly repeat orders — milk, refills, newspapers"
-                checked={productModes.includes("plans")}
-                onChange={() => toggleProductMode("plans")}
-              />
-            </div>
-          ) : null}
-
-          {takesServices ? (
-            <div className="space-y-1 spatial-inset rounded-xl p-3">
-              <p className="text-[15px] font-medium">Do your services include</p>
-              <p className="text-[12px] text-ink-muted">
-                Pick any that apply - you can change this later.
-              </p>
+          <div className="space-y-1 spatial-inset rounded-xl p-3">
+            <p className="text-[15px] font-medium">Do you also offer</p>
+            <p className="text-[12px] text-ink-muted">
+              Pick any that apply, or leave this off for one-time sales - you can change this
+              later.
+            </p>
+            <CheckRow
+              label="Subscriptions (weekly / monthly)"
+              hint="Repeat orders for products or recurring services"
+              checked={subscriptions}
+              onChange={setSubscriptions}
+            />
+            {takesServices ? (
               <CheckRow
                 label="Appointments & time slots"
                 hint="Customers pick a time"
-                checked={serviceModes.includes("slots")}
-                onChange={() => toggleMode("slots")}
+                checked={appointments}
+                onChange={setAppointments}
               />
-              <CheckRow
-                label="Monthly / weekly plans"
-                hint="Recurring service plans"
-                checked={serviceModes.includes("plans")}
-                onChange={() => toggleMode("plans")}
-              />
-            </div>
-          ) : null}
+            ) : null}
+          </div>
 
           <div className="space-y-2 pt-1">
             <p className="text-[15px] font-medium">Do you need customer addresses?</p>
@@ -288,7 +270,7 @@ export function OnboardingPage() {
             </div>
           </div>
 
-          {takesSlots ? (
+          {takesAppointments ? (
             <div className="space-y-3 spatial-inset rounded-xl p-3">
               <div className="grid grid-cols-2 gap-2">
                 <TextInput

@@ -74,6 +74,7 @@
   --shadow-pressed: inset 0 2px 6px rgb(15 23 42 / 0.20), inset 0 -1px 0 rgb(255 255 255 / 0.3);
 
   /* === Motion === */
+  --duration-press: 80ms;
   --duration-fast: 160ms;
   --duration-base: 220ms;
   --duration-slow: 320ms;
@@ -227,6 +228,7 @@
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
   }
 
   body {
@@ -234,6 +236,7 @@
     background-image: var(--ambient-light);
     background-repeat: no-repeat;
     min-height: 100dvh;
+    overscroll-behavior-y: contain;
     /* Guard against accidental horizontal scroll on narrow/phone widths
        (clip, unlike hidden, does not break position: sticky). */
     overflow-x: clip;

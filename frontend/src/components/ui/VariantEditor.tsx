@@ -105,14 +105,15 @@ export function VariantEditor({
   };
 
   const bulkRow = (
-    <div className="flex items-center gap-1.5 rounded-lg spatial-inset border border-dashed border-border-strong px-2.5 py-1.5">
-      <span className="min-w-0 flex-1 text-[12px] text-ink-secondary">
+    <div className="flex flex-wrap items-center gap-1.5 rounded-lg spatial-inset border border-dashed border-border-strong px-2.5 py-1.5">
+      <span className="min-w-0 flex-1 basis-full text-[12px] text-ink-secondary sm:basis-auto">
         Same price for all
       </span>
-      <div className="w-24 shrink-0">
+      <div className="min-w-0 flex-1 sm:w-24 sm:flex-none">
         <MoneyInput
           aria-label="Price for all combinations"
           placeholder="₹"
+          formatIndian
           className="h-8 pl-6 text-[12px]"
           value={bulkPrice}
           onChange={(event) => setBulkPrice(event.target.value)}
@@ -273,14 +274,15 @@ export function VariantEditor({
                   .map((choice) => {
                     const row = value.rows[choice];
                     return (
-                      <div key={choice} className="flex items-center gap-1.5">
-                        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink-primary">
+                      <div key={choice} className="flex flex-wrap items-center gap-1.5">
+                        <span className="min-w-0 flex-1 basis-full truncate text-[12px] font-medium text-ink-primary sm:basis-auto">
                           {choice}
                         </span>
-                        <div className="w-24 shrink-0">
+                        <div className="min-w-0 flex-1 sm:w-24 sm:flex-none">
                           <MoneyInput
                             aria-label={`Price for ${choice}`}
                             placeholder="Same"
+                            formatIndian
                             className="h-8 pl-6 text-[12px]"
                             value={row?.price ?? ""}
                             onChange={(event) => setRow(choice, { price: event.target.value })}
@@ -361,14 +363,15 @@ export function VariantEditor({
                 const isRenaming = renaming === key;
                 return (
                   <div key={key} className="rounded-lg bg-surface-subtle/60 px-2.5 py-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <p className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink-primary">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="min-w-0 flex-1 basis-full truncate text-[12px] font-medium text-ink-primary sm:basis-auto">
                         {row?.label?.trim() || autoLabel}
                       </p>
-                      <div className="w-24 shrink-0">
+                      <div className="min-w-0 flex-1 sm:w-24 sm:flex-none">
                         <MoneyInput
                           aria-label={`Price for ${autoLabel}`}
                           placeholder="Same"
+                          formatIndian
                           className="h-8 pl-6 text-[12px]"
                           value={row?.price ?? ""}
                           onChange={(event) => setRow(key, { price: event.target.value })}

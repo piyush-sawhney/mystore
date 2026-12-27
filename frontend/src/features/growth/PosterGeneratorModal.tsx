@@ -365,7 +365,7 @@ export function PosterGeneratorModal({
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Create shop poster"
+      title={kind === "status" ? "Share shop card" : "Create shop poster"}
       description={
         kind === "status"
           ? "Your branded status image is ready. Choose Status in the share menu."

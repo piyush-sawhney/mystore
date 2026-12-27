@@ -474,7 +474,7 @@ export function AddonEditor({
               </Button>
             </div>
             {gstEnabled ? (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <TextInput
                   label="HSN / SAC"
                   aria-label={`HSN for add-on ${index + 1}`}
@@ -499,7 +499,7 @@ export function AddonEditor({
               onChange={(checked) => patchOption(index, { trackStock: checked })}
             />
             {option.trackStock ? (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <TextInput
                   label="Stock"
                   aria-label={`Stock for add-on ${index + 1}`}

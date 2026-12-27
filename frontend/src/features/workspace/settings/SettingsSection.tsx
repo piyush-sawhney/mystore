@@ -44,7 +44,7 @@ export function SettingsSection({
         type="button"
         aria-expanded={expanded}
         onClick={toggleOpen}
-        className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-inset"
+        className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none transition-colors active:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-inset"
       >
         <span
           className={cn(

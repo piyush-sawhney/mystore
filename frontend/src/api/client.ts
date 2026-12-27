@@ -15,6 +15,7 @@ try {
 
 type Listener = () => void;
 
+let tokenVersion = 0;
 const listeners = new Set<Listener>();
 
 function emit(): void {
@@ -27,10 +28,12 @@ export const tokenStore = {
   },
   set(access: string): void {
     localStorage.setItem(ACCESS_KEY, access);
+    tokenVersion += 1;
     emit();
   },
   clear(): void {
     localStorage.removeItem(ACCESS_KEY);
+    tokenVersion += 1;
     emit();
   },
   subscribe(listener: Listener): () => void {
@@ -55,10 +58,22 @@ export const api = createClient<paths>({
   credentials: "include",
 });
 
-let refreshing: Promise<boolean> | null = null;
+export type RefreshResult = "ok" | "invalid" | "offline";
+let refreshing: Promise<RefreshResult> | null = null;
 
-async function refreshTokens(): Promise<boolean> {
+/**
+ * Exchange the HttpOnly refresh cookie for a fresh access token. Used both
+ * when an API call gets a 401 and when an installed app starts with the
+ * cookie but without the browser's localStorage access token.
+ */
+export function refreshAccessToken(): Promise<RefreshResult> {
   if (refreshing) return refreshing;
+  const startVersion = tokenVersion;
+  const startToken = tokenStore.access;
+  const unchanged = () =>
+    tokenVersion === startVersion && tokenStore.access === startToken;
+  const finish = (): RefreshResult =>
+    tokenStore.isAuthenticated() ? "ok" : "invalid";
   refreshing = fetch(`${baseUrl}/api/v1/auth/refresh`, {
     method: "POST",
     credentials: "include",
@@ -67,18 +82,25 @@ async function refreshTokens(): Promise<boolean> {
   })
     .then(async (response) => {
       if (!response.ok) {
-        tokenStore.clear();
-        return false;
+        if (unchanged()) tokenStore.clear();
+        return finish();
       }
       const data = (await response.json()) as { access_token?: string };
       if (!data.access_token) {
-        tokenStore.clear();
-        return false;
+        if (unchanged()) tokenStore.clear();
+        return finish();
       }
-      tokenStore.set(data.access_token);
-      return true;
+      // A newer login/logout, here or in another tab, wins over this refresh.
+      if (unchanged()) tokenStore.set(data.access_token);
+      return finish();
     })
-    .catch(() => false)
+    .catch(() =>
+      tokenVersion === startVersion
+        ? "offline"
+        : tokenStore.isAuthenticated()
+          ? "ok"
+          : "invalid",
+    )
     .finally(() => {
       refreshing = null;
     });
@@ -118,7 +140,7 @@ const authMiddleware: Middleware = {
     if (response.status !== 401 || request.headers.has("x-retried")) {
       return withRequestId(response);
     }
-    if (!(await refreshTokens())) return withRequestId(response);
+    if ((await refreshAccessToken()) !== "ok") return withRequestId(response);
     const retry = request.clone();
     retry.headers.set("Authorization", `Bearer ${tokenStore.access}`);
     retry.headers.set("x-retried", "1");

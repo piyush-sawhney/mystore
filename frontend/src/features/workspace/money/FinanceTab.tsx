@@ -31,9 +31,8 @@ function modeLabel(mode: string): string {
 }
 
 /**
- * Owner-only finance hub: profit, GST and cashflow. App settings (categories,
- * billing, export) live in Settings only — Money stays transaction-focused,
- * with a single link through to Payments & GST settings.
+ * Owner-only finance hub: profit, GST and cashflow. Billing and export live in
+ * Settings; category management lives on the Money page's Categories sheet.
  */
 export function FinanceTab({ merchantId }: { merchantId: string }) {
   const [month, setMonth] = useState(currentMonth);
@@ -244,8 +243,8 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
         <SettingsRow
           to="/app/settings?section=payments-gst"
           icon={<Landmark className="h-4 w-4" />}
-          label="Payments & GST details"
-          description="UPI id, GSTIN and invoice prefix — in Settings"
+          label="Payment setup"
+          description="UPI, GST and invoice details — in Settings"
         />
       </div>
     </div>

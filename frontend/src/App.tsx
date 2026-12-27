@@ -60,6 +60,11 @@ const SchedulePage = lazy(() =>
   import("./features/workspace/SchedulePage").then((m) => ({ default: m.SchedulePage })),
 );
 const MoneyPage = lazy(() => import("./features/workspace/MoneyPage").then((m) => ({ default: m.MoneyPage })));
+const MessageTemplatesPage = lazy(() =>
+  import("./features/workspace/MessageTemplatesPage").then((m) => ({
+    default: m.MessageTemplatesPage,
+  })),
+);
 const TasksPage = lazy(() => import("./features/workspace/TasksPage").then((m) => ({ default: m.TasksPage })));
 const SettingsPage = lazy(() =>
   import("./features/workspace/SettingsPage").then((m) => ({ default: m.SettingsPage })),
@@ -169,6 +174,7 @@ export function App() {
               <Route path="appointments" element={<SchedulePage />} />
               <Route path="schedule" element={<RedirectWithSearch to="/app/appointments" />} />
               <Route path="money" element={<MoneyPage />} />
+              <Route path="message-templates" element={<MessageTemplatesPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route

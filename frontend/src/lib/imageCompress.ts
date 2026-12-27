@@ -4,11 +4,18 @@ export interface CompressedImage {
   height: number;
 }
 
+/** Server presign limit for a media upload (200 KB = 204800 bytes). */
+export const PRESIGN_MAX_BYTES = 200 * 1024;
+/** Aim comfortably below the presign limit so every upload passes. */
+export const COMPRESS_TARGET_BYTES = 190 * 1024;
+
 export interface CompressImageOptions {
   /** Longest side in pixels. Item photos never need more than this. */
   maxDimension?: number;
   quality?: number;
   mimeType?: string;
+  /** Hard size cap for the returned blob. */
+  maxBytes?: number;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -57,6 +64,9 @@ export async function compressOgThumb(file: File): Promise<Blob> {
       blob = await toBlob(canvas, "image/jpeg", quality);
     }
     if (!blob) throw new Error("Could not process that image");
+    if (blob.size > PRESIGN_MAX_BYTES) {
+      throw new Error("This photo is too large. Please choose another photo.");
+    }
     return blob;
   } finally {
     URL.revokeObjectURL(objectUrl);
@@ -118,7 +128,12 @@ export async function compressImage(
   file: File,
   options: CompressImageOptions = {},
 ): Promise<CompressedImage> {
-  const { maxDimension = 1280, quality = 0.82, mimeType = "image/webp" } = options;
+  const {
+    maxDimension = 1280,
+    quality = 0.82,
+    mimeType = "image/webp",
+    maxBytes = COMPRESS_TARGET_BYTES,
+  } = options;
   if (!file.type.startsWith("image/")) {
     throw new Error("Please choose an image file");
   }
@@ -144,26 +159,35 @@ export async function compressImage(
 
     // The presign endpoint caps uploads at 200 KB, but a full-resolution
     // camera photo at 1280px/q0.82 is routinely 250-500 KB. Step quality
-    // down - then dimensions - until the blob fits, mirroring compressOgThumb.
-    const MAX_BYTES = 190 * 1024;
+    // down, then dimensions, until the blob is guaranteed to fit.
+    const fits = (candidate: Blob | null): candidate is Blob =>
+      Boolean(candidate && candidate.size <= maxBytes);
     let blob = await encode(canvas, quality);
     for (const q of [0.7, 0.58, 0.48, 0.4]) {
-      if (!blob || blob.size <= MAX_BYTES || q >= quality) continue;
+      if (fits(blob) || q >= quality) continue;
       blob = await encode(canvas, q);
     }
-    if (blob && blob.size > MAX_BYTES) {
-      for (const smaller of [1024, 800, 640]) {
+    if (!fits(blob)) {
+      for (const smaller of [1024, 800, 640, 512, 400, 320, 240]) {
+        if (fits(blob)) break;
         if (smaller >= Math.max(width, height)) continue;
         const scaleDown = smaller / Math.max(width, height);
         const smallCanvas = document.createElement("canvas");
         smallCanvas.width = Math.max(1, Math.round(width * scaleDown));
         smallCanvas.height = Math.max(1, Math.round(height * scaleDown));
-        smallCanvas.getContext("2d")?.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
-        blob = await encode(smallCanvas, 0.6);
-        if (blob && blob.size <= MAX_BYTES) break;
+        smallCanvas
+          .getContext("2d")
+          ?.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+        for (const q of [0.6, 0.5, 0.4]) {
+          blob = await encode(smallCanvas, q);
+          if (fits(blob)) break;
+        }
       }
     }
     if (!blob) throw new Error("Could not process that image");
+    if (!fits(blob)) {
+      throw new Error("This photo is too large. Please choose another photo.");
+    }
 
     return { blob, width, height };
   } finally {

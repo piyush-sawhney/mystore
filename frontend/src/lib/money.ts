@@ -51,6 +51,30 @@ export function paiseToRupees(paise: number | null | undefined): string {
   return safe % 100 === 0 ? String(safe / 100) : (safe / 100).toFixed(2);
 }
 
+function groupIndianDigits(digits: string): string {
+  if (digits.length <= 3) return digits;
+  const lastThree = digits.slice(-3);
+  const rest = digits.slice(0, -3);
+  return `${rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${lastThree}`;
+}
+
+/**
+ * Format a rupee draft for a text input while keeping it editable: digits, one
+ * decimal point and at most two decimals survive; the whole-rupee part uses
+ * Indian grouping ("125000" -> "1,25,000", "1250.50" -> "1,250.50").
+ */
+export function formatRupeeInput(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  const raw = String(value).replace(/[^\d.]/g, "");
+  if (!raw) return "";
+  const [wholeRaw = "", ...decimalParts] = raw.split(".");
+  const hasDecimal = raw.includes(".");
+  const wholeDigits = wholeRaw.replace(/^0+(?=\d)/, "") || (hasDecimal ? "0" : "");
+  const grouped = wholeDigits ? groupIndianDigits(wholeDigits) : "";
+  if (!hasDecimal) return grouped;
+  return `${grouped}.${decimalParts.join("").slice(0, 2)}`;
+}
+
 export type PricingMode = "fixed" | "starts_from" | "ask_price";
 
 /**

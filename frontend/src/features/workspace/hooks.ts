@@ -821,9 +821,9 @@ export function useShopCapabilities(merchantId: string): ShopCapabilities {
     products: flags.products !== false,
     services,
     slots: services && flags.slots === true,
-    // Recurring billing is orthogonal to fulfilment: products (milk, refills)
-    // can be plans too, so this is not gated on services. Opt-in like slots:
-    // onboarding sets it explicitly when the shop offers subscriptions.
+    // Recurring billing is orthogonal to fulfilment: products can be plans
+    // too, so this is not gated on services. Opt-in like slots: onboarding
+    // sets it explicitly when the shop offers subscriptions.
     plans: flags.plans === true,
     customerAddress: flags.customer_address !== false,
     customerGst: flags.customer_gst === true,

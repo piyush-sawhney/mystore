@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
-import { api, tokenStore } from "../api/client";
+import { api, refreshAccessToken, tokenStore } from "../api/client";
+import { isStandalone } from "../lib/install";
 import { wipeOfflineData } from "../offline/db";
 
 export interface Membership {
@@ -99,13 +100,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
-    if (!tokenStore.isAuthenticated()) {
-      clearMeSnapshot();
-      setUser(null);
-      setMemberships([]);
-      setLoading(false);
-      return;
-    }
     const applySession = (nextUser: AuthUser, list: Membership[]) => {
       setUser(nextUser);
       setMemberships(list);
@@ -129,6 +123,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setMemberships([]);
       }
     };
+    if (!tokenStore.isAuthenticated()) {
+      // An installed app can share the HttpOnly refresh cookie with the
+      // browser but not its localStorage access token. Try the cookie before
+      // treating the app as signed out; a plain guest visit skips the request.
+      if (!isStandalone() && readMeSnapshot() === null) {
+        clearMeSnapshot();
+        setUser(null);
+        setMemberships([]);
+        setLoading(false);
+        return;
+      }
+      const refreshed = await refreshAccessToken();
+      if (!tokenStore.isAuthenticated()) {
+        if (refreshed === "offline") {
+          restoreSnapshot();
+        } else {
+          clearMeSnapshot();
+          setUser(null);
+          setMemberships([]);
+        }
+        setLoading(false);
+        return;
+      }
+    }
     try {
       const { data, response } = await api.GET("/api/v1/auth/me");
       if (data) {
@@ -164,7 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onOnline = () => {
-      if (tokenStore.isAuthenticated()) void reload();
+      void reload();
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);

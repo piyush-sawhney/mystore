@@ -191,8 +191,8 @@ export function AddExpenseSheet({
               ) : null}
             </div>
             <p className="text-xs text-ink-muted">
-              Categories only group your spending. Pick the closest one - you can
-              rename or add your own later.
+              Categories only group your spending. Pick the closest one - manage
+              them from Categories on the Money page.
               {selectedCategory?.accounting_kind === "inventory_purchase"
                 ? " Stock purchases count in cash today and hit profit via buying cost when items sell."
                 : selectedCategory?.accounting_kind === "non_operating"

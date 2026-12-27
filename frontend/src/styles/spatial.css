@@ -67,6 +67,7 @@
   .spatial-key:not(:disabled):active {
     transform: scale(0.98);
     box-shadow: var(--shadow-pressed);
+    transition-duration: var(--duration-press);
   }
   .spatial-key:focus-visible {
     outline: 2px solid var(--color-brand-200);
@@ -151,6 +152,7 @@
   .spatial-icon-key:not(:disabled):active {
     transform: scale(0.94);
     box-shadow: var(--shadow-pressed);
+    transition-duration: var(--duration-press);
   }
   .spatial-icon-key:focus-visible {
     outline: 2px solid var(--color-brand-200);
@@ -224,7 +226,10 @@
     box-shadow: var(--shadow-e1);
     color: var(--color-ink-primary);
   }
-  .spatial-segment[data-active="true"]:active { transform: scale(0.98); }
+  .spatial-segment:active {
+    transform: scale(0.98);
+    transition-duration: var(--duration-press);
+  }
 
   .spatial-chip {
     background: linear-gradient(180deg, #ffffff, #f5f8fb);
@@ -242,6 +247,7 @@
   .spatial-chip:not(:disabled):active {
     transform: scale(0.97);
     box-shadow: var(--shadow-pressed);
+    transition-duration: var(--duration-press);
   }
   .spatial-chip[data-active="true"] {
     background: linear-gradient(180deg, var(--color-brand-50), var(--color-brand-100));
@@ -344,6 +350,10 @@
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
     border-bottom: 1px solid var(--color-glass-edge);
     box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.6), 0 6px 20px -14px rgb(15 23 42 / 0.35);
+    transition: box-shadow var(--duration-fast) var(--ease-spatial);
+  }
+  .spatial-topbar[data-scrolled="true"] {
+    box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.6), 0 10px 24px -14px rgb(15 23 42 / 0.45);
   }
 
   /* --- Navigation tray & raised centre orb ------------------------------- */
@@ -357,7 +367,13 @@
   .spatial-tab-item {
     transition: background-color var(--duration-fast) var(--ease-spatial),
       color var(--duration-fast) var(--ease-spatial),
-      box-shadow var(--duration-fast) var(--ease-spatial);
+      box-shadow var(--duration-fast) var(--ease-spatial),
+      transform var(--duration-fast) var(--ease-spatial);
+  }
+  .spatial-tab-item:active {
+    transform: scale(0.96);
+    background-color: var(--color-surface-hover);
+    transition-duration: var(--duration-press);
   }
   .spatial-tab-item[data-active="true"] {
     background: linear-gradient(180deg, var(--color-brand-50), var(--color-brand-100));
@@ -384,6 +400,7 @@
   }
   .spatial-orb:active {
     transform: scale(0.94);
+    transition-duration: var(--duration-press);
   }
 
   /* --- Tiles, banners, rows ---------------------------------------------- */
@@ -459,10 +476,29 @@
   }
 
   .spatial-row {
-    transition: background-color var(--duration-fast) var(--ease-spatial);
+    transition: background-color var(--duration-fast) var(--ease-spatial),
+      transform var(--duration-fast) var(--ease-spatial);
   }
   .spatial-row:hover {
     background: linear-gradient(180deg, #ffffff, var(--color-surface-subtle));
+  }
+  .spatial-row:active {
+    transform: scale(0.995);
+    background: var(--color-surface-hover);
+    transition-duration: var(--duration-press);
+  }
+
+  /* Live swipe preview for the Add item flow steps. The hook only writes these
+     custom properties through requestAnimationFrame, so React does not
+     re-render on every touch move. */
+  .flow-swipe {
+    transition: transform var(--duration-fast) var(--ease-spatial),
+      opacity var(--duration-fast) var(--ease-spatial);
+  }
+  .flow-swipe[data-swiping="true"] {
+    transform: translate3d(var(--swipe-x, 0px), 0, 0);
+    opacity: var(--swipe-opacity, 1);
+    transition: none;
   }
 
   /* --- Typography: optical hierarchy through weight and tracking ----------- */
@@ -488,6 +524,7 @@
   .spatial-sf-key:not(:disabled):active {
     transform: scale(0.98);
     box-shadow: var(--shadow-sf-inset);
+    transition-duration: var(--duration-press);
   }
   .spatial-sf-key:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--color-sf-primary) 45%, white);
@@ -537,6 +574,7 @@
   .spatial-sf-chip:not(:disabled):active {
     transform: scale(0.97);
     box-shadow: var(--shadow-sf-inset);
+    transition-duration: var(--duration-press);
   }
 }
 
@@ -574,6 +612,49 @@
   .spatial-toast { background: rgb(23 26 33 / 0.96); }
 }
 
+/* Phones: skip live backdrop blur on large scrolling layers and in-sheet
+   sticky bars. The near-opaque fill keeps the same visual hierarchy without
+   repainting a blurred backdrop on every scroll frame. */
+@media (max-width: 767px) {
+  .spatial-glass,
+  .spatial-menu,
+  .spatial-sheet,
+  .spatial-topbar,
+  .spatial-tabbar {
+    background: rgb(255 255 255 / 0.97);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .spatial-toast {
+    background: rgb(23 26 33 / 0.96);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Touch devices do not have hover; remove lift effects so taps feel immediate
+   and the last-tapped control does not stay lifted. */
+@media (hover: none) {
+  .spatial-key:not(:disabled):hover:not(:active) {
+    transform: none;
+    box-shadow: var(--shadow-e2);
+  }
+  .spatial-icon-key:not(:disabled):hover:not(:active),
+  .spatial-chip:not(:disabled):hover:not(:active) {
+    transform: none;
+    box-shadow: var(--shadow-e1);
+  }
+  .spatial-sf-key:not(:disabled):hover:not(:active),
+  .spatial-sf-chip:not(:disabled):hover:not(:active) {
+    transform: none;
+    box-shadow: var(--shadow-sf-1);
+  }
+  .spatial-key-primary:not(:disabled):hover,
+  .spatial-key-whatsapp:not(:disabled):hover {
+    filter: none;
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .spatial-glass,
   .spatial-menu,
@@ -596,8 +677,14 @@
   .spatial-sf-key,
   .spatial-sf-chip,
   .spatial-orb,
-  .spatial-tab-item {
+  .spatial-tab-item,
+  .spatial-row,
+  .flow-swipe {
     transition: none;
+  }
+  .flow-swipe {
+    transform: none;
+    opacity: 1;
   }
   .spatial-key:not(:disabled):hover,
   .spatial-key:not(:disabled):active,

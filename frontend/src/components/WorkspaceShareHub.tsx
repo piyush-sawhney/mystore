@@ -1,14 +1,11 @@
 import {
-  ArrowLeft,
   Check,
   Copy,
   ExternalLink,
   MessageCircle,
   Package,
   QrCode,
-  ImagePlus,
 } from "lucide-react";
-import { QRCodeCanvas } from "qrcode.react";
 import { useState } from "react";
 
 import { AdaptiveSheet } from "./ui/AdaptiveSheet";
@@ -18,7 +15,6 @@ import { LoadMore } from "./ui/LoadMore";
 import { SearchInput } from "./ui/Field";
 import { SettingsRow } from "../features/workspace/settings/controls";
 import { PosterGeneratorModal } from "../features/growth/PosterGeneratorModal";
-import { ShareActions } from "./ShareActions";
 import {
   useItems,
   useMessageTemplateOverrides,
@@ -32,6 +28,7 @@ import { buildCustomerMessage } from "../lib/templates";
 import { useCopy } from "../lib/useCopy";
 
 type ShareView = "menu" | "items";
+type PosterKind = "standee" | "status";
 
 export function WorkspaceShareHub({
   open,
@@ -51,7 +48,7 @@ export function WorkspaceShareHub({
   const [view, setView] = useState<ShareView>("menu");
   const [search, setSearch] = useState("");
   const [posterOpen, setPosterOpen] = useState(false);
-  const [showQr, setShowQr] = useState(false);
+  const [posterKind, setPosterKind] = useState<PosterKind>("standee");
   const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
   const { copy } = useCopy();
   const templateOverrides = useMessageTemplateOverrides(merchantId);
@@ -85,9 +82,9 @@ export function WorkspaceShareHub({
     onOpenChange(false);
     setView("menu");
     setSearch("");
-    setShowQr(false);
   };
-  const openPoster = () => {
+  const openPoster = (kind: PosterKind) => {
+    setPosterKind(kind);
     close();
     window.setTimeout(() => setPosterOpen(true), 0);
   };
@@ -99,7 +96,6 @@ export function WorkspaceShareHub({
     if (!nextOpen) {
       setView("menu");
       setSearch("");
-      setShowQr(false);
       window.setTimeout(() => onOpenChange(true), 0);
     }
   };
@@ -128,15 +124,24 @@ export function WorkspaceShareHub({
           if (!nextOpen) {
             setView("menu");
             setSearch("");
-            setShowQr(false);
           }
           onOpenChange(nextOpen);
         }}
         title={view === "menu" ? "Share your shop" : "Share an item"}
         description={
           view === "menu"
-            ? "Send your shop link, or make a poster."
+            ? "Send your shop link, or share an item or shop card."
             : "Select an item to send its shop link."
+        }
+        closeIcon={view === "items" ? "back" : "close"}
+        closeLabel={view === "items" ? "Back to sharing options" : undefined}
+        onBack={
+          view === "items"
+            ? () => {
+                setView("menu");
+                setSearch("");
+              }
+            : undefined
         }
       >
         {view === "menu" ? (
@@ -159,44 +164,25 @@ export function WorkspaceShareHub({
               </div>
             ) : null}
 
-            {/* Send the link */}
-            <div className="spatial-card rounded-2xl p-3 shadow-e3">
-              <p className="truncate text-[13px] text-ink-secondary" title={shopUrl}>
-                {shopUrl.replace(/^https?:\/\//, "")}
-              </p>
-              <div className="mt-3">
-                <ShareActions title={shopName} text={shopMessage} url={shopUrl} />
-              </div>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <Button
-                  variant="secondary"
-                  className="h-9 min-h-9 px-2.5 text-[13px]"
-                  leading={<QrCode className="h-3.5 w-3.5" />}
-                  aria-pressed={showQr}
-                  onClick={() => setShowQr((value) => !value)}
-                >
-                  QR code
-                </Button>
-                <a
-                  href={shopUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="spatial-key spatial-key-secondary flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2 text-[13px] font-medium hover:bg-surface-subtle"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" /> Preview
-                </a>
-              </div>
-              {showQr ? (
-                <div className="mt-3 flex flex-col items-center gap-2 spatial-inset rounded-xl p-4">
-                  <QRCodeCanvas value={shopUrl} size={168} level="M" marginSize={2} />
-                  <p className="text-center text-[12px] text-ink-muted">
-                    Customers scan this to open your shop page.
-                  </p>
-                </div>
-              ) : null}
-            </div>
+            <a
+              href={waShareLink(shopMessage)}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-whatsapp-600 px-5 text-base font-medium text-white"
+            >
+              <MessageCircle className="h-5 w-5" /> Share on WhatsApp
+            </a>
 
-            {/* One item / promote, one card */}
+            <Button
+              variant="secondary"
+              size="lg"
+              className="w-full"
+              leading={<ExternalLink className="h-4 w-4" />}
+              onClick={() => window.open(shopUrl, "_blank", "noopener,noreferrer")}
+            >
+              Preview shop
+            </Button>
+
             <div className="divide-y divide-border-subtle overflow-hidden spatial-card rounded-2xl shadow-e3">
               <SettingsRow
                 icon={<Package className="h-4 w-4" />}
@@ -205,23 +191,15 @@ export function WorkspaceShareHub({
                 onClick={() => setView("items")}
               />
               <SettingsRow
-                icon={<ImagePlus className="h-4 w-4" />}
-                label="Create a shop poster"
-                description="Counter QR poster or status card — pick a style inside"
-                onClick={openPoster}
+                icon={<QrCode className="h-4 w-4" />}
+                label="Share shop card"
+                description="Today's picks, QR code and your shop link"
+                onClick={() => openPoster("status")}
               />
             </div>
           </div>
         ) : (
           <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => setView("menu")}
-              className="flex min-h-10 items-center gap-1 text-[13px] font-medium text-brand-700"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to sharing options
-            </button>
             <SearchInput
               aria-label="Search items"
               value={search}
@@ -254,6 +232,8 @@ export function WorkspaceShareHub({
                         <img
                           src={item.primary_media_url}
                           alt=""
+                          loading="lazy"
+                          decoding="async"
                           className="h-10 w-10 shrink-0 rounded-lg object-cover"
                         />
                       ) : (
@@ -326,6 +306,7 @@ export function WorkspaceShareHub({
       <PosterGeneratorModal
         open={posterOpen}
         onOpenChange={handlePosterOpenChange}
+        initialKind={posterKind}
         backToLabel="Back to sharing options"
         shopName={shopName}
         shopSlug={shopSlug}

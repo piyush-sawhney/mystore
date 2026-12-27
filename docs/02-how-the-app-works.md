@@ -133,9 +133,10 @@ mindmap
 | `/app/orders` | Orders (main page): requests/active/done/cancelled, unpaid toggle, claims section, new bills | Team |
 | `/app/customers` | Khata: dues, advances, statements | Team |
 | `/app/items` | Catalog + "my business page" share card | Team |
-| `/app/money` | Expenses and cash ledger, with an owner-only Finance tab (profit, GST, categories) | Team (Finance tab owner-only) |
+| `/app/money` | Expenses and cash ledger, with a Categories sheet and an owner-only Finance tab (profit, GST) | Team (Categories owner/manager; Finance tab owner-only) |
 | `/app/tasks` | Reminders and repeating tasks | Team |
-| `/app/settings` | Shop details, UPI, GST, slug, export | Team |
+| `/app/settings` | Shop details, UPI, GST, slug, security, notifications | Team |
+| `/app/message-templates` | Chat/SMS wording overrides, opened from Quick settings | Team (edit needs `storefront.write`) |
 | `/app/team` | Helpers and invites | Owner/manager |
 | `/app/billing` | Plan, payments, GST bills | Owner |
 | `/:slug` | Public shop page | Customers |
@@ -192,8 +193,9 @@ sequenceDiagram
   cost of items sold − operating expenses. Personal withdrawals are shown
   separately and never reduce profit.
 - **Expense categories** are just labels for grouping. Every shop starts with
-  four (Stock, Rent, Staff, Other Expense); the owner can rename, hide or
-  delete them, and an expense never needs one.
+  four (Stock, Rent, Staff, Other Expense); the owner can add, hide or delete
+  them from the Categories sheet on the Money page, and an expense never needs
+  one.
 
 ## Team roles, in plain words
 

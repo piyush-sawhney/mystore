@@ -168,7 +168,7 @@ export function DayToDayTab({
                     : "spatial-chip min-h-11 rounded-full border border-border-subtle px-3 text-[12px] font-medium text-ink-secondary"
                 }
               >
-                Voided entries
+                Cancelled entries
               </button>
             </div>
             <form
@@ -209,7 +209,7 @@ export function DayToDayTab({
           {entries.isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
           {entries.items.length === 0 && !entries.isLoading && !entries.hasNext ? (
             <p className="text-[15px] text-ink-secondary">
-              {showVoided ? "No voided entries." : copy.empty.money.body}
+              {showVoided ? "No cancelled entries." : copy.empty.money.body}
             </p>
           ) : null}
           <ul className="space-y-2">
@@ -287,7 +287,7 @@ export function DayToDayTab({
                           }}
                           className="block min-h-8 text-xs font-medium text-danger-700 underline"
                         >
-                          Void entry
+                          Cancel entry
                         </button>
                       ) : null}
                     </div>
@@ -295,11 +295,14 @@ export function DayToDayTab({
                   {voidingId === entry.id ? (
                     <div className="mt-2 space-y-2 spatial-inset rounded-xl p-2">
                       <TextInput
-                        label="Reason for voiding"
+                        label="Why are you cancelling this?"
                         placeholder="Wrong amount entered"
                         value={voidReason}
                         onChange={(event) => setVoidReason(event.target.value)}
                       />
+                      <p className="text-[12px] text-ink-muted">
+                        It will stay in your records but will not count in your totals.
+                      </p>
                       {voidError ? (
                         <p
                           role="alert"
@@ -314,10 +317,10 @@ export function DayToDayTab({
                           className="flex-1"
                           loading={voidBusy}
                           disabled={!voidReason.trim()}
-                          confirmLabel="Tap again to void"
+                          confirmLabel="Tap again to cancel"
                           onConfirm={() => void voidEntry(entry.id)}
                         >
-                          Void entry
+                          Cancel entry
                         </ConfirmButton>
                         <Button
                           variant="secondary"

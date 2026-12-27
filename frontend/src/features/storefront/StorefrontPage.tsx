@@ -1045,6 +1045,7 @@ function ItemSheet({
   const [modifierIds, setModifierIds] = useState<string[]>([]);
   const [activeMedia, setActiveMedia] = useState(0);
   const galleryRef = useRef<HTMLDivElement>(null);
+  const galleryFrame = useRef<number | null>(null);
   const [qty, setQty] = useState(item?.min_order_qty || 1);
   const [note, setNote] = useState("");
   const [slot, setSlot] = useState<{ startsAt: string; endsAt: string; label: string } | null>(null);
@@ -1054,6 +1055,27 @@ function ItemSheet({
   const [preferredWindow, setPreferredWindow] = useState<string>("anytime");
   // The button stays tappable so a missing choice can be pointed at, not just greyed out.
   const [showErrors, setShowErrors] = useState(false);
+
+  useEffect(
+    () => () => {
+      if (galleryFrame.current !== null) cancelAnimationFrame(galleryFrame.current);
+    },
+    [],
+  );
+
+  const syncGalleryMedia = () => {
+    galleryFrame.current = null;
+    const node = galleryRef.current;
+    if (!node || !node.clientWidth) return;
+    const next = Math.round(node.scrollLeft / node.clientWidth);
+    setActiveMedia((current) => (current === next ? current : next));
+  };
+
+  const handleGalleryScroll = () => {
+    if (galleryFrame.current === null) {
+      galleryFrame.current = requestAnimationFrame(syncGalleryMedia);
+    }
+  };
 
   const variant = item?.variants.find((entry) => entry.id === variantId) ?? null;
   const slotData = useAsync<
@@ -1237,12 +1259,8 @@ function ItemSheet({
           <div>
             <div
               ref={galleryRef}
-              onScroll={() => {
-                const node = galleryRef.current;
-                if (!node || !node.clientWidth) return;
-                setActiveMedia(Math.round(node.scrollLeft / node.clientWidth));
-              }}
-              className={cn("no-scrollbar mb-3 flex snap-x snap-mandatory overflow-x-auto rounded-b-sf-xl bg-sf-surface-container-low", asPage ? "-mx-4 -mt-4" : "-mx-5")}
+              onScroll={handleGalleryScroll}
+              className={cn("no-scrollbar overscroll-contain mb-3 flex snap-x snap-mandatory overflow-x-auto rounded-b-sf-xl bg-sf-surface-container-low", asPage ? "-mx-4 -mt-4" : "-mx-5")}
             >
               {item.media.map((media) => (
                 <div key={media.id} className="w-full shrink-0 snap-center">

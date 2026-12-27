@@ -59,6 +59,8 @@ async def create_merchant(
         whatsapp_number=payload.whatsapp_number,
         slug=payload.slug,
         offers=payload.offers,
+        subscriptions=payload.subscriptions,
+        appointments=payload.appointments,
         service_modes=payload.service_modes,
         product_modes=payload.product_modes,
         collect_customer_address=payload.collect_customer_address,

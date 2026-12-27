@@ -1939,7 +1939,7 @@ function CustomerDetail({
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-medium">
                         {String(entry.entry_type) === "void_reversal"
-                          ? "Reversal"
+                          ? "Correction"
                           : titleCase(String(entry.entry_type))}
                       </p>
                       <p className="truncate text-xs text-ink-muted">
@@ -1981,11 +1981,14 @@ function CustomerDetail({
                         voidingEntryId === String(entry.id) ? (
                           <span className="mt-1 block w-44 space-y-1">
                             <TextInput
-                              aria-label="Reason for voiding"
-                              placeholder="Why void this entry?"
+                              aria-label="Why are you cancelling this entry?"
+                              placeholder="Why are you cancelling this entry?"
                               value={voidReason}
                               onChange={(event) => setVoidReason(event.target.value)}
                             />
+                            <span className="block text-[11px] text-ink-muted">
+                              A correction entry will be added to restore the balance.
+                            </span>
                             <span className="flex gap-1">
                               <Button
                                 variant="danger"
@@ -1993,7 +1996,7 @@ function CustomerDetail({
                                 disabled={busy || !voidReason.trim()}
                                 onClick={() => void reverse(String(entry.id))}
                               >
-                                Void it
+                                Cancel entry
                               </Button>
                               <Button
                                 variant="ghost"
@@ -2004,7 +2007,7 @@ function CustomerDetail({
                                   setVoidReason("");
                                 }}
                               >
-                                Cancel
+                                Keep entry
                               </Button>
                             </span>
                           </span>
@@ -2023,7 +2026,7 @@ function CustomerDetail({
                         )
                       ) : entry.reference_order_id && !entry.voided_by_entry_id ? (
                         <span className="block text-[11px] text-ink-muted">
-                          Void from the order
+                          Cancel from the order
                         </span>
                       ) : null}
                     </div>
