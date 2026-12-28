@@ -36,6 +36,7 @@ from app.message_templates import (
     render_template,
     template_overrides,
 )
+from app.middleware.rbac import role_label
 from app.security import (
     UPI_STEPUP_TTL_SECONDS,
     build_whatsapp_share_url,
@@ -1358,7 +1359,7 @@ async def create_invite(
                 ctx.merchant.get("settings"),
                 "staff_invite",
                 shop_name=ctx.merchant["display_name"],
-                role_label=role,
+                role_label=role_label(role),
                 invite_url=invite_url,
             )
         ),
@@ -1626,7 +1627,7 @@ async def regenerate_invite(
                 ctx.merchant.get("settings"),
                 "staff_invite",
                 shop_name=ctx.merchant["display_name"],
-                role_label=old["role"],
+                role_label=role_label(old["role"]),
                 invite_url=invite_url,
             )
         ),

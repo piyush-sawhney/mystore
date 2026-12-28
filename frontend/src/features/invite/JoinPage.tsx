@@ -6,6 +6,7 @@ import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { roleLabel } from "../../lib/copy";
 import { useAsync } from "../../lib/useAsync";
 import { formatDateTime, initials } from "../../lib/utils";
 
@@ -84,7 +85,11 @@ export function JoinPage() {
               {preview.data.merchant_display_name}
             </h1>
             <div className="mt-2 flex items-center justify-center gap-2">
-              <StatusBadge status={preview.data.role} tone="brand" label={`${preview.data.role} access`} />
+              <StatusBadge
+                status={preview.data.role}
+                tone="brand"
+                label={`${roleLabel(preview.data.role)} access`}
+              />
               <span className="text-xs text-ink-muted">
                 {preview.data.expires_at
                   ? `expires ${formatDateTime(preview.data.expires_at)}`

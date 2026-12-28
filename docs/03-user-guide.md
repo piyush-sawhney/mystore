@@ -1,6 +1,6 @@
 # User guide
 
-This guide is for shop owners and their helpers. It explains the app screen by
+This guide is for shop owners and their team. It explains the app screen by
 screen, in plain words, with no technical background needed.
 
 > **Golden rule:** nothing you type is ever "lost" by a wrong tap. Credit entries
@@ -18,7 +18,7 @@ screen, in plain words, with no technical background needed.
 7. [Customers and Credit](#7-customers-and-credit)
 8. [Money: expenses, cash and profit](#8-money-expenses-cash-and-profit)
 9. [Tasks and reminders](#9-tasks-and-reminders)
-10. [Helpers and roles](#10-helpers-and-roles)
+10. [Team and roles](#10-team-and-roles)
 11. [Regular / monthly bills](#11-regular--monthly-bills)
 12. [Your plan and billing](#12-your-plan-and-billing)
 13. [Working without internet](#13-working-without-internet)
@@ -34,7 +34,7 @@ screen, in plain words, with no technical background needed.
 2. You land on **Home** - and you can already use it. No account is required.
    This is **local mode**: items, customers and bills are saved inside this
    browser only.
-3. When you want the shareable shop page, helpers, or a second device, tap
+3. When you want the shareable shop page, team accounts, or a second device, tap
    **Sign in** and create an account (email + password, or Google).
 
 Local mode is a real counter, not a demo: many shops start by billing a
@@ -70,7 +70,7 @@ Open **Items** → **Add item**:
 | Category | Optional grouping, e.g. Bakery → Cakes |
 | Visibility | **Public** (on your shop page) or **Only me** (internal) |
 
-**Buying Cost** is private. Helpers never see it; the owner uses it to compute
+**Buying Cost** is private. Staff never see it; the owner uses it to compute
 profit.
 
 ### Choices vs extras
@@ -212,9 +212,9 @@ linked to them without retyping their name. On a due or overdue task, choose
 reminder keeps its time when moved to another day. If its time has already
 passed, **Later today** reschedules it for 30 minutes from now.
 
-## 10. Helpers and roles
+## 10. Team and roles
 
-Invite from **Team → Add Helper / Staff**. You get a one-time link to send on
+Open **Team** and tap **Invite**. You get a one-time link to send on
 WhatsApp; the other person opens it at `/join/...` and sets their own password.
 
 | Role | Can do | Cannot do |
@@ -273,7 +273,7 @@ invoice prefix), security, notifications, and sign out.
 
 The menu starts with the **Shop open** switch, then (when appointments are
 enabled) an Appointments section, then **Quick settings**: Shop settings,
-Message templates, Export data, Plan & Billing and Helpers & Staff. Message
+Message templates, Export data, Plan & Billing and Team. Message
 templates and the other Quick settings open outside Shop settings. In Message
 templates you edit only the message body — the shop name header, event label,
 link line and app credit are added automatically and cannot be changed.
@@ -296,7 +296,7 @@ plan.
 | Wrong item price on a bill | Edit the order *before* it is completed or invoiced |
 | Two customer profiles for one person | **Merge** them in Customers |
 | Customer says "I paid" but you see no money | Check UPI, then **Reject** - do not verify blindly |
-| Helper sees too much | Change their role in Team (staff hides cost and profit) |
+| Team member sees too much | Change their role in Team (Staff hides buying cost and profit; Manager hides profit) |
 
 ## 16. Questions shopkeepers ask
 
@@ -317,5 +317,5 @@ snapshot of the name, price and tax at sale time.
 **Is my data only in my phone?** In local mode, yes. After you sign in, it is in
 your shop account on the server - and you can export it any time.
 
-**Can two people use the same shop?** Yes - invite helpers; each has their own
+**Can two people use the same shop?** Yes - invite team members; each has their own
 login and role.

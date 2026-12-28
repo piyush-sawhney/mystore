@@ -95,9 +95,20 @@ ROLE_PERMISSIONS: Final[dict[Role, frozenset[Permission]]] = {
     "staff": _STAFF_ALLOWED,
 }
 
+ROLE_LABELS: Final[dict[Role, str]] = {
+    "owner": "Owner",
+    "manager": "Manager",
+    "staff": "Staff",
+}
+
 
 def permissions_for(role: str) -> frozenset[Permission]:
     return ROLE_PERMISSIONS.get(role, frozenset())  # type: ignore[arg-type]
+
+
+def role_label(role: str) -> str:
+    """Human-friendly role name used in invite messages and UI copy."""
+    return ROLE_LABELS.get(role, role.title())  # type: ignore[arg-type]
 
 
 def has_permission(role: str, permission: Permission) -> bool:

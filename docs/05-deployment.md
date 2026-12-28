@@ -316,14 +316,14 @@ Then open `https://test.example.com` in a browser: the landing page, the app at
 
 The full-feature demo shop (`demo-superstore`) exercises the whole product:
 add-ons, digital delivery, stock, a finalized invoice, recurring plans, a
-verified UPI claim and a staff helper.
+verified UPI claim and a staff member.
 
 ```bash
 docker compose -f compose.prod.yml run --rm seed
 ```
 
 Sign in at `/login` as `superstore@demo.mystore.dev` with password
-`DemoPass123!`. The helper is `helper.demo-superstore@demo.mystore.dev`.
+`DemoPass123!`. The staff member signs in as `helper.demo-superstore@demo.mystore.dev`.
 
 > Do not seed demo shops on a production server that real merchants use.
 > `--only` and `--reset` options are documented in

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.middleware.rbac import (
     PERMISSIONS,
+    ROLE_LABELS,
     ROLE_PERMISSIONS,
     can_see_full_customer_ledger,
     has_permission,
@@ -15,6 +16,7 @@ from app.middleware.rbac import (
     redact_money_entry_for_role,
     redact_order_item_for_role,
     redact_variant_for_role,
+    role_label,
 )
 
 ALL = frozenset(PERMISSIONS)
@@ -79,6 +81,15 @@ def test_unknown_role_gets_nothing() -> None:
 def test_role_permissions_keys_are_roles() -> None:
     assert set(ROLE_PERMISSIONS) == {"owner", "manager", "staff"}
     assert all(permissions <= ALL for permissions in ROLE_PERMISSIONS.values())
+
+
+def test_role_labels_cover_every_role() -> None:
+    assert set(ROLE_LABELS) == {"owner", "manager", "staff"}
+    assert role_label("owner") == "Owner"
+    assert role_label("manager") == "Manager"
+    assert role_label("staff") == "Staff"
+    # Unknown roles fall back to a capitalised version, never a raw lowercase key.
+    assert role_label("intern") == "Intern"
 
 
 def test_item_firewall_hides_cost_only_without_permission() -> None:

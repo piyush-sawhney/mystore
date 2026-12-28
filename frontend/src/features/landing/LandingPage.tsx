@@ -132,7 +132,7 @@ const FAQS = [
   },
   {
     q: "Can my staff use it too?",
-    a: "Yes. Invite helpers and give them a role - a helper never sees buying cost or profit unless you allow it.",
+    a: "Yes. Invite team members from Team and give them a role - Staff can't see buying cost or profit, and Manager can't see profit or change billing.",
   },
   {
     q: "Can I take my data out?",

@@ -199,7 +199,7 @@ export function WorkspaceNavContent({
               to="/app/team"
               onClick={onNavigate}
               icon={<Users className="h-4 w-4" />}
-              label="Helpers & Staff"
+              label="Team"
               description="Invite and manage your team"
             />
           ) : null}

@@ -13,7 +13,7 @@ where a picture is clearer than a paragraph.
 
 | If you are... | Read |
 |---|---|
-| A shop owner or helper | [User guide](03-user-guide.md) - step-by-step, no jargon |
+| A shop owner or team member | [User guide](03-user-guide.md) - step-by-step, no jargon |
 | A developer new to the code | [How the app works](02-how-the-app-works.md) → [Data model](01-data-model.md) → [Local development](04-local-development.md) |
 | Setting up a server | [Deployment](05-deployment.md) |
 | Looking for a specific detail | the [reference](#reference-details) table below |

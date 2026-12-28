@@ -62,8 +62,12 @@ export const copy = {
   moneyOut: "Money Out",
 
   // === Team ------------------------------------------------------------
-  addHelper: "Add Helper / Staff",
-  helpers: "Helpers",
+  team: "Team",
+  roleLabels: {
+    owner: "Owner",
+    manager: "Manager",
+    staff: "Staff",
+  } as Record<string, string>,
 
   // === Status labels (StatusBadge) -------------------------------------
   status: {
@@ -137,3 +141,8 @@ export const copy = {
 } as const;
 
 export type Copy = typeof copy;
+
+/** Human-friendly role name for UI copy and invite messages. */
+export function roleLabel(role: string): string {
+  return copy.roleLabels[role] ?? role.charAt(0).toUpperCase() + role.slice(1);
+}

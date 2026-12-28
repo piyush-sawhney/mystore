@@ -128,11 +128,11 @@ context. Brand name is interpolated from `APP_NAME`.
 | Post-checkout WhatsApp | `cust_order_sent` | WA | `shop_name`, `order_no`, `total`, `parchi_url` | Hi {shop_name}, I've sent order #{order_no} (*{total}*). Order link: ⏎ {parchi_url} |
 | Parchi “Share screenshot” | `cust_payment_proof` | WA | `shop_name`, `amount`, `order_no`, `utr_note` | Hi {shop_name}, I have paid *{amount}* for order #{order_no}{utr_note}. Sharing the payment screenshot here. |
 
-## 3. Owner → staff (1)
+## 3. Owner → team (1)
 
 | Trigger | Key | Channel | Placeholders | Default body (`en`) |
 |---|---|---|---|---|
-| Add helper / staff | `staff_invite` | WA | `shop_name`, `role_label`, `invite_url` | Hi! You've been added to *{shop_name}* as {role_label}. Tap below to set up your login: ⏎ {invite_url} |
+| Invite team member | `staff_invite` | WA | `shop_name`, `role_label`, `invite_url` | Hi! You've been added to *{shop_name}* as {role_label}. Tap below to set up your login: ⏎ {invite_url} |
 
 ## 4. Platform → merchant
 

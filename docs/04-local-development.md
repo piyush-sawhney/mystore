@@ -205,7 +205,7 @@ python -m app.worker.runner --once # one pass, then exit
 1. Open <http://localhost:5173>. The app opens in **local mode** - no account
    needed. Add items, customers, Khata entries and bills; everything is saved
    in this browser only.
-2. When you want the server-backed workspace (shareable shop page, helpers,
+2. When you want the server-backed workspace (shareable shop page, team accounts,
    billing, sync), tap **Sign in** and sign up with any email/password.
 3. Onboarding asks for a **shop name**, **WhatsApp number**, and **what you
    sell** - that is deliberate. Your storefront goes live immediately at
@@ -556,8 +556,8 @@ Every demo account uses the password **`DemoPass123!`**:
 
 `demo-superstore` exercises the whole product: add-on modifier groups, a
 digital-delivery item, stock adjustments, a finalized invoice, a recurring bill
-plan, a storefront order whose UPI claim was verified, and a staff helper who
-accepted an invite. That helper signs in as
+plan, a storefront order whose UPI claim was verified, and a staff member who
+accepted an invite. That team member signs in as
 `helper.demo-superstore@demo.mystore.dev` with the same password.
 
 ### Sign in

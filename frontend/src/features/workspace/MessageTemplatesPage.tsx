@@ -135,7 +135,7 @@ export function MessageTemplatesPage() {
               refund_note: "Your refund will be credited shortly.",
               upi_or_store_note: "Pay via UPI using the link in your parchi.",
               utr_note: " (UTR 123456789012)",
-              role_label: "manager",
+              role_label: "Manager",
             };
             const insertVariable = (variable: string) => {
               const token = `{${variable}}`;

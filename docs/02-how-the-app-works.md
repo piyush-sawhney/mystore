@@ -11,7 +11,7 @@ owner gets one app:
 - an **order book** for requests, walk-in sales, payments and invoices,
 - a **Khata** (the traditional Indian credit ledger) for "who owes me",
 - a simple **money diary** for expenses and profit,
-- and **helpers/staff** accounts so a second person can use the same shop.
+- and **team** accounts (owner / manager / staff) so a second person can use the same shop.
 
 Everything is built for a ₹8,000 Android phone on patchy 4G, with one thumb.
 
@@ -22,8 +22,8 @@ Everything is built for a ₹8,000 Android phone on patchy 4G, with one thumb.
 
 | Person | What they do |
 |---|---|
-| **Merchant owner** | Sets up the shop, adds items, takes orders, records payments, manages helpers and billing. |
-| **Manager / helper (staff)** | Uses the shop day to day. The role decides what they can see (a helper never sees buying cost or profit). |
+| **Merchant owner** | Sets up the shop, adds items, takes orders, records payments, manages the team and billing. |
+| **Manager / staff** | Uses the shop day to day. The role decides what they can see (staff never see buying cost or profit; managers also never see profit). |
 | **Customer (no login)** | Opens the shop link, browses items, sends an order request, tracks it, claims a UPI payment. |
 
 ## The moving parts
@@ -101,7 +101,7 @@ mindmap
       Cash in / out
       Estimated profit
     Team
-      Invite helpers
+      Invite team members
       Owner, manager, staff
     SaaS billing
       Free trial
@@ -127,7 +127,7 @@ mindmap
 |---|---|---|
 | `/login`, `/signup` | Sign in / create account | Anyone |
 | `/onboarding` | Create the shop (name, WhatsApp, what you sell) | New owner |
-| `/join/:token` | Accept a helper invite | Invited person |
+| `/join/:token` | Accept a team invite | Invited person |
 | `/app` | Redirects to `/app/orders` (the main page). Opens in **local mode** (no account) with an optional sign-in. | Everyone |
 | `/app/today` | Today summary: tappable count cards (pending requests, claims, today's orders/sales, meetings, active/unpaid, dues) that deep-link to the work screens | Team |
 | `/app/orders` | Orders (main page): requests/active/done/cancelled, unpaid toggle, claims section, new bills | Team |
@@ -138,7 +138,7 @@ mindmap
 | `/app/settings` | Shop details, UPI, GST, slug, security, notifications | Team |
 | `/app/message-templates` | Chat/SMS wording overrides, opened from Quick settings | Team (edit needs `storefront.write`) |
 | `/app/export` | Download the shop's data as CSV files in a ZIP for a chosen time period | Owner/manager (`subscription.manage`) |
-| `/app/team` | Helpers and invites | Owner/manager |
+| `/app/team` | Team members and invites | Owner/manager |
 | `/app/billing` | Plan, payments, GST bills | Owner |
 | `/:slug` | Public shop page | Customers |
 | `/o/:token` | Order tracking ("Digital Parchi") | Customer with the link |
@@ -147,7 +147,7 @@ mindmap
 > **No login wall:** opening the app without an account lands on a fully usable
 > local counter. Items, customers, Khata and orders live in the browser
 > (IndexedDB) and never leave the device. Signing in is optional: it unlocks the
-> server-backed workspace, the shareable shop page, helpers and billing. After
+> server-backed workspace, the shareable shop page, team accounts and billing. After
 > signing in, the app offers once to import the local shop into the account and
 > clears the browser copy only after a clean import.
 

@@ -11,7 +11,7 @@ with one thumb.
 - **Order book** for requests, walk-in sales, payments and GST invoices
 - **Khata** - the traditional credit ledger, with a running balance per customer
 - **Money diary** - expenses, cash in/out and an estimated profit
-- **Helpers** - invite staff with owner / manager / staff roles
+- **Team** - invite team members with owner / manager / staff roles
 - **Installable PWA + offline local counter** - installable; the no-sign-in
   counter keeps working without network on this device, the signed-in
   workspace needs a connection
@@ -61,7 +61,7 @@ Open <http://localhost:5173>. Full details, demo data and troubleshooting:
 
 | Start here | For |
 |---|---|
-| [User guide](docs/03-user-guide.md) | Shop owners and helpers |
+| [User guide](docs/03-user-guide.md) | Shop owners and their team |
 | [How the app works](docs/02-how-the-app-works.md) | Product and architecture |
 | [Data model](docs/01-data-model.md) | Entities, ERDs, database invariants |
 | [Local development](docs/04-local-development.md) | Setup, seed data, tests |

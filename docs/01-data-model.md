@@ -74,7 +74,7 @@ erDiagram
 
 | Table | Holds |
 |---|---|
-| `users` | One row per human account (owner, helper, admin). |
+| `users` | One row per human account (owner, manager, staff, admin). |
 | `user_identities` | How that person signs in: email+password or Google. Passwords live here as Argon2 hashes. |
 | `user_sessions` | One row per signed-in device; refresh tokens rotate and can be revoked. |
 | `push_subscriptions` | Browser push endpoints for reminders. Dead endpoints are auto-pruned. |
@@ -154,7 +154,7 @@ erDiagram
 | `merchant_storefronts` | The public page: live/closed, WhatsApp number, address, opening hours, notes, links. |
 | `merchant_finance_profiles` | UPI id, GST details and the invoice/order counters. |
 | `merchant_subscriptions` | Trial or paid plan, period dates, extra seats, admin overrides. |
-| `merchant_invites` | One-time helper invites. Only the SHA-256 hash of the token is stored. |
+| `merchant_invites` | One-time team invites. Only the SHA-256 hash of the token is stored. |
 | `merchant_slug_history` | Old shop links, kept forever so old QR codes and WhatsApp messages still redirect. |
 
 > **Why a separate storefront table?** The shop's public face changes often

@@ -9,7 +9,7 @@ import { Button } from "../../components/ui/Button";
 import { Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { copy } from "../../lib/copy";
+import { copy, roleLabel } from "../../lib/copy";
 import { waShareLink } from "../../lib/customerLinks";
 import { buildCustomerMessage } from "../../lib/templates";
 import { useCopy } from "../../lib/useCopy";
@@ -128,7 +128,7 @@ export function TeamPage() {
   return (
     <div className="space-y-3">
       <PageHeader
-        title={copy.addHelper}
+        title={copy.team}
         back
         backTo="/app/orders"
         actions={
@@ -207,8 +207,8 @@ export function TeamPage() {
             {(team.data?.invites ?? []).map((invite) => (
               <li key={invite.id} className="flex items-center gap-2 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px] capitalize">
-                    {invite.role} invite
+                  <p className="truncate text-[15px]">
+                    {roleLabel(invite.role)} invite
                     {invite.invitee_label ? ` · ${invite.invitee_label}` : ""}
                   </p>
                   <p className="truncate text-[13px] text-ink-secondary">
@@ -276,7 +276,7 @@ function InviteCard({
               "en",
               {
                 shop_name: shopName,
-                role_label: invite.role,
+                role_label: roleLabel(invite.role),
                 invite_url: invite.invite_url,
               },
               templateOverrides,
@@ -352,7 +352,7 @@ function CreateInviteSheet({
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Invite a helper"
+      title="Invite a team member"
       description="Send the link by message. It expires in 72 hours and works once."
       footer={
         <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
@@ -363,8 +363,10 @@ function CreateInviteSheet({
       <div className="space-y-3">
         <Select label="Role" value={role} onChange={(event) => setRole(event.target.value)}>
           <option value="staff">Staff - bills, orders, customer payments</option>
-          {membership?.role === "owner" ? <option value="manager">Manager</option> : null}
-          {membership?.role === "owner" ? <option value="owner">Owner</option> : null}
+          {membership?.role === "owner" ? (
+            <option value="manager">Manager - run the shop, manage staff</option>
+          ) : null}
+          {membership?.role === "owner" ? <option value="owner">Owner - everything</option> : null}
         </Select>
         <TextInput
           label="Lock to email"
