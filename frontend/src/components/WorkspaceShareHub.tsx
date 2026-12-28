@@ -104,6 +104,7 @@ export function WorkspaceShareHub({
     "en",
     {
       shop_name: shopName,
+      shop_tagline: tagline ?? "",
       store_url: shopUrl,
     },
     templateOverrides,

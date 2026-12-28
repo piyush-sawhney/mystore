@@ -847,6 +847,7 @@ export function useStoreStatus(merchantId: string) {
   const live = data?.storefront?.is_live ?? true;
   const [busy, setBusy] = useState(false);
   const [nextLive, setNextLive] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const shownLive = nextLive ?? live;
 
   const toggleShopOpen = async () => {
@@ -854,16 +855,18 @@ export function useStoreStatus(merchantId: string) {
     const target = !shownLive;
     setNextLive(target);
     setBusy(true);
+    setError(null);
     try {
-      const { error } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
+      const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
         params: { path: { merchant_id: merchantId } },
         body: { storefront: { is_live: target } },
       });
-      if (error) throw error;
+      if (apiError) throw apiError;
       await queryClient.invalidateQueries({ queryKey: ["settings", merchantId] });
       setNextLive(null);
     } catch {
       setNextLive(null);
+      setError("Couldn't change shop status. Try again.");
     } finally {
       setBusy(false);
     }
@@ -873,6 +876,7 @@ export function useStoreStatus(merchantId: string) {
     shopOpen: shownLive,
     toggleShopOpen,
     busy,
+    error,
   };
 }
 

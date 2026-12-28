@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response, status
@@ -109,8 +110,14 @@ async def get_payment(ctx: WorkspaceDep, payment_id: uuid.UUID) -> dict:
 
 
 @workspace_router.get("/billing/export")
-async def download_export(ctx: WorkspaceDep) -> Response:
-    payload, filename = await export.build_export(ctx)
+async def download_export(
+    ctx: WorkspaceDep,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> Response:
+    payload, filename = await export.build_export(
+        ctx, date_from=date_from, date_to=date_to
+    )
     return Response(
         content=payload,
         media_type="application/zip",

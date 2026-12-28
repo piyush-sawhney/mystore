@@ -333,6 +333,15 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            aria-label="Share my shop page"
+            title="Share my shop page"
+            className="spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+            onClick={() => setShareOpen(true)}
+          >
+            <Share2 className="h-5 w-5" strokeWidth={1.75} />
+          </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
           <WorkspaceNavContent
@@ -340,7 +349,6 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             adminConsoleUrl={ADMIN_CONSOLE_URL}
             statusControls={<StoreStatusControls merchantId={merchantId} />}
             hasLocalData={localSummary !== null}
-            onShare={() => setShareOpen(true)}
             onImportLocal={() => setImportOpen(true)}
             showPrimary
           />
@@ -370,7 +378,6 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
           adminConsoleUrl={ADMIN_CONSOLE_URL}
           statusControls={<StoreStatusControls merchantId={merchantId} />}
           hasLocalData={localSummary !== null}
-          onShare={() => window.setTimeout(() => setShareOpen(true), 0)}
           onImportLocal={() => window.setTimeout(() => setImportOpen(true), 0)}
           onNavigate={() => setMenuOpen(false)}
         />

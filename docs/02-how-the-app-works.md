@@ -137,6 +137,7 @@ mindmap
 | `/app/tasks` | Reminders and repeating tasks | Team |
 | `/app/settings` | Shop details, UPI, GST, slug, security, notifications | Team |
 | `/app/message-templates` | Chat/SMS wording overrides, opened from Quick settings | Team (edit needs `storefront.write`) |
+| `/app/export` | Download the shop's data as CSV files in a ZIP for a chosen time period | Owner/manager (`subscription.manage`) |
 | `/app/team` | Helpers and invites | Owner/manager |
 | `/app/billing` | Plan, payments, GST bills | Owner |
 | `/:slug` | Public shop page | Customers |

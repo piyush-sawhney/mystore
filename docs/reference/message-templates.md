@@ -22,11 +22,37 @@ metered. Prices in push copy always come from `billing_plans` /
 
 Every customer-facing template ships with **English (`en`)**, **Hinglish
 (`hinglish`)** and **Hindi (`hi`)** presets. A merchant override is one shared
-body used in every language. Client-generated customer messages append the
-platform footer where supported; server-rendered messages may use their own
-formatting. Brand name/domain come from `frontend/src/lib/brand.ts`
-(`APP_NAME` / `APP_DOMAIN`, fed by `APP_NAME` / `PUBLIC_BASE_URL` on the API
-and `VITE_APP_NAME` / `VITE_APP_BASE_URL` at build time) - never hardcoded.
+body used in every language. Brand name/domain come from
+`frontend/src/lib/brand.ts` (`APP_NAME` / `APP_DOMAIN`, fed by `APP_NAME` /
+`PUBLIC_BASE_URL` on the API and `VITE_APP_NAME` / `VITE_APP_BASE_URL` at build
+time) - never hardcoded.
+
+## Two-mode message architecture
+
+All merchant → customer messages use the same 4-block assembler in
+`buildCustomerMessage()` (and `render_template()` in `message_templates.py`):
+
+1. **Locked header / letterhead** - `*{shop_name}*`; Mode A adds
+   `{Event Label} · #{ref_id}`, Mode B adds `_{shop_tagline}_` when set.
+2. **Merchant-editable body** - the template preset or
+   `merchants.settings.message_templates` override.
+3. **Locked CTA + isolated link** - the CTA label is localized; the primary
+   URL sits alone on its own line with no trailing punctuation.
+4. **Locked app credit** - `_{prefix} {app_name} · {app_domain}_`.
+
+| Mode | Use | Block 1 | Block 4 prefix |
+|---|---|---|---|
+| A - Transactional slip | Orders, receipts, invoices, khata, bookings, recurring bills | Shop name + event label | `Digital Parchi via` (orders/receipts/invoices/recurring) or `Sent via` (khata/bookings) |
+| B - Promotional letterhead | Storefront share, share picks, win-back | Shop name + optional tagline | `Online page on` (shares) or `Sent via` (win-back) |
+| Direct | Customer → merchant, staff invite | None | None |
+
+Storefront / picks shares put the tagline directly under the shop name so a
+home baker, boutique or salon looks like an established brand. Transactional
+messages omit the tagline so the lock-screen preview stays focused on what
+happened and which order it refers to.
+
+Customer → merchant messages (`cust_*`) and `staff_invite` never get the
+platform header or footer - the buyer's own outgoing chat stays natural.
 
 ## Copywriting rules
 
@@ -38,8 +64,8 @@ and `VITE_APP_NAME` / `VITE_APP_BASE_URL` at build time) - never hardcoded.
 4. **Polite Khata friction-reducer:** every `khata_reminder` ends with
    "Please ignore if already paid" (localized).
 5. **Never duplicate the domain in the viral footer:** the footer is plain
-   text (`— Powered by {APP_NAME}`), no `https://`, so it never hijacks the
-   primary URL's WhatsApp link preview.
+   text (`_{prefix} {APP_NAME} · {APP_DOMAIN}_`), no `https://`, so it never
+   hijacks the primary URL's WhatsApp link preview.
 
 ## Placeholders
 
@@ -53,26 +79,39 @@ dangling punctuation, and empty lines collapse cleanly in multiline presets.
 Default bodies below are the `en` preset; `hinglish`/`hi` mirror them in
 `templates.ts`.
 
-| Trigger | Key | Channel | Placeholders | Default body (`en`) |
+The table lists **Block 2** (the editable body) for each key. The header/event
+label, CTA + link and app credit are attached by the assembler from each
+template's metadata (`mode`, `eventLabel`, `refVariable`, `cta`,
+`linkVariable`, `footer`).
+
+| Trigger | Key | Mode | Body variables | Default body (`en`) |
 |---|---|---|---|---|
-| Share my page | `storefront_share` | WA/SMS | `shop_name`, `store_url` | Browse items and place your order directly with *{shop_name}*: ⏎ {store_url} |
-| Share picks | `storefront_picks_share` | WA/SMS | `shop_name`, `tag_label`, `items_summary`, `picks_url` | *{tag_label} at {shop_name}* ⏎ {items_summary} ⏎⏎ See photos & order directly: ⏎ {picks_url} |
-| Accept request / new bill | `order_accepted` | WA/SMS | `customer_name`, `shop_name`, `order_no`, `total`, `parchi_url` | Hi {customer_name}, your order #{order_no} with *{shop_name}* is accepted. Total: *{total}* ⏎⏎ View Digital Parchi & pay via UPI: ⏎ {parchi_url} |
-| Edit confirmed order | `order_updated` | WA/SMS | `customer_name`, `shop_name`, `order_no`, `total`, `parchi_url` | Hi {customer_name}, your order #{order_no} at *{shop_name}* has been updated. Updated total: *{total}* ⏎⏎ View updated slip: ⏎ {parchi_url} |
-| Order ready / completed | `order_ready` | WA/SMS | `customer_name`, `shop_name`, `order_no`, `balance_note`, `parchi_url` | Hi {customer_name}, your order #{order_no} from *{shop_name}* is ready! ⏎ {balance_note} ⏎⏎ Order slip: ⏎ {parchi_url} |
-| Cancel order | `order_cancelled` | WA/SMS | `customer_name`, `shop_name`, `order_no`, `refund_note` | Hi {customer_name}, your order #{order_no} with *{shop_name}* has been cancelled. ⏎ {refund_note} |
-| Verify payment / log cash | `payment_received` | WA/SMS | `customer_name`, `shop_name`, `amount`, `order_no`, `balance_note`, `parchi_url` | Thank you {customer_name}! Received *{amount}* for order #{order_no} at *{shop_name}*. ⏎ {balance_note} ⏎⏎ Receipt: ⏎ {parchi_url} |
-| Share printable / GST bill | `invoice_ready` | WA/SMS | `customer_name`, `shop_name`, `invoice_no`, `total`, `bill_url` | Hi {customer_name}, your bill #{invoice_no} (*{total}*) from *{shop_name}* is ready to view or print: ⏎ {bill_url} |
-| Recurring bill | `recurring_bill` | WA/SMS | `customer_name`, `shop_name`, `period_label`, `total`, `parchi_url` | Hi {customer_name}, your {period_label} bill from *{shop_name}* is ready. Total: *{total}* ⏎⏎ View slip & pay via UPI: ⏎ {parchi_url} |
-| Khata due reminder | `khata_reminder` | WA/SMS | `customer_name`, `shop_name`, `due_amount`, `upi_or_store_note` | Hi {customer_name}, gentle reminder from *{shop_name}* — *{due_amount}* is pending on your Khata. ⏎ {upi_or_store_note} ⏎ Please ignore if already paid. |
-| Khata “You Got” receipt | `khata_payment_ack` | WA/SMS | `customer_name`, `shop_name`, `amount`, `remaining_due` | Thank you {customer_name}! Received *{amount}* at *{shop_name}*. Updated balance: *{remaining_due}* |
-| Booking reminder | `booking_reminder` | WA/SMS | `customer_name`, `shop_name`, `item_name`, `slot_time`, `parchi_url` | Hi {customer_name}, reminder for your *{item_name}* slot at *{shop_name}* on *{slot_time}*. ⏎⏎ Details: ⏎ {parchi_url} |
-| Booking rescheduled | `booking_rescheduled` | WA/SMS | `customer_name`, `shop_name`, `item_name`, `slot_time`, `parchi_url` | Hi {customer_name}, your *{item_name}* booking at *{shop_name}* has been moved to *{slot_time}*. ⏎⏎ Updated details: ⏎ {parchi_url} |
-| Win-back “Say hi” action | `customer_winback` | WA/SMS | `customer_name`, `shop_name`, `store_url` | Hi {customer_name}, it's been a while! See what's fresh at *{shop_name}* this week: ⏎ {store_url} |
+| Share my page | `storefront_share` | B | - | Fresh stock, ready to order. |
+| Share picks | `storefront_picks_share` | B | `tag_label`, `items_summary` | *{tag_label}* ⏎ {items_summary} |
+| Accept request / new bill | `order_accepted` | A | `customer_name`, `total` | Hi {customer_name}, your order is confirmed. ⏎ • Total: *{total}* |
+| Edit confirmed order | `order_updated` | A | `customer_name`, `total` | Hi {customer_name}, your order has been updated. ⏎ • Updated total: *{total}* |
+| Order ready / completed | `order_ready` | A | `customer_name`, `balance_note` | Hi {customer_name}, good news — your order is ready! ⏎ {balance_note} |
+| Cancel order | `order_cancelled` | A | `customer_name`, `refund_note` | Hi {customer_name}, your order has been cancelled. ⏎ {refund_note} |
+| Verify payment / log cash | `payment_received` | A | `customer_name`, `amount`, `balance_note` | Thank you {customer_name}! Payment of *{amount}* received. ⏎ {balance_note} |
+| Share printable / GST bill | `invoice_ready` | A | `customer_name`, `total` | Hi {customer_name}, your bill is ready. ⏎ • Total: *{total}* |
+| Recurring bill | `recurring_bill` | A | `customer_name`, `period_label`, `total` | Hi {customer_name}, your recurring bill is ready. ⏎ • Bill: *{period_label}* ⏎ • Total: *{total}* |
+| Khata due reminder | `khata_reminder` | A | `customer_name`, `due_amount`, `upi_or_store_note` | Hi {customer_name}, a gentle reminder from our shop. ⏎ • Pending due: *{due_amount}* ⏎ {upi_or_store_note} ⏎ Please ignore if already paid. |
+| Khata “You Got” receipt | `khata_payment_ack` | A | `customer_name`, `amount`, `remaining_due` | Thank you {customer_name}! Received *{amount}*. ⏎ • Remaining due: *{remaining_due}* |
+| Booking reminder | `booking_reminder` | A | `customer_name`, `item_name`, `slot_time` | Hi {customer_name}, this is a reminder for your booking. ⏎ • Service: *{item_name}* ⏎ • Time: *{slot_time}* |
+| Booking rescheduled | `booking_rescheduled` | A | `customer_name`, `item_name`, `slot_time` | Hi {customer_name}, your booking has been rescheduled. ⏎ • Service: *{item_name}* ⏎ • New time: *{slot_time}* |
+| Win-back “Say hi” action | `customer_winback` | B | `customer_name` | Hi {customer_name}, it's been a while! Fresh stock is waiting for you. |
+
+Mode A header: `*{shop_name}*` then `{Event Label} · #{ref_id}` (the ref
+variable is `order_no` for order/payment slips and `invoice_no` for
+`invoice_ready`). Mode B header: `*{shop_name}*` then `_{shop_tagline}_` when
+tagline is set. Every `shop_name`/`shop_tagline`/link variable is injected by
+the assembler, not part of the editable body.
 
 Server-rendered defaults (`message_templates.py`) mirror `khata_reminder`,
-`recurring_bill` and `staff_invite` exactly, plus the internal
-`new_order_alert` key used for the merchant WhatsApp handoff link.
+`recurring_bill` and `staff_invite`, plus the internal `new_order_alert` key
+used for the merchant WhatsApp handoff link. `khata_reminder` and
+`recurring_bill` use the same 4-block assembler as the frontend;
+`staff_invite` and `new_order_alert` stay direct.
 
 Ad-hoc **Call** and **WhatsApp chat** buttons open bare `tel:` and
 `wa.me/{digits}` links - no template needed.
@@ -136,28 +175,32 @@ One-shot markers live on `merchant_subscriptions` (`trial_nudge_15d_at`,
    (`storefront_share`, `storefront_picks_share`) omit the
    recipient so WhatsApp opens the contact/Status picker.
 2. **Never hijack WhatsApp link previews.** The primary shop/parchi link
-   stays in the body; the viral footer is plain text
-   (`— Powered by {APP_NAME}`) with no `https://`.
-3. **SMS single-segment guard.** `toSmsText()` replaces `₹` → `Rs.`,
-   em-dashes → `-`, curly quotes → straight, strips emoji **and WhatsApp
-   `*bold*` markers**, and **flattens newlines to single spaces** so multiline
-   presets stay compact. It only appends ` - Powered by {APP_NAME}` when the
-   result stays ≤ 160 GSM-7 characters and the body does not already carry a
-   platform URL. Devanagari is kept (Hindi SMS is UCS-2 by nature).
-4. **Programmatic footer lock.** Overrides are body-only. Client-generated
-   customer messages append the footer in `buildCustomerMessage()` where the
-   audience policy applies; template overrides never change it. The backend
-   renderer does not append this footer.
+   stays isolated in Block 3 with no trailing punctuation; the viral footer
+   is plain text (`_{prefix} {APP_NAME} · {APP_DOMAIN}_`) with no `https://`.
+3. **SMS single-segment guard.** `toSmsText()` collapses a Mode A header to
+   `{shop_name} ({Event} #{ref}):`, replaces `₹` → `Rs.`, em-dashes → `-`,
+   curly quotes → straight, strips emoji **and WhatsApp `*bold*` / `_italic_`
+   / `•` markers**, and **flattens newlines to single spaces** so multiline
+   presets stay compact. It only appends ` - via {app_domain}` when the result
+   stays ≤ 160 GSM-7 characters and the body does not already carry a platform
+   URL. Devanagari is kept (Hindi SMS is UCS-2 by nature).
+4. **Programmatic block lock.** Overrides are body-only (Block 2). The
+   assembler wraps Blocks 1, 3 and 4 around the body in
+   `buildCustomerMessage()` on the client and `render_template()` on the API;
+   template overrides never change the header, link line or footer.
 5. **Graceful missing-data collapse.** Empty optional tokens never leave
    double spaces, empty parentheses, dangling punctuation or stray blank
-   lines before URL encoding (`collapseTemplateText` /
-   `collapse_template_text`).
+   lines before URL encoding (`collapseTemplateText` / `collapseBodyLines` and
+   `collapse_template_text` / `collapse_body_lines`). An empty `{shop_tagline}`
+   drops the whole tagline line.
 6. **Daily-summary silence rule.** The 8:30 PM IST summary is skipped when a
    merchant had 0 orders, 0 payments and 0 bookings that day - an all-zero
    push trains merchants to mute notifications.
 7. **Template editing is unlocked on all plans.** Settings → Message
-   Templates is gated only by the `storefront.write` permission; the
-   branding footer stays programmatically locked.
+   Templates is gated only by the `storefront.write` permission; header,
+   link line and app-credit footer stay programmatically locked.
+8. **No app wrapper on direct messages.** `cust_*` and `staff_invite` use
+   `mode: "direct"` and are rendered verbatim.
 
 ## Adding or changing a template
 
@@ -165,7 +208,10 @@ One-shot markers live on `merchant_subscriptions` (`trial_nudge_15d_at`,
    default in `backend/src/app/message_templates.py` if the API renders it;
    push bodies go in both `PUSH_TEMPLATES` copies).
 2. Call `buildCustomerMessage(key, language, variables, overrides)` at the
-   trigger when the merchant's saved override is available.
-3. Update this table.
+   trigger when the merchant's saved override is available. Pass `shop_name`
+   for every customer message and `shop_tagline` for Mode B; pass the link
+   variable named by `linkVariable`.
+3. Update this table and the `en` / `hinglish` / `hi` presets
+   (body only - never include the header, URL or footer in a preset).
 4. Regenerate `backend/openapi.json` + `npm run gen:api` if the settings shape
    changed.

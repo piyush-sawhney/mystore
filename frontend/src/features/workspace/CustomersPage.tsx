@@ -42,6 +42,7 @@ import {
   useCustomerQuery,
   useCustomers,
   useMessageTemplateOverrides,
+  useShopBranding,
   useShopCapabilities,
   useStoreCity,
   useToday,
@@ -110,6 +111,7 @@ export function CustomersPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
   const templateOverrides = useMessageTemplateOverrides(merchantId);
+  const { tagline } = useShopBranding(merchantId);
   const canMerge = hasPermission(membership, "customers.merge_and_block");
   const { params, update } = useWorkspaceParams();
   // Search text lives in ?q= (so links/refresh preserve it); the input keeps
@@ -175,6 +177,7 @@ export function CustomersPage() {
         {
           customer_name: customer.name,
           shop_name: membership?.display_name ?? "",
+          shop_tagline: tagline ?? "",
           due_amount: formatPaise(customer.balance_paise),
           upi_or_store_note: upiLink ? `Pay via UPI: ${upiLink}` : "",
         },
@@ -192,6 +195,7 @@ export function CustomersPage() {
         {
           customer_name: customer.name,
           shop_name: membership?.display_name ?? "",
+          shop_tagline: tagline ?? "",
           store_url: membership?.slug
             ? `${window.location.origin}/${membership.slug}`
             : "",

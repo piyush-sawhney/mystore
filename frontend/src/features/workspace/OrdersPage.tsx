@@ -30,6 +30,7 @@ import { SlotPicker } from "../../components/ui/SlotPicker";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { APP_NAME } from "../../lib/brand";
 import { copy } from "../../lib/copy";
+import { endExclusiveYmd, isYmd, startOfYmd, ymdShift } from "../../lib/date";
 import { isStandalone, useInstallPrompt } from "../../lib/install";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { useAuth } from "../../auth/AuthProvider";
@@ -60,31 +61,6 @@ import {
   type OrderRow,
 } from "./hooks";
 import { toLocalIso } from "./schedule/DateStripBar";
-
-function localYmd(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function ymdShift(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return localYmd(d);
-}
-
-function isYmd(value: string | null): value is string {
-  return value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value);
-}
-
-function startOfYmd(ymd: string): string {
-  return new Date(`${ymd}T00:00:00`).toISOString();
-}
-
-function endExclusiveYmd(ymd: string): string {
-  const d = new Date(`${ymd}T00:00:00`);
-  d.setDate(d.getDate() + 1);
-  return d.toISOString();
-}
 
 function orderDayKey(iso: string): string {
   const d = new Date(iso);

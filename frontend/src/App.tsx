@@ -69,6 +69,9 @@ const TasksPage = lazy(() => import("./features/workspace/TasksPage").then((m) =
 const SettingsPage = lazy(() =>
   import("./features/workspace/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
+const ExportPage = lazy(() =>
+  import("./features/workspace/ExportPage").then((m) => ({ default: m.ExportPage })),
+);
 const TeamPage = lazy(() =>
   import("./features/workspace/TeamPage").then((m) => ({ default: m.TeamPage })),
 );
@@ -182,6 +185,14 @@ export function App() {
               <Route path="message-templates" element={<MessageTemplatesPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route
+                path="export"
+                element={
+                  <RequirePermission permission="subscription.manage">
+                    <ExportPage />
+                  </RequirePermission>
+                }
+              />
               <Route
                 path="team"
                 element={

@@ -7,7 +7,7 @@ import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { TextArea } from "../../components/ui/Field";
 import { APP_NAME } from "../../lib/brand";
-import { MESSAGE_TEMPLATES, TEMPLATE_KEYS, fillTemplate } from "../../lib/templates";
+import { MESSAGE_TEMPLATES, TEMPLATE_KEYS, buildCustomerMessage } from "../../lib/templates";
 import { useWorkspace } from "./hooks";
 
 interface MessageTemplatesPayload {
@@ -89,9 +89,10 @@ export function MessageTemplatesPage() {
 
       <section className="spatial-card rounded-2xl p-4 shadow-e3">
         <p className="text-[13px] text-ink-secondary">
-          Leave a box empty to use the built-in localized preset. A custom message
-          is shared across English, Hinglish and Hindi. Customer message actions
-          add the {APP_NAME} footer where supported.
+          Leave a box empty to use the built-in localized preset. You edit only the
+          message body — the shop name header, event label, link line and {APP_NAME}{" "}
+          credit are added automatically and stay locked. A custom body is shared
+          across English, Hinglish and Hindi.
         </p>
         {customTemplates ? (
           <p className="mt-1 text-[12px] text-ink-muted">
@@ -111,6 +112,7 @@ export function MessageTemplatesPage() {
             const sampleVars: Record<string, string> = {
               customer_name: "Priya Sharma",
               shop_name: String(merchant.display_name ?? "Sharma Kirana"),
+              shop_tagline: "Fresh eggless cakes & bakes",
               order_no: "101",
               total: "₹450",
               amount: "₹450",
@@ -125,7 +127,7 @@ export function MessageTemplatesPage() {
               item_name: "Haircut",
               slot_time: "Tomorrow, 11:00 AM",
               tag_label: "Today's picks",
-              items_summary: "Haircut ₹450 · Beard trim ₹250",
+              items_summary: "• Haircut — *₹450*\n• Beard trim — *₹250*",
               period_label: "Monthly",
               invoice_no: "INV-101",
               reason: "out of stock",
@@ -154,9 +156,11 @@ export function MessageTemplatesPage() {
                 target?.setSelectionRange(pos, pos);
               });
             };
-            const previewText = fillTemplate(
-              override.trim() || template.presets.en,
+            const previewText = buildCustomerMessage(
+              key,
+              "en",
               sampleVars,
+              override.trim() ? { [key]: override } : undefined,
             );
             return (
               <AccordionSection

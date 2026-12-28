@@ -79,6 +79,7 @@ import {
   useItems,
   useMessageTemplateOverrides,
   useModifierGroups,
+  useShopBranding,
   useShopCapabilities,
   useWorkspace,
   type ItemRow,
@@ -106,6 +107,7 @@ export function ItemsPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
   const templateOverrides = useMessageTemplateOverrides(merchantId);
+  const { tagline } = useShopBranding(merchantId);
   const { params, update } = useWorkspaceParams();
   const addOpen = params.get("new") === "1";
   const setAddOpen = (open: boolean) =>
@@ -163,11 +165,20 @@ export function ItemsPage() {
         "en",
         {
           shop_name: membership?.display_name ?? "my shop",
+          shop_tagline: tagline ?? "",
           tag_label:
             { special: "Today's Special", new: "Just Added", picked: "Picked for You", offer: "Featured" }[
               pickTag
             ] ?? "Picked for you",
-          items_summary: pickedItems.map((item) => item.name).join(", "),
+          items_summary: pickedItems
+            .map((item) => {
+              const price = formatItemPriceLabel(
+                item.pricing_mode,
+                item.base_price_paise ?? item.min_variant_price_paise ?? null,
+              );
+              return `• ${item.name} — *${price}*`;
+            })
+            .join("\n"),
           picks_url: highlightUrl,
         },
         templateOverrides,

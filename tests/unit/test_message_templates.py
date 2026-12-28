@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.config import Settings
 from app.email import invoice_email
 from app.message_templates import (
     DEFAULT_TEMPLATES,
@@ -122,6 +123,69 @@ def test_push_templates_render_dynamic_values() -> None:
     )
     assert summary.endswith("pending in Khata")
     assert "  " not in summary
+
+
+def test_transactional_slip_blocks() -> None:
+    branding = Settings(app_name="Stage Store", public_base_url="https://app.in")
+    text = render_template(
+        None,
+        "recurring_bill",
+        app_settings=branding,
+        customer_name="Priya",
+        shop_name="Sweet Crumb Bakery",
+        period_label="Monthly",
+        total="Rs 850",
+        parchi_url="https://app.in/o/abc123",
+    )
+    assert text == (
+        "*Sweet Crumb Bakery*\n"
+        "Recurring Bill\n"
+        "\n"
+        "Hi Priya, your recurring bill is ready.\n"
+        "• Bill: *Monthly*\n"
+        "• Total: *Rs 850*\n"
+        "\n"
+        "View slip & pay via UPI:\n"
+        "https://app.in/o/abc123\n"
+        "\n"
+        "_Digital Parchi via Stage Store · app.in_"
+    )
+
+
+def test_khata_reminder_collapses_empty_optional_line() -> None:
+    branding = Settings(app_name="Stage Store", public_base_url="https://app.in")
+    text = render_template(
+        None,
+        "khata_reminder",
+        app_settings=branding,
+        customer_name="Ramesh",
+        shop_name="Sharma Kirana",
+        due_amount="₹1,250",
+        upi_or_store_note="",
+    )
+    assert "*Sharma Kirana*\nKhata Reminder" in text
+    assert "• Pending due: *₹1,250*" in text
+    assert "Please ignore if already paid." in text
+    assert "\n\n\n" not in text
+    assert "  " not in text
+    assert text.endswith("_Sent via Stage Store · app.in_")
+
+
+def test_direct_staff_invite_has_no_app_wrapper() -> None:
+    branding = Settings(app_name="Stage Store", public_base_url="https://app.in")
+    text = render_template(
+        None,
+        "staff_invite",
+        app_settings=branding,
+        shop_name="Sharma Kirana",
+        role_label="manager",
+        invite_url="https://app.in/join/abc",
+    )
+    assert text == (
+        "Hi! You've been added to *Sharma Kirana* as manager. "
+        "Tap below to set up your login:\nhttps://app.in/join/abc"
+    )
+    assert "Stage Store" not in text
 
 
 def test_invoice_email_gst_vs_bill_of_supply() -> None:

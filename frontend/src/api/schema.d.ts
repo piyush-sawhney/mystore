@@ -10640,7 +10640,10 @@ export interface operations {
     };
     download_export_api_v1_m__merchant_id__billing_export_get: {
         parameters: {
-            query?: never;
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+            };
             header?: never;
             path: {
                 /** @description Merchant tenant id */

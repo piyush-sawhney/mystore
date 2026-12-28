@@ -9,24 +9,29 @@ import { SwitchRow } from "./ui/Switches";
  */
 export function StoreStatusControls({ merchantId }: { merchantId: string }) {
   const { membership } = useAuth();
-  const { shopOpen, toggleShopOpen, busy } = useStoreStatus(merchantId);
+  const { shopOpen, toggleShopOpen, busy, error } = useStoreStatus(merchantId);
   const canToggle = membership?.role === "owner" || membership?.role === "manager";
   if (!canToggle) return null;
 
   return (
-    <div className="space-y-3 p-3">
-      <p className="spatial-label">Shop status</p>
-      <div className="space-y-2">
-        <SwitchRow
-          label="Shop is open"
-          hint="Off shows a closed notice and stops new orders. Your menu stays visible."
-          checked={shopOpen}
-          disabled={busy}
-          tone="positive"
-          onChange={() => void toggleShopOpen()}
-        />
-      </div>
+    <div className="px-4 py-2.5">
+      <SwitchRow
+        label="Shop open"
+        hint={
+          shopOpen
+            ? "Taking new orders"
+            : "Closed — customers see a notice, no new orders"
+        }
+        checked={shopOpen}
+        disabled={busy}
+        tone="positive"
+        onChange={() => void toggleShopOpen()}
+      />
+      {error ? (
+        <p role="alert" className="mt-1 text-[12px] text-danger-700">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
-

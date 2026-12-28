@@ -8,6 +8,8 @@ import io
 import json
 import uuid
 import zipfile
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -251,10 +253,67 @@ def test_one_tap_zip_export_has_all_datasets(owner: Account) -> None:
             "khata.csv",
             "items.csv",
             "orders.csv",
+            "order_items.csv",
             "payments.csv",
             "money.csv",
             "tasks.csv",
+            "appointments.csv",
             "README.txt",
         } <= names
         readme = archive.read("README.txt").decode()
         assert owner.slug in readme
+        assert "Period: all time" in readme
+
+
+def test_zip_export_filters_by_period(owner: Account, create_item) -> None:
+    item = create_item(name="Period Export Item", base_price_paise=1000)
+    order = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/orders",
+        json={"lines": [{"catalog_item_id": item["id"], "qty": 1}]},
+        expected=201,
+    ).json()
+    # A write returns before its transaction commits; wait for the order.
+    owner.client.wait_for_status(
+        "GET", f"/api/v1/m/{owner.merchant_id}/orders/{order['id']}", 200
+    )
+    order_number = order["order_number"]
+    shop_today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+
+    today_export = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/export",
+        params={
+            "date_from": shop_today.isoformat(),
+            "date_to": shop_today.isoformat(),
+        },
+        expected=200,
+    )
+    with zipfile.ZipFile(io.BytesIO(today_export.content)) as archive:
+        assert order_number in archive.read("orders.csv").decode()
+        assert order_number in archive.read("order_items.csv").decode()
+        readme = archive.read("README.txt").decode()
+        assert f"Period: {shop_today.isoformat()} to {shop_today.isoformat()}" in readme
+
+    past_day = shop_today - timedelta(days=30)
+    past_export = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/export",
+        params={
+            "date_from": past_day.isoformat(),
+            "date_to": past_day.isoformat(),
+        },
+        expected=200,
+    )
+    with zipfile.ZipFile(io.BytesIO(past_export.content)) as archive:
+        assert order_number not in archive.read("orders.csv").decode()
+        assert order_number not in archive.read("order_items.csv").decode()
+        # Master data stays complete outside the period.
+        assert "Period Export Item" in archive.read("items.csv").decode()
+
+    invalid = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/billing/export",
+        params={
+            "date_from": shop_today.isoformat(),
+            "date_to": past_day.isoformat(),
+        },
+        expected=422,
+    )
+    assert problem(invalid).code == "INVALID_DATE_RANGE"

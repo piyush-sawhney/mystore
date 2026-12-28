@@ -271,10 +271,21 @@ website/Instagram/Maps links. Also here: opening hours, what you offer,
 Customers (save addresses, B2B billing/GSTIN), Payment setup (UPI, GSTIN,
 invoice prefix), security, notifications, and sign out.
 
-**Quick settings** in the menu has Appointments (when enabled), Message
-templates, Export data, Plan & Billing and Helpers & Staff. Message templates
-and the other Quick settings open outside Shop settings. Turning appointments
-off is blocked while active appointment items exist — archive them first.
+The menu starts with the **Shop open** switch, then (when appointments are
+enabled) an Appointments section, then **Quick settings**: Shop settings,
+Message templates, Export data, Plan & Billing and Helpers & Staff. Message
+templates and the other Quick settings open outside Shop settings. In Message
+templates you edit only the message body — the shop name header, event label,
+link line and app credit are added automatically and cannot be changed.
+Turning appointments off is blocked while active appointment items exist —
+archive them first.
+
+**Export data** opens a page where you pick a time period (all time, presets
+or custom dates) and download one ZIP with UTF-8 CSV files: customers, khata,
+items, orders, order items, payments, money entries, tasks and appointments.
+Transactions are limited to the chosen period (in your shop timezone);
+customers and items are always exported in full. The export is free on every
+plan.
 
 ## 15. Common mistakes and how to fix them
 

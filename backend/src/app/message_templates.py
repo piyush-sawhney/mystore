@@ -1,21 +1,28 @@
 """Editable WhatsApp / SMS message templates.
 
 Overrides live in ``merchants.settings -> message_templates`` as a flat
-``{key: text}`` map (body only - the branding footer is locked in the frontend
-``templates.ts``). Missing keys fall back to the language presets, so new
-templates can ship without a data migration.
+``{key: text}`` map (body only - the header, link line and app credit are
+locked in the assembler). Missing keys fall back to the language presets, so
+new templates can ship without a data migration.
 
-The canonical catalog with en/hinglish/hi presets lives in
-``frontend/src/lib/templates.ts``; this module only mirrors the templates the
-server itself renders (WhatsApp links built by the API). Keep the shared
-defaults in sync - see ``docs/reference/message-templates.md``.
+The canonical trilingual catalog lives in ``frontend/src/lib/templates.ts``;
+this module mirrors the templates the server itself renders (WhatsApp links
+built by the API) and uses the same 4-block layout:
+
+    1. Shop header + event label       (locked)
+    2. Body & facts                    (merchant-editable)
+    3. CTA + isolated URL line         (locked)
+    4. App credit footer               (locked)
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlparse
+
+from app.config import Settings, get_settings
 
 MAX_TEMPLATE_LENGTH = 500
 
@@ -46,11 +53,27 @@ KNOWN_TEMPLATE_KEYS: frozenset[str] = frozenset(
     }
 )
 
+FooterKind = Literal["digital_parchi", "sent_via", "online_page", "none"]
+
+# Locked Block 4 prefixes. {app_name} / {app_domain} come from Settings.
+FOOTER_PREFIXES: dict[str, str] = {
+    "digital_parchi": "Digital Parchi via",
+    "sent_via": "Sent via",
+    "online_page": "Online page on",
+}
+
 
 @dataclass(frozen=True, slots=True)
 class ServerTemplate:
     key: str
     default: str
+    presets: dict[str, str] | None = None
+    mode: Literal["transactional", "raw"] = "raw"
+    event_labels: dict[str, str] | None = None
+    ref_variable: str | None = None
+    ctas: dict[str, str] | None = None
+    link_variable: str | None = None
+    footer: FooterKind = "none"
 
 
 # Only the templates the API renders itself need a server-side default.
@@ -60,16 +83,76 @@ SERVER_TEMPLATES: dict[str, ServerTemplate] = {
         ServerTemplate(
             key="khata_reminder",
             default=(
-                "Hi {customer_name}, gentle reminder from *{shop_name}* — *{due_amount}* "
-                "is pending on your credit.\n{upi_or_store_note}\nPlease ignore if already paid."
+                "Hi {customer_name}, a gentle reminder from our shop.\n"
+                "• Pending due: *{due_amount}*\n"
+                "{upi_or_store_note}\n"
+                "Please ignore if already paid."
             ),
+            presets={
+                "en": (
+                    "Hi {customer_name}, a gentle reminder from our shop.\n"
+                    "• Pending due: *{due_amount}*\n"
+                    "{upi_or_store_note}\n"
+                    "Please ignore if already paid."
+                ),
+                "hinglish": (
+                    "Namaste {customer_name}, hamari dukaan se ek chhota reminder.\n"
+                    "• Pending due: *{due_amount}*\n"
+                    "{upi_or_store_note}\n"
+                    "Agar payment ho gaya hai toh kripya ignore karein."
+                ),
+                "hi": (
+                    "नमस्ते {customer_name}, हमारी दुकान से एक विनम्र रिमाइंडर।\n"
+                    "• बकाया राशि: *{due_amount}*\n"
+                    "{upi_or_store_note}\n"
+                    "यदि भुगतान हो चुका है तो कृपया अनदेखा करें।"
+                ),
+            },
+            mode="transactional",
+            event_labels={
+                "en": "Khata Reminder",
+                "hinglish": "Khata Reminder",
+                "hi": "खाता रिमाइंडर",
+            },
+            footer="sent_via",
         ),
         ServerTemplate(
             key="recurring_bill",
             default=(
-                "Hi {customer_name}, your {period_label} bill from *{shop_name}* is ready.\n"
-                "Total: *{total}*\n\nView slip & pay via UPI:\n{parchi_url}"
+                "Hi {customer_name}, your recurring bill is ready.\n"
+                "• Bill: *{period_label}*\n"
+                "• Total: *{total}*"
             ),
+            presets={
+                "en": (
+                    "Hi {customer_name}, your recurring bill is ready.\n"
+                    "• Bill: *{period_label}*\n"
+                    "• Total: *{total}*"
+                ),
+                "hinglish": (
+                    "Namaste {customer_name}, aapka recurring bill taiyaar hai.\n"
+                    "• Bill: *{period_label}*\n"
+                    "• Total: *{total}*"
+                ),
+                "hi": (
+                    "नमस्ते {customer_name}, आपका रिकरिंग बिल तैयार है।\n"
+                    "• बिल: *{period_label}*\n"
+                    "• कुल राशि: *{total}*"
+                ),
+            },
+            mode="transactional",
+            event_labels={
+                "en": "Recurring Bill",
+                "hinglish": "Recurring Bill",
+                "hi": "रिकरिंग बिल",
+            },
+            ctas={
+                "en": "View slip & pay via UPI:",
+                "hinglish": "Bill dekhein aur UPI se pay karein:",
+                "hi": "बिल देखें और UPI से पेमेंट करें:",
+            },
+            link_variable="parchi_url",
+            footer="digital_parchi",
         ),
         ServerTemplate(
             key="staff_invite",
@@ -77,6 +160,20 @@ SERVER_TEMPLATES: dict[str, ServerTemplate] = {
                 "Hi! You've been added to *{shop_name}* as {role_label}. "
                 "Tap below to set up your login:\n{invite_url}"
             ),
+            presets={
+                "en": (
+                    "Hi! You've been added to *{shop_name}* as {role_label}. "
+                    "Tap below to set up your login:\n{invite_url}"
+                ),
+                "hinglish": (
+                    "Namaste! Aapko *{shop_name}* mein {role_label} ke roop mein add kiya gaya hai. "
+                    "Login setup karne ke liye tap karein:\n{invite_url}"
+                ),
+                "hi": (
+                    "नमस्ते! आपको *{shop_name}* में {role_label} के रूप में जोड़ा गया है। "
+                    "लॉगिन सेट करने के लिए टैप करें:\n{invite_url}"
+                ),
+            },
         ),
         ServerTemplate(
             key="new_order_alert",
@@ -88,6 +185,26 @@ SERVER_TEMPLATES: dict[str, ServerTemplate] = {
 DEFAULT_TEMPLATES: dict[str, str] = {
     key: template.default for key, template in SERVER_TEMPLATES.items()
 }
+
+_PLACEHOLDER = re.compile(r"\{(\w+)\}")
+
+
+def app_domain(settings: Settings) -> str:
+    """Host portion of PUBLIC_BASE_URL, no scheme and no trailing slash."""
+    raw = (settings.public_base_url or "").strip()
+    if not raw:
+        return ""
+    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+    return (parsed.netloc or parsed.path).strip("/")
+
+
+def app_credit_line(footer: FooterKind, settings: Settings) -> str:
+    if footer == "none":
+        return ""
+    prefix = FOOTER_PREFIXES[footer]
+    domain = app_domain(settings)
+    brand = f"{settings.app_name} · {domain}" if domain else settings.app_name
+    return f"_{prefix} {brand}_"
 
 
 def template_overrides(settings: dict[str, Any] | None) -> dict[str, str]:
@@ -106,13 +223,7 @@ def resolve_template(settings: dict[str, Any] | None, key: str) -> str:
 
 
 def collapse_template_text(text: str) -> str:
-    """Drop empty optional lines so multiline presets stay clean.
-
-    Mirrors the frontend ``collapseTemplateText``: removes empty ``()``/``[]``,
-    collapses 3+ newlines, trims trailing spaces per line, and strips
-    leading/trailing blank lines. Newlines are preserved (URLs sit on their
-    own line for WhatsApp link previews).
-    """
+    """Drop empty optional tokens and collapse runs of whitespace."""
     text = re.sub(r"\(\s*\)|\[\s*\]", "", text)
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"[ \t]+([.,!?;:])", r"\1", text)
@@ -121,11 +232,78 @@ def collapse_template_text(text: str) -> str:
     return text.strip()
 
 
-def render_template(settings: dict[str, Any] | None, key: str, **variables: Any) -> str:
-    text = resolve_template(settings, key)
-    for name, value in variables.items():
-        text = text.replace("{" + name + "}", "" if value is None else str(value))
-    return collapse_template_text(text)
+def collapse_body_lines(text: str) -> str:
+    """Drop lines that became empty after interpolation and collapse blanks."""
+    lines = [
+        line.replace("\t", " ").rstrip()
+        for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    ]
+    return "\n".join(line.strip() for line in lines if line.strip())
+
+
+def _text(value: Any) -> str:
+    return "" if value is None else str(value).strip()
+
+
+def _fill_template(text: str, variables: dict[str, Any]) -> str:
+    return _PLACEHOLDER.sub(lambda m: _text(variables.get(m.group(1))), text)
+
+
+def _render_body(
+    template: ServerTemplate,
+    settings: dict[str, Any] | None,
+    language: str,
+    variables: dict[str, Any],
+) -> str:
+    override = template_overrides(settings).get(template.key)
+    source = override or (template.presets or {}).get(language) or template.default
+    filled = _fill_template(source, variables)
+    return collapse_body_lines(collapse_template_text(filled))
+
+
+def render_template(
+    settings: dict[str, Any] | None,
+    key: str,
+    *,
+    language: str = "en",
+    app_settings: Settings | None = None,
+    **variables: Any,
+) -> str:
+    """Render the 4-block message for a server-side WhatsApp link."""
+    template = SERVER_TEMPLATES[key]
+    body = _render_body(template, settings, language, variables)
+
+    if template.mode == "raw":
+        return body
+
+    branding = app_settings or get_settings()
+    blocks: list[str] = []
+    shop_name = _text(variables.get("shop_name"))
+
+    event_label = (template.event_labels or {}).get(language) or ""
+    ref = _text(variables.get(template.ref_variable)) if template.ref_variable else ""
+    event_line = " · ".join(
+        part for part in (event_label, f"#{ref}" if ref else "") if part
+    )
+    header_parts = [f"*{shop_name}*" if shop_name else "", event_line]
+    header = "\n".join(part for part in header_parts if part)
+    if header:
+        blocks.append(header)
+
+    if body:
+        blocks.append(body)
+
+    if template.link_variable:
+        url = _text(variables.get(template.link_variable))
+        if url:
+            cta = (template.ctas or {}).get(language) or ""
+            blocks.append(f"{cta}\n{url}" if cta else url)
+
+    credit = app_credit_line(template.footer, branding)
+    if credit:
+        blocks.append(credit)
+
+    return "\n\n".join(blocks)
 
 
 # ---------------------------------------------------------------------------
@@ -169,7 +347,8 @@ def render_push_template(key: str, **variables: Any) -> str:
 
 
 def merge_template_overrides(
-    settings: dict[str, Any] | None, updates: dict[str, str]
+    settings: dict[str, Any] | None,
+    updates: dict[str, str],
 ) -> dict[str, Any]:
     """Return a new settings map with template overrides applied.
 
