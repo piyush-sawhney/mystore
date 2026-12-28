@@ -1,19 +1,28 @@
-import { ListOrdered, Minus, Plus, ReceiptText, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ListOrdered, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
+import { OrderComposerSheet } from "../../components/order/OrderComposerSheet";
+import { lineEffectiveUnitPaise } from "../../components/order/draft";
+import type {
+  OrderCatalogItem,
+  OrderComposerGateway,
+  OrderCreatePayload,
+  OrderCustomerOption,
+  OrderDraft,
+  OrderSubmitResult,
+} from "../../components/order/types";
 import { Button } from "../../components/ui/Button";
-import { PageHeader } from "../../components/ui/PageHeader";
 import { Chip } from "../../components/ui/Chip";
 import { EmptyStateCard } from "../../components/ui/EmptyStateCard";
-import { MoneyInput, PhoneInput, SearchInput, Select, TextInput } from "../../components/ui/Field";
+import { SearchInput } from "../../components/ui/Field";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { copy } from "../../lib/copy";
-import { rupeesToPaise } from "../../lib/money";
+import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { formatDateTime } from "../../lib/utils";
 import { useLocal } from "../LocalProvider";
-import type { LocalItem, LocalOrder, LocalOrderLine } from "../types";
+import type { LocalCustomer, LocalItem, LocalOrder } from "../types";
 
 const filters = [
   { key: "all", label: "All" },
@@ -26,6 +35,49 @@ function paymentStatus(order: LocalOrder): string {
   return order.paidPaise >= order.grandTotalPaise ? "paid" : "partial";
 }
 
+function localItemToCatalog(item: LocalItem): OrderCatalogItem {
+  return {
+    id: item.id,
+    name: item.name,
+    basePricePaise: item.pricePaise,
+    imageUrl: null,
+    unitLabel: null,
+    categoryId: null,
+    pricingMode: "fixed",
+    fulfillmentType: "physical",
+    timingMode: "none",
+    minQty: 1,
+    maxQty: null,
+    qtyStep: 1,
+    maxQtyPerOrder: null,
+    trackInventory: item.trackStock,
+    stockQty: item.stockQty,
+    isOutOfStock:
+      item.trackStock && item.stockQty !== null && item.stockQty <= 0,
+    variantCount: item.variants.length,
+    modifierGroupCount: 0,
+    recurringInterval: null,
+    visibility: item.isPublic ? "public" : "internal",
+    variants: item.variants.map((variant) => ({
+      id: variant.id,
+      label: variant.label,
+      pricePaise: variant.pricePaise,
+      isActive: true,
+    })),
+  };
+}
+
+function localCustomerToOption(customer: LocalCustomer): OrderCustomerOption {
+  return {
+    id: customer.id,
+    name: customer.name,
+    phone: customer.phone,
+    balancePaise: customer.balancePaise,
+    isBlocked: false,
+    address: customer.address,
+  };
+}
+
 export function LocalOrdersPage({
   intent,
   onIntentDone,
@@ -33,21 +85,22 @@ export function LocalOrdersPage({
   intent: string | null;
   onIntentDone: () => void;
 }) {
-  const { items, customers, orders, createOrder, setOrderStatus, recordPayment, addItem, addCustomer } =
-    useLocal();
+  const {
+    ready,
+    items,
+    customers,
+    orders,
+    createOrder,
+    setOrderStatus,
+    recordPayment,
+    addItem,
+    addCustomer,
+  } = useLocal();
   const [filter, setFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [dueOnly, setDueOnly] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [customerId, setCustomerId] = useState("");
-  const [customerFormOpen, setCustomerFormOpen] = useState(false);
-  const [customerForm, setCustomerForm] = useState({ name: "", phone: "" });
-  const [lines, setLines] = useState<LocalOrderLine[]>([]);
-  const [note, setNote] = useState("");
-  const [variantChoice, setVariantChoice] = useState<Record<string, string>>({});
-  const [newItemOpen, setNewItemOpen] = useState(false);
-  const [newItem, setNewItem] = useState({ name: "", price: "" });
-  const [creating, setCreating] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState("");
 
   useEffect(() => {
     if (intent === "create") {
@@ -56,8 +109,6 @@ export function LocalOrdersPage({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intent]);
-
-  const total = lines.reduce((sum, line) => sum + Math.round(line.qty * line.unitPricePaise), 0);
 
   const customerPhoneById = useMemo(
     () => new Map(customers.map((customer) => [customer.id, customer.phone ?? ""])),
@@ -82,6 +133,7 @@ export function LocalOrdersPage({
       const haystack = [
         order.orderNumber,
         order.customerName ?? "",
+        order.buyerName ?? "",
         phone,
         ...order.lines.map((line) => line.name),
       ]
@@ -92,76 +144,123 @@ export function LocalOrdersPage({
   }, [orders, filter, dueOnly, search, customerPhoneById]);
   const hasActiveFilters = filter !== "all" || dueOnly || search.trim().length > 0;
 
-  const addLine = (item: LocalItem) => {
-    const variantId = variantChoice[item.id] ?? "";
-    const variant = item.variants.find((row) => row.id === variantId);
-    const unitPricePaise = variant?.pricePaise ?? item.pricePaise;
-    const key = `${item.id}:${variant?.id ?? ""}`;
-    setLines((current) => {
-      const existing = current.find((line) => `${line.itemId}:${line.variantId ?? ""}` === key);
-      if (existing) {
-        return current.map((line) =>
-          `${line.itemId}:${line.variantId ?? ""}` === key
-            ? { ...line, qty: line.qty + 1 }
-            : line,
-        );
-      }
-      return [
-        ...current,
-        {
-          itemId: item.id,
-          variantId: variant?.id ?? null,
-          name: item.name,
-          variantLabel: variant?.label ?? null,
-          qty: 1,
-          unitPricePaise,
-        },
-      ];
-    });
-  };
+  const catalogItems = useMemo(() => {
+    const needle = pickerSearch.trim().toLowerCase();
+    return items
+      .filter((item) => !needle || item.name.toLowerCase().includes(needle))
+      .map((item) => localItemToCatalog(item));
+  }, [items, pickerSearch]);
 
-  const resetCreate = () => {
-    setCustomerId("");
-    setCustomerFormOpen(false);
-    setCustomerForm({ name: "", phone: "" });
-    setLines([]);
-    setNote("");
-    setVariantChoice({});
-  };
+  const onItemsFilterChange = useCallback((search: string) => {
+    setPickerSearch(search);
+  }, []);
 
-  const createCustomer = async () => {
-    const name = customerForm.name.trim();
-    if (!name) return;
-    const created = await addCustomer({ name, phone: customerForm.phone || null });
-    setCustomerId(created.id);
-    setCustomerForm({ name: "", phone: "" });
-    setCustomerFormOpen(false);
-  };
+  const searchCustomers = useCallback(
+    async (search: string): Promise<OrderCustomerOption[]> => {
+      const needle = search.trim().toLowerCase();
+      return customers
+        .filter(
+          (customer) =>
+            !needle ||
+            customer.name.toLowerCase().includes(needle) ||
+            (customer.phone ?? "").toLowerCase().includes(needle),
+        )
+        .slice(0, 8)
+        .map((customer) => localCustomerToOption(customer));
+    },
+    [customers],
+  );
 
-  const createAndAddItem = async () => {
-    const name = newItem.name.trim();
-    if (!name) return;
-    setCreating(true);
-    try {
-      const item = await addItem({ name, pricePaise: rupeesToPaise(newItem.price) });
-      addLine(item);
-      setNewItem({ name: "", price: "" });
-      setNewItemOpen(false);
-    } finally {
-      setCreating(false);
-    }
-  };
+  const createCustomer = useCallback(
+    async (input: { name: string; phone: string }): Promise<OrderCustomerOption> => {
+      const created = await addCustomer({
+        name: input.name,
+        phone: input.phone.trim() || null,
+      });
+      return localCustomerToOption(created);
+    },
+    [addCustomer],
+  );
 
-  const saveOrder = async () => {
-    if (lines.length === 0) return;
-    await createOrder({
-      customerId: customerId || null,
-      lines,
-      note: note || null,
-      accepted: true,
-    });
-    resetCreate();
-    setCreateOpen(false);
+  const createItem = useCallback(
+    async (input: { name: string; pricePaise: number }): Promise<OrderCatalogItem> => {
+      const created = await addItem({
+        name: input.name,
+        pricePaise: input.pricePaise,
+      });
+      return localItemToCatalog(created);
+    },
+    [addItem],
+  );
+
+  const submit = useCallback(
+    async (payload: OrderCreatePayload, draft: OrderDraft): Promise<OrderSubmitResult> => {
+      const allItems = new Map(
+        items.map((item) => [item.id, localItemToCatalog(item)]),
+      );
+      const order = await createOrder({
+        customerId: draft.customer?.id ?? null,
+        buyerName: draft.buyerName.trim() || null,
+        buyerPhone: draft.buyerPhone.trim() || null,
+        buyerAddress: draft.buyerAddress.trim() || null,
+        lines: draft.lines.map((line) => {
+          const item = line.catalogItemId ? (allItems.get(line.catalogItemId) ?? null) : null;
+          const variant = item?.variants?.find((entry) => entry.id === line.variantId) ?? null;
+          return {
+            itemId: line.catalogItemId,
+            variantId: line.catalogItemId ? line.variantId : null,
+            name: item?.name ?? (line.name.trim() || "Custom item"),
+            variantLabel: variant?.label ?? null,
+            qty: Number(line.qty) || 0,
+            unitPricePaise: lineEffectiveUnitPaise(line, item),
+            lineDiscountPaise: line.lineDiscountPaise,
+            note: line.customerNote.trim() || null,
+          };
+        }),
+        note: draft.customerNote.trim() || null,
+        accepted: payload.accepted,
+        fulfillmentMode: draft.fulfillmentMode || null,
+        discountType: payload.discount_type,
+        discountValue: payload.discount_value,
+        discountLabel: payload.discount_label,
+        extraCharges: payload.extra_charges.map((charge) => ({
+          label: charge.label,
+          chargeType: charge.charge_type,
+          amountPaise: charge.amount_paise,
+          isTaxInclusive: charge.is_tax_inclusive,
+        })),
+        roundOffPaise: payload.round_off_paise,
+        payment:
+          draft.payment.enabled && Number(draft.payment.amount) > 0
+            ? {
+                amountPaise: rupeesToPaise(draft.payment.amount),
+                mode: draft.payment.mode,
+                note: draft.payment.note.trim() || null,
+              }
+            : null,
+      });
+      return { orderId: order.id };
+    },
+    [createOrder, items],
+  );
+
+  const gateway: OrderComposerGateway = {
+    capabilities: {
+      gstEnabled: false,
+      customerAddressEnabled: true,
+      customerGstEnabled: false,
+      canPrice: true,
+      slotsEnabled: false,
+    },
+    items: catalogItems,
+    itemsLoading: !ready,
+    itemsError: null,
+    categories: [],
+    onItemsFilterChange,
+    searchCustomers,
+    createCustomer,
+    createItem,
+    submit,
   };
 
   return (
@@ -170,7 +269,7 @@ export function LocalOrdersPage({
         title="Orders"
         actions={
           <Button leading={<Plus className="h-4 w-4" />} onClick={() => setCreateOpen(true)}>
-            New Bill
+            New Order
           </Button>
         }
       />
@@ -180,7 +279,7 @@ export function LocalOrdersPage({
         value={search}
         onChange={(event) => setSearch(event.target.value)}
         onClear={() => setSearch("")}
-        placeholder="Search name, phone, bill no, item…"
+        placeholder="Search name, phone, order no, item…"
       />
 
       <div className="flex gap-2">
@@ -238,20 +337,28 @@ export function LocalOrdersPage({
       <ul className="space-y-2">
         {visible.map((order) => {
           const paid = paymentStatus(order);
+          const orderDiscount = Number(order.discountPaise ?? 0);
+          const orderExtras = Number(order.extraChargesPaise ?? 0);
+          const orderRoundOff = Number(order.roundOffPaise ?? 0);
+          const displayName = order.customerName ?? order.buyerName ?? null;
           return (
-            <li
-              key={order.id}
-              className="spatial-card rounded-2xl p-3 shadow-e3"
-            >
+            <li key={order.id} className="spatial-card rounded-2xl p-3 shadow-e3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-[15px] font-medium">
                     {order.orderNumber}
-                    {order.customerName ? ` · ${order.customerName}` : " · Walk-in"}
+                    {displayName ? ` · ${displayName}` : " · Walk-in"}
                   </p>
                   <p className="text-[13px] text-ink-secondary">
                     {formatDateTime(order.createdAt)} · {order.lines.length} line
                     {order.lines.length === 1 ? "" : "s"}
+                    {order.fulfillmentMode === "at_my_place"
+                      ? " · Pickup"
+                      : order.fulfillmentMode === "at_your_place"
+                        ? " · Delivery"
+                        : order.fulfillmentMode === "online_remote"
+                          ? " · Online"
+                          : ""}
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-1">
@@ -263,21 +370,52 @@ export function LocalOrdersPage({
               <ul className="mt-2 space-y-0.5 border-t border-border-subtle pt-2">
                 {order.lines.map((line, index) => (
                   <li
-                    key={`${line.itemId}-${index}`}
+                    key={`${line.itemId ?? "custom"}-${line.variantId ?? ""}-${index}`}
                     className="flex justify-between gap-2 text-[13px] text-ink-secondary"
                   >
-                    <span className="truncate">
-                      {line.qty} × {line.name}
-                      {line.variantLabel ? ` (${line.variantLabel})` : ""}
+                    <span className="min-w-0">
+                      <span className="block truncate">
+                        {line.qty} × {line.name}
+                        {line.variantLabel ? ` (${line.variantLabel})` : ""}
+                      </span>
+                      {line.note ? (
+                        <span className="block truncate text-[11px] text-ink-muted">
+                          {line.note}
+                        </span>
+                      ) : null}
                     </span>
                     <MoneyAmount
-                      paise={Math.round(line.qty * line.unitPricePaise)}
+                      paise={Math.max(
+                        0,
+                        Math.round(line.qty * line.unitPricePaise) -
+                          Number(line.lineDiscountPaise ?? 0),
+                      )}
                       size="sm"
                       tone="muted"
                     />
                   </li>
                 ))}
               </ul>
+
+              {orderDiscount > 0 || orderExtras > 0 || orderRoundOff !== 0 ? (
+                <p className="mt-1.5 text-[12px] text-ink-muted">
+                  {[
+                    orderDiscount > 0 ? `Discount −${formatPaise(orderDiscount)}` : null,
+                    orderExtras > 0 ? `Charges +${formatPaise(orderExtras)}` : null,
+                    orderRoundOff !== 0
+                      ? `Round off ${orderRoundOff > 0 ? "+" : "−"}${formatPaise(
+                          Math.abs(orderRoundOff),
+                        )}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              ) : null}
+
+              {order.note ? (
+                <p className="mt-1 text-[12px] text-ink-secondary">Note: {order.note}</p>
+              ) : null}
 
               <div className="mt-2 flex items-center justify-between border-t border-border-subtle pt-2">
                 <div>
@@ -325,251 +463,13 @@ export function LocalOrdersPage({
         })}
       </ul>
 
-      <AdaptiveSheet
+      <OrderComposerSheet
         open={createOpen}
         onOpenChange={setCreateOpen}
-        title="New Bill"
-        footer={
-          <Button
-            className="w-full"
-            size="lg"
-            disabled={lines.length === 0}
-            onClick={() => void saveOrder()}
-          >
-            Save Bill · <MoneyAmount paise={total} tone="inverse" />
-          </Button>
-        }
-      >
-        <div className="space-y-3">
-          <Select
-            label="Customer"
-            hint="optional"
-            value={customerId}
-            onChange={(event) => {
-              if (event.target.value === "__new") {
-                setCustomerFormOpen(true);
-                return;
-              }
-              setCustomerId(event.target.value);
-            }}
-          >
-            <option value="">Walk-in</option>
-            {customers.map((customer) => (
-              <option key={customer.id} value={customer.id}>
-                {customer.name}
-              </option>
-            ))}
-            <option value="__new">＋ New customer</option>
-          </Select>
-          {customerFormOpen ? (
-            <div className="spatial-inset space-y-2 rounded-xl p-3">
-              <TextInput
-                label="Name"
-                autoFocus
-                placeholder="Ramesh"
-                value={customerForm.name}
-                onChange={(event) =>
-                  setCustomerForm((current) => ({ ...current, name: event.target.value }))
-                }
-              />
-              <PhoneInput
-                label="Phone number"
-                hint="optional"
-                value={customerForm.phone}
-                onChange={(event) =>
-                  setCustomerForm((current) => ({ ...current, phone: event.target.value }))
-                }
-              />
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  className="flex-1"
-                  onClick={() => setCustomerFormOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  className="flex-1"
-                  disabled={!customerForm.name.trim()}
-                  onClick={() => void createCustomer()}
-                >
-                  Add customer
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          <div>
-            <p className="mb-1 text-[13px] font-medium text-ink-secondary">Add items</p>
-            <ul className="max-h-64 space-y-1.5 overflow-y-auto">
-              {items.map((item) => (
-                <li
-                  key={item.id}
-                  className="spatial-card flex items-center gap-2 rounded-xl p-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[15px] font-medium">{item.name}</p>
-                    <MoneyAmount paise={item.pricePaise} size="sm" tone="muted" />
-                  </div>
-                  {item.variants.length > 0 ? (
-                    <div className="w-28 shrink-0">
-                      <Select
-                        aria-label={`Option for ${item.name}`}
-                        className="h-9 rounded-lg px-1 text-[13px]"
-                        value={variantChoice[item.id] ?? ""}
-                        onChange={(event) =>
-                          setVariantChoice((current) => ({
-                            ...current,
-                            [item.id]: event.target.value,
-                          }))
-                        }
-                      >
-                        <option value="">Base</option>
-                        {item.variants.map((variant) => (
-                          <option key={variant.id} value={variant.id}>
-                            {variant.label}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                  ) : null}
-                  <Button
-                    size="icon"
-                    variant="secondary"
-                    aria-label={`Add ${item.name}`}
-                    onClick={() => addLine(item)}
-                  >
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </li>
-              ))}
-              {items.length === 0 ? (
-                <li className="text-[13px] text-ink-muted">
-                  No items yet - create your first one right here.
-                </li>
-              ) : null}
-            </ul>
-            <Button
-              variant="secondary"
-              className="mt-2 w-full"
-              leading={<Plus className="h-4 w-4" />}
-              onClick={() => setNewItemOpen((open) => !open)}
-            >
-              New item
-            </Button>
-            {newItemOpen || items.length === 0 ? (
-              <div className="spatial-inset mt-2 space-y-2 rounded-xl p-3">
-                <p className="text-[13px] font-medium text-ink-secondary">
-                  Create an item and add it to this bill
-                </p>
-                <TextInput
-                  label="Name"
-                  autoFocus
-                  placeholder="Sugar 1kg"
-                  value={newItem.name}
-                  onChange={(event) =>
-                    setNewItem((current) => ({ ...current, name: event.target.value }))
-                  }
-                />
-                <MoneyInput
-                  label="Price"
-                  hint="optional"
-                  value={newItem.price}
-                  onChange={(event) =>
-                    setNewItem((current) => ({ ...current, price: event.target.value }))
-                  }
-                />
-                <Button
-                  className="w-full"
-                  loading={creating}
-                  disabled={!newItem.name.trim()}
-                  onClick={() => void createAndAddItem()}
-                >
-                  Create & add to bill
-                </Button>
-              </div>
-            ) : null}
-          </div>
-
-          {lines.length > 0 ? (
-            <div className="spatial-inset rounded-xl p-2.5">
-              <p className="mb-1 text-[13px] font-medium text-ink-secondary">This bill</p>
-              <ul className="space-y-1.5">
-                {lines.map((line, index) => (
-                  <li
-                    key={`${line.itemId}-${line.variantId ?? ""}-${index}`}
-                    className="flex items-center gap-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium">
-                        {line.name}
-                        {line.variantLabel ? ` (${line.variantLabel})` : ""}
-                      </p>
-                      <MoneyAmount paise={line.unitPricePaise} size="sm" tone="muted" />
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        aria-label="Decrease"
-                        className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full"
-                        onClick={() =>
-                          setLines((current) =>
-                            current
-                              .map((row, rowIndex) =>
-                                rowIndex === index ? { ...row, qty: row.qty - 1 } : row,
-                              )
-                              .filter((row) => row.qty > 0),
-                          )
-                        }
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="w-6 text-center text-[13px] font-semibold tabular-nums">
-                        {line.qty}
-                      </span>
-                      <button
-                        aria-label="Increase"
-                        className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full"
-                        onClick={() =>
-                          setLines((current) =>
-                            current.map((row, rowIndex) =>
-                              rowIndex === index ? { ...row, qty: row.qty + 1 } : row,
-                            ),
-                          )
-                        }
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        aria-label="Remove line"
-                        className="spatial-icon-key grid h-8 w-8 place-items-center rounded-full text-danger-700"
-                        onClick={() =>
-                          setLines((current) => current.filter((_, rowIndex) => rowIndex !== index))
-                        }
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <TextInput
-            label="Note"
-            hint="optional"
-            placeholder="Less sugar, deliver at 5pm…"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
-
-          {lines.length === 0 ? (
-            <p className="flex items-center gap-1.5 text-[13px] text-ink-muted">
-              <ReceiptText className="h-4 w-4" /> Pick at least one item to save the bill.
-            </p>
-          ) : null}
-        </div>
-      </AdaptiveSheet>
+        gateway={gateway}
+        title="New Order"
+        description="Add items, then save. Stock and Khata update automatically."
+      />
     </div>
   );
 }

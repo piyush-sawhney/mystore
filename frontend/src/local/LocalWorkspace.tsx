@@ -19,6 +19,7 @@ import { Button } from "../components/ui/Button";
 import { ConfirmButton } from "../components/ui/ConfirmButton";
 import { PhoneInput, TextInput } from "../components/ui/Field";
 import { SwitchRow } from "../components/ui/Switches";
+import { ThemeSegmented, ThemeToggleButton } from "../components/ui/ThemeToggle";
 import { APP_NAME } from "../lib/brand";
 import { cn, initials } from "../lib/utils";
 import { LocalProvider, useLocal } from "./LocalProvider";
@@ -100,7 +101,7 @@ function LocalShell() {
       <Icon className={compact ? "h-5 w-5" : "h-[18px] w-[18px]"} strokeWidth={1.75} />
       <span>{label}</span>
       {badge[key] ? (
-        <span className="spatial-badge absolute right-1.5 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-attention-700 px-1 text-white">
+        <span className="spatial-badge absolute right-1.5 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-attention-700 px-1 text-ink-inverse">
           {badge[key]}
         </span>
       ) : null}
@@ -152,10 +153,11 @@ function LocalShell() {
           <span className="spatial-inset grid h-9 w-9 place-items-center rounded-full text-sm font-semibold text-brand-700">
             {initials(shop.name)}
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-semibold">{shop.name}</p>
             <p className="text-xs text-ink-muted">Local · this device</p>
           </div>
+          <ThemeToggleButton />
         </div>
         <nav className="flex flex-1 flex-col gap-1 px-3">
           {navItems.map((entry) => navButton(entry))}
@@ -236,11 +238,11 @@ function LocalShell() {
               aria-label="Orders"
               onClick={() => go("orders")}
               data-active={tab === "orders" || undefined}
-              className="spatial-orb absolute -top-6 grid h-14 w-14 place-items-center rounded-full ring-4 ring-white/80 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+              className="spatial-orb absolute -top-6 grid h-14 w-14 place-items-center rounded-full ring-4 ring-canvas/80 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
             >
               <ListOrdered className="h-6 w-6" strokeWidth={1.75} />
               {badge.orders ? (
-                <span className="spatial-badge absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-white ring-2 ring-surface">
+                <span className="spatial-badge absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-ink-inverse ring-2 ring-surface">
                   {badge.orders}
                 </span>
               ) : null}
@@ -311,6 +313,10 @@ function LocalShell() {
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" />
             </button>
+          </div>
+
+          <div className="spatial-card rounded-2xl px-4 py-4">
+            <ThemeSegmented />
           </div>
 
           <p className="px-1 text-[13px] text-ink-secondary">

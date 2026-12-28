@@ -9,8 +9,10 @@ import {
 } from "react";
 
 import * as store from "./db";
+import { computeLocalOrderTotals } from "./orderTotals";
 import type {
   LocalCustomer,
+  LocalExtraCharge,
   LocalItem,
   LocalLedgerKind,
   LocalOrder,
@@ -39,9 +41,23 @@ export interface CustomerInput {
 
 export interface OrderInput {
   customerId: string | null;
+  buyerName?: string | null;
+  buyerPhone?: string | null;
+  buyerAddress?: string | null;
   lines: LocalOrderLine[];
   note?: string | null;
   accepted?: boolean;
+  fulfillmentMode?: string | null;
+  discountType?: "none" | "flat" | "percent";
+  discountValue?: number;
+  discountLabel?: string | null;
+  extraCharges?: LocalExtraCharge[];
+  roundOffPaise?: number;
+  payment?: {
+    amountPaise: number;
+    mode: string;
+    note?: string | null;
+  } | null;
 }
 
 interface LocalContextValue {
@@ -299,32 +315,76 @@ export function LocalProvider({ children }: { children: ReactNode }) {
   const createOrder = useCallback(
     async (input: OrderInput) => {
       const now = Date.now();
-      const total = input.lines.reduce(
-        (sum, line) => sum + Math.round(line.qty * line.unitPricePaise),
-        0,
-      );
+      const totals = computeLocalOrderTotals(input.lines, {
+        discountType: input.discountType,
+        discountValue: input.discountValue,
+        extraCharges: input.extraCharges,
+        roundOffPaise: input.roundOffPaise,
+      });
+      const accepted = input.accepted !== false;
       const customer = input.customerId
         ? await store.getCustomer(input.customerId)
         : undefined;
-      const order: LocalOrder = {
+      let order: LocalOrder = {
         id: newId(),
         orderNumber: await store.nextLocalOrderNumber(),
         customerId: input.customerId,
         customerName: customer?.name ?? null,
+        buyerName: input.buyerName?.trim() || customer?.name || null,
+        buyerPhone: input.buyerPhone?.trim() || customer?.phone || null,
+        buyerAddress:
+          input.buyerAddress?.trim() || customer?.address || null,
         lines: input.lines,
-        grandTotalPaise: total,
+        subtotalPaise: totals.subtotalPaise,
+        discountPaise: totals.discountPaise,
+        extraChargesPaise: totals.extraChargesPaise,
+        roundOffPaise: totals.roundOffPaise,
+        discountType: input.discountType ?? "none",
+        discountValue: input.discountValue ?? 0,
+        discountLabel: input.discountLabel ?? null,
+        extraCharges: input.extraCharges ?? [],
+        fulfillmentMode: input.fulfillmentMode ?? null,
+        grandTotalPaise: totals.grandTotalPaise,
         paidPaise: 0,
-        status: input.accepted === false ? "requested" : "accepted",
+        paymentMode: null,
+        status: accepted ? "accepted" : "requested",
         note: input.note ?? null,
         createdAt: now,
         updatedAt: now,
       };
       await store.saveOrder(order);
-      for (const line of input.lines) {
-        await moveStock(line.itemId, line.variantId, -line.qty);
+      if (accepted) {
+        for (const line of input.lines) {
+          await moveStock(line.itemId, line.variantId, -line.qty);
+        }
+        if (input.customerId) {
+          await applyCustomerEntry(
+            input.customerId,
+            "order_charge",
+            totals.grandTotalPaise,
+            `Order ${order.orderNumber}`,
+          );
+        }
       }
-      if (input.customerId) {
-        await applyCustomerEntry(input.customerId, "order_charge", total, `Order ${order.orderNumber}`);
+      if (input.payment && input.payment.amountPaise > 0) {
+        const applied = Math.min(input.payment.amountPaise, order.grandTotalPaise);
+        if (applied > 0) {
+          order = {
+            ...order,
+            paidPaise: applied,
+            paymentMode: input.payment.mode,
+            updatedAt: Date.now(),
+          };
+          await store.saveOrder(order);
+          if (order.customerId) {
+            await applyCustomerEntry(
+              order.customerId,
+              "order_payment",
+              -applied,
+              `Payment for ${order.orderNumber}`,
+            );
+          }
+        }
       }
       await refresh();
       return order;
@@ -336,11 +396,23 @@ export function LocalProvider({ children }: { children: ReactNode }) {
     async (id: string, status: LocalOrderStatus) => {
       const order = await store.getOrder(id);
       if (!order || order.status === status) return;
-      if (
-        status === "cancelled" &&
-        (order.status as string) !== "cancelled" &&
-        (order.status as string) !== "canceled"
-      ) {
+      const previous = order.status as string;
+      if (status === "accepted" && previous === "requested") {
+        // Accepting a saved request applies the same side effects as a direct
+        // order: stock out and a Khata charge for the total.
+        for (const line of order.lines) {
+          await moveStock(line.itemId, line.variantId, -line.qty);
+        }
+        if (order.customerId) {
+          await applyCustomerEntry(
+            order.customerId,
+            "order_charge",
+            order.grandTotalPaise,
+            `Order ${order.orderNumber}`,
+          );
+        }
+      }
+      if (status === "cancelled" && previous === "accepted") {
         for (const line of order.lines) {
           await moveStock(line.itemId, line.variantId, line.qty);
         }

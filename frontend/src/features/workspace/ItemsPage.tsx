@@ -569,7 +569,7 @@ export function ItemsPage() {
                         className={cn(
                           "grid h-5 w-5 shrink-0 place-items-center rounded-full border",
                           active
-                            ? "border-brand-600 bg-brand-600 text-white"
+                            ? "border-brand-600 bg-brand-600 text-ink-inverse"
                             : "border-border-strong",
                         )}
                       >
@@ -2116,7 +2116,7 @@ function ItemSheet({
       <span
         className={cn(
           "grid h-11 w-11 shrink-0 place-items-center rounded-2xl",
-          selected ? "bg-brand-600 text-white" : "bg-surface-subtle text-ink-secondary",
+          selected ? "bg-brand-600 text-ink-inverse" : "bg-surface-subtle text-ink-secondary",
         )}
       >
         {icon}
@@ -2201,7 +2201,7 @@ function ItemSheet({
                   className={cn(
                     "h-9 rounded-full px-3 text-[13px] font-medium",
                     form.duration_mins === String(mins)
-                      ? "bg-brand-600 text-white"
+                      ? "bg-brand-600 text-ink-inverse"
                       : "bg-surface-subtle text-ink-secondary",
                   )}
                 >
@@ -2240,7 +2240,7 @@ function ItemSheet({
                 className={cn(
                   "h-9 rounded-full px-3 text-[13px] font-medium",
                   selected === entry.value
-                    ? "bg-brand-600 text-white"
+                    ? "bg-brand-600 text-ink-inverse"
                     : "bg-surface-subtle text-ink-secondary",
                 )}
               >
@@ -2363,7 +2363,7 @@ function ItemSheet({
                 onClick={() => { update("category_id", ""); nextFlow(); }}
                 className={cn(
                   "h-9 rounded-full px-3 text-[13px] font-medium",
-                  !form.category_id ? "bg-brand-600 text-white" : "bg-surface-subtle text-ink-secondary",
+                  !form.category_id ? "bg-brand-600 text-ink-inverse" : "bg-surface-subtle text-ink-secondary",
                 )}
               >
                 No category
@@ -2376,7 +2376,7 @@ function ItemSheet({
                   onClick={() => { update("category_id", category.id); nextFlow(); }}
                   className={cn(
                     "h-9 rounded-full px-3 text-[13px] font-medium",
-                    form.category_id === category.id ? "bg-brand-600 text-white" : "bg-surface-subtle text-ink-secondary",
+                    form.category_id === category.id ? "bg-brand-600 text-ink-inverse" : "bg-surface-subtle text-ink-secondary",
                   )}
                 >
                   {category.name}
@@ -2418,7 +2418,7 @@ function ItemSheet({
                   aria-label="Add category"
                   disabled={creatingCategory || !categoryName.trim()}
                   onClick={async () => { await createCategory(); nextFlow(); }}
-                  className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-600 text-white transition disabled:cursor-not-allowed disabled:opacity-50"
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-600 text-ink-inverse transition disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {creatingCategory ? (
                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -2594,7 +2594,7 @@ function ItemSheet({
             className={`inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed ${
               mandatoryComplete
                 ? "bg-surface-subtle text-ink-secondary hover:bg-surface-hover disabled:opacity-70"
-                : "bg-brand-600 text-white hover:bg-brand-700 disabled:bg-surface-subtle disabled:text-ink-muted"
+                : "bg-brand-600 text-ink-inverse hover:bg-brand-700 disabled:bg-surface-subtle disabled:text-ink-muted"
             }`}
           >
             Next
@@ -2606,7 +2606,7 @@ function ItemSheet({
             type="button"
             disabled={busy || uploading || !mandatoryComplete}
             onClick={() => void submit()}
-            className="h-12 shrink-0 rounded-full bg-brand-600 px-5 text-sm font-semibold text-white transition active:scale-[0.98] hover:bg-brand-700 disabled:opacity-60"
+            className="h-12 shrink-0 rounded-full bg-brand-600 px-5 text-sm font-semibold text-ink-inverse transition active:scale-[0.98] hover:bg-brand-700 disabled:opacity-60"
           >
             {busy ? "Saving…" : "Save"}
           </button>
@@ -2704,7 +2704,7 @@ function ItemSheet({
                 type="button"
                 disabled={busy || uploading}
                 onClick={() => void submit()}
-                className="h-10 shrink-0 rounded-full bg-brand-600 px-3 text-[13px] font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+                className="h-10 shrink-0 rounded-full bg-brand-600 px-3 text-[13px] font-semibold text-ink-inverse transition hover:bg-brand-700 disabled:opacity-60"
               >
                 {busy ? "Saving…" : "Save"}
               </button>
@@ -3041,7 +3041,7 @@ function ItemSheet({
                 aria-label="Add category"
                 disabled={creatingCategory || !categoryName.trim()}
                 onClick={() => void createCategory()}
-                className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-600 text-white transition disabled:cursor-not-allowed disabled:opacity-50"
+                className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-600 text-ink-inverse transition disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {creatingCategory ? (
                   <Loader2 className="h-5 w-5 animate-spin" />

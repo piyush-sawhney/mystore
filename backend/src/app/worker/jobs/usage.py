@@ -8,7 +8,7 @@ from psycopg import AsyncConnection
 
 from app.config import Settings
 
-_ACCEPTED = "('accepted')"
+_SOLD = "('accepted', 'completed')"
 
 
 async def refresh_usage_snapshots(
@@ -28,7 +28,7 @@ async def refresh_usage_snapshots(
                              AND created_at >= date_trunc('month', now())
                        ) AS manual_this_month
                 FROM orders
-                WHERE order_status IN {_ACCEPTED}
+                WHERE order_status IN {_SOLD}
                 GROUP BY merchant_id
             ),
             item_stats AS (

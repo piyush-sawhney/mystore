@@ -48,7 +48,7 @@ export const copy = {
 
   // === Orders / payments ------------------------------------------------
   newRequests: "New Requests",
-  walkInSale: "Walk-in Cash Sale",
+  walkInSale: "Walk-in Order",
   customerMarkedPaid: "Customer marked Paid — Check UPI",
   regularBills: "Regular / Monthly Bills",
 
@@ -83,7 +83,7 @@ export const copy = {
     verified: "Paid",
     paid: "Paid",
     active: "Active",
-    completed: "Done",
+    completed: "Completed",
     trialing: "Free Trial",
     grace_period: "Grace Period",
     partial: "Partially Paid",
@@ -113,9 +113,9 @@ export const copy = {
       cta: "Add First Item",
     },
     orders: {
-      title: "No orders or bills yet",
-      body: "Share your page to receive customer orders, or create a bill for a walk-in sale.",
-      cta: "New Bill",
+      title: "No orders yet",
+      body: "Share your page to receive customer orders, or create an order for a walk-in sale.",
+      cta: "New Order",
     },
     customers: {
       title: "No customers yet",

@@ -34,7 +34,7 @@ _DEFAULT_ICONS: list[dict[str, Any]] = [
 
 _DEFAULT_SHORTCUTS: list[dict[str, Any]] = [
     {
-        "name": "New Bill",
+        "name": "New Order",
         "url": "/app/orders?new=1",
         "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}],
     },

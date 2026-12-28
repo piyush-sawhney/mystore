@@ -16,6 +16,28 @@ export interface MoneyEntry {
   note?: string | null;
   void_reason?: string | null;
   voided_at?: string | null;
+  order_id?: string | null;
+  order_number?: string | null;
+  order_status?: string | null;
+  customer_id?: string | null;
+  customer_name?: string | null;
+}
+
+/** Minimal order shape needed to pre-fill an expense link. */
+export interface LinkedOrder {
+  id: string;
+  order_number: string;
+  buyer_name?: string | null;
+  order_status?: string | null;
+  grand_total_paise?: number | null;
+  customer_id?: string | null;
+}
+
+/** Minimal customer shape needed to pre-fill an expense link. */
+export interface LinkedCustomer {
+  id: string;
+  name: string;
+  phone?: string | null;
 }
 
 export interface MoneyCategory {

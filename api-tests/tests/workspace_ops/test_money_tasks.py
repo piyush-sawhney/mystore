@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime, timedelta
 
 from api_tests.accounts import Account
-from api_tests.contracts import Cashflow, TaskOut, parse, problem
+from api_tests.contracts import Cashflow, OrderOut, TaskOut, parse, problem
 from api_tests.retry import eventually
 
 
@@ -44,6 +44,199 @@ def test_expense_updates_cashflow_and_void_reverses_it(owner: Account) -> None:
     )
     reverted = _cashflow_with_out(owner, 0)
     assert reverted.net_cashflow_paise == 0
+
+
+def test_expense_can_link_order_and_customer_and_shows_on_order(
+    owner: Account, staff: Account, create_item, create_customer
+) -> None:
+    customer = create_customer(name="Ravi Link")
+    other_customer = create_customer(name="Sita Link")
+    item = create_item(name="Link Item", base_price_paise=10000)
+    order = parse(
+        OrderOut,
+        owner.client.post(
+            f"/api/v1/m/{owner.merchant_id}/orders",
+            json={
+                "customer_id": customer["id"],
+                "lines": [{"catalog_item_id": item["id"], "qty": 1}],
+            },
+            expected=201,
+        ),
+    )
+
+    # Linking an order fills the customer from that order.
+    created = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={
+            "entry_type": "expense",
+            "amount_paise": 2500,
+            "payment_mode": "cash",
+            "order_id": order.id,
+        },
+        expected=201,
+    ).json()
+    assert created["entry_type"] == "expense"
+    assert created["order_id"] == order.id
+    assert created["customer_id"] == customer["id"]
+    assert created["order_number"] == order.order_number
+    assert created["order_status"] == order.order_status
+    assert created["customer_name"] == "Ravi Link"
+
+    # A customer that does not match the order is rejected.
+    mismatch = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={
+            "entry_type": "expense",
+            "amount_paise": 1000,
+            "payment_mode": "cash",
+            "order_id": order.id,
+            "customer_id": other_customer["id"],
+        },
+        expected=422,
+    )
+    assert problem(mismatch).code == "MONEY_ENTRY_CUSTOMER_MISMATCH"
+
+    # Unknown links are rejected.
+    assert (
+        problem(
+            owner.client.post(
+                f"/api/v1/m/{owner.merchant_id}/money/entries",
+                json={
+                    "entry_type": "expense",
+                    "amount_paise": 1000,
+                    "payment_mode": "cash",
+                    "order_id": str(uuid.uuid4()),
+                },
+                expected=404,
+            )
+        ).code
+        == "ORDER_NOT_FOUND"
+    )
+    assert (
+        problem(
+            owner.client.post(
+                f"/api/v1/m/{owner.merchant_id}/money/entries",
+                json={
+                    "entry_type": "expense",
+                    "amount_paise": 1000,
+                    "payment_mode": "cash",
+                    "customer_id": str(uuid.uuid4()),
+                },
+                expected=404,
+            )
+        ).code
+        == "CUSTOMER_NOT_FOUND"
+    )
+
+    # A customer-only expense links without an order.
+    customer_only = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={
+            "entry_type": "expense",
+            "amount_paise": 1500,
+            "payment_mode": "upi",
+            "customer_id": customer["id"],
+        },
+        expected=201,
+    ).json()
+    assert customer_only["order_id"] is None
+    assert customer_only["customer_id"] == customer["id"]
+    assert customer_only["customer_name"] == "Ravi Link"
+
+    # Listing filters by the linked order and returns the joined labels.
+    listed = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        params={"order_id": order.id},
+        expected=200,
+    ).json()
+    assert [row["id"] for row in listed["items"]] == [created["id"]]
+
+    # Owner sees linked expenses on the order for reconciliation.
+    detail = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}", expected=200
+    ).json()
+    assert [row["id"] for row in detail["expenses"]] == [created["id"]]
+    assert detail["expenses"][0]["amount_paise"] == 2500
+
+    # Staff can read the order but not the money ledger: no expenses leak.
+    staff_detail = staff.client.get(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}", expected=200
+    ).json()
+    assert staff_detail["expenses"] == []
+
+
+def test_expense_can_link_a_cancelled_order(
+    owner: Account, create_item, create_customer
+) -> None:
+    customer = create_customer(name="Cancel Link")
+    item = create_item(name="Cancel Link Item", base_price_paise=5000)
+    order = parse(
+        OrderOut,
+        owner.client.post(
+            f"/api/v1/m/{owner.merchant_id}/orders",
+            json={
+                "customer_id": customer["id"],
+                "lines": [{"catalog_item_id": item["id"], "qty": 1}],
+            },
+            expected=201,
+        ),
+    )
+    owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}/actions/cancel",
+        json={"reason": "Customer changed mind"},
+        expected=200,
+    )
+
+    # Cancelled orders are allowed; the UI shows a warning instead of blocking.
+    created = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={
+            "entry_type": "expense",
+            "amount_paise": 700,
+            "payment_mode": "cash",
+            "order_id": order.id,
+        },
+        expected=201,
+    ).json()
+    assert created["order_id"] == order.id
+    assert created["order_status"] == "cancelled"
+
+
+def test_money_in_is_separate_and_counts_as_cash_in(owner: Account) -> None:
+    income = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={"entry_type": "other_income", "amount_paise": 4000, "payment_mode": "cash"},
+        expected=201,
+    ).json()
+    assert income["entry_type"] == "other_income"
+
+    # Linking is an expense-only concept.
+    rejected = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={
+            "entry_type": "other_income",
+            "amount_paise": 1000,
+            "payment_mode": "cash",
+            "customer_id": str(uuid.uuid4()),
+        },
+        expected=422,
+    )
+    assert problem(rejected).code == "VALIDATION_ERROR"
+
+    cashflow = _cashflow(owner)
+    assert cashflow.other_income_paise == 4000
+    assert cashflow.total_cash_in_paise == 4000
+    assert cashflow.total_cash_out_paise == 0
+
+    owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={"entry_type": "expense", "amount_paise": 1500, "payment_mode": "cash"},
+        expected=201,
+    )
+    after = _cashflow(owner)
+    assert after.other_income_paise == 4000
+    assert after.total_cash_in_paise == 4000
+    assert after.total_cash_out_paise == 1500
 
 
 def test_personal_withdrawal_is_excluded_from_profit(owner: Account) -> None:

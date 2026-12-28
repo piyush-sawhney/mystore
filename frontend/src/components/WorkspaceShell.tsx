@@ -105,11 +105,11 @@ function BottomNav({ merchantId }: { merchantId: string }) {
           <NavLink
             to="/app/orders"
             aria-label={ordersBadge ? `Orders, ${ordersBadge} needing attention` : "Orders"}
-            className="spatial-orb absolute -top-6 grid h-14 w-14 place-items-center rounded-full ring-4 ring-white/80 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+            className="spatial-orb absolute -top-6 grid h-14 w-14 place-items-center rounded-full ring-4 ring-canvas/80 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
           >
             <ListOrdered className="h-6 w-6" strokeWidth={1.75} />
             {ordersBadge ? (
-              <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-[11px] font-semibold text-white ring-2 ring-surface">
+              <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-[11px] font-semibold text-ink-inverse ring-2 ring-surface">
                 {ordersBadge}
               </span>
             ) : null}

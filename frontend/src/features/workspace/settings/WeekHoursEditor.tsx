@@ -28,7 +28,7 @@ export function WeekHoursEditor({
               className={cn(
                 "h-9 w-12 shrink-0 rounded-full text-[13px] font-medium transition-colors",
                 window
-                  ? "bg-brand-600 text-white"
+                  ? "bg-brand-600 text-ink-inverse"
                   : "border border-border-subtle bg-surface text-ink-muted",
               )}
             >

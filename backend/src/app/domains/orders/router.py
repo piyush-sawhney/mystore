@@ -14,6 +14,7 @@ from app.domains.orders.schemas import (
     OrderActionRequest,
     OrderActivityResponse,
     OrderCreate,
+    OrderPreviewResponse,
     OrderUpdate,
     PaymentCreate,
     PaymentReject,
@@ -37,7 +38,7 @@ async def list_orders(
     ctx: WorkspaceDep,
     order_status: Annotated[
         str | None,
-        Query(pattern="^(requested|accepted|cancelled)$"),
+        Query(pattern="^(requested|accepted|completed|cancelled)$"),
     ] = None,
     payment_status: Annotated[
         str | None, Query(pattern="^(unpaid|partial|paid)$")
@@ -88,6 +89,12 @@ async def create_order(
     )
 
 
+@workspace_router.post("/orders/preview", response_model=OrderPreviewResponse)
+async def preview_order(ctx: WorkspaceDep, payload: OrderCreate) -> dict:
+    """Dry-run the New Order draft: totals, side-effect warnings and line issues."""
+    return await service.preview_order(ctx, payload.model_dump())
+
+
 @workspace_router.get("/orders/{order_id}")
 async def get_order(ctx: WorkspaceDep, order_id: uuid.UUID) -> dict:
     return await service.get_order(ctx, order_id)
@@ -104,7 +111,7 @@ async def update_order(
 async def transition_order(
     ctx: WorkspaceDep,
     order_id: uuid.UUID,
-    action: Literal["accept", "cancel"],
+    action: Literal["accept", "complete", "cancel", "restore"],
     payload: OrderActionRequest,
 ) -> dict:
     return await service.transition_order(

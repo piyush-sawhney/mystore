@@ -1,4 +1,4 @@
-import { Plus, Tags } from "lucide-react";
+import { ArrowDownToLine, Plus, Tags } from "lucide-react";
 import { useState } from "react";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 
@@ -13,6 +13,7 @@ import {
 } from "../../lib/permissions";
 import { useWorkspace } from "./hooks";
 import { AddExpenseSheet } from "./money/AddExpenseSheet";
+import { AddMoneyInSheet } from "./money/AddMoneyInSheet";
 import { CategoriesSheet } from "./money/CategoryManager";
 import { DayToDayTab } from "./money/DayToDayTab";
 import { FinanceTab } from "./money/FinanceTab";
@@ -41,6 +42,7 @@ export function MoneyPage() {
     hasPermission(membership, moneyPermissions.ledgerManage) ||
     hasPermission(membership, moneyPermissions.nonOperatingManage);
   const addOpen = params.get("new") === "1";
+  const moneyInOpen = params.get("new") === "in";
   const tab: MoneyTab =
     params.get("tab") === "finance" && canUseFinance ? "finance" : "day-to-day";
 
@@ -61,6 +63,15 @@ export function MoneyPage() {
                   onClick={() => setCategoriesOpen(true)}
                 >
                   Categories
+                </Button>
+              ) : null}
+              {canAddIncome ? (
+                <Button
+                  variant="secondary"
+                  leading={<ArrowDownToLine className="h-4 w-4" />}
+                  onClick={() => updateParam("new", "in")}
+                >
+                  Money in
                 </Button>
               ) : null}
               {canAdd ? (
@@ -101,7 +112,13 @@ export function MoneyPage() {
           open={addOpen}
           onOpenChange={(open) => updateParam("new", open ? "1" : null)}
           categories={categories.data ?? []}
-          canAddIncome={canAddIncome}
+        />
+      ) : null}
+      {canAddIncome ? (
+        <AddMoneyInSheet
+          open={moneyInOpen}
+          onOpenChange={(open) => updateParam("new", open ? "in" : null)}
+          categories={categories.data ?? []}
         />
       ) : null}
       {canManageCategories ? (

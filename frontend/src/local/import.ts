@@ -6,6 +6,7 @@ import {
   removeItem,
   removeOrder,
 } from "./db";
+import type { LocalOrderLine } from "./types";
 
 export interface ImportSummary {
   items: number;
@@ -18,6 +19,18 @@ interface CreatedRow {
   id: string;
 }
 
+interface CreatedItem extends CreatedRow {
+  variants?: Array<{
+    id: string;
+    label?: string | null;
+    option1?: string | null;
+    option2?: string | null;
+    option3?: string | null;
+  }>;
+}
+
+const PAYMENT_MODES = new Set(["upi", "cash", "bank_transfer", "card", "other"]);
+
 /**
  * Copy the browser-only shop into the signed-in workspace through the public
  * API (no direct database access). Local data is cleared only when every
@@ -27,6 +40,7 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
   const snapshot = await loadLocalSnapshot();
   const summary: ImportSummary = { items: 0, customers: 0, orders: 0, skipped: 0 };
   const itemMap = new Map<string, string>();
+  const variantMap = new Map<string, string>();
   const customerMap = new Map<string, string>();
 
   for (const item of snapshot.items) {
@@ -69,7 +83,18 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
       summary.skipped += 1;
       continue;
     }
-    itemMap.set(item.id, (data as unknown as CreatedRow).id);
+    const created = data as unknown as CreatedItem;
+    itemMap.set(item.id, created.id);
+    for (const localVariant of item.variants) {
+      const match = (created.variants ?? []).find(
+        (variant) =>
+          (localVariant.label && variant.label === localVariant.label) ||
+          (variant.option1 === localVariant.option1 &&
+            (variant.option2 ?? null) === (localVariant.option2 ?? null) &&
+            (variant.option3 ?? null) === (localVariant.option3 ?? null)),
+      );
+      if (match) variantMap.set(localVariant.id, match.id);
+    }
     await removeItem(item.id);
     summary.items += 1;
   }
@@ -110,14 +135,16 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
   }
 
   for (const order of snapshot.orders) {
-    const lines = order.lines.map((line) => {
+    const lines = order.lines.map((line: LocalOrderLine) => {
       const catalogItemId = line.itemId ? itemMap.get(line.itemId) : undefined;
       if (catalogItemId) {
         return {
           catalog_item_id: catalogItemId,
+          variant_id: line.variantId ? (variantMap.get(line.variantId) ?? null) : null,
           qty: line.qty,
           item_type: "physical" as const,
-          line_discount_paise: 0,
+          line_discount_paise: Number(line.lineDiscountPaise ?? 0),
+          customer_note: line.note ?? null,
           timing_mode: "none" as const,
         };
       }
@@ -126,7 +153,8 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
         qty: line.qty,
         unit_price_paise: line.unitPricePaise,
         item_type: "custom" as const,
-        line_discount_paise: 0,
+        line_discount_paise: Number(line.lineDiscountPaise ?? 0),
+        customer_note: line.note ?? null,
         timing_mode: "none" as const,
       };
     });
@@ -134,12 +162,30 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
       params: { path: { merchant_id: merchantId } },
       body: {
         customer_id: order.customerId ? (customerMap.get(order.customerId) ?? null) : null,
-        buyer_name: order.customerName ?? "Walk-in",
+        buyer_name: order.buyerName ?? order.customerName ?? "Walk-in",
+        buyer_phone: order.buyerPhone ?? null,
+        buyer_address: order.buyerAddress ?? null,
         lines,
-        accepted: true,
-        discount_type: "none",
-        discount_value: 0,
-        customer_note: "Imported from this device",
+        accepted: order.status !== "requested",
+        discount_type: order.discountType ?? "none",
+        discount_value: order.discountValue ?? 0,
+        discount_label: order.discountLabel ?? null,
+        round_off_paise: order.roundOffPaise ?? 0,
+        fulfillment_mode: (order.fulfillmentMode as
+          | "at_my_place"
+          | "at_your_place"
+          | "online_remote"
+          | null) ?? null,
+        extra_charges: (order.extraCharges ?? []).map((charge) => ({
+          label: charge.label,
+          charge_type: "other" as const,
+          amount_paise: charge.amountPaise,
+          is_taxable: false,
+          tax_rate_bps: 0,
+          is_tax_inclusive: charge.isTaxInclusive ?? true,
+          hsn_sac_code: null,
+        })),
+        customer_note: order.note ?? "Imported from this device",
       },
     });
     if (error || !data) {
@@ -149,12 +195,16 @@ export async function importLocalData(merchantId: string): Promise<ImportSummary
     summary.orders += 1;
     const orderId = (data as unknown as CreatedRow).id;
     if (order.paidPaise > 0) {
+      const paymentMode =
+        order.paymentMode && PAYMENT_MODES.has(order.paymentMode)
+          ? (order.paymentMode as "upi" | "cash" | "bank_transfer" | "card" | "other")
+          : "cash";
       await api.POST("/api/v1/m/{merchant_id}/orders/{order_id}/payments", {
         params: { path: { merchant_id: merchantId, order_id: orderId } },
         body: {
           direction: "inflow",
           amount_paise: order.paidPaise,
-          payment_mode: "cash",
+          payment_mode: paymentMode,
           verified: true,
           note: "Imported from this device",
         },

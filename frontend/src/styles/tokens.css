@@ -150,13 +150,21 @@
 }
 
 @layer base {
-  /* Glass, ambient light and elevation aliases. Kept outside @theme so they
-     are always emitted as plain custom properties for spatial.css. */
+  /* Glass, ambient light, material gradients and elevation aliases. Kept
+     outside @theme so they are always emitted as plain custom properties
+     that the dark theme can override at runtime (html[data-theme="dark"]). */
   :root {
+    color-scheme: light;
+
     --color-glass: rgb(255 255 255 / 0.72);
     --color-glass-strong: rgb(255 255 255 / 0.88);
     --color-glass-border: rgb(255 255 255 / 0.65);
     --color-glass-edge: rgb(15 23 42 / 0.08);
+    --color-glass-solid: rgb(255 255 255 / 0.97);
+    --color-toast-bg: rgb(23 26 33 / 0.92);
+    --color-toast-solid: rgb(23 26 33 / 0.96);
+    --color-toast-border: rgb(255 255 255 / 0.14);
+    --color-orb-ring: rgb(255 255 255 / 0.35);
     --glass-blur: 20px;
     --glass-blur-strong: 24px;
     --glass-saturate: 160%;
@@ -164,6 +172,211 @@
       radial-gradient(1100px 700px at 8% -10%, rgb(47 68 110 / 0.08), transparent 62%),
       radial-gradient(900px 620px at 100% 0%, rgb(148 163 184 / 0.14), transparent 58%),
       radial-gradient(900px 700px at 50% 115%, rgb(148 163 184 / 0.10), transparent 60%);
+
+    /* Material surfaces used by spatial.css */
+    --material-card-top: #ffffff;
+    --material-card-bottom: #fbfcfe;
+    --material-inset-top: #f1f4f8;
+    --material-inset-mid: #f9fbfd;
+    --material-inset-bottom: #ffffff;
+    --material-field-focus: #ffffff;
+    --material-field-disabled-top: #eef1f5;
+    --material-field-disabled-bottom: #f5f8fb;
+    --material-key-secondary-top: #ffffff;
+    --material-key-secondary-mid: #f7f9fc;
+    --material-key-secondary-bottom: #eef2f7;
+    --material-icon-key-top: #ffffff;
+    --material-icon-key-bottom: #f3f6fa;
+    --material-icon-tile-top: #ffffff;
+    --material-icon-tile-bottom: #f2f5f9;
+    --material-tray-top: #e9edf3;
+    --material-tray-bottom: #f3f6fa;
+    --material-segment-top: #ffffff;
+    --material-segment-bottom: #f7f9fc;
+    --material-chip-top: #ffffff;
+    --material-chip-bottom: #f5f8fb;
+    --material-switch-track-top: #cbd3df;
+    --material-switch-track-bottom: #e0e6ee;
+    --material-switch-thumb-top: #ffffff;
+    --material-switch-thumb-bottom: #eef2f7;
+    --material-status-light-top: rgb(255 255 255 / 0.95);
+    --material-status-light-bottom: rgb(238 242 247 / 0.9);
+    --material-status-pill-top: rgb(255 255 255 / 0.92);
+    --material-status-pill-bottom: rgb(243 246 250 / 0.88);
+    --material-sheet-footer-top: rgb(255 255 255 / 0.55);
+    --material-sheet-footer-bottom: rgb(246 248 252 / 0.8);
+    --material-sf-outlined-top: #ffffff;
+    --material-sf-outlined-bottom: #f7f7f8;
+    --material-sf-field-top: var(--color-sf-surface-container-low);
+    --material-sf-field-bottom: #ffffff;
+    --material-whatsapp-end: var(--color-whatsapp-700);
+    --material-hairline: rgb(15 23 42 / 0.10);
+    --material-hairline-soft: rgb(15 23 42 / 0.08);
+    --material-highlight: rgb(255 255 255 / 0.8);
+    --material-highlight-strong: rgb(255 255 255 / 0.95);
+    --material-mix-key: #ffffff;
+    --material-mix-tint: #ffffff;
+  }
+
+  /* -------------------------------------------------------------------------
+   * Dark theme. Applied as data-theme="dark" on <html> by lib/theme.ts.
+   * html[data-theme] (0,1,1) beats :root (0,1,0) from @theme, so these
+   * runtime overrides win regardless of source order.
+   * ----------------------------------------------------------------------- */
+  html[data-theme="dark"] {
+    color-scheme: dark;
+
+    --color-canvas: #0b0f17;
+    --color-surface: #121826;
+    --color-surface-subtle: #161d2b;
+    --color-surface-hover: #1e2738;
+    --color-overlay: rgb(0 0 0 / 0.64);
+
+    --color-layer: #121826;
+    --color-layer-deep: #0f1420;
+    --color-layer-edge: #263042;
+
+    --color-ink-primary: #e8edf5;
+    --color-ink-secondary: #a7b2c4;
+    --color-ink-muted: #7b8699;
+    --color-ink-inverse: #0b1220;
+
+    --color-border-subtle: #263042;
+    --color-border-strong: #3a465c;
+
+    --color-brand-50: #182338;
+    --color-brand-100: #22314e;
+    --color-brand-200: #3d5582;
+    --color-brand-600: #6d8cc4;
+    --color-brand-700: #93acd8;
+
+    --color-positive-50: #0c2a1d;
+    --color-positive-200: #14532d;
+    --color-positive-600: #16a34a;
+    --color-positive-700: #4ade80;
+
+    --color-whatsapp-50: #0c2a1a;
+    --color-whatsapp-200: #14532d;
+    --color-whatsapp-600: #16a34a;
+    --color-whatsapp-700: #86efac;
+
+    --color-attention-50: #2a1d06;
+    --color-attention-200: #5c3f0a;
+    --color-attention-600: #f59e0b;
+    --color-attention-700: #fbbf24;
+
+    --color-danger-50: #2e1413;
+    --color-danger-200: #6b1f1a;
+    --color-danger-600: #ef4444;
+    --color-danger-700: #f87171;
+    --color-danger-800: #fca5a5;
+
+    /* Storefront palette */
+    --color-sf-primary: #6d8cc4;
+    --color-sf-on-primary: #0b1220;
+    --color-sf-primary-container: #22314e;
+    --color-sf-on-primary-container: #dbe6f7;
+    --color-sf-inverse-primary: #3d5582;
+
+    --color-sf-secondary: #b9b9c4;
+    --color-sf-on-secondary: #1c1c21;
+    --color-sf-secondary-container: #2a2a33;
+    --color-sf-on-secondary-container: #e6e6ee;
+
+    --color-sf-tertiary: #d9c9a6;
+    --color-sf-on-tertiary: #291c02;
+    --color-sf-tertiary-container: #3a3220;
+    --color-sf-on-tertiary-container: #ece5d3;
+
+    --color-sf-surface: #0f1218;
+    --color-sf-surface-dim: #0a0d12;
+    --color-sf-surface-container-lowest: #0a0d12;
+    --color-sf-surface-container-low: #141820;
+    --color-sf-surface-container: #191e28;
+    --color-sf-surface-container-high: #212733;
+    --color-sf-surface-container-highest: #2a3140;
+    --color-sf-on-surface: #e6e8ee;
+    --color-sf-on-surface-variant: #b0b4c0;
+    --color-sf-outline: #858a99;
+    --color-sf-outline-variant: #353b49;
+    --color-sf-inverse-surface: #e6e8ee;
+    --color-sf-inverse-on-surface: #191e28;
+
+    --color-sf-error: #ffb4ab;
+    --color-sf-on-error: #690005;
+    --color-sf-error-container: #93000a;
+    --color-sf-on-error-container: #ffdad6;
+
+    /* Glass, ambient light and material gradients */
+    --color-glass: rgb(18 24 38 / 0.72);
+    --color-glass-strong: rgb(18 24 38 / 0.9);
+    --color-glass-border: rgb(255 255 255 / 0.10);
+    --color-glass-edge: rgb(255 255 255 / 0.08);
+    --color-glass-solid: rgb(15 21 33 / 0.97);
+    --color-toast-bg: rgb(38 48 66 / 0.94);
+    --color-toast-solid: rgb(38 48 66 / 0.97);
+    --color-toast-border: rgb(255 255 255 / 0.12);
+    --color-orb-ring: rgb(255 255 255 / 0.14);
+    --ambient-light:
+      radial-gradient(1100px 700px at 8% -10%, rgb(109 140 196 / 0.16), transparent 62%),
+      radial-gradient(900px 620px at 100% 0%, rgb(147 172 216 / 0.08), transparent 58%),
+      radial-gradient(900px 700px at 50% 115%, rgb(109 140 196 / 0.07), transparent 60%);
+
+    --material-card-top: #151c2a;
+    --material-card-bottom: #111724;
+    --material-inset-top: #0d121d;
+    --material-inset-mid: #111825;
+    --material-inset-bottom: #131a28;
+    --material-field-focus: #171f2e;
+    --material-field-disabled-top: #141a26;
+    --material-field-disabled-bottom: #11161f;
+    --material-key-secondary-top: #232c3d;
+    --material-key-secondary-mid: #1b2332;
+    --material-key-secondary-bottom: #151b27;
+    --material-icon-key-top: #1c2433;
+    --material-icon-key-bottom: #151c29;
+    --material-icon-tile-top: #1c2433;
+    --material-icon-tile-bottom: #151c29;
+    --material-tray-top: #0e131e;
+    --material-tray-bottom: #161d2b;
+    --material-segment-top: #222b3c;
+    --material-segment-bottom: #1a2231;
+    --material-chip-top: #1c2433;
+    --material-chip-bottom: #161d2b;
+    --material-switch-track-top: #263042;
+    --material-switch-track-bottom: #303c52;
+    --material-switch-thumb-top: #f4f7fc;
+    --material-switch-thumb-bottom: #cdd7e6;
+    --material-status-light-top: rgb(38 48 66 / 0.95);
+    --material-status-light-bottom: rgb(24 31 46 / 0.9);
+    --material-status-pill-top: rgb(30 39 56 / 0.92);
+    --material-status-pill-bottom: rgb(22 29 43 / 0.88);
+    --material-sheet-footer-top: rgb(24 31 46 / 0.55);
+    --material-sheet-footer-bottom: rgb(17 23 36 / 0.8);
+    --material-sf-outlined-top: #212733;
+    --material-sf-outlined-bottom: #191e28;
+    --material-sf-field-top: #141820;
+    --material-sf-field-bottom: #0f1218;
+    --material-whatsapp-end: #15803d;
+    --material-hairline: rgb(255 255 255 / 0.10);
+    --material-hairline-soft: rgb(255 255 255 / 0.08);
+    --material-highlight: rgb(255 255 255 / 0.06);
+    --material-highlight-strong: rgb(255 255 255 / 0.08);
+    --material-mix-key: #b9cdf0;
+    --material-mix-tint: #0b0f17;
+
+    /* Elevation for the spatial-* recipes (and the utility overrides below) */
+    --shadow-inset: inset 0 2px 6px rgb(0 0 0 / 0.45), inset 0 -1px 0 rgb(255 255 255 / 0.04);
+    --shadow-e1: 0 1px 2px rgb(0 0 0 / 0.35), 0 2px 6px -2px rgb(0 0 0 / 0.45);
+    --shadow-e2: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.40), 0 6px 14px -6px rgb(0 0 0 / 0.55);
+    --shadow-e3: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 24px -12px rgb(0 0 0 / 0.60);
+    --shadow-e4: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 4px 12px rgb(0 0 0 / 0.40), 0 22px 40px -16px rgb(0 0 0 / 0.70);
+    --shadow-e5: inset 1px 0 0 rgb(255 255 255 / 0.05), -12px 0 40px rgb(0 0 0 / 0.50), 0 24px 60px -20px rgb(0 0 0 / 0.70);
+    --shadow-pressed: inset 0 2px 6px rgb(0 0 0 / 0.55), inset 0 -1px 0 rgb(255 255 255 / 0.05);
+    --shadow-sf-1: 0 1px 2px rgb(0 0 0 / 0.30), 0 4px 10px -4px rgb(0 0 0 / 0.40);
+    --shadow-sf-2: 0 2px 5px rgb(0 0 0 / 0.35), 0 10px 20px -8px rgb(0 0 0 / 0.45);
+    --shadow-sf-3: 0 4px 10px rgb(0 0 0 / 0.40), 0 18px 34px -10px rgb(0 0 0 / 0.55);
+    --shadow-sf-inset: inset 0 2px 5px rgb(0 0 0 / 0.35), inset 0 -1px 0 rgb(255 255 255 / 0.06);
   }
 
   /* -------------------------------------------------------------------------
@@ -225,6 +438,59 @@
     --color-sf-on-primary-container: #221218;
   }
 
+  /* Dark-theme accent presets: same five keys, lifted for legibility on
+     dark surfaces. Keys are persisted by the backend - never rename them. */
+  html[data-theme="dark"] [data-accent="teal"] {
+    --color-brand-50: #182338;
+    --color-brand-100: #22314e;
+    --color-brand-200: #3d5582;
+    --color-brand-600: #6d8cc4;
+    --color-brand-700: #93acd8;
+    --color-sf-primary: #93acd8;
+    --color-sf-primary-container: #22314e;
+    --color-sf-on-primary-container: #dbe6f7;
+  }
+  html[data-theme="dark"] [data-accent="terracotta"] {
+    --color-brand-50: #2a241d;
+    --color-brand-100: #3a3127;
+    --color-brand-200: #5c4c3a;
+    --color-brand-600: #a88a6a;
+    --color-brand-700: #c9ae8f;
+    --color-sf-primary: #d6bda1;
+    --color-sf-primary-container: #3a3127;
+    --color-sf-on-primary-container: #f0e4d4;
+  }
+  html[data-theme="dark"] [data-accent="forest"] {
+    --color-brand-50: #182620;
+    --color-brand-100: #22362d;
+    --color-brand-200: #35564a;
+    --color-brand-600: #6fa58c;
+    --color-brand-700: #96c4ae;
+    --color-sf-primary: #a3c4b1;
+    --color-sf-primary-container: #22362d;
+    --color-sf-on-primary-container: #d6e8dd;
+  }
+  html[data-theme="dark"] [data-accent="indigo"] {
+    --color-brand-50: #1e222b;
+    --color-brand-100: #2a303c;
+    --color-brand-200: #444c5e;
+    --color-brand-600: #8a93a6;
+    --color-brand-700: #aeb7c8;
+    --color-sf-primary: #b3bdcc;
+    --color-sf-primary-container: #2a303c;
+    --color-sf-on-primary-container: #e2e7ef;
+  }
+  html[data-theme="dark"] [data-accent="maroon"] {
+    --color-brand-50: #2a1c23;
+    --color-brand-100: #3a2731;
+    --color-brand-200: #5c3d4c;
+    --color-brand-600: #a87c8f;
+    --color-brand-700: #c9a2b3;
+    --color-sf-primary: #d9a9bc;
+    --color-sf-primary-container: #3a2731;
+    --color-sf-on-primary-container: #f0dce4;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
@@ -263,6 +529,23 @@
   }
 }
 
+/* Tailwind inlines `--shadow-*` values into its `shadow-*` utilities at build
+   time, so overriding `--shadow-e3` alone does not reach `className="shadow-e3"`.
+   These unlayered overrides (unlayered beats @layer utilities) keep the JSX
+   utilities in sync with the dark theme's elevation. */
+html[data-theme="dark"] .shadow-inset { --tw-shadow: var(--shadow-inset); }
+html[data-theme="dark"] .shadow-e1 { --tw-shadow: var(--shadow-e1); }
+html[data-theme="dark"] .shadow-e2 { --tw-shadow: var(--shadow-e2); }
+html[data-theme="dark"] .shadow-e3 { --tw-shadow: var(--shadow-e3); }
+html[data-theme="dark"] .shadow-e4 { --tw-shadow: var(--shadow-e4); }
+html[data-theme="dark"] .shadow-e5 { --tw-shadow: var(--shadow-e5); }
+html[data-theme="dark"] .shadow-pressed { --tw-shadow: var(--shadow-pressed); }
+html[data-theme="dark"] .shadow-sf-1 { --tw-shadow: var(--shadow-sf-1); }
+html[data-theme="dark"] .shadow-sf-2 { --tw-shadow: var(--shadow-sf-2); }
+html[data-theme="dark"] .shadow-sf-3 { --tw-shadow: var(--shadow-sf-3); }
+html[data-theme="dark"] .shadow-sf-inset { --tw-shadow: var(--shadow-sf-inset); }
+html[data-theme="dark"] .hover\:shadow-sf-2:hover { --tw-shadow: var(--shadow-sf-2); }
+
 @utility safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -294,6 +577,76 @@
 @media print {
   :root {
     color-scheme: light;
+  }
+
+  /* Printing always uses the light paper palette, even when the screen is
+     in dark mode (A4 invoices, GST bills and 80mm thermal slips). */
+  html[data-theme="dark"] {
+    color-scheme: light;
+    --color-canvas: #ffffff;
+    --color-surface: #ffffff;
+    --color-surface-subtle: #ffffff;
+    --color-surface-hover: #ffffff;
+    --color-layer: #ffffff;
+    --color-layer-deep: #ffffff;
+    --color-layer-edge: #e4e7ed;
+    --color-ink-primary: #000000;
+    --color-ink-secondary: #000000;
+    --color-ink-muted: #000000;
+    --color-ink-inverse: #ffffff;
+    --color-border-subtle: #000000;
+    --color-border-strong: #000000;
+    --color-brand-50: #ffffff;
+    --color-brand-100: #ffffff;
+    --color-brand-200: #ffffff;
+    --color-brand-600: #000000;
+    --color-brand-700: #000000;
+    --color-positive-50: #ffffff;
+    --color-positive-200: #000000;
+    --color-positive-600: #000000;
+    --color-positive-700: #000000;
+    --color-whatsapp-50: #ffffff;
+    --color-whatsapp-200: #000000;
+    --color-whatsapp-600: #000000;
+    --color-whatsapp-700: #000000;
+    --color-attention-50: #ffffff;
+    --color-attention-200: #000000;
+    --color-attention-600: #000000;
+    --color-attention-700: #000000;
+    --color-danger-50: #ffffff;
+    --color-danger-200: #000000;
+    --color-danger-600: #000000;
+    --color-danger-700: #000000;
+    --color-danger-800: #000000;
+    --color-sf-surface: #ffffff;
+    --color-sf-surface-dim: #ffffff;
+    --color-sf-surface-container-lowest: #ffffff;
+    --color-sf-surface-container-low: #ffffff;
+    --color-sf-surface-container: #ffffff;
+    --color-sf-surface-container-high: #ffffff;
+    --color-sf-surface-container-highest: #ffffff;
+    --color-sf-on-surface: #000000;
+    --color-sf-on-surface-variant: #000000;
+    --color-sf-outline: #000000;
+    --color-sf-outline-variant: #000000;
+    --material-card-top: #ffffff;
+    --material-card-bottom: #ffffff;
+    --material-inset-top: #ffffff;
+    --material-inset-mid: #ffffff;
+    --material-inset-bottom: #ffffff;
+    --material-key-secondary-top: #ffffff;
+    --material-key-secondary-mid: #ffffff;
+    --material-key-secondary-bottom: #ffffff;
+    --material-chip-top: #ffffff;
+    --material-chip-bottom: #ffffff;
+    --material-segment-top: #ffffff;
+    --material-segment-bottom: #ffffff;
+    --material-tray-top: #ffffff;
+    --material-tray-bottom: #ffffff;
+    --material-highlight: transparent;
+    --material-hairline: #000000;
+    --material-hairline-soft: #000000;
+    --ambient-light: none;
   }
 
   body {

@@ -1505,6 +1505,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/orders/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Order
+         * @description Dry-run the New Order draft: totals, side-effect warnings and line issues.
+         */
+        post: operations["preview_order_api_v1_m__merchant_id__orders_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -4288,6 +4308,10 @@ export interface components {
             occurred_at?: string | null;
             /** Note */
             note?: string | null;
+            /** Order Id */
+            order_id?: string | null;
+            /** Customer Id */
+            customer_id?: string | null;
         };
         /** MoneyEntryVoid */
         MoneyEntryVoid: {
@@ -4421,6 +4445,45 @@ export interface components {
              * @default true
              */
             accepted: boolean;
+        };
+        /** OrderPreviewIssue */
+        OrderPreviewIssue: {
+            /** Code */
+            code: string;
+            /** Title */
+            title: string;
+            /** Message */
+            message: string;
+            /** Line Index */
+            line_index?: number | null;
+        };
+        /** OrderPreviewResponse */
+        OrderPreviewResponse: {
+            /** Totals */
+            totals?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Has Unfinalized Pricing
+             * @default false
+             */
+            has_unfinalized_pricing: boolean;
+            /** Issues */
+            issues?: components["schemas"]["OrderPreviewIssue"][];
+            /**
+             * Gst Enabled
+             * @default false
+             */
+            gst_enabled: boolean;
+            /**
+             * Accepted
+             * @default true
+             */
+            accepted: boolean;
+            /** Lines */
+            lines?: {
+                [key: string]: unknown;
+            }[];
         };
         /** OrderUpdate */
         OrderUpdate: {
@@ -8936,6 +8999,42 @@ export interface operations {
             };
         };
     };
+    preview_order_api_v1_m__merchant_id__orders_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_order_api_v1_m__merchant_id__orders__order_id__get: {
         parameters: {
             query?: never;
@@ -9016,7 +9115,7 @@ export interface operations {
             header?: never;
             path: {
                 order_id: string;
-                action: "accept" | "cancel";
+                action: "accept" | "complete" | "cancel" | "restore";
                 /** @description Merchant tenant id */
                 merchant_id: string;
             };
@@ -9797,6 +9896,8 @@ export interface operations {
                 entry_type?: string | null;
                 accounting_kind?: string | null;
                 category_id?: string | null;
+                order_id?: string | null;
+                customer_id?: string | null;
                 status?: string;
                 q?: string | null;
                 limit?: number;

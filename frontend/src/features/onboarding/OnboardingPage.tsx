@@ -306,7 +306,7 @@ export function OnboardingPage() {
                         className={cn(
                           "h-9 rounded-full px-3 text-[13px] font-medium transition-colors",
                           active
-                            ? "bg-brand-600 text-white"
+                            ? "bg-brand-600 text-ink-inverse"
                             : "border border-border-subtle bg-surface text-ink-secondary",
                         )}
                       >

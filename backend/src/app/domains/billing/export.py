@@ -215,11 +215,14 @@ async def build_export(
         f"""
         SELECT me.id, me.entry_type, mc.name AS category_name,
                COALESCE(mc.accounting_kind, 'operating') AS accounting_kind,
+               me.order_id, o.order_number, me.customer_id, c.name AS customer_name,
                me.amount_paise, me.payment_mode, me.party_name, me.bill_ref,
                me.party_gstin, me.gst_amount_paise, me.occurred_at, me.note,
                me.status, me.voided_at, me.void_reason, me.created_at
         FROM money_entries me
         LEFT JOIN money_categories mc ON mc.id = me.category_id
+        LEFT JOIN orders o ON o.id = me.order_id
+        LEFT JOIN customers c ON c.id = me.customer_id
         {money_where}
         ORDER BY me.occurred_at ASC, me.id ASC
         """,
@@ -347,8 +350,9 @@ async def build_export(
             archive,
             "money.csv",
             [
-                "id", "entry_type", "category_name", "accounting_kind", "amount_paise",
-                "payment_mode", "party_name", "bill_ref", "party_gstin",
+                "id", "entry_type", "category_name", "accounting_kind",
+                "order_id", "order_number", "customer_id", "customer_name",
+                "amount_paise", "payment_mode", "party_name", "bill_ref", "party_gstin",
                 "gst_amount_paise", "occurred_at", "note", "status", "voided_at",
                 "void_reason", "created_at",
             ],

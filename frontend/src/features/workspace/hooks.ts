@@ -81,6 +81,7 @@ export interface OrderRow {
   credited_at?: string | null;
   public_token?: string;
   created_at: string;
+  completed_at?: string | null;
   item_count?: number;
   items_summary?: string | null;
 }
@@ -88,6 +89,7 @@ export interface OrderRow {
 export interface OrderCounts {
   requested: number;
   accepted: number;
+  completed: number;
   cancelled: number;
   unpaid: number;
   unpaid_paise: number;
@@ -164,6 +166,8 @@ export interface OrderBookingDetail {
 
 /** Full order payload behind the detail sheet (`GET /orders/{id}`). */
 export interface OrderDetailRow extends OrderRow {
+  cancelled_from_status?: "requested" | "accepted" | null;
+  cancelled_khata_paise?: number;
   buyer_address?: string | null;
   buyer_company_name?: string | null;
   buyer_legal_name?: string | null;
@@ -181,6 +185,18 @@ export interface OrderDetailRow extends OrderRow {
   items?: OrderItemDetail[];
   bookings?: OrderBookingDetail[];
   payments?: Array<Record<string, unknown>>;
+  expenses?: Array<{
+    id: string;
+    amount_paise: number;
+    payment_mode: string;
+    occurred_at: string;
+    party_name?: string | null;
+    note?: string | null;
+    status?: string;
+    category_id?: string | null;
+    category_name?: string | null;
+    accounting_kind?: string | null;
+  }>;
   customer?: {
     id: string;
     name: string;
@@ -266,6 +282,11 @@ export interface ItemRow {
   is_out_of_stock: boolean;
   show_when_out_of_stock?: boolean;
   item_type: string;
+  fulfillment_type?: string | null;
+  modifier_group_count?: number | null;
+  tax_rate_bps?: number | null;
+  hsn_sac_code?: string | null;
+  is_tax_inclusive?: boolean;
   primary_media_url?: string | null;
   variant_options?: Array<{ name: string; values: string[] }>;
   recurring_interval?: string | null;

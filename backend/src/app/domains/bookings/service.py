@@ -496,6 +496,78 @@ async def assert_requested_slot(
         )
 
 
+async def reactivate_order_slots(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    order_id: uuid.UUID,
+    confirmed: bool,
+) -> int:
+    """Re-acquire released slots for a restored order.
+
+    Exact-slot rows are checked against the current resource capacity before
+    they become active again, so restoring an order can never double-book a
+    slot that was taken while it was cancelled.
+    """
+    rows = await (
+        await conn.execute(
+            """
+            SELECT id, resource_id, timing_mode, starts_at, ends_at, seats_booked
+              FROM slot_bookings
+             WHERE merchant_id = %s AND order_id = %s
+               AND booking_status = 'released'
+             ORDER BY resource_id NULLS FIRST, starts_at NULLS FIRST, id
+            """,
+            (merchant_id, order_id),
+        )
+    ).fetchall()
+    status = "confirmed" if confirmed else "soft_held"
+    for row in rows:
+        if (
+            row["timing_mode"] == "exact_slot"
+            and row["starts_at"] is not None
+            and row["ends_at"] is not None
+        ):
+            resource = await _lock_resource(conn, merchant_id, row["resource_id"])
+            await _assert_no_block(
+                conn, merchant_id, resource["id"], row["starts_at"], row["ends_at"]
+            )
+            intervals = await _active_intervals(
+                conn,
+                merchant_id,
+                resource["id"],
+                row["starts_at"],
+                row["ends_at"],
+                exclude_booking_id=row["id"],
+            )
+            if (
+                peak_seats(intervals, row["starts_at"], row["ends_at"])
+                + max(1, int(row["seats_booked"]))
+                > int(resource["max_capacity"])
+            ):
+                raise AppError(
+                    409,
+                    "SLOT_UNAVAILABLE",
+                    "Slot no longer available",
+                    "The booking slot for this order was taken. Free the slot and try again.",
+                )
+            await conn.execute(
+                """
+                UPDATE slot_bookings
+                   SET booking_status = %s,
+                       resource_id = COALESCE(resource_id, %s)
+                 WHERE id = %s
+                """,
+                (status, resource["id"], row["id"]),
+            )
+        else:
+            await conn.execute(
+                "UPDATE slot_bookings SET booking_status = %s WHERE id = %s",
+                (status, row["id"]),
+            )
+    return len(rows)
+
+
 async def reschedule_slot_atomic(
     conn: AsyncConnection,
     *,

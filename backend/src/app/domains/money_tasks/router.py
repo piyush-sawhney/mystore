@@ -75,6 +75,8 @@ async def list_entries(
         str | None, Query(pattern="^(operating|inventory_purchase|non_operating)$")
     ] = None,
     category_id: uuid.UUID | None = None,
+    order_id: uuid.UUID | None = None,
+    customer_id: uuid.UUID | None = None,
     entry_status: Annotated[
         str, Query(alias="status", pattern="^(active|voided)$")
     ] = "active",
@@ -89,6 +91,8 @@ async def list_entries(
         entry_type=entry_type,
         accounting_kind=accounting_kind,
         category_id=category_id,
+        order_id=order_id,
+        customer_id=customer_id,
         status=entry_status,
         q=q,
         limit=limit,

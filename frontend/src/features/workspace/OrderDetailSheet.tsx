@@ -20,6 +20,7 @@ import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { UndoToast, type UndoToastState } from "../../components/ui/UndoToast";
 import {
   emptyAddress,
   formatAddress,
@@ -28,9 +29,12 @@ import {
 import { waShareLink } from "../../lib/customerLinks";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { hasPermission } from "../../lib/permissions";
-import { cn, formatDateTime, titleCase } from "../../lib/utils";
+import { cn, formatDate, formatDateTime, titleCase } from "../../lib/utils";
 import { copy } from "../../lib/copy";
 import { formatBookingLabel } from "../../lib/slots";
+import { AddExpenseSheet } from "./money/AddExpenseSheet";
+import { useMoneyCategories } from "./money/queries";
+import type { LinkedCustomer, LinkedOrder } from "./money/types";
 import { OrderEditSheet } from "./OrderEditSheet";
 import {
   useGstEnabled,
@@ -52,6 +56,8 @@ function statusLabel(status: string): string {
   );
 }
 
+type StatusConfirmAction = "accept" | "cancel" | "restore";
+
 export function OrderDetailSheet({
   orderId,
   onOpenChange,
@@ -65,10 +71,20 @@ export function OrderDetailSheet({
   const gstEnabled = useGstEnabled(merchantId);
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [completeOpen, setCompleteOpen] = useState(false);
+  const [createInvoiceOnComplete, setCreateInvoiceOnComplete] = useState(false);
+  const [statusConfirm, setStatusConfirm] = useState<StatusConfirmAction | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
   const [paymentBusy, setPaymentBusy] = useState<string | null>(null);
   const [voidingPaymentId, setVoidingPaymentId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [orderEditOpen, setOrderEditOpen] = useState(false);
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const canViewExpenses =
+    hasPermission(membership, "money.ledger.read_operating") ||
+    hasPermission(membership, "money.non_operating.manage");
+  const expenseCategories = useMoneyCategories(merchantId, canViewExpenses);
   const [buyer, setBuyer] = useState({
     name: "",
     phone: "",
@@ -124,14 +140,27 @@ export function OrderDetailSheet({
     setFinalPrices(pending);
     setEditingNote(null);
     setOrderEditOpen(false);
+    setExpenseOpen(false);
+    setCompleteOpen(false);
+    setCreateInvoiceOnComplete(false);
+    setStatusConfirm(null);
+    setCancelReason("");
+    setUndoToast(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId, orderDataId]);
 
-  const runAction = async (action: "accept" | "cancel", reason?: string) => {
-    if (!orderId) return;
+  const runAction = async (
+    action: "accept" | "complete" | "cancel" | "restore",
+    reason?: string,
+    options?: { createInvoice?: boolean },
+  ): Promise<boolean> => {
+    if (!orderId) return false;
     const current = order as unknown as OrderDetailRow | null;
     const wasRequested = current?.order_status === "requested";
-    const shouldNotify = action === "accept" || (action === "cancel" && wasRequested);
+    const shouldNotify =
+      action === "accept" ||
+      action === "complete" ||
+      (action === "cancel" && wasRequested);
     // Open the window inside the click gesture so WhatsApp is not popup-blocked.
     const waWindow = shouldNotify ? window.open("", "_blank") : null;
     setBusy(true);
@@ -140,7 +169,7 @@ export function OrderDetailSheet({
       const pending = (current?.items ?? []).filter(
         (item) => item.id && item.is_price_finalized === false,
       );
-      const { error: apiError } = await api.POST(
+      const { data: actionData, error: apiError } = await api.POST(
         "/api/v1/m/{merchant_id}/orders/{order_id}/actions/{action}",
         {
           params: { path: { merchant_id: merchantId, order_id: orderId, action } },
@@ -157,6 +186,25 @@ export function OrderDetailSheet({
         },
       );
       if (apiError) throw apiError;
+      let invoiceFailure = "";
+      if (
+        action === "complete" &&
+        options?.createInvoice &&
+        current &&
+        !current.invoice_number
+      ) {
+        // Completion has already committed. A missing GST profile or invoice
+        // permission must not undo the handover; surface it and let the
+        // merchant retry from the completed order instead.
+        const { error: invoiceError } = await api.POST(
+          "/api/v1/m/{merchant_id}/orders/{order_id}/invoice",
+          {
+            params: { path: { merchant_id: merchantId, order_id: orderId } },
+            body: { is_gst_invoice: gstEnabled },
+          },
+        );
+        if (invoiceError) invoiceFailure = errorMessage(invoiceError);
+      }
       if (shouldNotify) {
         const tracking = current?.public_token
           ? `${window.location.origin}/o/${current.public_token}`
@@ -168,19 +216,75 @@ export function OrderDetailSheet({
         const text =
           action === "accept"
             ? `Hello ${current?.buyer_name ?? "there"}, your order ${current?.order_number} at ${shop} has been accepted.${total}${tracking ? ` Track: ${tracking}` : ""}`
-            : `Hello ${current?.buyer_name ?? "there"}, sorry - order ${current?.order_number} at ${shop} could not be accepted.${reason ? ` Reason: ${reason}` : ""}`;
+            : action === "complete"
+              ? `Hello ${current?.buyer_name ?? "there"}, your order ${current?.order_number} at ${shop} is completed.${tracking ? ` Track: ${tracking}` : ""}`
+              : `Hello ${current?.buyer_name ?? "there"}, sorry - order ${current?.order_number} at ${shop} could not be accepted.${reason ? ` Reason: ${reason}` : ""}`;
         const digits = (current?.buyer_phone ?? "").replace(/\D/g, "");
         const waUrl = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
         if (waWindow) waWindow.location.href = waUrl;
         else window.open(waUrl, "_blank", "noopener,noreferrer");
       }
       await queryClient.invalidateQueries();
+      if (invoiceFailure) {
+        setError(
+          `Order marked completed, but the invoice could not be created: ${invoiceFailure}`,
+        );
+      }
+      if (action === "cancel") {
+        const cancelled = actionData as unknown as OrderDetailRow | null;
+        const canUndo =
+          cancelled?.order_status === "cancelled" &&
+          !cancelled.invoice_number &&
+          !cancelled.credit_note_number;
+        setUndoToast(
+          canUndo
+            ? {
+                message: "Order cancelled",
+                onUndo: () => {
+                  void runAction("restore");
+                },
+              }
+            : null,
+        );
+      } else if (action === "restore") {
+        setUndoToast({ message: "Order restored" });
+      } else {
+        setUndoToast(null);
+      }
+      return true;
     } catch (err) {
       waWindow?.close();
       setError(errorMessage(err));
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+
+  const completeOrder = async () => {
+    const ok = await runAction("complete", undefined, {
+      createInvoice: createInvoiceOnComplete,
+    });
+    if (ok) setCompleteOpen(false);
+  };
+
+  const confirmStatusAction = async () => {
+    if (!statusConfirm) return;
+    const action = statusConfirm;
+    const ok = await runAction(
+      action,
+      action === "cancel" ? cancelReason.trim() || undefined : undefined,
+    );
+    if (ok) {
+      setStatusConfirm(null);
+      setCancelReason("");
+    }
+  };
+
+  const openStatusConfirm = (action: StatusConfirmAction) => {
+    setError("");
+    setCancelReason("");
+    setStatusConfirm(action);
   };
 
   const pay = async () => {
@@ -367,11 +471,14 @@ export function OrderDetailSheet({
   const canProgress =
     membership?.role === "owner" || membership?.role === "manager" || membership?.role === "staff";
   const canEditOrder =
-    row != null && !row.invoice_number && row.order_status !== "cancelled" && membership != null;
+    row != null &&
+    !row.invoice_number &&
+    (row.order_status === "requested" || row.order_status === "accepted") &&
+    membership != null;
   const canInvoice =
     row != null &&
     !row.invoice_number &&
-    row.order_status === "accepted" &&
+    (row.order_status === "accepted" || row.order_status === "completed") &&
     hasPermission(membership, "orders.invoice.finalize");
   const canCreditInvoice =
     row != null &&
@@ -379,6 +486,13 @@ export function OrderDetailSheet({
     !row.credit_note_number &&
     hasPermission(membership, "orders.invoice.finalize");
   const canCancelOrder = hasPermission(membership, "orders.cancel_accepted");
+  const canRestoreOrder =
+    row != null &&
+    row.order_status === "cancelled" &&
+    Boolean(row.cancelled_from_status) &&
+    !row.invoice_number &&
+    !row.credit_note_number &&
+    canCancelOrder;
   const canVerifyPayment = hasPermission(membership, "orders.payment.verify");
   const canVoidPayment = hasPermission(membership, "orders.payment.refund_void");
   const balanceDuePaise = row
@@ -386,6 +500,48 @@ export function OrderDetailSheet({
       Math.max(row.grand_total_paise - row.paid_paise, 0))
     : 0;
   const orderCancelled = row?.order_status === "cancelled";
+  const confirmNextStatus =
+    statusConfirm === "accept"
+      ? "accepted"
+      : statusConfirm === "cancel"
+        ? "cancelled"
+        : statusConfirm === "restore"
+          ? (row?.cancelled_from_status ?? null)
+          : null;
+  const confirmTitle =
+    statusConfirm === "accept"
+      ? "Accept this order?"
+      : statusConfirm === "cancel"
+        ? "Cancel this order?"
+        : statusConfirm === "restore"
+          ? "Restore this order?"
+          : "";
+  const confirmButtonLabel =
+    statusConfirm === "accept"
+      ? "Confirm accept"
+      : statusConfirm === "cancel"
+        ? "Confirm cancellation"
+        : "Confirm restore";
+  const restoreTarget =
+    row?.cancelled_from_status === "requested" ? "Requested" : "Accepted";
+  const linkedExpenses = row?.expenses ?? [];
+  const linkedExpenseTotal = linkedExpenses.reduce(
+    (sum, expense) => sum + Number(expense.amount_paise ?? 0),
+    0,
+  );
+  const initialExpenseOrder: LinkedOrder | null = row
+    ? {
+        id: row.id,
+        order_number: row.order_number,
+        buyer_name: row.buyer_name,
+        order_status: row.order_status,
+        grand_total_paise: row.grand_total_paise,
+        customer_id: row.customer?.id ?? null,
+      }
+    : null;
+  const initialExpenseCustomer: LinkedCustomer | null = row?.customer
+    ? { id: row.customer.id, name: row.customer.name, phone: row.customer.phone }
+    : null;
 
   return (
     <AdaptiveSheet
@@ -415,7 +571,7 @@ export function OrderDetailSheet({
                     variant="secondary"
                     className="flex-1"
                     loading={busy}
-                    onClick={() => void runAction("cancel", "Cancelled by shop")}
+                    onClick={() => openStatusConfirm("cancel")}
                   >
                     Cancel
                   </Button>
@@ -424,13 +580,33 @@ export function OrderDetailSheet({
                   className="flex-1"
                   loading={busy}
                   disabled={!canFinalize}
-                  onClick={() => void runAction("accept")}
+                  onClick={() => openStatusConfirm("accept")}
                 >
                   {pendingItems.length ? "Accept & finalize" : "Accept"}
                 </Button>
               </>
             ) : null}
             {row.order_status === "accepted" ? (
+              <>
+                <Button variant="secondary" className="flex-1" onClick={openPayment}>
+                  Log Payment
+                </Button>
+                {canProgress ? (
+                  <Button
+                    className="flex-1"
+                    loading={busy}
+                    onClick={() => {
+                      setError("");
+                      setCreateInvoiceOnComplete(false);
+                      setCompleteOpen(true);
+                    }}
+                  >
+                    Mark completed
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+            {row.order_status === "completed" && balanceDuePaise > 0 ? (
               <Button variant="secondary" className="flex-1" onClick={openPayment}>
                 Log Payment
               </Button>
@@ -440,9 +616,19 @@ export function OrderDetailSheet({
                 variant="danger"
                 className="flex-1"
                 loading={busy}
-                onClick={() => void runAction("cancel")}
+                onClick={() => openStatusConfirm("cancel")}
               >
                 Cancel
+              </Button>
+            ) : null}
+            {row.order_status === "cancelled" && canRestoreOrder ? (
+              <Button
+                variant="secondary"
+                className="flex-1"
+                loading={busy}
+                onClick={() => openStatusConfirm("restore")}
+              >
+                Restore order
               </Button>
             ) : null}
           </div>
@@ -457,6 +643,13 @@ export function OrderDetailSheet({
             <StatusBadge status={row.order_status} />
             <StatusBadge status={row.payment_status} />
           </div>
+          {row.order_status === "cancelled" &&
+          (row.invoice_number || row.credit_note_number) ? (
+            <p className="spatial-banner rounded-xl border border-border-subtle bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
+              This order's invoice was credited, so it cannot be restored. Create a new
+              order for the customer.
+            </p>
+          ) : null}
 
           {/* Exactly two notes: one scoped to this order, one carried by the
               customer across every order. Both stay visible when empty, each
@@ -822,7 +1015,7 @@ export function OrderDetailSheet({
                             </button>
                             <button
                               type="button"
-                              className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-50"
+                              className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-medium text-ink-inverse disabled:opacity-50"
                               disabled={paymentBusy !== null}
                               onClick={() =>
                                 void decidePayment(String(payment.id), "verify")
@@ -888,6 +1081,63 @@ export function OrderDetailSheet({
               </ul>
             )}
           </div>
+          {canViewExpenses ? (
+            <section aria-label="Expenses on this order">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-[13px] font-medium text-ink-secondary">Expenses</p>
+                <button
+                  type="button"
+                  className="text-[12px] font-medium text-brand-600 underline"
+                  onClick={() => setExpenseOpen(true)}
+                >
+                  Add expense
+                </button>
+              </div>
+              {linkedExpenses.length === 0 ? (
+                <p className="rounded-xl spatial-inset border border-dashed border-border-strong px-3 py-3 text-center text-[13px] text-ink-muted">
+                  No expenses linked yet.
+                </p>
+              ) : (
+                <>
+                  <ul className="space-y-2">
+                    {linkedExpenses.map((expense) => (
+                      <li
+                        key={expense.id}
+                        className="spatial-card flex items-center gap-3 rounded-xl px-3 py-2.5"
+                      >
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
+                          <ReceiptText className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px] font-medium">
+                            {expense.category_name || expense.party_name || "Expense"}
+                          </span>
+                          <span className="block truncate text-xs text-ink-muted">
+                            {[
+                              titleCase(String(expense.payment_mode ?? "other")),
+                              expense.occurred_at ? formatDate(expense.occurred_at) : "",
+                              expense.note || "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </span>
+                        <MoneyAmount
+                          paise={Number(expense.amount_paise ?? 0)}
+                          tone="due"
+                          size="sm"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-right text-[13px] text-ink-secondary">
+                    Total expense{" "}
+                    <MoneyAmount paise={linkedExpenseTotal} tone="due" size="sm" />
+                  </p>
+                </>
+              )}
+            </section>
+          ) : null}
           {error ? (
             <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
           ) : null}
@@ -895,6 +1145,15 @@ export function OrderDetailSheet({
       )}
 
       <OrderEditSheet order={row} open={orderEditOpen} onOpenChange={setOrderEditOpen} />
+      {canViewExpenses ? (
+        <AddExpenseSheet
+          open={expenseOpen}
+          onOpenChange={setExpenseOpen}
+          categories={expenseCategories.data ?? []}
+          initialOrder={initialExpenseOrder}
+          initialCustomer={initialExpenseCustomer}
+        />
+      ) : null}
 
       <AdaptiveSheet
         open={paymentOpen}
@@ -922,6 +1181,181 @@ export function OrderDetailSheet({
           </Select>
         </div>
       </AdaptiveSheet>
+
+      <AdaptiveSheet
+        open={completeOpen}
+        onOpenChange={setCompleteOpen}
+        title="Complete this order?"
+        description={row ? `Order ${row.order_number}` : undefined}
+        footer={
+          <Button
+            className="w-full"
+            size="lg"
+            loading={busy}
+            onClick={() => void completeOrder()}
+          >
+            Confirm completion
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[14px] text-ink-secondary">
+            This marks the order as handed over or the work as done. Payment and
+            invoicing stay separate.
+          </p>
+          {balanceDuePaise > 0 ? (
+            <p className="spatial-banner rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
+              {formatPaise(balanceDuePaise)} is still due. You can complete the order now
+              and collect it later.
+            </p>
+          ) : (
+            <p className="text-[13px] font-medium text-positive-700">Paid in full.</p>
+          )}
+          {canInvoice ? (
+            <label className="flex min-h-11 items-center justify-between gap-3 text-[14px]">
+              <span>
+                Create invoice now
+                <span className="block text-xs text-ink-muted">
+                  {gstEnabled ? "GST tax invoice" : "Normal bill / receipt"}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-[var(--color-brand-600)]"
+                checked={createInvoiceOnComplete}
+                onChange={(event) => setCreateInvoiceOnComplete(event.target.checked)}
+              />
+            </label>
+          ) : null}
+          {error ? (
+            <p className="spatial-banner rounded-xl border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </AdaptiveSheet>
+
+      <AdaptiveSheet
+        open={statusConfirm !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setStatusConfirm(null);
+            setCancelReason("");
+            setError("");
+          }
+        }}
+        title={confirmTitle}
+        description={row ? `Order ${row.order_number}` : undefined}
+        footer={
+          <Button
+            className="w-full"
+            size="lg"
+            variant={statusConfirm === "cancel" ? "danger" : "primary"}
+            loading={busy}
+            onClick={() => void confirmStatusAction()}
+          >
+            {confirmButtonLabel}
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          {row && confirmNextStatus ? (
+            <div className="flex items-center gap-2">
+              <StatusBadge status={row.order_status} />
+              <span className="text-ink-muted">→</span>
+              <StatusBadge status={confirmNextStatus} />
+            </div>
+          ) : null}
+
+          {statusConfirm === "accept" ? (
+            <>
+              <p className="text-[14px] text-ink-secondary">
+                Accepting this order applies its final prices and starts fulfilment.
+              </p>
+              <ul className="list-disc space-y-1 pl-5 text-[14px] text-ink-secondary">
+                <li>Stock will be deducted for inventory-tracked items.</li>
+                <li>Booking slots will be confirmed.</li>
+                <li>Any Khata charge will be added to the customer.</li>
+              </ul>
+            </>
+          ) : null}
+
+          {statusConfirm === "cancel" ? (
+            <>
+              <p className="text-[14px] text-ink-secondary">
+                The order will move to Cancelled.
+                {row?.order_status === "accepted"
+                  ? " Its accepted-order side effects will be reversed."
+                  : ""}
+              </p>
+              <ul className="list-disc space-y-1 pl-5 text-[14px] text-ink-secondary">
+                {row?.order_status === "accepted" ? (
+                  <li>Stock will be returned for inventory-tracked items.</li>
+                ) : null}
+                <li>Booking slots will be released.</li>
+                {Number(row?.billed_to_khata_paise ?? 0) > 0 ? (
+                  <li>
+                    {formatPaise(Number(row?.billed_to_khata_paise ?? 0))} will be
+                    reversed from the customer&apos;s Khata.
+                  </li>
+                ) : null}
+                {row?.invoice_number ? (
+                  <li>
+                    A credit note will be issued. This order cannot be restored
+                    afterward.
+                  </li>
+                ) : (
+                  <li>
+                    You can undo this for a few seconds, or restore it later from the
+                    cancelled order.
+                  </li>
+                )}
+              </ul>
+              <TextInput
+                label="Reason (optional)"
+                hint="Saved on the cancelled order"
+                value={cancelReason}
+                maxLength={200}
+                onChange={(event) => setCancelReason(event.target.value)}
+              />
+            </>
+          ) : null}
+
+          {statusConfirm === "restore" ? (
+            <>
+              <p className="text-[14px] text-ink-secondary">
+                This order will return to {restoreTarget}.
+              </p>
+              <ul className="list-disc space-y-1 pl-5 text-[14px] text-ink-secondary">
+                {row?.cancelled_from_status === "accepted" ? (
+                  <>
+                    <li>Stock will be deducted again for inventory-tracked items.</li>
+                    <li>
+                      Booking slots will be confirmed again if they are still available.
+                    </li>
+                  </>
+                ) : (
+                  <li>
+                    Booking slots will be held again if they are still available.
+                  </li>
+                )}
+                <li>
+                  Any reversed Khata charge will be added back to the customer.
+                </li>
+                <li>Payments already recorded stay on the order.</li>
+              </ul>
+            </>
+          ) : null}
+
+          {error ? (
+            <p className="spatial-banner rounded-xl border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </AdaptiveSheet>
+
+      <UndoToast state={undoToast} onDismiss={() => setUndoToast(null)} />
     </AdaptiveSheet>
   );
 }

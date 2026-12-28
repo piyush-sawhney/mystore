@@ -58,12 +58,14 @@ export function BillPage() {
         : data.fulfillment_mode === "online_remote"
           ? "Online"
           : null;
-  const orderStatus: "requested" | "accepted" | "cancelled" =
+  const orderStatus: "requested" | "accepted" | "completed" | "cancelled" =
     data.order_status === "cancelled"
       ? "cancelled"
-      : data.order_status === "accepted"
-        ? "accepted"
-        : "requested";
+      : data.order_status === "completed"
+        ? "completed"
+        : data.order_status === "accepted"
+          ? "accepted"
+          : "requested";
   const billItems: BillViewItem[] = data.items.map((item) => {
     const breakdown = item.tax_breakdown ?? [];
     const bookingLabel = item.booking
@@ -197,7 +199,7 @@ export function BillPage() {
         </Link>
         <button
           onClick={() => window.print()}
-          className="flex h-10 items-center gap-1.5 spatial-key spatial-key-primary rounded-xl px-4 text-[13px] font-medium text-white"
+          className="flex h-10 items-center gap-1.5 spatial-key spatial-key-primary rounded-xl px-4 text-[13px] font-medium text-ink-inverse"
         >
           <Printer className="h-4 w-4" /> Print / Save PDF
         </button>

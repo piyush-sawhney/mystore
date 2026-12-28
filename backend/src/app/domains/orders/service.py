@@ -27,6 +27,7 @@ from app.domains.bookings.service import (
     blocked_span,
     book_slot_atomic,
     effective_duration_mins,
+    reactivate_order_slots,
 )
 from app.domains.customers.service import (
     customer_address_enabled,
@@ -992,7 +993,17 @@ async def _stock_move(
         if not item.get("catalog_item_id"):
             continue
         if direction < 0:
-            if not item.get("track_inventory"):
+            track_inventory = item.get("track_inventory")
+            if track_inventory is None:
+                tracked = await (
+                    await conn.execute(
+                        "SELECT track_inventory FROM catalog_items "
+                        "WHERE id = %s AND merchant_id = %s",
+                        (item["catalog_item_id"], merchant_id),
+                    )
+                ).fetchone()
+                track_inventory = bool(tracked["track_inventory"]) if tracked else False
+            if not track_inventory:
                 continue
             qty = Decimal(str(item["qty"]))
             units = int(qty)
@@ -1296,6 +1307,36 @@ async def _order_detail(
         # qty is NUMERIC in PostgreSQL; JSON should carry a number, not "3.00".
         payload["qty"] = float(payload["qty"])
         item_payloads.append(payload)
+    # Linked expenses are only visible to roles that can read the money ledger
+    # (staff can see orders but not expenses). Managers also never see the
+    # owner's personal (non-operating) entries.
+    expenses: list[dict[str, Any]] = []
+    if permissions is None or (
+        "money.ledger.read_operating" in permissions
+        or "money.non_operating.manage" in permissions
+    ):
+        kind_clause = (
+            ""
+            if permissions is None or "money.non_operating.manage" in permissions
+            else "AND COALESCE(mc.accounting_kind, 'operating') <> 'non_operating'"
+        )
+        expense_rows = await (
+            await conn.execute(
+                f"""
+                SELECT me.id, me.amount_paise, me.payment_mode, me.occurred_at,
+                       me.party_name, me.note, me.status, me.category_id,
+                       mc.name AS category_name,
+                       COALESCE(mc.accounting_kind, 'operating') AS accounting_kind
+                FROM money_entries me
+                LEFT JOIN money_categories mc ON mc.id = me.category_id
+                WHERE me.merchant_id = %s AND me.order_id = %s
+                  AND me.status = 'active' {kind_clause}
+                ORDER BY me.occurred_at DESC, me.id DESC
+                """,
+                (order["merchant_id"], order_id),
+            )
+        ).fetchall()
+        expenses = [dict(row) for row in expense_rows]
     return {
         **order,
         "items": item_payloads,
@@ -1305,6 +1346,7 @@ async def _order_detail(
             for row in bookings
         ],
         "customer": customer,
+        "expenses": expenses,
     }
 
 
@@ -1381,7 +1423,7 @@ async def list_orders(
             "SELECT id, order_number, source, customer_id, buyer_name, buyer_phone,"
             " fulfillment_mode, order_status, payment_status, grand_total_paise,"
             " paid_paise, balance_due_paise, billed_to_khata_paise, invoice_number,"
-            " created_at, accepted_at, canceled_at,"
+            " created_at, accepted_at, completed_at, canceled_at,"
             " (SELECT count(*) FROM order_items oi WHERE oi.order_id = orders.id) AS item_count,"
             " (SELECT string_agg(oi.name, ', ') FROM ("
             "   SELECT name FROM order_items WHERE order_id = orders.id"
@@ -1399,6 +1441,7 @@ async def list_orders(
             SELECT
                 COUNT(*) FILTER (WHERE order_status = 'requested') AS requested,
                 COUNT(*) FILTER (WHERE order_status = 'accepted') AS accepted,
+                COUNT(*) FILTER (WHERE order_status = 'completed') AS completed,
                 COUNT(*) FILTER (WHERE order_status = 'cancelled') AS cancelled,
                 COUNT(*) FILTER (WHERE payment_status IN ('unpaid', 'partial')
                                   AND order_status <> 'cancelled') AS unpaid,
@@ -1417,6 +1460,7 @@ async def list_orders(
         "counts": {
             "requested": int(counts["requested"] if counts else 0),
             "accepted": int(counts["accepted"] if counts else 0),
+            "completed": int(counts["completed"] if counts else 0),
             "cancelled": int(counts["cancelled"] if counts else 0),
             "unpaid": int(counts["unpaid"] if counts else 0),
             "unpaid_paise": int(counts["unpaid_paise"] if counts else 0),
@@ -1530,6 +1574,95 @@ def _apply_customer_snapshot(
         value = _compose_customer_address(customer) if source is None else customer.get(source)
         if value is not None:
             header[key] = value
+
+
+async def preview_order(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """Dry-run an order draft: same line resolution and totals as create_order,
+    without writing anything. Returns line-level issues so the New Order sheet
+    can highlight the exact line instead of failing only on submit."""
+    ctx.require("orders.read")
+    finance = await _finance(ctx.conn, ctx.merchant_id)
+    gst_enabled = bool(finance.get("gst_enabled"))
+    header = {**payload}
+    header["customer_id"] = payload.get("customer_id")
+    customer = await _customer_snapshot(ctx.conn, ctx.merchant_id, payload.get("customer_id"))
+    _apply_customer_snapshot(header, customer, ctx.merchant)
+    allow_price_override = "orders.edit_pricing_discounts" in ctx.permissions
+
+    issues: list[dict[str, Any]] = []
+    resolved: list[dict[str, Any]] = []
+    resolved_indices: list[int] = []
+    for index, raw in enumerate(payload["lines"]):
+        try:
+            line = (
+                await _resolve_lines(
+                    ctx.conn,
+                    ctx.merchant_id,
+                    [raw],
+                    public=False,
+                    allow_price_override=allow_price_override,
+                )
+            )[0]
+        except AppError as exc:
+            issues.append(
+                {
+                    "code": exc.code,
+                    "title": exc.title,
+                    "message": exc.detail,
+                    "line_index": index,
+                }
+            )
+            continue
+        resolved.append(line)
+        resolved_indices.append(index)
+
+    accepted = bool(payload.get("accepted", True))
+    has_unfinalized = _has_unfinalized(resolved)
+    if accepted and has_unfinalized:
+        issues.append(
+            {
+                "code": "ORDER_PRICE_FINALIZATION_REQUIRED",
+                "title": "Set final prices",
+                "message": (
+                    "Ask-for-price or starting-from items need a final price before "
+                    "accepting. Save it as a request instead."
+                ),
+                "line_index": None,
+            }
+        )
+    if accepted and customer and customer.get("is_blocked"):
+        issues.append(
+            {
+                "code": "CUSTOMER_BLOCKED",
+                "title": "Customer blocked",
+                "message": "Unblock the customer first, or save the order as walk-in.",
+                "line_index": None,
+            }
+        )
+
+    totals = _compute_totals(
+        resolved,
+        header=header,
+        gst_enabled=gst_enabled,
+        merchant_state_code=finance.get("state_code"),
+        buyer_state_code=header.get("buyer_state_code"),
+    )
+    lines = [
+        {
+            "line_index": resolved_indices[index],
+            "line_total_paise": line.line_total_paise,
+            "tax_amount_paise": line.tax_amount_paise,
+        }
+        for index, line in enumerate(totals.lines)
+    ]
+    return {
+        "totals": totals.as_dict() if resolved else None,
+        "has_unfinalized_pricing": has_unfinalized,
+        "issues": issues,
+        "gst_enabled": gst_enabled,
+        "accepted": accepted,
+        "lines": lines,
+    }
 
 
 async def create_order(
@@ -1657,6 +1790,27 @@ async def update_order(
     ctx: WorkspaceContext, order_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any]:
     order = await _order_row(ctx.conn, order_id, for_update=True)
+    if order["order_status"] == "completed":
+        note_only = payload.get("lines") is None and all(
+            key == "customer_note" or value is None or value == order.get(key)
+            for key, value in payload.items()
+        )
+        if not note_only:
+            raise AppError(
+                409,
+                "ORDER_NOT_EDITABLE",
+                "Order completed",
+                "Completed orders cannot be edited.",
+            )
+        ctx.require("orders.edit_qty_notes")
+        await ctx.conn.execute(
+            "UPDATE orders SET customer_note = %s WHERE id = %s",
+            (
+                payload.get("customer_note", order.get("customer_note")),
+                order_id,
+            ),
+        )
+        return await _order_detail(ctx.conn, order_id, ctx.permissions)
     if order["invoice_number"] is not None:
         # The invoice freezes amounts/lines, but the Order Note stays
         # editable (the DB trigger exempts customer_note). A payload that
@@ -2040,13 +2194,105 @@ async def transition_order(
             timezone=ctx.merchant["timezone"],
             actor_user_id=ctx.user.user_id,
         )
+    elif action == "complete":
+        ctx.require("orders.create_and_progress")
+        if status != "accepted":
+            raise AppError(
+                409, "ORDER_STATE_INVALID", "Cannot complete", "Order is not accepted."
+            )
+        # Fulfilment only: payment, invoicing, stock and Khata are separate
+        # lifecycles and must not be rewritten by completing the order.
+        await ctx.conn.execute(
+            "UPDATE orders SET order_status = 'completed', completed_at = now() WHERE id = %s",
+            (order_id,),
+        )
+    elif action == "restore":
+        ctx.require("orders.cancel_accepted")
+        if status != "cancelled":
+            raise AppError(
+                409,
+                "ORDER_STATE_INVALID",
+                "Cannot restore",
+                "Only cancelled orders can be restored.",
+            )
+        target_status = order.get("cancelled_from_status")
+        if target_status not in ("requested", "accepted"):
+            raise AppError(
+                409,
+                "ORDER_NOT_RESTORABLE",
+                "Cannot restore",
+                "This cancelled order has no restorable state. Create a new order instead.",
+            )
+        if (
+            order["invoice_number"] is not None
+            or order.get("credit_note_number") is not None
+        ):
+            raise AppError(
+                409,
+                "ORDER_NOT_RESTORABLE",
+                "Cannot restore",
+                "This order's invoice was credited. Create a new order instead.",
+            )
+        await reactivate_order_slots(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order_id=order_id,
+            confirmed=target_status == "accepted",
+        )
+        if target_status == "accepted":
+            await _stock_move(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                order_id=order_id,
+                items=[dict(row) for row in items],
+                direction=-1,
+                reason="order_accepted",
+                actor_user_id=ctx.user.user_id,
+            )
+        khata_paise = int(order.get("cancelled_khata_paise") or 0)
+        if khata_paise > 0:
+            await _sync_khata_charge(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                order_id=order_id,
+                customer_id=order["customer_id"],
+                target_paise=khata_paise,
+                billed_paise=0,
+                actor_user_id=ctx.user.user_id,
+                note=f"Order {order['order_number']} restored",
+            )
+        await ctx.conn.execute(
+            """
+            UPDATE orders
+               SET order_status = %s,
+                   canceled_at = NULL,
+                   status_reason = NULL,
+                   cancelled_from_status = NULL,
+                   cancelled_khata_paise = 0
+             WHERE id = %s
+            """,
+            (target_status, order_id),
+        )
     elif action == "cancel":
         ctx.require("orders.cancel_accepted")
         if status not in ("requested", "accepted"):
             raise AppError(409, "ORDER_STATE_INVALID", "Cannot cancel", "Order is already closed.")
+        khata_reversed_paise = (
+            int(order["billed_to_khata_paise"])
+            if order["customer_id"] and int(order["billed_to_khata_paise"]) > 0
+            else 0
+        )
         await ctx.conn.execute(
-            "UPDATE orders SET order_status = 'cancelled', canceled_at = now(), status_reason = %s WHERE id = %s",
-            (reason, order_id),
+            """
+            UPDATE orders
+               SET order_status = 'cancelled',
+                   canceled_at = now(),
+                   status_reason = %s,
+                   cancelled_from_status = %s,
+                   cancelled_khata_paise = %s
+             WHERE id = %s
+            """,
+            (reason, status, khata_reversed_paise, order_id),
         )
         # An invoiced order that is cancelled gets its credit note in the
         # same transaction — the invoice itself is never deleted or renumbered.
@@ -2203,6 +2449,28 @@ async def finalize_invoice(
         ],
         round_to_rupee=True,
     )
+    if order["order_status"] == "completed":
+        total_fields = (
+            "subtotal_paise",
+            "discount_paise",
+            "extra_charges_paise",
+            "taxable_paise",
+            "cgst_paise",
+            "sgst_paise",
+            "igst_paise",
+            "total_tax_paise",
+            "round_off_paise",
+            "grand_total_paise",
+        )
+        stored = tuple(int(order[field] or 0) for field in total_fields)
+        computed = tuple(int(getattr(totals, field)) for field in total_fields)
+        if stored != computed:
+            raise AppError(
+                409,
+                "ORDER_TOTALS_FROZEN",
+                "Order totals locked",
+                "An invoice would change this completed order's totals. Check GST settings first.",
+            )
     for row, line_totals in zip(items, totals.lines, strict=True):
         await ctx.conn.execute(
             """

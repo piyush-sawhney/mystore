@@ -890,7 +890,7 @@ export function ShopView({
                           <button
                             type="button"
                             onClick={() => void deleteCategory(entry.id)}
-                            className="h-7 rounded-full bg-sf-error px-2.5 font-semibold text-white"
+                            className="h-7 rounded-full bg-sf-error px-2.5 font-semibold text-sf-on-error"
                           >
                             Delete
                           </button>

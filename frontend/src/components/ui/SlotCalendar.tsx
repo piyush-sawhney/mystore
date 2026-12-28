@@ -68,7 +68,7 @@ export function SlotCalendar({
         ? "bg-surface-subtle text-ink-secondary"
         : level === 2
           ? "bg-brand-50 text-brand-700"
-          : "bg-brand-600 text-white";
+          : "bg-brand-600 text-ink-inverse";
   };
 
   return (

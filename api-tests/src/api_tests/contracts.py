@@ -180,6 +180,7 @@ class OrderOut(ApiModel):
     grand_total_paise: int
     paid_paise: int = 0
     balance_due_paise: int = 0
+    completed_at: str | None = None
     invoice_number: str | None = None
     items: list[dict[str, Any]] = []
     payments: list[dict[str, Any]] = []

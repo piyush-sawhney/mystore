@@ -8,7 +8,7 @@ import { useSearchParams } from "react-router-dom";
  * open them directly, but updates use `replace: true` so browser/Android Back
  * returns to the previous screen instead of stepping through each tap.
  * Updates are functional and atomic: two changes in one event (for example
- * closing New Bill while opening Order Detail) cannot clobber each other.
+ * closing New Order while opening Order Detail) cannot clobber each other.
  */
 export function useWorkspaceParams() {
   const [params, setParams] = useSearchParams();

@@ -623,7 +623,7 @@ export function LocalItemsPage({
               <button
                 type="button"
                 onClick={() => void save()}
-                className="h-10 shrink-0 rounded-full bg-brand-600 px-3 text-[13px] font-semibold text-white transition hover:bg-brand-700"
+                className="h-10 shrink-0 rounded-full bg-brand-600 px-3 text-[13px] font-semibold text-ink-inverse transition hover:bg-brand-700"
               >
                 Save
               </button>

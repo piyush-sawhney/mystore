@@ -9,6 +9,7 @@ import {
   Package,
   Settings,
   ShieldCheck,
+  SunMoon,
   Users,
   Wallet,
   type LucideIcon,
@@ -38,7 +39,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Badge({ count }: { count: number }) {
   if (!count) return null;
   return (
-    <span className="spatial-badge ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-white">
+    <span className="spatial-badge ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-ink-inverse">
       {count}
     </span>
   );
@@ -170,6 +171,13 @@ export function WorkspaceNavContent({
             icon={<Settings className="h-4 w-4" />}
             label="Shop settings"
             description="Profile, shop page, hours and payments"
+          />
+          <SettingsRow
+            to="/app/settings?section=appearance"
+            onClick={onNavigate}
+            icon={<SunMoon className="h-4 w-4" />}
+            label="Appearance"
+            description="Light, dark or match your device"
           />
           <SettingsRow
             to="/app/message-templates"

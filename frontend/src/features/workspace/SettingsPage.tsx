@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Smartphone,
   Store,
+  SunMoon,
   Trash2,
   Users,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import { Button } from "../../components/ui/Button";
 import { PhoneInput, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { ThemeSegmented } from "../../components/ui/ThemeToggle";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
 import { cn, formatDate, formatDateTime } from "../../lib/utils";
 import { useWorkspaceParams } from "../../lib/workspaceParams";
@@ -920,6 +922,15 @@ export function SettingsPage() {
             ) : null}
           </div>
         ) : null}
+      </SettingsSection>
+
+      <SettingsSection
+        {...sectionProps("appearance")}
+        icon={<SunMoon className="h-4 w-4" />}
+        title="Appearance"
+        description="Light, dark or match your device"
+      >
+        <ThemeSegmented />
       </SettingsSection>
 
       <div className="divide-y divide-border-subtle overflow-hidden spatial-card rounded-2xl shadow-e3">

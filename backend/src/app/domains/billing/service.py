@@ -123,7 +123,7 @@ async def subscription_overview(ctx: WorkspaceContext, settings: Settings) -> di
         await ctx.conn.execute(
             "SELECT count(*) AS c FROM orders WHERE merchant_id = %s "
             "AND accepted_at IS NOT NULL "
-            "AND order_status = 'accepted'",
+            "AND order_status IN ('accepted', 'completed')",
             (ctx.merchant_id,),
         )
     ).fetchone()

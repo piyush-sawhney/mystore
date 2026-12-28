@@ -68,18 +68,41 @@ export interface LocalOrderLine {
   variantLabel: string | null;
   qty: number;
   unitPricePaise: number;
+  lineDiscountPaise?: number;
+  note?: string | null;
 }
 
 export type LocalOrderStatus = "requested" | "accepted" | "cancelled";
+
+export interface LocalExtraCharge {
+  label: string;
+  chargeType: string;
+  amountPaise: number;
+  isTaxInclusive?: boolean;
+}
 
 export interface LocalOrder {
   id: string;
   orderNumber: string;
   customerId: string | null;
   customerName: string | null;
+  buyerName?: string | null;
+  buyerPhone?: string | null;
+  buyerAddress?: string | null;
   lines: LocalOrderLine[];
+  subtotalPaise?: number;
+  discountPaise?: number;
+  extraChargesPaise?: number;
+  roundOffPaise?: number;
+  discountType?: "none" | "flat" | "percent";
+  /** Paise for flat, basis points for percent (same as the workspace API). */
+  discountValue?: number;
+  discountLabel?: string | null;
+  extraCharges?: LocalExtraCharge[];
+  fulfillmentMode?: string | null;
   grandTotalPaise: number;
   paidPaise: number;
+  paymentMode?: string | null;
   status: LocalOrderStatus;
   note: string | null;
   createdAt: number;

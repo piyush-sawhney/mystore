@@ -141,11 +141,11 @@ async def billing_lifecycle(conn: AsyncConnection, settings: Settings) -> dict[s
                        (SELECT count(*) FROM orders o
                          WHERE o.merchant_id = s.merchant_id
                            AND o.accepted_at IS NOT NULL
-                           AND o.order_status = 'accepted') AS orders,
+                           AND o.order_status IN ('accepted', 'completed')) AS orders,
                        (SELECT COALESCE(sum(o.grand_total_paise), 0) FROM orders o
                          WHERE o.merchant_id = s.merchant_id
                            AND o.accepted_at IS NOT NULL
-                           AND o.order_status = 'accepted') AS gmv
+                           AND o.order_status IN ('accepted', 'completed')) AS gmv
                 FROM merchant_subscriptions s
                 WHERE s.plan_code = 'trial_90_plus_90' AND s.status = 'trialing'
                   AND s.{marker} IS NULL
@@ -245,7 +245,7 @@ async def billing_lifecycle(conn: AsyncConnection, settings: Settings) -> dict[s
                        (SELECT count(*) FROM orders o
                          WHERE o.merchant_id = s.merchant_id
                            AND o.accepted_at IS NOT NULL
-                           AND o.order_status = 'accepted'
+                           AND o.order_status IN ('accepted', 'completed')
                            AND o.accepted_at >= date_trunc(
                                 'quarter', now() AT TIME ZONE 'Asia/Kolkata'
                            ) AT TIME ZONE 'Asia/Kolkata') AS used_count

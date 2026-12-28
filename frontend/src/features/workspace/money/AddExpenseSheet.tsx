@@ -1,15 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api, errorMessage } from "../../../api/client";
 import { AdaptiveSheet } from "../../../components/ui/AdaptiveSheet";
+import { AsyncCombobox, type ComboboxOption } from "../../../components/ui/AsyncCombobox";
 import { Button } from "../../../components/ui/Button";
 import { MoneyInput, Select, TextInput } from "../../../components/ui/Field";
-import { rupeesToPaise } from "../../../lib/money";
-import { useWorkspace } from "../hooks";
-import type { MoneyCategory } from "./types";
+import { formatPaise, rupeesToPaise } from "../../../lib/money";
+import { titleCase } from "../../../lib/utils";
+import { useWorkspace, type CustomerRow, type OrderRow } from "../hooks";
+import type { LinkedCustomer, LinkedOrder, MoneyCategory } from "./types";
 
-function todayLocalDate(): string {
+export function todayLocalDate(): string {
   const d = new Date();
   return [
     d.getFullYear(),
@@ -18,7 +20,7 @@ function todayLocalDate(): string {
   ].join("-");
 }
 
-const PAYMENT_MODES = [
+export const PAYMENT_MODES = [
   { value: "cash", label: "Cash" },
   { value: "upi", label: "UPI" },
   { value: "bank_transfer", label: "Bank transfer" },
@@ -27,24 +29,26 @@ const PAYMENT_MODES = [
 ];
 
 /**
- * Shared expense form. Staff only ever see the expense side; managers and
- * owners can also record other income (the server enforces the same rule).
+ * Add-expense form. Expenses are always money out: money in is recorded from
+ * the Money tab's separate "Money in" form or against an order payment. An
+ * expense can optionally be linked to an order and/or a customer.
  */
 export function AddExpenseSheet({
   open,
   onOpenChange,
   categories,
-  canAddIncome,
+  initialOrder = null,
+  initialCustomer = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   categories: MoneyCategory[];
-  canAddIncome: boolean;
+  initialOrder?: LinkedOrder | null;
+  initialCustomer?: LinkedCustomer | null;
 }) {
   const { merchantId } = useWorkspace();
   const queryClient = useQueryClient();
   const today = todayLocalDate();
-  const [entryType, setEntryType] = useState<"expense" | "other_income">("expense");
   const [amount, setAmount] = useState("");
   const [entryDate, setEntryDate] = useState(today);
   const [billRef, setBillRef] = useState("");
@@ -54,31 +58,74 @@ export function AddExpenseSheet({
   const [paymentMode, setPaymentMode] = useState("cash");
   const [party, setParty] = useState("");
   const [note, setNote] = useState("");
+  const [order, setOrder] = useState<LinkedOrder | null>(initialOrder);
+  const [customer, setCustomer] = useState<LinkedCustomer | null>(initialCustomer);
+  const [customerFromOrder, setCustomerFromOrder] = useState(
+    Boolean(initialOrder?.customer_id && initialCustomer),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showAllCategories, setShowAllCategories] = useState(false);
 
-  const effectiveType = canAddIncome ? entryType : "expense";
   const options = categories.filter(
-    (category) => category.entry_type === effectiveType && category.is_active !== false,
+    (category) => category.entry_type === "expense" && category.is_active !== false,
   );
 
-  const reset = () => {
+  // Seed on open so a fresh sheet never carries the previous draft, while an
+  // order sheet can open it pre-linked to that order.
+  useEffect(() => {
+    if (!open) return;
+    const seededOrder = initialOrder ?? null;
+    const seededCustomer = initialCustomer ?? null;
     setAmount("");
     setEntryDate(todayLocalDate());
     setBillRef("");
     setGstAmount("");
     setPartyGstin("");
     setCategoryId("");
-    setParty("");
+    setPaymentMode("cash");
+    setParty(seededOrder?.buyer_name ?? seededCustomer?.name ?? "");
     setNote("");
     setError("");
-  };
+    setShowAllCategories(false);
+    setOrder(seededOrder);
+    setCustomer(seededCustomer);
+    setCustomerFromOrder(Boolean(seededOrder?.customer_id && seededCustomer));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialOrder?.id, initialCustomer?.id]);
 
   const selectedCategory = options.find((c) => c.id === categoryId);
   const gstPaise = rupeesToPaise(gstAmount);
   const amountPaise = rupeesToPaise(amount);
   const gstInvalid = gstPaise > amountPaise;
+
+  const pickOrder = (option: ComboboxOption<LinkedOrder> | null) => {
+    const picked = option?.data ?? null;
+    setOrder(picked);
+    if (!picked) {
+      if (customerFromOrder) {
+        setCustomer(null);
+        setCustomerFromOrder(false);
+      }
+      return;
+    }
+    if (party.trim() === "") setParty(picked.buyer_name ?? "");
+    if (picked.customer_id) {
+      setCustomer({ id: picked.customer_id, name: picked.buyer_name || "Customer" });
+      setCustomerFromOrder(true);
+    } else if (customerFromOrder) {
+      // Switching to an order without a customer drops the auto-filled one.
+      setCustomer(null);
+      setCustomerFromOrder(false);
+    }
+  };
+
+  const pickCustomer = (option: ComboboxOption<LinkedCustomer> | null) => {
+    const picked = option?.data ?? null;
+    setCustomer(picked);
+    setCustomerFromOrder(false);
+    if (picked && party.trim() === "") setParty(picked.name);
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -87,7 +134,7 @@ export function AddExpenseSheet({
       const { error: apiError } = await api.POST("/api/v1/m/{merchant_id}/money/entries", {
         params: { path: { merchant_id: merchantId } },
         body: {
-          entry_type: effectiveType,
+          entry_type: "expense",
           amount_paise: amountPaise,
           category_id: categoryId || null,
           payment_mode: paymentMode as "cash",
@@ -97,10 +144,11 @@ export function AddExpenseSheet({
           gst_amount_paise: gstPaise > 0 ? gstPaise : null,
           occurred_at: entryDate ? `${entryDate}T12:00:00` : null,
           note: note || null,
+          order_id: order?.id ?? null,
+          customer_id: customer?.id ?? null,
         },
       });
       if (apiError) throw apiError;
-      reset();
       onOpenChange(false);
       await queryClient.invalidateQueries();
     } catch (err) {
@@ -110,11 +158,13 @@ export function AddExpenseSheet({
     }
   };
 
+  const customerLocked = Boolean(order?.customer_id);
+
   return (
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title={effectiveType === "expense" ? "Add expense" : "Add money in"}
+      title="Add expense"
       footer={
         <Button
           className="w-full"
@@ -128,27 +178,6 @@ export function AddExpenseSheet({
       }
     >
       <div className="space-y-3">
-        {canAddIncome ? (
-          <div className="spatial-tray flex gap-1 rounded-xl p-1">
-            {(["expense", "other_income"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => {
-                  setEntryType(value);
-                  setCategoryId("");
-                }}
-                className={
-                  entryType === value
-                    ? "min-h-9 flex-1 rounded-lg bg-surface text-[13px] font-medium shadow-e3"
-                    : "min-h-9 flex-1 rounded-lg text-[13px] text-ink-secondary"
-                }
-              >
-                {value === "expense" ? "Money Out" : "Money In"}
-              </button>
-            ))}
-          </div>
-        ) : null}
         <MoneyInput
           label="Amount"
           autoFocus
@@ -225,7 +254,122 @@ export function AddExpenseSheet({
             </option>
           ))}
         </Select>
-        <details className="spatial-card rounded-xl p-3">
+        <AsyncCombobox<LinkedOrder>
+          label="Link order"
+          hint="optional"
+          placeholder="Type order no., customer or item"
+          cacheKey={`orders:${merchantId}`}
+          emptyText="No orders match."
+          value={
+            order
+              ? {
+                  id: order.id,
+                  primary: `Order ${order.order_number}`,
+                  secondary: [
+                    order.buyer_name || "",
+                    order.order_status ? titleCase(order.order_status) : "",
+                    order.grand_total_paise != null
+                      ? formatPaise(order.grand_total_paise)
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  data: order,
+                }
+              : null
+          }
+          onChange={pickOrder}
+          load={async (search) => {
+            const { data, error: apiError } = await api.GET(
+              "/api/v1/m/{merchant_id}/orders",
+              {
+                params: {
+                  path: { merchant_id: merchantId },
+                  query: { q: search, limit: 8 },
+                },
+              },
+            );
+            if (apiError || !data) return [];
+            return (
+              (data as unknown as { items: OrderRow[] }).items ?? []
+            ).map((row) => ({
+              id: row.id,
+              primary: `Order ${row.order_number}`,
+              secondary: [
+                row.buyer_name || "",
+                titleCase(row.order_status),
+                formatPaise(row.grand_total_paise ?? 0),
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              data: {
+                id: row.id,
+                order_number: row.order_number,
+                buyer_name: row.buyer_name,
+                order_status: row.order_status,
+                grand_total_paise: row.grand_total_paise,
+                customer_id: row.customer_id,
+              },
+            }));
+          }}
+        />
+        {order?.order_status === "cancelled" ? (
+          <p
+            role="status"
+            className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700"
+          >
+            This order is cancelled. You can still link the expense, but check it
+            is the right order.
+          </p>
+        ) : null}
+        {customerLocked ? (
+          <div className="spatial-banner flex items-center justify-between gap-2 rounded-xl bg-brand-50 border-brand-200 px-3 py-2 text-[13px] text-brand-700">
+            <span className="min-w-0 truncate">
+              Customer: {customer?.name ?? "from order"}
+            </span>
+            <span className="shrink-0 text-ink-muted">from order</span>
+          </div>
+        ) : (
+          <AsyncCombobox<LinkedCustomer>
+            label="Link customer"
+            hint="optional"
+            placeholder="Type name or phone"
+            cacheKey={`customers:${merchantId}`}
+            emptyText="No customers match."
+            value={
+              customer
+                ? {
+                    id: customer.id,
+                    primary: customer.name,
+                    secondary: customer.phone ?? undefined,
+                    data: customer,
+                  }
+                : null
+            }
+            onChange={pickCustomer}
+            load={async (search) => {
+              const { data, error: apiError } = await api.GET(
+                "/api/v1/m/{merchant_id}/customers",
+                {
+                  params: {
+                    path: { merchant_id: merchantId },
+                    query: { q: search, limit: 8 },
+                  },
+                },
+              );
+              if (apiError || !data) return [];
+              return (
+                (data as unknown as { items: CustomerRow[] }).items ?? []
+              ).map((row) => ({
+                id: row.id,
+                primary: row.name,
+                secondary: row.phone ?? undefined,
+                data: { id: row.id, name: row.name, phone: row.phone },
+              }));
+            }}
+          />
+        )}
+        <details className="spatial-card rounded-xl p-3" open={order || customer ? true : undefined}>
           <summary className="cursor-pointer text-[13px] text-ink-secondary">
             Add bill note / party
           </summary>
@@ -267,7 +411,9 @@ export function AddExpenseSheet({
           </div>
         </details>
         {error ? (
-          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
+          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
+            {error}
+          </p>
         ) : null}
       </div>
     </AdaptiveSheet>

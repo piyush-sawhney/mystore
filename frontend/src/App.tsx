@@ -133,7 +133,7 @@ function NotFoundPage() {
         </Link>
         <Link
           to="/app"
-          className="inline-flex min-h-11 items-center spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+          className="inline-flex min-h-11 items-center spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-ink-inverse hover:bg-brand-700"
         >
           Open the app
         </Link>

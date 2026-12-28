@@ -5577,7 +5577,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^(requested|accepted|cancelled)$"
+                  "pattern": "^(requested|accepted|completed|cancelled)$"
                 },
                 {
                   "type": "null"
@@ -5865,6 +5865,62 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/orders/preview": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Preview Order",
+        "description": "Dry-run the New Order draft: totals, side-effect warnings and line issues.",
+        "operationId": "preview_order_api_v1_m__merchant_id__orders_preview_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/orders/{order_id}": {
       "get": {
         "tags": [
@@ -6012,7 +6068,9 @@
             "schema": {
               "enum": [
                 "accept",
-                "cancel"
+                "complete",
+                "cancel",
+                "restore"
               ],
               "type": "string",
               "title": "Action"
@@ -7392,6 +7450,40 @@
                 }
               ],
               "title": "Category Id"
+            }
+          },
+          {
+            "name": "order_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
             }
           },
           {
@@ -15990,6 +16082,30 @@
               }
             ],
             "title": "Note"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
           }
         },
         "type": "object",
@@ -16482,6 +16598,88 @@
           "lines"
         ],
         "title": "OrderCreate"
+      },
+      "OrderPreviewIssue": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "line_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Index"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "title",
+          "message"
+        ],
+        "title": "OrderPreviewIssue"
+      },
+      "OrderPreviewResponse": {
+        "properties": {
+          "totals": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totals"
+          },
+          "has_unfinalized_pricing": {
+            "type": "boolean",
+            "title": "Has Unfinalized Pricing",
+            "default": false
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/OrderPreviewIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "gst_enabled": {
+            "type": "boolean",
+            "title": "Gst Enabled",
+            "default": false
+          },
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted",
+            "default": true
+          },
+          "lines": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "title": "OrderPreviewResponse"
       },
       "OrderUpdate": {
         "properties": {

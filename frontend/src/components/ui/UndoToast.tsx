@@ -27,14 +27,14 @@ export function UndoToast({
   return (
     <div
       role="status"
-      className="spatial-toast fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-ink-inverse md:bottom-6"
+      className="spatial-toast fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-white md:bottom-6"
     >
       <span className="text-[15px]">{state.message}</span>
       {state.onUndo ? (
         <Button
           size="md"
           variant="ghost"
-          className="h-9 shrink-0 px-2 text-brand-200 hover:bg-white/10"
+          className="h-9 shrink-0 px-2 text-white hover:bg-white/10"
           onClick={() => {
             state.onUndo?.();
             onDismiss();

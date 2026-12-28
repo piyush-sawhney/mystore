@@ -9,13 +9,13 @@ users degrade cleanly.
 
 | Capability | Status in the app |
 |---|---|
-| Installable PWA (`manifest`, standalone) | Done - `vite.config.ts` manifest, icons and app shortcuts (New Bill, Add Expense, Customers). |
+| Installable PWA (`manifest`, standalone) | Done - `vite.config.ts` manifest, icons and app shortcuts (New Order, Add Expense, Customers). |
 | Offline read + outbox (signed-in) | Not implemented - the service worker (`frontend/src/sw.ts`) precaches the app shell only (no runtime API caching), and the IndexedDB `cache`/`drafts`/`outbox` stores in `offline/db.ts` have no callers and no flusher yet, so signed-in reads/writes fail offline. The no-account local counter (next row) is fully on-device. |
 | Local-first no-account mode | Done - the whole counter runs in the browser until you sign in. |
 | File/photo input + client-side compression | Done - up to 4 photos per item, compressed to WebP before upload. |
 | Web Share API | Done on the order tracking page (falls back to copying the link). |
 | Receipt / GST invoice printing (`@media print`) | Done - A4 and 80mm styles in `tokens.css`. |
-| Deep links into New Bill / Expense / Customer | Done - `/app/orders?new=1`, `/app/money?new=1`, `/app/customers?new=1`, `/app/items?new=1`. |
+| Deep links into New Order / Expense / Customer | Done - `/app/orders?new=1`, `/app/money?new=1`, `/app/customers?new=1`, `/app/items?new=1`. |
 | Push notifications | Done - Settings → App enables Web Push (VAPID key served by `/settings`); `sw.ts` shows the notification and deep-links on tap. |
 | Custom install prompt | Done - `beforeinstallprompt` captured in `lib/install.ts` with an Install card in Settings; iOS Safari gets the "Share → Add to Home Screen" card. |
 | Badging API (`navigator.setAppBadge`) | Done - the workspace shell badges pending requests + payment claims. |

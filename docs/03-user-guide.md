@@ -116,18 +116,30 @@ You get orders from two places:
 
 - **Storefront requests** - a customer added items on your shop page and sent a
   request. It appears in **Orders → New Requests**.
-- **Walk-in sale** - you tap **New Bill / Walk-in Cash Sale** and build the bill
-  yourself at the counter.
+- **Walk-in sale** - you tap **New Order** and build the order yourself at the
+  counter: add items from your catalog (or a custom item), set options, add-ons,
+  time slot or date, discount, extra charges, delivery mode, notes and an
+  optional payment, then save it as an order or as a request.
 
 ### The life of an order
 
-1. **New Request** - read it, then **Confirm** or **Decline**.
-2. When you confirm, stock is deducted, a credit charge is added (if you bill to
+1. **Requested** - read it, then accept or cancel it.
+2. When you accept, stock is deducted, a credit charge is added (if you bill to
    credit), and a booking slot is held.
-3. **In Progress** while you make or prepare.
-4. **Done** when you hand over.
+3. **Accepted** while you make or prepare.
+4. **Completed** when you hand over or finish the work.
 
-Canceling frees the stock and the slot again.
+You can mark an accepted order completed even when payment is still pending;
+the payment badge shows the balance separately. Every status change asks for
+confirmation before it is applied.
+
+Cancelling before completion frees the stock and slot again. If you cancel by
+mistake, the **Undo** toast restores it immediately; after the toast expires,
+open the cancelled order and use **Restore order**. Restore puts the order back
+to its previous status and re-applies stock, Khata and booking slots. An order
+whose invoice has already been credited cannot be restored - create a new order
+for that customer instead. After completion, use payment refunds and credit
+notes for corrections instead of cancelling the order.
 
 ### Payments
 
@@ -140,12 +152,15 @@ Canceling frees the stock and the slot again.
 
 ### GST invoice
 
-If GST is enabled in Settings, an accepted bill can be issued as a GST invoice
-with your GSTIN, HSN codes per line and CGST/SGST/IGST split. Once issued, the
-invoice is frozen - amounts never change, but the **Order Note** on it stays
-editable. To undo an invoice use **Credit this invoice**: a credit note (new
-number, same series) is issued against it and the invoice number stays for
-audit. Cancelling an invoiced order issues its credit note automatically.
+If GST is enabled in Settings, an accepted or completed bill can be issued as
+a GST invoice with your GSTIN, HSN codes per line and CGST/SGST/IGST split.
+Invoicing is independent of payment: you can issue an invoice before payment,
+and when completing an order you can optionally create it in the same step.
+Once issued, the invoice is frozen - amounts never change, but the **Order
+Note** on it stays editable. To undo an invoice use **Credit this invoice**: a
+credit note (new number, same series) is issued against it and the invoice
+number stays for audit. Cancelling an invoiced order issues its credit note
+automatically.
 
 ## 6. The Digital Parchi
 
@@ -192,10 +207,19 @@ before anything is saved.
 
 **Money** is your daily cash diary:
 
-- **Money Out / Add Expense** - stock, rent, staff salary, chai, transport.
-  Categories are just labels; manage them in **Money → Categories**.
-- **Money In / Other Income** - money that is not a sale bill.
-- **Cash Added** - you put your own money in the drawer.
+- **Expense** (the **Expense** button) is always money out - stock, rent, staff
+  salary, chai, transport. Categories are just labels; manage them in
+  **Money → Categories**.
+- An expense can optionally be **linked to an order** and/or a **customer**.
+  Picking an order fills the customer from that order; a cancelled order is
+  allowed but shows a warning. Linked expenses appear on the order (for owners
+  and managers) so you can reconcile what an order cost.
+- **Money in** (the **Money in** button on the Money page, owner/manager only)
+  records money received that is not an order payment, such as cash you added
+  to the shop. It is separate from the expense form and counts in Cash In and
+  Other income.
+- Payments against an order are logged from the order itself (or verified from
+  a customer's "I paid" claim) - that is the normal way money comes in.
 - **Personal Withdrawal (Owner)** - you take money home. This is *not* an
   expense and never reduces profit.
 - **Est. Profit** - confirmed sales (without GST) − buying cost of sold items −
@@ -248,10 +272,11 @@ bill every month. Every recurring line on an accepted order gets its own plan.
 
 What works offline depends on whether you have signed in:
 
-- **Local mode (no sign-in):** items, customers and bills are saved only in
-  this browser, so the counter keeps working without internet. This data
-  stays on this device — it is not backed up on the server — until you sign
-  in and choose to import it into your account.
+- **Local mode (no sign-in):** items, customers and orders are saved only in
+  this browser, so the counter keeps working without internet with the same
+  New Order flow (items, options, customer, discount, charges, notes and
+  payment). This data stays on this device — it is not backed up on the server
+  — until you sign in and choose to import it into your account.
 - **Signed-in workspace:** needs an internet connection. The installed app
   may still open offline, but lists won't load and changes can't be saved,
   and nothing is queued to sync later. Wait for the connection (the app

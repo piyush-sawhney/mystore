@@ -152,7 +152,7 @@ export function MonthCalendarView({
                     <span
                       className={cn(
                         "h-1 w-1 rounded-full",
-                        active ? "bg-white/80" : "bg-brand-600",
+                        active ? "bg-ink-inverse/80" : "bg-brand-600",
                       )}
                     />
                   ) : null}
@@ -160,7 +160,7 @@ export function MonthCalendarView({
                     <span
                       className={cn(
                         "h-1 w-1 rounded-full",
-                        active ? "bg-white/50" : "bg-attention-700/60",
+                        active ? "bg-ink-inverse/50" : "bg-attention-700/60",
                       )}
                     />
                   ) : null}

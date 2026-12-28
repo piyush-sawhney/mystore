@@ -4,9 +4,14 @@ import { BrowserRouter } from "react-router-dom";
 
 import { App } from "./App";
 import { captureInstallPrompt } from "./lib/install";
+import { initTheme } from "./lib/theme";
 import "./styles/tokens.css";
 import "./styles/spatial.css";
 import "./styles/thermal.css";
+
+// Apply the saved/system theme before React renders (the external
+// public/theme-init.js already set data-theme before first paint).
+initTheme();
 
 // Keep an early `beforeinstallprompt` event for the Settings install card.
 captureInstallPrompt();

@@ -171,7 +171,7 @@ export function LandingPage() {
       <header className="spatial-topbar sticky top-0 z-30">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 md:px-6">
           <Link to="/" className="flex min-h-11 items-center gap-2">
-            <span className="grid h-9 w-9 place-items-center spatial-key spatial-key-primary rounded-xl text-base font-semibold text-white">
+            <span className="grid h-9 w-9 place-items-center spatial-key spatial-key-primary rounded-xl text-base font-semibold text-ink-inverse">
               ₹
             </span>
             <span className="spatial-title text-base font-semibold text-ink-primary">{APP_NAME}</span>
@@ -187,7 +187,7 @@ export function LandingPage() {
             {signedIn ? (
               <Link
                 to="/app"
-                className="inline-flex min-h-11 items-center gap-1 spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+                className="inline-flex min-h-11 items-center gap-1 spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-ink-inverse hover:bg-brand-700"
               >
                 Open app <ArrowRight className="h-4 w-4" />
               </Link>
@@ -207,7 +207,7 @@ export function LandingPage() {
                 </Link>
                 <Link
                   to="/signup"
-                  className="inline-flex min-h-11 items-center gap-1 spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+                  className="inline-flex min-h-11 items-center gap-1 spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-ink-inverse hover:bg-brand-700"
                 >
                   Start free <ArrowRight className="h-4 w-4" />
                 </Link>
@@ -234,7 +234,7 @@ export function LandingPage() {
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Link
                 to="/signup"
-                className="inline-flex min-h-12 items-center gap-2 spatial-key spatial-key-primary rounded-xl px-5 text-[15px] font-medium text-white hover:bg-brand-700"
+                className="inline-flex min-h-12 items-center gap-2 spatial-key spatial-key-primary rounded-xl px-5 text-[15px] font-medium text-ink-inverse hover:bg-brand-700"
               >
                 Create your shop <ArrowRight className="h-4 w-4" />
               </Link>
@@ -384,7 +384,7 @@ export function LandingPage() {
                   key={step.title}
                   className="spatial-card rounded-2xl p-5 shadow-e3"
                 >
-                  <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white">
+                  <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-ink-inverse">
                     {index + 1}
                   </span>
                   <h3 className="mt-3 text-base font-semibold">{step.title}</h3>
@@ -418,7 +418,7 @@ export function LandingPage() {
                   className={cn(
                     "min-h-9 rounded-full px-4 capitalize transition-colors",
                     interval === value
-                      ? "bg-brand-600 text-white"
+                      ? "bg-brand-600 text-ink-inverse"
                       : "text-ink-secondary hover:bg-surface-subtle",
                   )}
                 >
@@ -489,7 +489,7 @@ export function LandingPage() {
                 </p>
                 <Link
                   to="/signup"
-                  className="mt-5 inline-flex min-h-11 items-center justify-center spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white hover:bg-brand-700"
+                  className="mt-5 inline-flex min-h-11 items-center justify-center spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-ink-inverse hover:bg-brand-700"
                 >
                   Choose Base {plan.billing_interval === "yearly" ? "Yearly" : "Quarterly"}
                 </Link>
@@ -538,16 +538,16 @@ export function LandingPage() {
 
         {/* Closing CTA */}
         <section className="mx-auto max-w-6xl px-4 py-16 md:px-6 md:py-20">
-          <div className="rounded-2xl bg-brand-600 px-6 py-10 text-center text-white md:px-10">
+          <div className="rounded-2xl bg-brand-600 px-6 py-10 text-center text-ink-inverse md:px-10">
             <h2 className="spatial-title text-2xl font-semibold md:text-3xl">
               Your shop deserves its own page.
             </h2>
-            <p className="mx-auto mt-2 max-w-xl text-[15px] text-white/80">
+            <p className="mx-auto mt-2 max-w-xl text-[15px] text-ink-inverse/80">
               Set it up in two fields. Share the link. Get back to serving customers.
             </p>
             <Link
               to="/signup"
-              className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-xl bg-white px-5 text-[15px] font-medium text-brand-700 hover:bg-brand-50"
+              className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-xl bg-ink-inverse px-5 text-[15px] font-medium text-brand-700 hover:bg-brand-50"
             >
               Create your free shop <ArrowRight className="h-4 w-4" />
             </Link>
@@ -559,7 +559,7 @@ export function LandingPage() {
         <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 md:grid-cols-4 md:px-6">
           <div className="md:col-span-2">
             <div className="flex items-center gap-2">
-              <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-sm font-semibold text-white">
+              <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-sm font-semibold text-ink-inverse">
                 ₹
               </span>
               <span className="text-base font-semibold">{APP_NAME}</span>

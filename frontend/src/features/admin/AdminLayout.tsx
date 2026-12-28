@@ -11,6 +11,7 @@ import { Link, NavLink, Outlet } from "react-router-dom";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../components/ui/Button";
+import { ThemeToggleButton } from "../../components/ui/ThemeToggle";
 import { APP_NAME } from "../../lib/brand";
 import { cn } from "../../lib/utils";
 import { AdminMfaGate } from "./AdminMfaGate";
@@ -92,6 +93,7 @@ export function AdminLayout() {
                     {user.email}
                   </span>
                 ) : null}
+                <ThemeToggleButton />
                 <Link
                   to="/app"
                   className="spatial-key spatial-key-secondary inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-3 text-[13px] font-medium hover:bg-surface-subtle"

@@ -522,10 +522,9 @@ override it with `SEED_SUPERUSER_DSN` if your password or port differs.
 
 Each shop gets categories, items (with single- and multi-axis variants, unit
 labels, per-variant stock and add-on groups), customers with structured
-addresses and internal notes, orders in every state (requested, confirmed, in
-progress, completed, declined, canceled) with full/partial/no payments, repeat
-buyers, customer ledger entries, expenses and tasks - spread over 3 months to
-3 years.
+addresses and internal notes, orders in every state (requested, accepted,
+completed, cancelled) with full/partial/no payments, repeat buyers, customer
+ledger entries, expenses and tasks - spread over 3 months to 3 years.
 
 ### Demo logins
 

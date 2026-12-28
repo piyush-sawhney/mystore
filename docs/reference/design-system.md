@@ -86,6 +86,37 @@ Rule: content is on `surface`/`layer`; `surface-subtle` never carries primary
 copy. Cards use `.spatial-card` so the highlight, hairline edge and layered
 shadow are always present.
 
+## Light and dark theme
+
+The app ships both themes. The dark palette lives in `tokens.css` under
+`html[data-theme="dark"]`: it overrides the workspace `@theme` tokens, the
+storefront `sf-*` palette, all five `[data-accent]` presets, elevation
+shadows, glass/ambient variables and the `--material-*` material values used
+by `spatial.css`. `html[data-theme]` (specificity 0,1,1) beats `@theme`'s
+`:root` (0,1,0), so overrides win regardless of order.
+
+- `frontend/src/lib/theme.ts` is the single source of truth for the runtime
+  preference: `light | dark | system` in `localStorage["mystore:theme"]`,
+  default `system` (follows `prefers-color-scheme` live, syncs across tabs).
+  It sets `data-theme` + `color-scheme` on `<html>` and updates
+  `<meta name="theme-color">`.
+- `frontend/public/theme-init.js` is the pre-paint bootstrap (an external
+  script because CSP is `script-src 'self'`). It reads the same key and must
+  stay in sync with `THEME_STORAGE_KEY` in `theme.ts`.
+- The preference is per device, never stored server-side: a merchant's
+  workspace and a customer's storefront follow each visitor's own device.
+- The toggle appears in the workspace/local desktop rail header,
+  Settings → Appearance, the local menu and the admin header
+  (`ThemeToggleButton` / `ThemeSegmented`).
+- Rules for new UI: never hardcode `#fff`/mist gradients in `spatial.css` —
+  use `--material-*` / `--color-glass*` variables; never use `text-white` on
+  `brand-*` fills — use `text-ink-inverse` (it flips to dark ink in dark
+  mode); `text-white` is only for WhatsApp buttons, black photo overlays and
+  fixed dark canvas/poster artwork. Print always stays light (tokens are reset
+  in `@media print`).
+- Tailwind inlines `shadow-*` values at build time, so dark-mode elevation for
+  JSX `shadow-e*` utilities is handled by explicit overrides in `tokens.css`.
+
 ## Ink — graphite text hierarchy
 
 | Token | Use |
@@ -285,7 +316,8 @@ One format everywhere, via the helpers in `lib/utils.ts`:
 
 | Want to change | Edit |
 |---|---|
-| A colour, radius, shadow, font | `frontend/src/styles/tokens.css` |
+| A colour, radius, shadow, font | `frontend/src/styles/tokens.css` (light + `html[data-theme="dark"]`) |
+| The theme preference / toggle | `frontend/src/lib/theme.ts`, `frontend/src/components/ui/ThemeToggle.tsx` |
 | A material recipe (glass, card, key, field, orb…) | `frontend/src/styles/spatial.css` |
 | A user-facing word | `frontend/src/lib/copy.ts` |
 | A status colour | `frontend/src/components/ui/StatusBadge.tsx` |

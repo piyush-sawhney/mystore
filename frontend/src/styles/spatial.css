@@ -39,21 +39,31 @@
 
   /* --- Floating layers --------------------------------------------------- */
   .spatial-card {
-    background: linear-gradient(180deg, #ffffff 0%, #ffffff 68%, #fbfcfe 100%);
+    background: linear-gradient(
+      180deg,
+      var(--material-card-top) 0%,
+      var(--material-card-top) 68%,
+      var(--material-card-bottom) 100%
+    );
     border: 1px solid var(--color-layer-edge);
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-e3);
   }
 
   .spatial-inset {
-    background: linear-gradient(180deg, #f1f4f8 0%, #f9fbfd 48%, #ffffff 100%);
+    background: linear-gradient(
+      180deg,
+      var(--material-inset-top) 0%,
+      var(--material-inset-mid) 48%,
+      var(--material-inset-bottom) 100%
+    );
     border: 1px solid var(--color-layer-edge);
     box-shadow: var(--shadow-inset);
   }
 
   /* --- Buttons: soft floating keys --------------------------------------- */
   .spatial-key {
-    border: 1px solid rgb(15 23 42 / 0.10);
+    border: 1px solid var(--material-hairline);
     box-shadow: var(--shadow-e2);
     transition: transform var(--duration-fast) var(--ease-spatial),
       box-shadow var(--duration-fast) var(--ease-spatial),
@@ -79,7 +89,7 @@
 
   .spatial-key-primary {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-brand-600) 82%, white),
+      color-mix(in srgb, var(--color-brand-600) 82%, var(--material-mix-key)),
       var(--color-brand-600) 55%,
       var(--color-brand-700));
     color: var(--color-ink-inverse);
@@ -88,7 +98,12 @@
   .spatial-key-primary:not(:disabled):hover { filter: brightness(1.06); }
 
   .spatial-key-secondary {
-    background: linear-gradient(180deg, #ffffff, #f7f9fc 60%, #eef2f7);
+    background: linear-gradient(
+      180deg,
+      var(--material-key-secondary-top),
+      var(--material-key-secondary-mid) 60%,
+      var(--material-key-secondary-bottom)
+    );
     color: var(--color-ink-primary);
     border-color: var(--color-border-strong);
   }
@@ -96,9 +111,9 @@
 
   .spatial-key-whatsapp {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-whatsapp-600) 84%, white),
+      color-mix(in srgb, var(--color-whatsapp-600) 84%, var(--material-mix-key)),
       var(--color-whatsapp-600) 55%,
-      var(--color-whatsapp-700));
+      var(--material-whatsapp-end));
     color: #fff;
     text-shadow: 0 1px 0 rgb(0 0 0 / 0.18);
   }
@@ -106,7 +121,7 @@
 
   .spatial-key-danger {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-danger-50) 72%, white),
+      color-mix(in srgb, var(--color-danger-50) 72%, var(--material-mix-tint)),
       var(--color-danger-50) 60%,
       color-mix(in srgb, var(--color-danger-50) 84%, var(--color-danger-200)));
     color: var(--color-danger-700);
@@ -115,7 +130,7 @@
 
   .spatial-key-attention {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-attention-50) 72%, white),
+      color-mix(in srgb, var(--color-attention-50) 72%, var(--material-mix-tint)),
       var(--color-attention-50) 60%,
       color-mix(in srgb, var(--color-attention-50) 84%, var(--color-attention-200)));
     color: var(--color-attention-700);
@@ -138,8 +153,8 @@
   }
 
   .spatial-icon-key {
-    border: 1px solid rgb(15 23 42 / 0.08);
-    background: linear-gradient(180deg, #ffffff, #f3f6fa);
+    border: 1px solid var(--material-hairline-soft);
+    background: linear-gradient(180deg, var(--material-icon-key-top), var(--material-icon-key-bottom));
     box-shadow: var(--shadow-e1);
     transition: transform var(--duration-fast) var(--ease-spatial),
       box-shadow var(--duration-fast) var(--ease-spatial),
@@ -161,7 +176,12 @@
 
   /* --- Form fields: inset channels --------------------------------------- */
   .spatial-field {
-    background: linear-gradient(180deg, #f1f4f8 0%, #f9fbfd 48%, #ffffff 100%);
+    background: linear-gradient(
+      180deg,
+      var(--material-inset-top) 0%,
+      var(--material-inset-mid) 48%,
+      var(--material-inset-bottom) 100%
+    );
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-control);
     box-shadow: var(--shadow-inset);
@@ -175,14 +195,14 @@
     opacity: 1;
   }
   .spatial-field:focus {
-    background: #ffffff;
+    background: var(--material-field-focus);
     border-color: var(--color-brand-600);
     box-shadow: var(--shadow-inset),
       0 0 0 4px color-mix(in srgb, var(--color-brand-200) 55%, transparent);
     outline: none;
   }
   .spatial-field:disabled {
-    background: linear-gradient(180deg, #eef1f5, #f5f8fb);
+    background: linear-gradient(180deg, var(--material-field-disabled-top), var(--material-field-disabled-bottom));
     box-shadow: none;
     color: var(--color-ink-muted);
   }
@@ -210,7 +230,7 @@
 
   /* --- Segmented trays & chips ------------------------------------------- */
   .spatial-tray {
-    background: linear-gradient(180deg, #e9edf3, #f3f6fa);
+    background: linear-gradient(180deg, var(--material-tray-top), var(--material-tray-bottom));
     border: 1px solid var(--color-layer-edge);
     box-shadow: var(--shadow-inset);
   }
@@ -221,7 +241,7 @@
       color var(--duration-fast) var(--ease-spatial);
   }
   .spatial-segment[data-active="true"] {
-    background: linear-gradient(180deg, #ffffff, #f7f9fc);
+    background: linear-gradient(180deg, var(--material-segment-top), var(--material-segment-bottom));
     border: 1px solid var(--color-border-subtle);
     box-shadow: var(--shadow-e1);
     color: var(--color-ink-primary);
@@ -232,7 +252,7 @@
   }
 
   .spatial-chip {
-    background: linear-gradient(180deg, #ffffff, #f5f8fb);
+    background: linear-gradient(180deg, var(--material-chip-top), var(--material-chip-bottom));
     border: 1px solid var(--color-border-subtle);
     box-shadow: var(--shadow-e1);
     transition: transform var(--duration-fast) var(--ease-spatial),
@@ -253,22 +273,22 @@
     background: linear-gradient(180deg, var(--color-brand-50), var(--color-brand-100));
     border-color: var(--color-brand-200);
     color: var(--color-brand-700);
-    box-shadow: inset 0 1px 3px rgb(15 23 42 / 0.08),
-      inset 0 -1px 0 rgb(255 255 255 / 0.6);
+    box-shadow: inset 0 1px 3px var(--material-hairline-soft),
+      inset 0 -1px 0 var(--material-highlight);
   }
   .spatial-chip:focus-visible {
     outline: 2px solid var(--color-brand-200);
     outline-offset: 2px;
   }
   .spatial-chip-attention {
-    box-shadow: inset 0 1px 3px rgb(15 23 42 / 0.08),
-      inset 0 -1px 0 rgb(255 255 255 / 0.6);
+    box-shadow: inset 0 1px 3px var(--material-hairline-soft),
+      inset 0 -1px 0 var(--material-highlight);
   }
 
   /* --- Badges ------------------------------------------------------------- */
   .spatial-badge {
     border-width: 1px;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8);
+    box-shadow: inset 0 1px 0 var(--material-highlight);
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.04em;
@@ -277,32 +297,32 @@
 
   /* --- Switches: floating thumb on a glass rail --------------------------- */
   .spatial-switch-track {
-    background: linear-gradient(180deg, #cbd3df, #e0e6ee);
-    border: 1px solid rgb(15 23 42 / 0.10);
-    box-shadow: inset 0 2px 4px rgb(15 23 42 / 0.22);
+    background: linear-gradient(180deg, var(--material-switch-track-top), var(--material-switch-track-bottom));
+    border: 1px solid var(--material-hairline);
+    box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.22);
     transition: background-color var(--duration-fast) var(--ease-spatial);
   }
   .spatial-switch-track[data-checked="true"] {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-brand-600) 82%, white),
+      color-mix(in srgb, var(--color-brand-600) 82%, var(--material-mix-key)),
       var(--color-brand-600) 50%,
       var(--color-brand-700));
   }
   .spatial-switch-track[data-tone="positive"][data-checked="true"] {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-positive-600) 82%, white),
+      color-mix(in srgb, var(--color-positive-600) 82%, var(--material-mix-key)),
       var(--color-positive-600) 50%,
       var(--color-positive-700));
   }
   .spatial-switch-track[data-tone="attention"][data-checked="true"] {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-attention-600) 82%, white),
+      color-mix(in srgb, var(--color-attention-600) 82%, var(--material-mix-key)),
       var(--color-attention-600) 50%,
       var(--color-attention-700));
   }
   .spatial-switch-track[data-tone="danger"][data-checked="true"] {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-danger-600) 82%, white),
+      color-mix(in srgb, var(--color-danger-600) 82%, var(--material-mix-key)),
       var(--color-danger-600) 50%,
       var(--color-danger-700));
   }
@@ -312,10 +332,10 @@
     outline-offset: 2px;
   }
   .spatial-switch-thumb {
-    background: linear-gradient(180deg, #ffffff, #eef2f7);
-    border: 1px solid rgb(15 23 42 / 0.08);
-    box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgb(15 23 42 / 0.30),
-      0 2px 6px -2px rgb(15 23 42 / 0.25);
+    background: linear-gradient(180deg, var(--material-switch-thumb-top), var(--material-switch-thumb-bottom));
+    border: 1px solid var(--material-hairline-soft);
+    box-shadow: inset 0 1px 0 var(--material-highlight-strong), 0 1px 2px rgb(0 0 0 / 0.30),
+      0 2px 6px -2px rgb(0 0 0 / 0.25);
     transition: transform var(--duration-fast) var(--ease-spatial);
   }
 
@@ -336,9 +356,13 @@
     animation: none;
   }
   .spatial-sheet-footer {
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(246 248 252 / 0.8));
+    background: linear-gradient(
+      180deg,
+      var(--material-sheet-footer-top),
+      var(--material-sheet-footer-bottom)
+    );
     border-top: 1px solid var(--color-layer-edge);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8);
+    box-shadow: inset 0 1px 0 var(--material-highlight);
   }
   .spatial-overlay {
     animation: spatial-fade-in var(--duration-base) var(--ease-spatial);
@@ -349,11 +373,11 @@
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
     border-bottom: 1px solid var(--color-glass-edge);
-    box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.6), 0 6px 20px -14px rgb(15 23 42 / 0.35);
+    box-shadow: inset 0 -1px 0 var(--material-highlight), 0 6px 20px -14px rgb(0 0 0 / 0.35);
     transition: box-shadow var(--duration-fast) var(--ease-spatial);
   }
   .spatial-topbar[data-scrolled="true"] {
-    box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.6), 0 10px 24px -14px rgb(15 23 42 / 0.45);
+    box-shadow: inset 0 -1px 0 var(--material-highlight), 0 10px 24px -14px rgb(0 0 0 / 0.45);
   }
 
   /* --- Navigation tray & raised centre orb ------------------------------- */
@@ -362,7 +386,7 @@
     -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
     backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
     border: 1px solid var(--color-glass-border);
-    box-shadow: var(--shadow-e4), inset 0 1px 0 rgb(255 255 255 / 0.8);
+    box-shadow: var(--shadow-e4), inset 0 1px 0 var(--material-highlight);
   }
   .spatial-tab-item {
     transition: background-color var(--duration-fast) var(--ease-spatial),
@@ -377,19 +401,19 @@
   }
   .spatial-tab-item[data-active="true"] {
     background: linear-gradient(180deg, var(--color-brand-50), var(--color-brand-100));
-    box-shadow: inset 0 1px 3px rgb(15 23 42 / 0.08);
+    box-shadow: inset 0 1px 3px var(--material-hairline-soft);
     color: var(--color-brand-700);
   }
   .spatial-orb {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-brand-600) 78%, white),
+      color-mix(in srgb, var(--color-brand-600) 78%, var(--material-mix-key)),
       var(--color-brand-600) 50%,
       var(--color-brand-700));
-    border: 1px solid rgb(255 255 255 / 0.35);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5),
+    border: 1px solid var(--color-orb-ring);
+    box-shadow: inset 0 1px 0 var(--material-highlight),
       0 8px 20px -6px color-mix(in srgb, var(--color-brand-700) 55%, transparent),
-      0 2px 4px rgb(15 23 42 / 0.25);
-    color: #ffffff;
+      0 2px 4px rgb(0 0 0 / 0.25);
+    color: var(--color-ink-inverse);
     transition: transform var(--duration-fast) var(--ease-spatial),
       box-shadow var(--duration-fast) var(--ease-spatial);
   }
@@ -405,21 +429,21 @@
 
   /* --- Tiles, banners, rows ---------------------------------------------- */
   .spatial-icon-tile {
-    background: linear-gradient(180deg, #ffffff, #f2f5f9);
+    background: linear-gradient(180deg, var(--material-icon-tile-top), var(--material-icon-tile-bottom));
     border: 1px solid var(--color-layer-edge);
     box-shadow: var(--shadow-e1);
   }
 
   .spatial-banner {
     border: 1px solid var(--color-layer-edge);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 3px rgb(15 23 42 / 0.08);
+    box-shadow: inset 0 1px 0 var(--material-highlight), 0 1px 3px rgb(0 0 0 / 0.08);
   }
 
   .spatial-toast {
-    background: rgb(23 26 33 / 0.92);
+    background: var(--color-toast-bg);
     -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
     backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
-    border: 1px solid rgb(255 255 255 / 0.14);
+    border: 1px solid var(--color-toast-border);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 14px 34px -12px rgb(15 23 42 / 0.55);
     animation: spatial-fade-in var(--duration-base) var(--ease-spatial);
   }
@@ -430,9 +454,13 @@
     --led-edge: var(--color-positive-700);
     --led-glow: rgb(3 152 85 / 0.55);
     position: relative;
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.95), rgb(238 242 247 / 0.9));
-    border: 1px solid rgb(15 23 42 / 0.12);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), 0 1px 2px rgb(15 23 42 / 0.16);
+    background: linear-gradient(
+      180deg,
+      var(--material-status-light-top),
+      var(--material-status-light-bottom)
+    );
+    border: 1px solid var(--material-hairline);
+    box-shadow: inset 0 1px 0 var(--material-highlight-strong), 0 1px 2px rgb(0 0 0 / 0.16);
   }
   .spatial-status-light[data-tone="danger"] {
     --led: var(--color-danger-600);
@@ -470,9 +498,13 @@
   }
 
   .spatial-status-pill {
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.92), rgb(243 246 250 / 0.88));
+    background: linear-gradient(
+      180deg,
+      var(--material-status-pill-top),
+      var(--material-status-pill-bottom)
+    );
     border: 1px solid var(--color-glass-border);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), 0 1px 2px rgb(15 23 42 / 0.1);
+    box-shadow: inset 0 1px 0 var(--material-highlight-strong), 0 1px 2px rgb(0 0 0 / 0.1);
   }
 
   .spatial-row {
@@ -480,7 +512,7 @@
       transform var(--duration-fast) var(--ease-spatial);
   }
   .spatial-row:hover {
-    background: linear-gradient(180deg, #ffffff, var(--color-surface-subtle));
+    background: linear-gradient(180deg, var(--color-surface), var(--color-surface-subtle));
   }
   .spatial-row:active {
     transform: scale(0.995);
@@ -511,7 +543,7 @@
 
   /* --- Storefront glass keys (sf tokens, same spatial recipes) ----------- */
   .spatial-sf-key {
-    border: 1px solid rgb(17 17 19 / 0.08);
+    border: 1px solid var(--material-hairline-soft);
     box-shadow: var(--shadow-sf-1);
     transition: transform var(--duration-fast) var(--ease-spatial),
       box-shadow var(--duration-fast) var(--ease-spatial),
@@ -527,29 +559,37 @@
     transition-duration: var(--duration-press);
   }
   .spatial-sf-key:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--color-sf-primary) 45%, white);
+    outline: 2px solid color-mix(in srgb, var(--color-sf-primary) 45%, var(--material-mix-key));
     outline-offset: 2px;
   }
   .spatial-sf-filled {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-sf-primary) 84%, white),
+      color-mix(in srgb, var(--color-sf-primary) 84%, var(--material-mix-key)),
       var(--color-sf-primary) 55%,
-      color-mix(in srgb, var(--color-sf-primary) 88%, black));
+      color-mix(in srgb, var(--color-sf-primary) 88%, var(--material-mix-tint)));
     color: var(--color-sf-on-primary);
     text-shadow: 0 1px 0 rgb(0 0 0 / 0.18);
   }
   .spatial-sf-tonal {
     background: linear-gradient(180deg,
-      color-mix(in srgb, var(--color-sf-primary-container) 92%, white),
+      color-mix(in srgb, var(--color-sf-primary-container) 92%, var(--material-mix-tint)),
       var(--color-sf-primary-container));
     color: var(--color-sf-on-primary-container);
   }
   .spatial-sf-outlined {
-    background: linear-gradient(180deg, #ffffff, #f7f7f8);
+    background: linear-gradient(
+      180deg,
+      var(--material-sf-outlined-top),
+      var(--material-sf-outlined-bottom)
+    );
     color: var(--color-sf-primary);
   }
   .spatial-sf-field {
-    background: linear-gradient(180deg, var(--color-sf-surface-container-low), #ffffff 60%);
+    background: linear-gradient(
+      180deg,
+      var(--material-sf-field-top),
+      var(--material-sf-field-bottom) 60%
+    );
     border: 1px solid var(--color-sf-outline-variant);
     box-shadow: var(--shadow-sf-inset);
     transition: border-color var(--duration-fast) var(--ease-spatial),
@@ -609,7 +649,7 @@
   .spatial-tabbar {
     background: var(--color-glass-strong);
   }
-  .spatial-toast { background: rgb(23 26 33 / 0.96); }
+  .spatial-toast { background: var(--color-toast-solid); }
 }
 
 /* Phones: skip live backdrop blur on large scrolling layers and in-sheet
@@ -621,12 +661,12 @@
   .spatial-sheet,
   .spatial-topbar,
   .spatial-tabbar {
-    background: rgb(255 255 255 / 0.97);
+    background: var(--color-glass-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
   .spatial-toast {
-    background: rgb(23 26 33 / 0.96);
+    background: var(--color-toast-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

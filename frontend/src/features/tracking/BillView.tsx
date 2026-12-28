@@ -39,7 +39,7 @@ export interface BillViewProps {
   customerAddress?: string | null;
   fulfillmentLabel?: string | null;
   /** Canonical order status; renders the status pill when set. */
-  orderStatus?: "requested" | "accepted" | "cancelled" | null;
+  orderStatus?: "requested" | "accepted" | "completed" | "cancelled" | null;
   statusLabel?: string | null;
   statusReason?: string | null;
   items: BillViewItem[];
@@ -127,16 +127,18 @@ export function BillView(props: BillViewProps) {
                     "inline-block rounded border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide " +
                     (props.orderStatus === "cancelled"
                       ? "border-danger-200 bg-danger-50 text-danger-700"
-                      : props.orderStatus === "accepted"
+                      : props.orderStatus === "accepted" || props.orderStatus === "completed"
                         ? "border-positive-200 bg-positive-50 text-positive-700"
                         : "border-attention-200 bg-attention-50 text-attention-700")
                   }
                 >
                   {props.orderStatus === "cancelled"
                     ? "Cancelled"
-                    : props.orderStatus === "accepted"
-                      ? "Accepted"
-                      : "Requested"}
+                    : props.orderStatus === "completed"
+                      ? "Completed"
+                      : props.orderStatus === "accepted"
+                        ? "Accepted"
+                        : "Requested"}
                 </p>
                 {props.orderStatus === "requested" ? (
                   <p className="mt-1 max-w-36 text-[10px] leading-tight text-ink-muted">

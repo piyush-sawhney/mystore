@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Search, Wallet, X } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../../api/client";
 import { useAuth } from "../../../auth/AuthProvider";
@@ -252,6 +253,27 @@ export function DayToDayTab({
                       <p className="text-[13px] text-ink-secondary">{meta}</p>
                       {subMeta ? (
                         <p className="truncate text-xs text-ink-muted">{subMeta}</p>
+                      ) : null}
+                      {entry.order_id || entry.customer_id ? (
+                        <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+                          {entry.order_id ? (
+                            <Link
+                              to={`/app/orders?order=${entry.order_id}`}
+                              className="font-medium text-brand-600 underline"
+                            >
+                              Order {entry.order_number ?? ""}
+                              {entry.order_status === "cancelled" ? " (cancelled)" : ""}
+                            </Link>
+                          ) : null}
+                          {entry.customer_id ? (
+                            <Link
+                              to={`/app/customers/${entry.customer_id}`}
+                              className="font-medium text-brand-600 underline"
+                            >
+                              {entry.customer_name ?? "Customer"}
+                            </Link>
+                          ) : null}
+                        </p>
                       ) : null}
                       {isVoided ? (
                         <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">

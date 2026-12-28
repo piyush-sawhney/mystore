@@ -52,13 +52,13 @@ export function ToolsIndex() {
             </Link>
           ))}
         </div>
-        <div className="mt-8 rounded-2xl bg-brand-600 p-5 text-center text-white">
+        <div className="mt-8 rounded-2xl bg-brand-600 p-5 text-center text-ink-inverse">
           <p className="text-[15px] font-medium">
             Keep items, credit and orders in one place after you try the tools.
           </p>
           <Link
             to="/signup"
-            className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-[15px] font-medium text-brand-700"
+            className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-ink-inverse px-4 text-[15px] font-medium text-brand-700"
           >
             Create your free shop in 60s →
           </Link>

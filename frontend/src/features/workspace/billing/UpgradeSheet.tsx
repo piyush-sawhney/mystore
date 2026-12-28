@@ -293,7 +293,7 @@ export function UpgradeSheet({
               onClick={() => setInterval(value)}
               className={cn(
                 "min-h-9 rounded-full px-4 capitalize",
-                interval === value ? "bg-brand-600 text-white" : "text-ink-secondary",
+                interval === value ? "bg-brand-600 text-ink-inverse" : "text-ink-secondary",
               )}
             >
               {value}

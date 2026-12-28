@@ -56,6 +56,8 @@ class MoneyEntryCreate(BaseModel):
     gst_amount_paise: int | None = Field(default=None, ge=0)
     occurred_at: datetime | None = None
     note: str | None = Field(default=None, max_length=300)
+    order_id: uuid.UUID | None = None
+    customer_id: uuid.UUID | None = None
 
     @field_validator("party_gstin")
     @classmethod
@@ -66,6 +68,14 @@ class MoneyEntryCreate(BaseModel):
     def _gst_le_amount(self) -> MoneyEntryCreate:
         if self.gst_amount_paise is not None and self.gst_amount_paise > self.amount_paise:
             raise ValueError("gst_amount_paise cannot exceed amount_paise")
+        return self
+
+    @model_validator(mode="after")
+    def _links_are_expenses_only(self) -> MoneyEntryCreate:
+        if self.entry_type != "expense" and (
+            self.order_id is not None or self.customer_id is not None
+        ):
+            raise ValueError("only expenses can be linked to an order or customer")
         return self
 
 
@@ -139,6 +149,11 @@ class MoneyEntryOut(BaseModel):
     updated_at: datetime
     category_name: str | None = None
     accounting_kind: str | None = None
+    order_id: uuid.UUID | None = None
+    order_number: str | None = None
+    order_status: str | None = None
+    customer_id: uuid.UUID | None = None
+    customer_name: str | None = None
 
 
 class MoneyListResponse(BaseModel):

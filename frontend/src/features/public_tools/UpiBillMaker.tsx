@@ -186,19 +186,19 @@ export function UpiBillMaker() {
         <div className="mt-4 flex justify-center gap-2 print:hidden">
           <button
             onClick={() => window.print()}
-            className="inline-flex h-11 items-center gap-1.5 spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-white"
+            className="inline-flex h-11 items-center gap-1.5 spatial-key spatial-key-primary rounded-xl px-4 text-[15px] font-medium text-ink-inverse"
           >
             <Printer className="h-4 w-4" /> Print / Save PDF
           </button>
         </div>
 
-        <div className="mt-8 rounded-2xl bg-brand-600 p-5 text-center text-white">
+        <div className="mt-8 rounded-2xl bg-brand-600 p-5 text-center text-ink-inverse">
           <p className="text-[15px] font-medium">
             Save your items, track credit & take orders automatically.
           </p>
           <Link
             to="/signup"
-            className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-[15px] font-medium text-brand-700"
+            className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-ink-inverse px-4 text-[15px] font-medium text-brand-700"
           >
             Create your free shop in 60s →
           </Link>

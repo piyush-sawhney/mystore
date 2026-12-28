@@ -248,7 +248,7 @@ export function ShopSetupGuide({
                 step.done
                   ? "z-10 grid h-6 w-6 place-items-center rounded-full bg-positive-50 text-positive-700"
                   : currentStepId === step.id
-                    ? "z-10 grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-xs font-semibold text-white"
+                    ? "z-10 grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-xs font-semibold text-ink-inverse"
                     : "z-10 grid h-6 w-6 place-items-center rounded-full bg-surface-subtle text-xs font-medium text-ink-muted"
               }
             >

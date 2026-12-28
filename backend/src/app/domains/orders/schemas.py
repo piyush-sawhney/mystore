@@ -159,6 +159,22 @@ class OrderUpdate(BaseModel):
         return value
 
 
+class OrderPreviewIssue(BaseModel):
+    code: str
+    title: str
+    message: str
+    line_index: int | None = None
+
+
+class OrderPreviewResponse(BaseModel):
+    totals: dict[str, Any] | None = None
+    has_unfinalized_pricing: bool = False
+    issues: list[OrderPreviewIssue] = Field(default_factory=list)
+    gst_enabled: bool = False
+    accepted: bool = True
+    lines: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class PaymentCreate(BaseModel):
     direction: Literal["inflow", "refund"] = "inflow"
     amount_paise: int = Field(gt=0)

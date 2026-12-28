@@ -508,7 +508,9 @@ async def list_items(
                 " AND COALESCE(v.stock_qty, 0) > 0) AS variant_in_stock, "
                 "(SELECT min(v.price_paise) FROM catalog_item_variants v "
                 " WHERE v.item_id = i.id AND v.is_active "
-                " AND v.price_paise IS NOT NULL) AS min_variant_price_paise "
+                " AND v.price_paise IS NOT NULL) AS min_variant_price_paise, "
+                "(SELECT count(*) FROM catalog_item_modifier_groups mg "
+                " WHERE mg.item_id = i.id) AS modifier_group_count "
                 "FROM catalog_items i WHERE "
             )
             + sql.SQL(where)

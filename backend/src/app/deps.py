@@ -114,7 +114,7 @@ async def workspace_context(
                 FROM orders
                 WHERE merchant_id = %s
                   AND accepted_at IS NOT NULL
-                  AND order_status = 'accepted'
+                  AND order_status IN ('accepted', 'completed')
                   AND accepted_at >= date_trunc(
                       'quarter', now() AT TIME ZONE 'Asia/Kolkata'
                   ) AT TIME ZONE 'Asia/Kolkata'

@@ -52,7 +52,7 @@ export default defineConfig(({ mode }) => {
             },
           ],
           shortcuts: [
-            { name: "New Bill", url: "/app/orders?new=1", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+            { name: "New Order", url: "/app/orders?new=1", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
             { name: "Add Expense", url: "/app/money?new=1", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
             { name: "Customers", url: "/app/customers", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
           ],

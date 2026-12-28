@@ -273,6 +273,58 @@ async def delete_category(ctx: WorkspaceContext, category_id: uuid.UUID) -> None
 # ---------------------------------------------------------------------------
 # Money entries.
 # ---------------------------------------------------------------------------
+_ENTRY_SELECT = (
+    "SELECT me.*, mc.name AS category_name,"
+    " COALESCE(mc.accounting_kind, 'operating') AS accounting_kind,"
+    " o.order_number AS order_number, o.order_status AS order_status,"
+    " c.name AS customer_name"
+)
+_ENTRY_FROM = (
+    " FROM money_entries me"
+    " LEFT JOIN money_categories mc ON mc.id = me.category_id"
+    " LEFT JOIN orders o ON o.id = me.order_id"
+    " LEFT JOIN customers c ON c.id = me.customer_id"
+)
+
+
+async def _resolve_entry_links(
+    ctx: WorkspaceContext, payload: dict[str, Any]
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """Validate optional expense links and default customer from the order."""
+    order_id = payload.get("order_id")
+    customer_id = payload.get("customer_id")
+    if order_id is not None:
+        order = await (
+            await ctx.conn.execute(
+                "SELECT customer_id FROM orders WHERE id = %s AND merchant_id = %s",
+                (order_id, ctx.merchant_id),
+            )
+        ).fetchone()
+        if order is None:
+            raise AppError(404, "ORDER_NOT_FOUND", "Order not found", "Pick another order.")
+        if customer_id is None:
+            customer_id = order["customer_id"]
+        elif order["customer_id"] is not None and order["customer_id"] != customer_id:
+            raise AppError(
+                422,
+                "MONEY_ENTRY_CUSTOMER_MISMATCH",
+                "Customer does not match order",
+                "Pick the order's customer, or clear one of the links.",
+            )
+    if customer_id is not None:
+        customer = await (
+            await ctx.conn.execute(
+                "SELECT id FROM customers WHERE id = %s AND merchant_id = %s",
+                (customer_id, ctx.merchant_id),
+            )
+        ).fetchone()
+        if customer is None:
+            raise AppError(
+                404, "CUSTOMER_NOT_FOUND", "Customer not found", "Pick another customer."
+            )
+    return order_id, customer_id
+
+
 async def list_entries(
     ctx: WorkspaceContext,
     *,
@@ -281,6 +333,8 @@ async def list_entries(
     entry_type: str | None,
     accounting_kind: str | None,
     category_id: uuid.UUID | None,
+    order_id: uuid.UUID | None,
+    customer_id: uuid.UUID | None,
     status: str,
     q: str | None,
     limit: int,
@@ -299,25 +353,29 @@ async def list_entries(
     if category_id:
         clauses.append("me.category_id = %s")
         params.append(category_id)
+    if order_id:
+        clauses.append("me.order_id = %s")
+        params.append(order_id)
+    if customer_id:
+        clauses.append("me.customer_id = %s")
+        params.append(customer_id)
     if accounting_kind:
         clauses.append("COALESCE(mc.accounting_kind, 'operating') = %s")
         params.append(accounting_kind)
     if q:
-        clauses.append("(me.party_name ILIKE %s OR me.note ILIKE %s OR me.bill_ref ILIKE %s)")
+        clauses.append(
+            "(me.party_name ILIKE %s OR me.note ILIKE %s OR me.bill_ref ILIKE %s"
+            " OR o.order_number ILIKE %s OR c.name ILIKE %s)"
+        )
         like = f"%{q.strip()}%"
-        params.extend([like, like, like])
+        params.extend([like, like, like, like, like])
     if "money.non_operating.manage" not in ctx.permissions:
         clauses.append("COALESCE(mc.accounting_kind, 'operating') <> 'non_operating'")
     where = " AND ".join(clauses)
-    base = (
-        "FROM money_entries me "
-        "LEFT JOIN money_categories mc ON mc.id = me.category_id "
-        f"WHERE {where}"
-    )
+    base = _ENTRY_FROM + f" WHERE {where}"
     rows = await (
         await ctx.conn.execute(
-            "SELECT me.*, mc.name AS category_name,"
-            " COALESCE(mc.accounting_kind, 'operating') AS accounting_kind "
+            _ENTRY_SELECT
             + base
             + " ORDER BY me.occurred_at DESC, me.id DESC LIMIT %s OFFSET %s",
             [*params, limit, offset],
@@ -346,6 +404,8 @@ async def create_entry(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[s
     else:
         ctx.require("money.ledger.manage_operating")
 
+    order_id, customer_id = await _resolve_entry_links(ctx, payload)
+
     try:
         row = await (
             await ctx.conn.execute(
@@ -353,8 +413,8 @@ async def create_entry(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[s
                 INSERT INTO money_entries
                     (merchant_id, entry_type, category_id, amount_paise, payment_mode,
                      party_name, bill_ref, party_gstin, gst_amount_paise, occurred_at,
-                     note, created_by)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     note, created_by, order_id, customer_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
@@ -370,6 +430,8 @@ async def create_entry(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[s
                     payload.get("occurred_at") or datetime.now(UTC),
                     payload.get("note"),
                     ctx.user.user_id,
+                    order_id,
+                    customer_id,
                 ),
             )
         ).fetchone()
@@ -382,10 +444,7 @@ async def create_entry(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[s
         raise AppError(422, message, "Invalid entry", "Check the category and type.") from exc
     inserted = await (
         await ctx.conn.execute(
-            "SELECT me.*, mc.name AS category_name,"
-            " COALESCE(mc.accounting_kind, 'operating') AS accounting_kind "
-            "FROM money_entries me LEFT JOIN money_categories mc ON mc.id = me.category_id "
-            "WHERE me.id = %s",
+            _ENTRY_SELECT + _ENTRY_FROM + " WHERE me.id = %s",
             (row["id"],),
         )
     ).fetchone()
@@ -626,7 +685,7 @@ async def profit_summary(
         WHERE o.merchant_id = %s
           AND COALESCE(o.accepted_at, o.created_at) >= %s
           AND COALESCE(o.accepted_at, o.created_at) < %s
-          AND o.order_status = 'accepted'
+          AND o.order_status IN ('accepted', 'completed')
         """,
         params,
     )
@@ -639,7 +698,7 @@ async def profit_summary(
         WHERE o.merchant_id = %s
           AND COALESCE(o.accepted_at, o.created_at) >= %s
           AND COALESCE(o.accepted_at, o.created_at) < %s
-          AND o.order_status = 'accepted'
+          AND o.order_status IN ('accepted', 'completed')
           AND oi.cost_price_paise IS NOT NULL
         """,
         params,
@@ -655,7 +714,7 @@ async def profit_summary(
             WHERE o.merchant_id = %s
               AND COALESCE(o.accepted_at, o.created_at) >= %s
               AND COALESCE(o.accepted_at, o.created_at) < %s
-              AND o.order_status = 'accepted'
+              AND o.order_status IN ('accepted', 'completed')
             """,
             params,
         )
@@ -706,7 +765,7 @@ async def profit_summary(
         WHERE o.merchant_id = %s
           AND COALESCE(o.accepted_at, o.created_at) >= %s
           AND COALESCE(o.accepted_at, o.created_at) < %s
-          AND o.order_status = 'accepted'
+          AND o.order_status IN ('accepted', 'completed')
         """,
         params,
     )
@@ -1139,7 +1198,7 @@ async def today_queue(
                 count(*) AS c,
                 count(*) FILTER (WHERE order_status = 'cancelled') AS closed,
                 COALESCE(SUM(grand_total_paise) FILTER (
-                    WHERE order_status = 'accepted'), 0)
+                    WHERE order_status IN ('accepted', 'completed')), 0)
                     AS sales_paise
             FROM orders
             WHERE merchant_id = %s AND created_at >= %s AND created_at < %s

@@ -484,7 +484,7 @@ export function CustomersPage() {
                       className={cn(
                         "grid h-5 w-5 shrink-0 place-items-center rounded-md border",
                         picked
-                          ? "border-brand-600 bg-brand-600 text-white"
+                          ? "border-brand-600 bg-brand-600 text-ink-inverse"
                           : "border-border-strong",
                       )}
                     >
