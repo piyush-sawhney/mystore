@@ -35,9 +35,10 @@ def test_phone_normalization_duplicate_and_ledger_math(owner: Account, create_cu
 
     statement = parse(
         LedgerStatement,
-        owner.client.get(
+        owner.client.wait_for(
+            "GET",
             f"/api/v1/m/{owner.merchant_id}/customers/{customer['id']}/ledger",
-            expected=200,
+            lambda body: (body.get("customer") or {}).get("balance_paise") == 6000,
         ),
     )
     assert statement.customer.balance_paise == 6000
@@ -65,18 +66,23 @@ def test_phone_normalization_duplicate_and_ledger_math(owner: Account, create_cu
     )
     assert problem(again).code == "LEDGER_ENTRY_ALREADY_VOIDED"
 
-    assert (
-        owner.client.get(
-            f"/api/v1/m/{owner.merchant_id}/customers/{customer['id']}", expected=200
-        ).json()["balance_paise"]
-        == 10000
+    after_void = owner.client.wait_for(
+        "GET",
+        f"/api/v1/m/{owner.merchant_id}/customers/{customer['id']}",
+        lambda body: body.get("balance_paise") == 10000,
     )
+    assert after_void.json()["balance_paise"] == 10000
 
 
 def test_merge_moves_balance_and_archives_source(owner: Account, create_customer) -> None:
     source = create_customer(name="Source")
     target = create_customer(name="Target")
     _ledger(owner, source["id"], kind="you_gave", amount_paise=5000)
+    owner.client.wait_for(
+        "GET",
+        f"/api/v1/m/{owner.merchant_id}/customers/{source['id']}",
+        lambda body: body.get("balance_paise") == 5000,
+    )
 
     merged = owner.client.post(
         f"/api/v1/m/{owner.merchant_id}/customers/merge",
@@ -87,8 +93,10 @@ def test_merge_moves_balance_and_archives_source(owner: Account, create_customer
     assert merged["source_balance_paise"] == 5000
     assert merged["merged_entries"] >= 1
 
-    target_after = owner.client.get(
-        f"/api/v1/m/{owner.merchant_id}/customers/{target['id']}", expected=200
+    target_after = owner.client.wait_for(
+        "GET",
+        f"/api/v1/m/{owner.merchant_id}/customers/{target['id']}",
+        lambda body: body.get("balance_paise") == 5000,
     ).json()
     assert target_after["balance_paise"] == 5000
 
@@ -100,10 +108,15 @@ def test_merge_moves_balance_and_archives_source(owner: Account, create_customer
 
 def test_block_toggle_and_whatsapp_reminder(owner: Account, create_customer) -> None:
     customer = create_customer(name="Suresh")
-    _ledger(owner, customer["id"], kind="you_gave", amount_paise=2500)
+    gave = _ledger(owner, customer["id"], kind="you_gave", amount_paise=2500)
+    assert gave.status_code == 201, gave.text
 
-    reminder = owner.client.get(
-        f"/api/v1/m/{owner.merchant_id}/customers/{customer['id']}/reminder", expected=200
+    # The ledger write commits after its response is sent; poll until the
+    # reminder endpoint sees the dues instead of racing the commit.
+    reminder = owner.client.wait_for_status(
+        "GET",
+        f"/api/v1/m/{owner.merchant_id}/customers/{customer['id']}/reminder",
+        200,
     ).json()
     assert reminder["whatsapp_url"].startswith("https://wa.me/")
     assert "25" in reminder["message"]
