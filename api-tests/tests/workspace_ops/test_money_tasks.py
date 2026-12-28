@@ -25,6 +25,41 @@ def _cashflow_with_out(owner: Account, expected_paise: int) -> Cashflow:
     return eventually(check)
 
 
+def _cashflow_with_in(owner: Account, expected_paise: int) -> Cashflow:
+    def check() -> Cashflow | None:
+        summary = _cashflow(owner)
+        return summary if summary.total_cash_in_paise == expected_paise else None
+
+    return eventually(check)
+
+
+def _create_order_for_links(owner: Account, customer: dict, item: dict) -> OrderOut:
+    """Create an order once its customer/item writes are visible."""
+    # POSTs commit after the response is sent, so wait until the order insert
+    # can actually see the freshly created customer and item.
+    owner.client.wait_for_status(
+        "GET", f"/api/v1/m/{owner.merchant_id}/customers/{customer['id']}", 200
+    )
+    owner.client.wait_for_status(
+        "GET", f"/api/v1/m/{owner.merchant_id}/catalog/items/{item['id']}", 200
+    )
+    order = parse(
+        OrderOut,
+        owner.client.post(
+            f"/api/v1/m/{owner.merchant_id}/orders",
+            json={
+                "customer_id": customer["id"],
+                "lines": [{"catalog_item_id": item["id"], "qty": 1}],
+            },
+            expected=201,
+        ),
+    )
+    owner.client.wait_for_status(
+        "GET", f"/api/v1/m/{owner.merchant_id}/orders/{order.id}", 200
+    )
+    return order
+
+
 def test_expense_updates_cashflow_and_void_reverses_it(owner: Account) -> None:
     assert _cashflow(owner).total_cash_out_paise == 0
 
@@ -52,17 +87,7 @@ def test_expense_can_link_order_and_customer_and_shows_on_order(
     customer = create_customer(name="Ravi Link")
     other_customer = create_customer(name="Sita Link")
     item = create_item(name="Link Item", base_price_paise=10000)
-    order = parse(
-        OrderOut,
-        owner.client.post(
-            f"/api/v1/m/{owner.merchant_id}/orders",
-            json={
-                "customer_id": customer["id"],
-                "lines": [{"catalog_item_id": item["id"], "qty": 1}],
-            },
-            expected=201,
-        ),
-    )
+    order = _create_order_for_links(owner, customer, item)
 
     # Linking an order fills the customer from that order.
     created = owner.client.post(
@@ -144,10 +169,11 @@ def test_expense_can_link_order_and_customer_and_shows_on_order(
     assert customer_only["customer_name"] == "Ravi Link"
 
     # Listing filters by the linked order and returns the joined labels.
-    listed = owner.client.get(
+    listed = owner.client.wait_for(
+        "GET",
         f"/api/v1/m/{owner.merchant_id}/money/entries",
+        lambda body: [row["id"] for row in body.get("items", [])] == [created["id"]],
         params={"order_id": order.id},
-        expected=200,
     ).json()
     assert [row["id"] for row in listed["items"]] == [created["id"]]
 
@@ -170,21 +196,15 @@ def test_expense_can_link_a_cancelled_order(
 ) -> None:
     customer = create_customer(name="Cancel Link")
     item = create_item(name="Cancel Link Item", base_price_paise=5000)
-    order = parse(
-        OrderOut,
-        owner.client.post(
-            f"/api/v1/m/{owner.merchant_id}/orders",
-            json={
-                "customer_id": customer["id"],
-                "lines": [{"catalog_item_id": item["id"], "qty": 1}],
-            },
-            expected=201,
-        ),
-    )
+    order = _create_order_for_links(owner, customer, item)
+    order_path = f"/api/v1/m/{owner.merchant_id}/orders/{order.id}"
     owner.client.post(
-        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}/actions/cancel",
+        f"{order_path}/actions/cancel",
         json={"reason": "Customer changed mind"},
         expected=200,
+    )
+    owner.client.wait_for(
+        "GET", order_path, lambda body: body.get("order_status") == "cancelled"
     )
 
     # Cancelled orders are allowed; the UI shows a warning instead of blocking.
@@ -223,7 +243,7 @@ def test_money_in_is_separate_and_counts_as_cash_in(owner: Account) -> None:
     )
     assert problem(rejected).code == "VALIDATION_ERROR"
 
-    cashflow = _cashflow(owner)
+    cashflow = _cashflow_with_in(owner, 4000)
     assert cashflow.other_income_paise == 4000
     assert cashflow.total_cash_in_paise == 4000
     assert cashflow.total_cash_out_paise == 0
@@ -233,7 +253,7 @@ def test_money_in_is_separate_and_counts_as_cash_in(owner: Account) -> None:
         json={"entry_type": "expense", "amount_paise": 1500, "payment_mode": "cash"},
         expected=201,
     )
-    after = _cashflow(owner)
+    after = _cashflow_with_out(owner, 1500)
     assert after.other_income_paise == 4000
     assert after.total_cash_in_paise == 4000
     assert after.total_cash_out_paise == 1500
