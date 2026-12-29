@@ -732,9 +732,9 @@ function PlanActionsCard({
           {merchant.status === "active" ? (
             <div className="mt-1 space-y-2">
               <TextInput
-                label="Reason (optional)"
+                label="Reason (required)"
                 maxLength={240}
-                placeholder="Enter reason"
+                placeholder="Why is this shop being suspended?"
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
               />
@@ -742,12 +742,13 @@ function PlanActionsCard({
                 variant="danger"
                 className="w-full"
                 confirmLabel="Tap again to suspend the shop"
+                disabled={reason.trim().length < 3}
                 loading={setStatus.isPending}
                 onConfirm={() =>
                   void run(
                     setStatus.mutateAsync({
                       status: "suspended",
-                      reason: reason || undefined,
+                      reason: reason.trim(),
                     }),
                     "Shop suspended.",
                   )

@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 
 from app.config import Settings
 from app.config import get_settings as get_app_settings
+from app.content_policy import check_text_fields
 from app.db.context import (
     auth_transaction,
     public_order_transaction,
@@ -49,6 +50,7 @@ from app.errors import AppError
 from app.field_crypto import decrypt_upi_from_row
 from app.message_templates import render_push_template, render_template
 from app.middleware.rbac import redact_order_item_for_role
+from app.platform_controls import platform_upi_on_bills_enabled
 from app.security import (
     build_upi_link,
     build_whatsapp_url,
@@ -94,13 +96,25 @@ async def _resolve_catalog_line(
     item_id = line.get("catalog_item_id") or line.get("item_id")
     item = await (
         await conn.execute(
-            "SELECT * FROM catalog_items WHERE id = %s AND merchant_id = %s "
+            "SELECT *, app.catalog_item_is_blocked(id) AS platform_blocked "
+            "FROM catalog_items WHERE id = %s AND merchant_id = %s "
             "AND deleted_at IS NULL",
             (item_id, merchant_id),
         )
     ).fetchone()
     if item is None or (public and item["visibility"] != "public"):
         raise AppError(404, "ITEM_NOT_FOUND", "Item unavailable", "This item is not on the menu.")
+    if item["platform_blocked"]:
+        if public:
+            raise AppError(
+                404, "ITEM_NOT_FOUND", "Item unavailable", "This item is not on the menu."
+            )
+        raise AppError(
+            409,
+            "ITEM_BLOCKED",
+            "Item unavailable",
+            "This item is blocked by MyStore and cannot be sold. Contact support.",
+        )
 
     # How an item is booked is a property of the item, not the cart. The
     # storefront can never opt out of a required slot; staff may still book a
@@ -427,6 +441,7 @@ async def _resolve_lines(
         else:
             if public:
                 raise AppError(422, "ITEM_REQUIRED", "Item required", "Choose items from the menu.")
+            check_text_fields({"line_name": line.get("name")})
             if not line.get("name") or line.get("unit_price_paise") is None:
                 raise AppError(
                     422,
@@ -1202,6 +1217,7 @@ async def _post_payment_ledger(
         payment_mode=payment["payment_mode"],
         payment_reference=payment.get("utr_reference"),
         reference_order_id=order["id"],
+        occurred_at=payment.get("occurred_at"),
         note=f"{'Payment' if inflow else 'Refund'} for {order['order_number']}",
     )
     await conn.execute(
@@ -1432,8 +1448,13 @@ async def list_orders(
             [*params, limit, offset],
         )
     ).fetchall()
-    total = await (
-        await ctx.conn.execute(f"SELECT count(*) AS c FROM orders WHERE {where}", params)
+    summary = await (
+        await ctx.conn.execute(
+            "SELECT count(*) AS c, COALESCE(SUM(balance_due_paise) FILTER ("
+            "WHERE balance_due_paise > 0 AND order_status <> 'cancelled'), 0) AS due_paise "
+            f"FROM orders WHERE {where}",
+            params,
+        )
     ).fetchone()
     counts = await (
         await ctx.conn.execute(
@@ -1454,7 +1475,8 @@ async def list_orders(
     ).fetchone()
     return {
         "items": [dict(row) for row in rows],
-        "total": int(total["c"] if total else 0),
+        "total": int(summary["c"] if summary else 0),
+        "filtered_due_paise": int(summary["due_paise"] if summary else 0),
         "limit": limit,
         "offset": offset,
         "counts": {
@@ -2087,6 +2109,26 @@ async def transition_order(
         ctx.require("orders.create_and_progress")
         if status != "requested":
             raise AppError(409, "ORDER_STATE_INVALID", "Cannot accept", "Order is not requested.")
+        blocked_item = await (
+            await ctx.conn.execute(
+                """
+                SELECT oi.name
+                FROM order_items oi
+                WHERE oi.order_id = %s
+                  AND oi.catalog_item_id IS NOT NULL
+                  AND app.catalog_item_is_blocked(oi.catalog_item_id)
+                LIMIT 1
+                """,
+                (order_id,),
+            )
+        ).fetchone()
+        if blocked_item is not None:
+            raise AppError(
+                409,
+                "ITEM_BLOCKED",
+                "Item unavailable",
+                f"{blocked_item['name']} is blocked by MyStore. Remove it before accepting this order.",
+            )
         check_quarterly_order_limit(ctx.entitlements)
 
         # Apply the merchant's final prices in memory first, so the whole
@@ -2635,6 +2677,117 @@ async def add_payment(
     return dict(row)
 
 
+async def update_payment(
+    ctx: WorkspaceContext,
+    order_id: uuid.UUID,
+    payment_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Correct a recorded payment or a pending payment request from the merchant side."""
+    order = await _order_row(ctx.conn, order_id, for_update=True)
+    payment_row = await (
+        await ctx.conn.execute(
+            "SELECT * FROM order_payments WHERE id = %s AND order_id = %s FOR UPDATE",
+            (payment_id, order_id),
+        )
+    ).fetchone()
+    if payment_row is None:
+        raise AppError(404, "PAYMENT_NOT_FOUND", "Payment not found", "It may be gone.")
+    payment = dict(payment_row)
+    status = payment["status"]
+    if status == "claimed":
+        ctx.require("orders.payment.verify")
+    elif status == "verified":
+        ctx.require("orders.payment.refund_void")
+    else:
+        raise AppError(
+            409,
+            "PAYMENT_NOT_EDITABLE",
+            "Payment cannot be edited",
+            "Only recorded payments and payment requests can be edited.",
+        )
+
+    for required in ("amount_paise", "payment_mode", "occurred_at"):
+        if required in payload and payload[required] is None:
+            raise AppError(
+                422,
+                "PAYMENT_FIELD_REQUIRED",
+                "Field required",
+                f"{required} cannot be empty.",
+            )
+    for optional in ("utr_reference", "note"):
+        if optional in payload:
+            value = payload[optional]
+            payload[optional] = (str(value).strip() if value is not None else "") or None
+
+    next_amount = int(payload.get("amount_paise", payment["amount_paise"]))
+    next_mode = payload.get("payment_mode", payment["payment_mode"])
+    next_reference = (
+        payload["utr_reference"]
+        if "utr_reference" in payload
+        else payment["utr_reference"]
+    )
+    next_occurred = payload.get("occurred_at", payment["occurred_at"])
+    next_note = payload["note"] if "note" in payload else payment["note"]
+
+    ledger_changed = status == "verified" and (
+        next_amount != int(payment["amount_paise"])
+        or next_mode != payment["payment_mode"]
+        or next_reference != payment["utr_reference"]
+        or next_occurred != payment["occurred_at"]
+    )
+    old_entry_id = payment.get("ledger_entry_id")
+    if ledger_changed and old_entry_id is not None:
+        entry = await (
+            await ctx.conn.execute(
+                "SELECT * FROM customer_ledger_entries WHERE id = %s FOR UPDATE",
+                (old_entry_id,),
+            )
+        ).fetchone()
+        if entry is not None and entry["voided_by_entry_id"] is None:
+            await revert_ledger_entry_tx(
+                ctx.conn,
+                merchant_id=ctx.merchant_id,
+                customer_id=entry["customer_id"],
+                entry=dict(entry),
+                actor_user_id=ctx.user.user_id,
+                note="Order payment details edited",
+            )
+
+    updated = await (
+        await ctx.conn.execute(
+            """
+            UPDATE order_payments
+               SET amount_paise = %s,
+                   payment_mode = %s,
+                   utr_reference = %s,
+                   occurred_at = %s,
+                   note = %s
+             WHERE id = %s
+            RETURNING *
+            """,
+            (
+                next_amount,
+                next_mode,
+                next_reference,
+                next_occurred,
+                next_note,
+                payment_id,
+            ),
+        )
+    ).fetchone()
+    if ledger_changed:
+        await _post_payment_ledger(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order=order,
+            payment=dict(updated),
+            actor_user_id=ctx.user.user_id,
+        )
+    await _recalc_paid(ctx.conn, order_id)
+    return await _order_detail(ctx.conn, order_id, ctx.permissions)
+
+
 async def verify_payment(
     ctx: WorkspaceContext,
     order_id: uuid.UUID,
@@ -3074,9 +3227,10 @@ async def bill_recurring_now(
         )
     ).fetchone()
     qr_hidden = qr_row is not None and qr_row["show_upi_qr"] is False
+    upi_globally_enabled = await platform_upi_on_bills_enabled(ctx.conn)
     active_upi = (
         None
-        if finance.get("upi_qr_paused") or qr_hidden
+        if not upi_globally_enabled or finance.get("upi_qr_paused") or qr_hidden
         else decrypt_upi_from_row(finance, ctx.merchant_id, get_app_settings())
     )
     if active_upi:
@@ -3151,6 +3305,8 @@ async def _resolve_slug(pool: Any, slug: str) -> dict[str, Any]:
         ).fetchone()
     if row is None:
         raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not found", "Check the link.")
+    if row["status"] == "suspended":
+        raise AppError(404, "STOREFRONT_NOT_FOUND", "Shop not found", "This shop is offline.")
     # Closed shops resolve fine (their page shows a closed notice); the
     # submission path below is what refuses new orders.
     return dict(row)
@@ -3371,6 +3527,8 @@ def _public_order_payload(
     merchant: dict[str, Any],
     storefront: dict[str, Any] | None,
     upi_payee: dict[str, Any] | None,
+    *,
+    upi_enabled: bool = True,
 ) -> dict[str, Any]:
     balance_due = max(
         int(order["grand_total_paise"]) - int(order["paid_paise"]), 0
@@ -3381,7 +3539,7 @@ def _public_order_payload(
     # again); an unreadable or burst-paused UPI simply hides the QR.
     active_upi = None
     qr_hidden = storefront is not None and storefront.get("show_upi_qr") is False
-    if upi_payee and not upi_payee.get("upi_qr_paused") and not qr_hidden:
+    if upi_enabled and upi_payee and not upi_payee.get("upi_qr_paused") and not qr_hidden:
         active_upi = decrypt_upi_from_row(
             upi_payee, merchant["id"], get_app_settings()
         )
@@ -3579,6 +3737,7 @@ async def get_public_order(pool: Any, token: str) -> dict[str, Any]:
                 "SELECT * FROM app.get_public_upi_payee(%s)", (merchant_id,)
             )
         ).fetchone()
+        upi_enabled = await platform_upi_on_bills_enabled(conn)
     merchant_payload = dict(merchant)
     if tax_profile:
         merchant_payload["gstin"] = tax_profile["gstin"]
@@ -3592,6 +3751,7 @@ async def get_public_order(pool: Any, token: str) -> dict[str, Any]:
         merchant_payload,
         dict(storefront) if storefront else None,
         dict(payee) if payee else None,
+        upi_enabled=upi_enabled,
     )
 
 

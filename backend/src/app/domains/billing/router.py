@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response, status
 
+from app.db.context import auth_transaction
 from app.deps import WorkspaceDep
 from app.domains.billing import export, service
 from app.domains.billing.schemas import (
@@ -17,6 +18,7 @@ from app.domains.billing.schemas import (
     SeatScheduleRequest,
     SeatTopupRequest,
 )
+from app.platform_controls import platform_upi_on_bills_enabled
 
 public_router = APIRouter(prefix="/public", tags=["billing-public"])
 workspace_router = APIRouter(prefix="/m/{merchant_id}", tags=["billing"])
@@ -25,6 +27,14 @@ workspace_router = APIRouter(prefix="/m/{merchant_id}", tags=["billing"])
 @public_router.get("/plans")
 async def list_plans(request: Request) -> list[dict]:
     return await service.list_plans(request.app.state.pools.runtime)
+
+
+@public_router.get("/runtime-config")
+async def runtime_config(request: Request) -> dict:
+    """Public-safe runtime flags for client-side tools (no admin details)."""
+    async with auth_transaction(request.app.state.pools.runtime) as conn:
+        upi_enabled = await platform_upi_on_bills_enabled(conn)
+    return {"upi_on_bills": upi_enabled}
 
 
 @workspace_router.get("/billing/subscription")

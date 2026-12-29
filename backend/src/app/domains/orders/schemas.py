@@ -185,6 +185,14 @@ class PaymentCreate(BaseModel):
     verified: bool = True
 
 
+class PaymentUpdate(BaseModel):
+    amount_paise: int | None = Field(default=None, gt=0)
+    payment_mode: PaymentMode | None = None
+    utr_reference: str | None = Field(default=None, max_length=120)
+    occurred_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=240)
+
+
 class PaymentVerify(BaseModel):
     utr_reference: str | None = Field(default=None, max_length=120)
     note: str | None = Field(default=None, max_length=240)

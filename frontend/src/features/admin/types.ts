@@ -430,3 +430,114 @@ export const AUTH_EVENT_LABELS: Record<string, string> = {
   rate_limited: "Rate limit hit",
   admin_access_denied: "Admin access denied",
 };
+
+export interface AdminPlatformControl {
+  key: string;
+  enabled: boolean;
+  reason: string | null;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface AdminPlatformControlRequest {
+  enabled: boolean;
+  reason: string;
+}
+
+export type ItemBlockReasonCode =
+  | "prescription_drugs"
+  | "narcotics"
+  | "weapons"
+  | "sexual_content"
+  | "vulgarity"
+  | "counterfeit_or_fraud"
+  | "wildlife"
+  | "other";
+
+export const ITEM_BLOCK_REASONS: { value: ItemBlockReasonCode; label: string }[] = [
+  { value: "prescription_drugs", label: "Prescription drugs / medicines" },
+  { value: "narcotics", label: "Narcotics / controlled substances" },
+  { value: "weapons", label: "Weapons / explosives" },
+  { value: "sexual_content", label: "Sexual content / adult services" },
+  { value: "vulgarity", label: "Vulgarity / abuse" },
+  { value: "counterfeit_or_fraud", label: "Counterfeit / fraud" },
+  { value: "wildlife", label: "Wildlife products" },
+  { value: "other", label: "Other policy violation" },
+];
+
+export const ITEM_BLOCK_REASON_LABELS: Record<string, string> = Object.fromEntries(
+  ITEM_BLOCK_REASONS.map((entry) => [entry.value, entry.label]),
+);
+
+export interface AdminItem {
+  item_id: string;
+  merchant_id: string;
+  merchant_slug: string;
+  merchant_name: string;
+  item_name: string;
+  description: string;
+  category_name: string | null;
+  visibility: string;
+  base_price_paise: number | null;
+  is_blocked: boolean;
+  block_id: string | null;
+  reason_code: ItemBlockReasonCode | null;
+  merchant_message: string | null;
+  internal_note: string | null;
+  blocked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminItemList {
+  items: AdminItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminItemBlockRequest {
+  reason_code: ItemBlockReasonCode;
+  merchant_message: string;
+  internal_note?: string | null;
+}
+
+export interface AdminShopReportRow {
+  merchant_id: string;
+  slug: string;
+  display_name: string;
+  status: string;
+  plan_code: string | null;
+  subscription_status: string | null;
+  created_at: string;
+  orders_count: number;
+  gmv_paise: number;
+  revenue_paise: number;
+  active_items: number;
+  blocked_items: number;
+  last_order_at: string | null;
+}
+
+export interface AdminItemReportRow {
+  item_id: string;
+  merchant_id: string;
+  merchant_name: string;
+  item_name: string;
+  category_name: string | null;
+  visibility: string;
+  is_blocked: boolean;
+  block_reason_code: ItemBlockReasonCode | null;
+  orders_count: number;
+  units_sold: number;
+  sales_paise: number;
+  last_sold_at: string | null;
+}
+
+export interface AdminReportPage<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+  since: string;
+  until: string;
+}

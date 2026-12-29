@@ -18,6 +18,7 @@ from app.domains.orders.schemas import (
     OrderUpdate,
     PaymentCreate,
     PaymentReject,
+    PaymentUpdate,
     PaymentVerify,
     PaymentVoid,
     PublicClaimCreate,
@@ -150,6 +151,18 @@ async def add_payment(
     ctx: WorkspaceDep, order_id: uuid.UUID, payload: PaymentCreate
 ) -> dict:
     return await service.add_payment(ctx, order_id, payload.model_dump())
+
+
+@workspace_router.patch("/orders/{order_id}/payments/{payment_id}")
+async def update_payment(
+    ctx: WorkspaceDep,
+    order_id: uuid.UUID,
+    payment_id: uuid.UUID,
+    payload: PaymentUpdate,
+) -> dict:
+    return await service.update_payment(
+        ctx, order_id, payment_id, payload.model_dump(exclude_unset=True)
+    )
 
 
 @workspace_router.post("/orders/{order_id}/payments/{payment_id}/verify")

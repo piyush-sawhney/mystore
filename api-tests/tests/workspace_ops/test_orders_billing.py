@@ -585,3 +585,63 @@ def test_gst_totals_split_intra_state_and_igst_inter_state(
     assert raw_inter["igst_paise"] == 1800
     assert raw_inter["cgst_paise"] == 0
     assert raw_inter["sgst_paise"] == 0
+
+
+def test_filtered_due_paise_follows_status_and_due_filters(
+    owner: Account, create_item
+) -> None:
+    item = create_item(name="Filtered Due Item", base_price_paise=10000)
+
+    requested = parse(
+        OrderOut,
+        _create_order(
+            owner,
+            {
+                "accepted": False,
+                "lines": [{"catalog_item_id": item["id"], "qty": 1}],
+            },
+        ),
+    )
+    accepted = parse(
+        OrderOut,
+        _create_order(
+            owner,
+            {
+                "lines": [{"catalog_item_id": item["id"], "qty": 2}],
+            },
+        ),
+    )
+    assert requested.order_status == "requested"
+    assert accepted.order_status == "accepted"
+
+    owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/orders/{accepted.id}/payments",
+        json={"amount_paise": 5000, "payment_mode": "cash"},
+        expected=200,
+    )
+    owner.client.wait_for(
+        "GET",
+        f"/api/v1/m/{owner.merchant_id}/orders/{accepted.id}",
+        lambda body: body.get("paid_paise") == 5000,
+    )
+
+    due = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/orders",
+        params={"has_balance_due": True},
+        expected=200,
+    ).json()
+    assert due["filtered_due_paise"] == 25000
+
+    new_due = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/orders",
+        params={"order_status": "requested", "has_balance_due": True},
+        expected=200,
+    ).json()
+    assert new_due["filtered_due_paise"] == 10000
+
+    accepted_due = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/orders",
+        params={"order_status": "accepted", "has_balance_due": True},
+        expected=200,
+    ).json()
+    assert accepted_due["filtered_due_paise"] == 15000

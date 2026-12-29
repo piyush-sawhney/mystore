@@ -116,6 +116,15 @@ const AdminMerchantDetailPage = lazy(() =>
 const AdminAuditPage = lazy(() =>
   import("./features/admin/AdminAuditPage").then((m) => ({ default: m.AdminAuditPage })),
 );
+const AdminItemsPage = lazy(() =>
+  import("./features/admin/AdminItemsPage").then((m) => ({ default: m.AdminItemsPage })),
+);
+const AdminReportsPage = lazy(() =>
+  import("./features/admin/AdminReportsPage").then((m) => ({ default: m.AdminReportsPage })),
+);
+const AdminControlsPage = lazy(() =>
+  import("./features/admin/AdminControlsPage").then((m) => ({ default: m.AdminControlsPage })),
+);
 const AdminSecurityPage = lazy(() =>
   import("./features/admin/AdminSecurityPage").then((m) => ({
     default: m.AdminSecurityPage,
@@ -230,6 +239,9 @@ export function App() {
               <Route index element={<AdminOverviewPage />} />
               <Route path="merchants" element={<AdminMerchantsPage />} />
               <Route path="merchants/:merchantId" element={<AdminMerchantDetailPage />} />
+              <Route path="items" element={<AdminItemsPage />} />
+              <Route path="reports" element={<AdminReportsPage />} />
+              <Route path="controls" element={<AdminControlsPage />} />
               <Route path="security" element={<AdminSecurityPage />} />
               <Route path="audit" element={<AdminAuditPage />} />
             </Route>

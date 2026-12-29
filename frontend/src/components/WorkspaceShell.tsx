@@ -106,7 +106,7 @@ function BottomNav({ merchantId }: { merchantId: string }) {
           <NavLink
             to="/app/orders"
             aria-label={ordersBadge ? `Orders, ${ordersBadge} needing attention` : "Orders"}
-            className="spatial-orb absolute -top-6 grid h-14 w-14 place-items-center rounded-full ring-4 ring-canvas/80 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+            className="spatial-orb absolute -top-3.5 grid h-14 w-14 place-items-center rounded-full ring-4 ring-surface outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
           >
             <ListOrdered className="h-6 w-6" strokeWidth={1.75} />
             {ordersBadge ? (
@@ -250,7 +250,7 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
             onClick={() => setMenuOpen((open) => !open)}
           >
             <ShopLogo merchantId={merchantId} name={shopTitle} className="h-8 w-8" />
-            <ShopName name={shopTitle} baseSize={16} minSize={11} className="flex-1" />
+            <ShopName name={shopTitle} baseSize={16} minSize={11} />
             <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
           </button>
           <div className="flex shrink-0 items-center gap-1">

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from psycopg import AsyncConnection
+from psycopg import errors as pg_errors
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
@@ -931,6 +932,478 @@ async def adjust_credit(
             actor_user_agent=actor_user_agent,
         )
     return dict(row) if row else {}
+
+
+_DB_ADMIN_ERRORS: dict[str, tuple[int, str, str, str]] = {
+    "ACCESS_DENIED": (
+        403,
+        "ADMIN_FORBIDDEN",
+        "Admin access required",
+        "This account is not a platform administrator.",
+    ),
+    "CONTROL_KEY_INVALID": (
+        422,
+        "CONTROL_KEY_INVALID",
+        "Unknown control",
+        "Choose a supported platform control.",
+    ),
+    "CONTROL_REASON_REQUIRED": (
+        422,
+        "CONTROL_REASON_REQUIRED",
+        "Reason required",
+        "Give a reason of at least 3 characters.",
+    ),
+    "ITEM_NOT_FOUND": (
+        404,
+        "ITEM_NOT_FOUND",
+        "Item not found",
+        "The item may have been deleted.",
+    ),
+    "ITEM_BLOCK_REASON_INVALID": (
+        422,
+        "ITEM_BLOCK_REASON_INVALID",
+        "Invalid reason",
+        "Choose a supported policy category.",
+    ),
+    "ITEM_BLOCK_MESSAGE_REQUIRED": (
+        422,
+        "ITEM_BLOCK_MESSAGE_REQUIRED",
+        "Message required",
+        "Write a short message for the shop.",
+    ),
+    "ITEM_BLOCK_NOTE_TOO_LONG": (
+        422,
+        "ITEM_BLOCK_NOTE_TOO_LONG",
+        "Note too long",
+        "Keep the internal note under 2,000 characters.",
+    ),
+    "UNBLOCK_REASON_REQUIRED": (
+        422,
+        "UNBLOCK_REASON_REQUIRED",
+        "Reason required",
+        "Give a reason of at least 3 characters.",
+    ),
+    "ITEM_NOT_BLOCKED": (
+        409,
+        "ITEM_NOT_BLOCKED",
+        "Item is not blocked",
+        "Refresh — the block may already have been lifted.",
+    ),
+}
+
+
+def _raise_admin_db_error(exc: pg_errors.RaiseException) -> None:
+    message = (exc.diag.message_primary or str(exc).splitlines()[0] or "").strip()
+    mapped = _DB_ADMIN_ERRORS.get(message)
+    if mapped is None:
+        raise exc
+    status_code, code, title, detail = mapped
+    raise AppError(status_code, code, title, detail) from exc
+
+
+async def list_platform_controls(
+    pool: AsyncConnectionPool, user: AuthUser
+) -> list[dict[str, Any]]:
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        rows = await (
+            await conn.execute(
+                """
+                SELECT key, enabled, reason, updated_by, updated_at
+                FROM platform_controls
+                ORDER BY key
+                """
+            )
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+async def set_platform_control(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    control_key: str,
+    *,
+    enabled: bool,
+    reason: str,
+    actor_ip: str | None = None,
+    actor_user_agent: str | None = None,
+) -> dict[str, Any]:
+    """Flip a platform kill switch and record who did it and why."""
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        before = await (
+            await conn.execute(
+                "SELECT enabled FROM platform_controls WHERE key = %s", (control_key,)
+            )
+        ).fetchone()
+        row = None
+        try:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM app.admin_set_platform_control(%s, %s, %s)",
+                    (control_key, enabled, reason),
+                )
+            ).fetchone()
+        except pg_errors.RaiseException as exc:
+            _raise_admin_db_error(exc)
+        await _write_audit(
+            conn,
+            user=user,
+            action="set_platform_control",
+            merchant_id=None,
+            details={
+                "key": control_key,
+                "before": {"enabled": bool(before["enabled"]) if before else None},
+                "after": {"enabled": bool(row["enabled"]) if row else enabled},
+                "reason": reason,
+            },
+            actor_ip=actor_ip,
+            actor_user_agent=actor_user_agent,
+        )
+    return dict(row) if row else {}
+
+
+async def list_admin_items(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    *,
+    q: str | None,
+    merchant_id: uuid.UUID | None,
+    block_status: str,
+    limit: int,
+    offset: int,
+) -> dict[str, Any]:
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT * FROM app.admin_list_items(%s, %s, %s, %s, %s)",
+                (q, merchant_id, block_status, limit, offset),
+            )
+        ).fetchall()
+    items = [dict(row) for row in rows]
+    total = int(items[0]["total"]) if items else 0
+    for item in items:
+        item.pop("total", None)
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+async def block_admin_item(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    item_id: uuid.UUID,
+    *,
+    reason_code: str,
+    merchant_message: str,
+    internal_note: str | None,
+    actor_ip: str | None = None,
+    actor_user_agent: str | None = None,
+) -> dict[str, Any]:
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        row = None
+        try:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM app.admin_block_item(%s, %s, %s, %s)",
+                    (item_id, reason_code, merchant_message, internal_note),
+                )
+            ).fetchone()
+        except pg_errors.RaiseException as exc:
+            _raise_admin_db_error(exc)
+        assert row is not None
+        await _write_audit(
+            conn,
+            user=user,
+            action="block_item",
+            merchant_id=row["merchant_id"],
+            details={
+                "item_id": str(item_id),
+                "reason_code": reason_code,
+                "merchant_message": merchant_message,
+                "internal_note": internal_note,
+            },
+            actor_ip=actor_ip,
+            actor_user_agent=actor_user_agent,
+        )
+    return dict(row) if row else {}
+
+
+async def unblock_admin_item(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    item_id: uuid.UUID,
+    *,
+    reason: str,
+    actor_ip: str | None = None,
+    actor_user_agent: str | None = None,
+) -> dict[str, Any]:
+    ensure_platform_admin(user)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        row = None
+        try:
+            row = await (
+                await conn.execute(
+                    "SELECT * FROM app.admin_unblock_item(%s, %s)", (item_id, reason)
+                )
+            ).fetchone()
+        except pg_errors.RaiseException as exc:
+            _raise_admin_db_error(exc)
+        assert row is not None
+        await _write_audit(
+            conn,
+            user=user,
+            action="unblock_item",
+            merchant_id=row["merchant_id"],
+            details={"item_id": str(item_id), "reason": reason},
+            actor_ip=actor_ip,
+            actor_user_agent=actor_user_agent,
+        )
+    return dict(row) if row else {}
+
+
+def _report_bounds(
+    since: datetime | None, until: datetime | None
+) -> tuple[datetime, datetime]:
+    end = until or datetime.now(UTC)
+    start = since or end - timedelta(days=30)
+    if start >= end:
+        raise AppError(
+            422,
+            "REPORT_RANGE_INVALID",
+            "Invalid date range",
+            "The start of the range must be before the end.",
+        )
+    return start, end
+
+
+async def _shop_report_rows(
+    conn: AsyncConnection,
+    *,
+    since: datetime,
+    until: datetime,
+    q: str | None,
+    status: str,
+    limit: int,
+    offset: int,
+) -> list[Any]:
+    return await (
+        await conn.execute(
+            "SELECT * FROM app.admin_shop_report(%s, %s, %s, %s, %s, %s)",
+            (since, until, q, status, limit, offset),
+        )
+    ).fetchall()
+
+
+async def shop_report(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    *,
+    since: datetime | None,
+    until: datetime | None,
+    q: str | None,
+    status: str,
+    limit: int,
+    offset: int,
+) -> dict[str, Any]:
+    ensure_platform_admin(user)
+    start, end = _report_bounds(since, until)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        rows = await _shop_report_rows(
+            conn, since=start, until=end, q=q, status=status, limit=limit, offset=offset
+        )
+    items = [dict(row) for row in rows]
+    total = int(items[0]["total"]) if items else 0
+    for item in items:
+        item.pop("total", None)
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "since": _iso(start),
+        "until": _iso(end),
+    }
+
+
+async def _item_report_rows(
+    conn: AsyncConnection,
+    *,
+    since: datetime,
+    until: datetime,
+    q: str | None,
+    merchant_id: uuid.UUID | None,
+    block_status: str,
+    limit: int,
+    offset: int,
+) -> list[Any]:
+    return await (
+        await conn.execute(
+            "SELECT * FROM app.admin_item_report(%s, %s, %s, %s, %s, %s, %s)",
+            (since, until, q, merchant_id, block_status, limit, offset),
+        )
+    ).fetchall()
+
+
+async def item_report(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    *,
+    since: datetime | None,
+    until: datetime | None,
+    q: str | None,
+    merchant_id: uuid.UUID | None,
+    block_status: str,
+    limit: int,
+    offset: int,
+) -> dict[str, Any]:
+    ensure_platform_admin(user)
+    start, end = _report_bounds(since, until)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        rows = await _item_report_rows(
+            conn,
+            since=start,
+            until=end,
+            q=q,
+            merchant_id=merchant_id,
+            block_status=block_status,
+            limit=limit,
+            offset=offset,
+        )
+    items = [dict(row) for row in rows]
+    total = int(items[0]["total"]) if items else 0
+    for item in items:
+        item.pop("total", None)
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "since": _iso(start),
+        "until": _iso(end),
+    }
+
+
+def _rows_to_csv(rows: list[Any], columns: list[str]) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(columns)
+    for row in rows:
+        item = dict(row)
+        writer.writerow([_csv_cell(item.get(column)) for column in columns])
+    return buffer.getvalue()
+
+
+async def export_shop_report_csv(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    *,
+    since: datetime | None,
+    until: datetime | None,
+    q: str | None,
+    status: str,
+    actor_ip: str | None = None,
+    actor_user_agent: str | None = None,
+) -> str:
+    ensure_platform_admin(user)
+    start, end = _report_bounds(since, until)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        rows = await _shop_report_rows(
+            conn, since=start, until=end, q=q, status=status, limit=5000, offset=0
+        )
+        await _write_audit(
+            conn,
+            user=user,
+            action="export_report_shops",
+            merchant_id=None,
+            details={
+                "filters": {
+                    "since": _iso(start),
+                    "until": _iso(end),
+                    "q": q,
+                    "status": status,
+                },
+                "rows": len(rows),
+            },
+            actor_ip=actor_ip,
+            actor_user_agent=actor_user_agent,
+        )
+    columns = [
+        "merchant_id",
+        "slug",
+        "display_name",
+        "status",
+        "plan_code",
+        "subscription_status",
+        "created_at",
+        "orders_count",
+        "gmv_paise",
+        "revenue_paise",
+        "active_items",
+        "blocked_items",
+        "last_order_at",
+    ]
+    return _rows_to_csv(rows, columns)
+
+
+async def export_item_report_csv(
+    pool: AsyncConnectionPool,
+    user: AuthUser,
+    *,
+    since: datetime | None,
+    until: datetime | None,
+    q: str | None,
+    merchant_id: uuid.UUID | None,
+    block_status: str,
+    actor_ip: str | None = None,
+    actor_user_agent: str | None = None,
+) -> str:
+    ensure_platform_admin(user)
+    start, end = _report_bounds(since, until)
+    async with admin_transaction(pool, user_id=user.user_id) as conn:
+        rows = await _item_report_rows(
+            conn,
+            since=start,
+            until=end,
+            q=q,
+            merchant_id=merchant_id,
+            block_status=block_status,
+            limit=5000,
+            offset=0,
+        )
+        await _write_audit(
+            conn,
+            user=user,
+            action="export_report_items",
+            merchant_id=None,
+            details={
+                "filters": {
+                    "since": _iso(start),
+                    "until": _iso(end),
+                    "q": q,
+                    "merchant_id": str(merchant_id) if merchant_id else None,
+                    "block_status": block_status,
+                },
+                "rows": len(rows),
+            },
+            actor_ip=actor_ip,
+            actor_user_agent=actor_user_agent,
+        )
+    columns = [
+        "item_id",
+        "merchant_id",
+        "merchant_name",
+        "item_name",
+        "category_name",
+        "visibility",
+        "is_blocked",
+        "block_reason_code",
+        "orders_count",
+        "units_sold",
+        "sales_paise",
+        "last_sold_at",
+    ]
+    return _rows_to_csv(rows, columns)
 
 
 async def platform_stats(pool: AsyncConnectionPool, user: AuthUser) -> dict[str, Any]:

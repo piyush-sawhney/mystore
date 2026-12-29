@@ -21,6 +21,9 @@ lost phone.
 | Overview | `/admin` | Platform KPIs (shops, plan mix, subscription health, money, activation, security) with a 7/30/90-day toggle and deltas vs the prior period, a "Needs attention" queue that links into filtered shop lists, trend charts, security summary and usage-snapshot freshness. Auto-refreshes every 60s. |
 | Shops | `/admin/merchants` | Every shop on the platform. All filters live in the URL (`q`, `status`, `plan_code`, `attention`, `sort`, `dir`) so views are shareable. Quick-view chips, health badges per row, sortable columns with direction, keyboard-accessible rows, CSV export (audited). |
 | Shop detail | `/admin/merchants/:id` | One shop in tabs: **Summary** (identity, subscription, effective limits vs usage), **Plan & overrides** (direct plan change, comp plan, limit overrides, clear overrides, extend / seats / storage / suspend), **Billing** (manual payment, credit adjustments, invoices, credit ledger), **Usage**, **Audit**. |
+| Items | `/admin/items` | Search across every shop's listings and block/unblock one item. Blocking hides it from the storefront and rejects new orders/recurring bills for it; the block is stored separately from the item so a merchant edit cannot clear it. Shows policy category, merchant-facing message and admin-only note. |
+| Reports | `/admin/reports` | **Shops** and **Items** reports over a date range. Shop rows include orders, GMV, platform revenue, active/blocked items and last order. Item rows include orders, units, sales value, last sold and block state. Both have filters and audited CSV export. |
+| Controls | `/admin/controls` | Platform-wide kill switches. Currently **UPI on bills**: when off, every server-generated bill and reminder omits the UPI QR/link and the free UPI bill maker hides its UPI field. Each shop's own UPI setting is preserved. Changes require a reason and are audited. |
 | Security | `/admin/security` | Server security posture, platform-admin accounts (with full emails), 24h/7d/30d auth metrics, top failed-sign-in IPs, failed-login burst warning, filterable auth-event log, and the two-factor controls. |
 | Audit | `/admin/audit` | Every admin write, newest first, readable summaries, before→after diffs, filterable by shop (typeahead), action, admin and date range, with CSV export. |
 
@@ -232,6 +235,10 @@ Further hardening:
 All admin endpoints require a bearer access token from an admin account that
 passed two-factor.
 
+The public runtime config endpoint `GET /api/v1/public/runtime-config` exposes
+only `{"upi_on_bills": boolean}` for the client-side UPI bill maker; it never
+exposes the admin's reason or actor.
+
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/api/v1/admin/platform-stats` | Platform KPIs: shops, plan mix, subscription health, MRR/ARR, revenue mix, activity, storage, snapshot freshness, activation counters, attention counts |
@@ -247,7 +254,16 @@ passed two-factor.
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/extend` | Body: `days` (1-3650); extends the trial or the paid period |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/seats` | Body: `seats` (0-22); allocates extra staff seats |
 | `POST` | `/api/v1/admin/merchants/{merchant_id}/storage` | Body: `packs` (0-100); allocates extra storage packs |
-| `POST` | `/api/v1/admin/merchants/{merchant_id}/status` | Body: `status` (`active`/`suspended`), `reason?` |
+| `POST` | `/api/v1/admin/merchants/{merchant_id}/status` | Body: `status` (`active`/`suspended`), `reason` (required when suspending) |
+| `GET` | `/api/v1/admin/controls` | Platform kill switches, currently `upi_on_bills` |
+| `PUT` | `/api/v1/admin/controls/{control_key}` | Body: `enabled`, `reason` (3-240 chars). Currently supports `upi_on_bills` |
+| `GET` | `/api/v1/admin/items` | `q`, `merchant_id`, `block_status` (`all`/`blocked`/`clear`), `limit`, `offset` — narrow moderation view across shops |
+| `POST` | `/api/v1/admin/items/{item_id}/block` | Body: `reason_code`, `merchant_message`, `internal_note?`. Hides the item from storefront and order creation |
+| `POST` | `/api/v1/admin/items/{item_id}/unblock` | Body: `reason` |
+| `GET` | `/api/v1/admin/reports/shops` | `since`, `until`, `q`, `status` (`all`/`active`/`paused`/`suspended`), `limit`, `offset` |
+| `GET` | `/api/v1/admin/reports/shops/export.csv` | Same filters; audited as `export_report_shops` |
+| `GET` | `/api/v1/admin/reports/items` | `since`, `until`, `q`, `merchant_id`, `block_status` (`all`/`blocked`/`clear`), `limit`, `offset` |
+| `GET` | `/api/v1/admin/reports/items/export.csv` | Same filters; audited as `export_report_items` |
 | `GET` | `/api/v1/admin/growth-metrics` | Activation KPIs |
 | `GET` | `/api/v1/admin/admins` | Platform-admin directory (id, email, status, MFA, created, last admin action) |
 | `GET` | `/api/v1/admin/plans` | Active plan catalog + platform billing config defaults |
@@ -294,10 +310,11 @@ curl -s http://localhost:8000/api/v1/admin/merchants \
 `details` (JSON), `actor_ip`, `actor_user_agent` and `created_at`. Current
 actions: `update_entitlements`, `manual_payment`, `extend_subscription`,
 `set_extra_seats`, `set_storage_packs`, `set_merchant_status`, `change_plan`,
-`reset_overrides`, `adjust_credit`, `export_merchants`, `export_audit`. The shop
-detail shows that shop's rows; `/admin/audit` shows everything with filters for
-shop, action, admin and date range. Rows are append-only from the admin role
-(select + insert only).
+`reset_overrides`, `adjust_credit`, `set_platform_control`, `block_item`,
+`unblock_item`, `export_merchants`, `export_audit`, `export_report_shops`,
+`export_report_items`. The shop detail shows that shop's rows; `/admin/audit`
+shows everything with filters for shop, action, admin and date range. Rows are
+append-only from the admin role (select + insert only).
 
 `update_entitlements`, `change_plan` and `reset_overrides` store `before` and
 `after` snapshots in `details`; the UI renders a readable before→after diff.
@@ -360,3 +377,20 @@ MYSTORE_INTEGRATION=1 DATABASE_URL_RUNTIME=... backend/.venv/bin/python -m pytes
   `app.admin_reset_overrides(uuid)`,
   `app.admin_adjust_credit(uuid, bigint, varchar)`,
   `app.admin_list_admins()`.
+
+## 10. Database objects added by migration 0076
+
+`backend/db/migrations/0076_platform_controls_item_moderation_and_reports.sql`:
+
+- `platform_controls` — key/value runtime switches (seeded with
+  `upi_on_bills = true`), admin-readable, written only through
+  `app.admin_set_platform_control(text, boolean, text)`.
+- `platform_item_blocks` — active and lifted item blocks, separate from
+  `catalog_items`; one active block per item via a partial unique index.
+- Functions: `app.platform_upi_on_bills_enabled()`,
+  `app.catalog_item_is_blocked(uuid)`, `app.admin_list_items(...)`,
+  `app.admin_block_item(...)`, `app.admin_unblock_item(...)`,
+  `app.admin_shop_report(...)`, `app.admin_item_report(...)`.
+- Text policy is enforced in
+  `backend/src/app/content_policy.py` before item, category and shop text is
+  written. The matched term is never returned to the client.

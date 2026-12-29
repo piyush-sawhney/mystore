@@ -9,11 +9,16 @@ from pydantic import ValidationError
 
 from app.domains.admin.schemas import (
     AdminAdjustCredit,
+    AdminBlockItem,
     AdminChangePlan,
     AdminMerchantUpdate,
     AdminResetOverrides,
+    AdminSetControl,
+    AdminSetStatus,
+    AdminUnblockItem,
 )
-from app.domains.admin.service import _csv_cell, _order_clause
+from app.domains.admin.service import _csv_cell, _order_clause, _report_bounds
+from app.errors import AppError
 
 
 @pytest.mark.parametrize(
@@ -134,3 +139,45 @@ def test_csv_cell_guards_formula_injection() -> None:
     assert _csv_cell("shop") == "shop"
     assert _csv_cell("=cmd()") == "'=cmd()"
     assert _csv_cell("@SUM(A1)") == "'@SUM(A1)"
+
+
+def test_suspending_a_shop_requires_a_reason() -> None:
+    with pytest.raises(ValidationError, match="suspending a shop needs a reason"):
+        AdminSetStatus(status="suspended")
+    with pytest.raises(ValidationError, match="suspending a shop needs a reason"):
+        AdminSetStatus(status="suspended", reason="  ")
+    payload = AdminSetStatus(status="suspended", reason="  illegal listings  ")
+    assert payload.reason == "illegal listings"
+    assert AdminSetStatus(status="active").reason is None
+
+
+def test_platform_control_requires_a_trimmed_reason() -> None:
+    payload = AdminSetControl(enabled=False, reason="  legal hold  ")
+    assert payload.reason == "legal hold"
+    with pytest.raises(ValidationError):
+        AdminSetControl(enabled=False, reason="no")
+
+
+def test_item_block_validation() -> None:
+    payload = AdminBlockItem(
+        reason_code="prescription_drugs",
+        merchant_message="  This listing is not allowed.  ",
+        internal_note="Notice 123",
+    )
+    assert payload.merchant_message.strip() == "This listing is not allowed."
+    with pytest.raises(ValidationError):
+        AdminBlockItem(reason_code="not_a_category", merchant_message="Blocked")
+    with pytest.raises(ValidationError):
+        AdminBlockItem(reason_code="weapons", merchant_message="  ")
+    with pytest.raises(ValidationError):
+        AdminUnblockItem(reason="no")
+
+
+def test_report_bounds_default_and_validation() -> None:
+    start, end = _report_bounds(None, None)
+    assert end - start == timedelta(days=30)
+    with pytest.raises(AppError) as caught:
+        _report_bounds(
+            datetime(2026, 1, 2, tzinfo=UTC), datetime(2026, 1, 1, tzinfo=UTC)
+        )
+    assert caught.value.code == "REPORT_RANGE_INVALID"

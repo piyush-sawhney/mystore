@@ -9,6 +9,7 @@ from psycopg import errors as pg_errors
 from psycopg.types.json import Jsonb
 
 from app.config import Settings
+from app.content_policy import check_text_fields
 from app.db.context import public_storefront_transaction
 from app.deps import WorkspaceContext, appointments_enabled
 from app.domains.billing.entitlements import check_item_cap, require_feature
@@ -166,6 +167,34 @@ async def _require_active_resource(
         )
 
 
+def _check_item_content(
+    payload: dict[str, Any],
+    *,
+    variants: list[dict[str, Any]] | None = None,
+    media: list[dict[str, Any]] | None = None,
+) -> None:
+    """Run the platform content policy over every public-facing item field."""
+    check_text_fields(
+        {
+            "name": payload.get("name"),
+            "description": payload.get("description"),
+            "highlights": payload.get("highlights"),
+            "customer_note_prompt": payload.get("customer_note_prompt"),
+            "tags": payload.get("tags"),
+            "unit_label": payload.get("unit_label"),
+            "schedule_label": payload.get("schedule_label"),
+            "digital_instructions": payload.get("digital_instructions"),
+            "variant_options": payload.get("variant_options"),
+            "variants": variants if variants is not None else payload.get("variants"),
+            "media_alt_text": [
+                entry.get("alt_text")
+                for entry in (media if media is not None else (payload.get("media") or []))
+                if isinstance(entry, dict)
+            ],
+        }
+    )
+
+
 def _validate_item_payload(payload: dict[str, Any]) -> None:
     mode = payload.get("pricing_mode", "fixed")
     has_variant_pricing = bool(payload.get("variant_options")) or any(
@@ -307,6 +336,9 @@ async def list_categories(ctx: WorkspaceContext) -> list[dict[str, Any]]:
 
 async def create_category(ctx: WorkspaceContext, payload: dict[str, Any]) -> dict[str, Any]:
     ctx.require("catalog.write")
+    check_text_fields(
+        {"category_name": payload.get("name"), "description": payload.get("description")}
+    )
     if ctx.entitlements.is_micro_free:
         require_feature(ctx.entitlements, "new_catalog_structure")
     name = payload["name"].strip()
@@ -361,6 +393,9 @@ async def update_category(
 ) -> dict[str, Any]:
     ctx.require("catalog.write")
     values = {key: value for key, value in payload.items() if value is not None}
+    check_text_fields(
+        {"category_name": values.get("name"), "description": values.get("description")}
+    )
     if "parent_id" in payload:
         values["parent_id"] = payload["parent_id"]
     if values:
@@ -571,6 +606,7 @@ async def create_item(
     _apply_billing(payload)
     if payload.get("visibility", "public") != "public":
         payload["is_featured"] = False
+    _check_item_content(payload)
     _validate_item_payload(payload)
     if payload.get("timing_mode") == "exact_slot":
         _require_appointments(ctx)
@@ -687,6 +723,7 @@ async def update_item(
             if value is not None or key in _ITEM_CLEARABLE
         },
     }
+    _check_item_content(merged, variants=variants, media=media)
     _validate_item_payload(merged)
     if merged.get("timing_mode") == "exact_slot" and merged.get("visibility") != "archived":
         # Covers editing an item into a slot item and unarchiving one via
@@ -926,6 +963,7 @@ async def replace_variants(
     item = await _item_row(ctx.conn, item_id, for_update=True)
     axes = item.get("variant_options") or []
     _validate_variants(axes, variants)
+    check_text_fields({"variants": variants})
 
     existing = await (
         await ctx.conn.execute(
@@ -994,6 +1032,7 @@ async def add_media(
 ) -> dict[str, Any]:
     ctx.require("catalog.write")
     await _item_row(ctx.conn, item_id)
+    check_text_fields({"media_alt_text": payload.get("alt_text")})
     if ctx.entitlements.is_micro_free:
         require_feature(ctx.entitlements, "new_media")
     count = await (
@@ -1413,6 +1452,7 @@ async def public_catalog(pool: Any, merchant_id: uuid.UUID, settings: Settings) 
             await conn.execute(
                 "SELECT * FROM catalog_items WHERE visibility = 'public' "
                 "AND deleted_at IS NULL "
+                "AND NOT app.catalog_item_is_blocked(id) "
                 "ORDER BY is_featured DESC, sort_order ASC, created_at DESC"
             )
         ).fetchall()

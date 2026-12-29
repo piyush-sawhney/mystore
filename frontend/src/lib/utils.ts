@@ -88,6 +88,18 @@ export function formatShortDate(value: DateInput): string {
   return date ? shortDateFormatter.format(date) : "";
 }
 
+/**
+ * "29/12/2026" - compact day-first date for date-only payment fields and
+ * payment records. UI collects and displays a date; the API still stores a
+ * timestamp for existing ordering/cashflow compatibility.
+ */
+export function formatDmy(value: DateInput): string {
+  const date = toDate(value);
+  if (!date) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
 /** "1 January 2026, 09:45 AM". Returns "" for missing/invalid values. */
 export function formatDateTime(value: DateInput, timeZone?: string): string {
   const date = toDate(value);

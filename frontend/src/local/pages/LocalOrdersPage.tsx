@@ -269,6 +269,7 @@ export function LocalOrdersPage({
     <div className="space-y-3">
       <PageHeader
         title="Orders"
+        balanced
         actions={
           <Button leading={<Plus className="h-4 w-4" />} onClick={() => setCreateOpen(true)}>
             New Order

@@ -92,6 +92,57 @@ class AdminSetStatus(BaseModel):
     status: Literal["active", "suspended"]
     reason: str | None = Field(default=None, max_length=240)
 
+    @model_validator(mode="after")
+    def _suspension_reason(self) -> AdminSetStatus:
+        if self.status == "suspended":
+            reason = (self.reason or "").strip()
+            if len(reason) < 3:
+                raise ValueError("suspending a shop needs a reason of at least 3 characters")
+            self.reason = reason
+        elif self.reason is not None:
+            self.reason = self.reason.strip() or None
+        return self
+
+
+class AdminSetControl(BaseModel):
+    enabled: bool
+    reason: str = Field(min_length=3, max_length=240)
+
+    @field_validator("reason")
+    @classmethod
+    def _trim_reason(cls, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 3:
+            raise ValueError("reason must be at least 3 characters")
+        return trimmed
+
+
+class AdminBlockItem(BaseModel):
+    reason_code: Literal[
+        "prescription_drugs",
+        "narcotics",
+        "weapons",
+        "sexual_content",
+        "vulgarity",
+        "counterfeit_or_fraud",
+        "wildlife",
+        "other",
+    ]
+    merchant_message: str = Field(min_length=3, max_length=240)
+    internal_note: str | None = Field(default=None, max_length=2000)
+
+
+class AdminUnblockItem(BaseModel):
+    reason: str = Field(min_length=3, max_length=240)
+
+    @field_validator("reason")
+    @classmethod
+    def _trim_reason(cls, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 3:
+            raise ValueError("reason must be at least 3 characters")
+        return trimmed
+
 
 class AdminChangePlan(BaseModel):
     """Direct plan override. Does not create an invoice - that is manual payment."""

@@ -22,6 +22,9 @@ from app.security import RESERVED_SLUGS
 router = APIRouter(tags=["og"], include_in_schema=False)
 
 _TITLE_RE = re.compile(r"<title>.*?</title>", re.IGNORECASE | re.DOTALL)
+_DESCRIPTION_RE = re.compile(
+    r'<meta\s+name="description"[^>]*>', re.IGNORECASE
+)
 # Storefront slugs share one namespace with every first-party page. The
 # canonical list lives in security.RESERVED_SLUGS; only server-owned file
 # paths are added here.
@@ -77,6 +80,16 @@ def _with_title(page: str, title: str) -> str:
     tag = f"<title>{html.escape(title)}</title>"
     if _TITLE_RE.search(page):
         return _TITLE_RE.sub(tag, page, count=1)
+    if "</head>" not in page:
+        return page
+    return page.replace("</head>", f"  {tag}\n</head>", 1)
+
+
+def _with_description(page: str, description: str) -> str:
+    """Replace the shell's static meta description with this page's own."""
+    tag = f'<meta name="description" content="{_escape(description)}">'
+    if _DESCRIPTION_RE.search(page):
+        return _DESCRIPTION_RE.sub(tag, page, count=1)
     if "</head>" not in page:
         return page
     return page.replace("</head>", f"  {tag}\n</head>", 1)
@@ -172,6 +185,7 @@ def _render(
     canonical: str | None = None,
     noindex: bool = False,
     manifest_href: str | None = None,
+    image_alt: str | None = None,
 ) -> HTMLResponse:
     title = _og_title(settings, title)
     tags = [
@@ -184,6 +198,8 @@ def _render(
     ]
     if image_url:
         tags.append(f'<meta property="og:image" content="{_escape(image_url)}">')
+        if image_alt:
+            tags.append(f'<meta property="og:image:alt" content="{_escape(image_alt)}">')
         tags.append('<meta name="twitter:card" content="summary_large_image">')
     else:
         tags.append('<meta name="twitter:card" content="summary">')
@@ -214,6 +230,7 @@ def _render(
         page = _TITLE_RE.sub(f"<title>{_escape(title)}</title>", page, count=1)
     else:
         page = page.replace("</head>", f"<title>{_escape(title)}</title>\n</head>", 1)
+    page = _with_description(page, description)
 
     headers = {"Cache-Control": "public, max-age=60, stale-while-revalidate=300"}
     if noindex:
@@ -399,6 +416,7 @@ async def storefront_og(request: Request, slug: str) -> Response:
         picked = [by_slug[item_slug] for item_slug in wanted if item_slug in by_slug]
     label = highlight_label(request.query_params.get("tag"))
 
+    image_alt = merchant["display_name"]
     if picked:
         prefix = label or "Highlighted"
         title = (
@@ -411,6 +429,7 @@ async def storefront_og(request: Request, slug: str) -> Response:
             ", ".join(f"{row['name']} ({_price_label(row)})" for row in picked)
             + f" · Browse the full catalog of {merchant['display_name']} on {settings.app_name}."
         )
+        image_alt = picked[0]["name"]
         first_media = next(iter(picked[0].get("media") or []), None)
         image_url = _absolute_media(
             settings,
@@ -431,6 +450,7 @@ async def storefront_og(request: Request, slug: str) -> Response:
         title=title,
         description=description[:200],
         image_url=image_url,
+        image_alt=image_alt,
         canonical=f"{settings.public_base_url.rstrip('/')}/{merchant['slug']}",
         manifest_href=f"/{merchant['slug']}/manifest.webmanifest",
     )
@@ -472,6 +492,7 @@ async def item_og(
         title=f"{item['name']} · {price_label} · {merchant['display_name']}",
         description=description[:200],
         image_url=image_url,
+        image_alt=item["name"],
         canonical=(
             f"{settings.public_base_url.rstrip('/')}/{merchant['slug']}"
             f"/i/{item['slug']}"

@@ -18,6 +18,7 @@ export function PublicSheet({
   description,
   children,
   footer,
+  actions,
   theme = "default",
   mode = "sheet",
 }: {
@@ -27,6 +28,8 @@ export function PublicSheet({
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** Optional icon buttons rendered at the end of the header (share, cart…). */
+  actions?: ReactNode;
   /** `storefront` applies the `sf-*` public-shop palette. */
   theme?: "default" | "storefront";
   /** `page` renders the same content full-screen with a back button. */
@@ -84,6 +87,9 @@ export function PublicSheet({
                 </p>
               ) : null}
             </div>
+            {actions ? (
+              <div className="flex shrink-0 items-center gap-1">{actions}</div>
+            ) : null}
           </div>
         </header>
         <div
@@ -128,7 +134,7 @@ export function PublicSheet({
         )}
       >
         <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-[max(1rem,env(safe-area-inset-top))]">
-          <div>
+          <div className="min-w-0 flex-1">
             <h2
               className={cn(
                 storefront
@@ -149,6 +155,9 @@ export function PublicSheet({
               </p>
             ) : null}
           </div>
+          {actions ? (
+            <div className="flex shrink-0 items-center gap-1">{actions}</div>
+          ) : null}
           <button
             aria-label="Close"
             title="Close"

@@ -23,6 +23,7 @@ DO $$
 DECLARE
     user_a uuid;
     user_b uuid;
+    user_admin uuid;
     merchant_a uuid;
     merchant_b uuid;
     customer_a uuid;
@@ -37,6 +38,9 @@ BEGIN
     VALUES ('Owner A', 'owner-a@example.test') RETURNING id INTO user_a;
     INSERT INTO users (full_name, primary_email)
     VALUES ('Owner B', 'owner-b@example.test') RETURNING id INTO user_b;
+    INSERT INTO users (full_name, primary_email, is_platform_admin)
+    VALUES ('Platform Admin', 'platform-admin@example.test', true)
+    RETURNING id INTO user_admin;
 
     INSERT INTO merchants (slug, display_name)
     VALUES ('verify-shop-a', 'Verify Shop A') RETURNING id INTO merchant_a;
@@ -79,7 +83,7 @@ BEGIN
     RETURNING id INTO order_b;
 
     INSERT INTO _v VALUES
-        ('user_a', user_a), ('user_b', user_b),
+        ('user_a', user_a), ('user_b', user_b), ('user_admin', user_admin),
         ('merchant_a', merchant_a), ('merchant_b', merchant_b),
         ('customer_a', customer_a), ('customer_b', customer_b),
         ('item_a', item_a), ('item_internal', item_internal),
@@ -313,5 +317,178 @@ SELECT id FROM slot_bookings
 WHERE merchant_id = (SELECT id FROM _v WHERE key = 'merchant_a')
   AND catalog_item_id = (SELECT id FROM _v WHERE key = 'item_a')
   AND slot_range && tstzrange(now(), now() + interval '1 hour');
+
+-- ---------------------------------------------------------------------------
+-- 11. Platform controls, item moderation and admin report boundaries.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.assert_true(
+    (SELECT relrowsecurity AND relforcerowsecurity
+       FROM pg_class
+      WHERE oid = 'public.platform_controls'::regclass),
+    'platform_controls has forced RLS'
+);
+SELECT pg_temp.assert_true(
+    (SELECT relrowsecurity AND relforcerowsecurity
+       FROM pg_class
+      WHERE oid = 'public.platform_item_blocks'::regclass),
+    'platform_item_blocks has forced RLS'
+);
+SELECT pg_temp.assert_true(
+    has_table_privilege('app_admin', 'public.platform_controls', 'SELECT'),
+    'app_admin can read platform_controls'
+);
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('app_admin', 'public.platform_controls', 'INSERT')
+    AND NOT has_table_privilege('app_admin', 'public.platform_controls', 'UPDATE')
+    AND NOT has_table_privilege('app_admin', 'public.platform_controls', 'DELETE'),
+    'app_admin cannot mutate platform_controls directly'
+);
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('app_runtime', 'public.platform_controls', 'SELECT'),
+    'app_runtime has no direct access to platform_controls'
+);
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('app_admin', 'public.platform_item_blocks', 'SELECT'),
+    'app_admin has no direct access to platform_item_blocks'
+);
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('app_admin', 'public.catalog_items', 'SELECT'),
+    'app_admin still has no direct access to catalog_items'
+);
+SELECT pg_temp.assert_true(
+    has_function_privilege('app_runtime', 'app.platform_upi_on_bills_enabled()', 'EXECUTE'),
+    'app_runtime can read the UPI switch'
+);
+SELECT pg_temp.assert_true(
+    NOT has_function_privilege(
+        'app_runtime', 'app.admin_set_platform_control(text, boolean, text)', 'EXECUTE'
+    ),
+    'app_runtime cannot set platform controls'
+);
+
+SET LOCAL ROLE app_admin;
+SELECT set_config('app.access_mode', 'admin', true),
+       set_config('app.current_user_id',
+                  (SELECT id::text FROM _v WHERE key = 'user_admin'), true);
+SELECT pg_temp.assert_true(
+    (SELECT count(*) FROM platform_controls) = 1,
+    'platform admin can read platform_controls'
+);
+SELECT pg_temp.assert_true(
+    (SELECT enabled FROM platform_controls WHERE key = 'upi_on_bills') = true,
+    'UPI on bills starts enabled'
+);
+SELECT pg_temp.assert_true(
+    (SELECT enabled
+       FROM app.admin_set_platform_control('upi_on_bills', false, 'verification'))
+    = false,
+    'platform admin can switch UPI off'
+);
+
+-- A signed-in non-admin still cannot call the admin write function.
+SELECT set_config('app.current_user_id',
+                  (SELECT id::text FROM _v WHERE key = 'user_a'), true);
+DO $$
+BEGIN
+    BEGIN
+        PERFORM 1 FROM app.admin_set_platform_control(
+            'upi_on_bills', true, 'not allowed'
+        );
+        RAISE EXCEPTION 'expected admin check to reject non-admin';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM <> 'ACCESS_DENIED' THEN
+            RAISE;
+        END IF;
+    END;
+END
+$$;
+
+SET LOCAL ROLE app_runtime;
+SELECT pg_temp.assert_true(
+    app.platform_upi_on_bills_enabled() = false,
+    'runtime sees the UPI switch off immediately'
+);
+DO $$
+BEGIN
+    BEGIN
+        PERFORM 1 FROM platform_controls LIMIT 1;
+        RAISE EXCEPTION 'expected runtime platform_controls access denial';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
+END
+$$;
+
+SET LOCAL ROLE app_admin;
+SELECT set_config('app.current_user_id',
+                  (SELECT id::text FROM _v WHERE key = 'user_admin'), true);
+SELECT pg_temp.assert_true(
+    (SELECT enabled
+       FROM app.admin_set_platform_control('upi_on_bills', true, 'verification'))
+    = true,
+    'platform admin can switch UPI back on'
+);
+
+DO $$
+BEGIN
+    BEGIN
+        PERFORM 1 FROM catalog_items LIMIT 1;
+        RAISE EXCEPTION 'expected app_admin catalog_items denial';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
+
+    BEGIN
+        PERFORM 1 FROM platform_item_blocks LIMIT 1;
+        RAISE EXCEPTION 'expected app_admin platform_item_blocks denial';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
+END
+$$;
+
+SELECT pg_temp.assert_true(
+    (SELECT merchant_id FROM app.admin_block_item(
+        (SELECT id FROM _v WHERE key = 'item_a'),
+        'prescription_drugs',
+        'This item cannot be listed.',
+        'verification'
+    )) = (SELECT id FROM _v WHERE key = 'merchant_a'),
+    'platform admin can block an item'
+);
+SELECT pg_temp.assert_true(
+    (SELECT count(*)
+       FROM app.admin_list_items(NULL, (SELECT id FROM _v WHERE key = 'merchant_a'),
+                                  'blocked', 50, 0)) = 1,
+    'item moderation list shows the blocked item'
+);
+SET LOCAL ROLE app_runtime;
+SELECT pg_temp.assert_true(
+    app.catalog_item_is_blocked((SELECT id FROM _v WHERE key = 'item_a')),
+    'runtime sees the item as blocked'
+);
+
+SET LOCAL ROLE app_admin;
+SELECT set_config('app.current_user_id',
+                  (SELECT id::text FROM _v WHERE key = 'user_admin'), true);
+SELECT pg_temp.assert_true(
+    (SELECT lifted_at IS NOT NULL
+       FROM app.admin_unblock_item((SELECT id FROM _v WHERE key = 'item_a'), 'verification'))
+    = true,
+    'platform admin can unblock an item'
+);
+SELECT pg_temp.assert_true(
+    (SELECT count(*)
+       FROM app.admin_shop_report(now() - interval '30 days', now(), 'Verify Shop A',
+                                   'all', 100, 0)) = 1,
+    'shop report returns the tenant'
+);
+SELECT pg_temp.assert_true(
+    (SELECT count(*)
+       FROM app.admin_item_report(now() - interval '30 days', now(), NULL,
+                                   (SELECT id FROM _v WHERE key = 'merchant_a'),
+                                   'all', 100, 0)) = 2,
+    'item report returns both items'
+);
 
 ROLLBACK;

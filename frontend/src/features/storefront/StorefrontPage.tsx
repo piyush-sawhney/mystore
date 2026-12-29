@@ -73,11 +73,19 @@ import {
   WINDOW_OPTIONS,
   displayPrice,
   hoursByDay,
+  itemPriceLabel,
   type CartLine,
   type ModifierGroup,
   type StoreItem,
+  type Variant,
 } from "./shopUi";
 
+interface OrderSentResult {
+  tracking_url: string;
+  order_number: string;
+  whatsapp_share_url: string;
+  total_paise: number;
+}
 
 interface StorefrontData {
   merchant: { id: string; slug: string; display_name: string; currency: string; timezone: string };
@@ -122,8 +130,12 @@ interface StorefrontData {
   items: StoreItem[];
 }
 
-
-
+/** Shape of `GET /api/v1/public/s/{slug}/items/{item_slug}`. */
+interface PublicItemData {
+  merchant: StorefrontData["merchant"];
+  storefront: StorefrontData["storefront"];
+  item: StoreItem;
+}
 
 /** Fixed vocabulary shared with the backend OG injector. */
 const HIGHLIGHT_TAGS: Record<string, string> = {
@@ -141,15 +153,9 @@ export function StorefrontPage() {
   const [category, setCategory] = useState<string>("all");
   const [activeItem, setActiveItem] = useState<StoreItem | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const deepLinkRef = useRef<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [requestOpen, setRequestOpen] = useState(false);
-  const [confirmation, setConfirmation] = useState<{
-    tracking_url: string;
-    order_number: string;
-    whatsapp_share_url: string;
-    total_paise: number;
-  } | null>(null);
+  const [confirmation, setConfirmation] = useState<OrderSentResult | null>(null);
   const [lastOrder, setLastOrder] = useState<string | null>(() => {
     try {
       return localStorage.getItem(LAST_ORDER_KEY);
@@ -178,30 +184,81 @@ export function StorefrontPage() {
   );
 
   const data = store.data;
+
+  // Deep links (/shop/i/item) load the single item first so the item page
+  // paints without waiting for the whole catalog. The catalog still loads in
+  // the background for the related-items strip.
+  const itemStore = useAsync<PublicItemData>(
+    async () => {
+      const response = await fetch(`/api/v1/public/s/${slug}/items/${itemSlug}`);
+      if (!response.ok) throw new Error("Item not found");
+      return (await response.json()) as PublicItemData;
+    },
+    [slug, itemSlug],
+    { enabled: Boolean(slug && itemSlug) },
+  );
+
+  const fetchedItem =
+    itemStore.data && itemStore.data.item.slug === itemSlug ? itemStore.data.item : null;
+  const pageItem = itemSlug
+    ? activeItem && activeItem.slug === itemSlug
+      ? activeItem
+      : fetchedItem
+    : null;
+  const shownItem = itemSlug ? pageItem : activeItem;
+  const shopMerchant = itemSlug ? itemStore.data?.merchant ?? null : data?.merchant ?? null;
+  const shopStorefront = itemSlug ? itemStore.data?.storefront ?? null : data?.storefront ?? null;
+  const orderingOpen = Boolean(
+    shopStorefront?.is_live &&
+      !(shopStorefront.away_until && new Date(shopStorefront.away_until) > new Date()),
+  );
+
   useEffect(() => {
-    if (!data) return;
+    if (!shopStorefront) return;
     const root = document.documentElement;
-    root.dataset.accent = data.storefront.storefront_accent ?? "teal";
+    root.dataset.accent = shopStorefront.storefront_accent ?? "teal";
     return () => {
       delete root.dataset.accent;
     };
-  }, [data]);
+  }, [shopStorefront]);
+
   useEffect(() => {
-    if (!itemSlug || !data || deepLinkRef.current === itemSlug) return;
-    const match = data.items.find((entry) => entry.slug === itemSlug);
-    if (match) {
-      deepLinkRef.current = itemSlug;
-      setActiveItem(match);
+    if (!shopMerchant || !shopStorefront) return;
+    const meta = document.querySelector('meta[name="description"]');
+    const previousTitle = document.title;
+    const previousDescription = meta?.getAttribute("content") ?? null;
+    if (shownItem) {
+      document.title = `${shownItem.name} · ${itemPriceLabel(shownItem)} · ${shopMerchant.display_name} | Powered by ${APP_NAME}`;
+      if (meta) {
+        meta.setAttribute(
+          "content",
+          (shownItem.description?.trim() || `${shownItem.name} at ${shopMerchant.display_name}`).slice(
+            0,
+            200,
+          ),
+        );
+      }
+    } else {
+      document.title = `${shopMerchant.display_name} | Powered by ${APP_NAME}`;
+      if (meta) {
+        meta.setAttribute(
+          "content",
+          (shopStorefront.tagline?.trim() ||
+            `Shop ${shopMerchant.display_name} online — pay by UPI, get instant order updates.`).slice(
+            0,
+            200,
+          ),
+        );
+      }
     }
-  }, [itemSlug, data]);
-  useEffect(() => {
-    if (!data) return;
-    const previous = document.title;
-    document.title = `${data.merchant.display_name} | Powered by ${APP_NAME}`;
     return () => {
-      document.title = previous;
+      document.title = previousTitle;
+      if (meta && previousDescription !== null) {
+        meta.setAttribute("content", previousDescription);
+      }
     };
-  }, [data]);
+  }, [shopMerchant, shopStorefront, shownItem]);
+
   const allCategories = useMemo(() => {
     const flat: Array<{ id: string; name: string }> = [];
     for (const root of data?.categories ?? []) {
@@ -240,6 +297,20 @@ export function StorefrontPage() {
       ? data?.featured ?? []
       : [];
 
+  const categoryName = shownItem?.category_id
+    ? allCategories.find((entry) => entry.id === shownItem.category_id)?.name ?? null
+    : null;
+
+  const relatedItems = useMemo(() => {
+    const list = store.data?.items ?? [];
+    if (!shownItem) return [];
+    const others = list.filter((entry) => entry.id !== shownItem.id);
+    const sameCategory = others.filter((entry) => entry.category_id === shownItem.category_id);
+    if (sameCategory.length) return sameCategory.slice(0, 4);
+    const featured = others.filter((entry) => entry.is_featured);
+    return (featured.length ? featured : others).slice(0, 4);
+  }, [store.data, shownItem]);
+
   const cartCount = cart.reduce((total, line) => total + line.qty, 0);
   const cartLineTotal = (line: CartLine) =>
     line.qty *
@@ -252,7 +323,7 @@ export function StorefrontPage() {
     })),
   );
 
-  const addToCart = (line: CartLine) => {
+  const addToCart = (line: CartLine, options?: { keepOpen?: boolean }) => {
     setCart((current) => {
       const existing = current.find((entry) => entry.key === line.key);
       if (existing) {
@@ -262,7 +333,10 @@ export function StorefrontPage() {
       }
       return [...current, line];
     });
-    setActiveItem(null);
+    if (!options?.keepOpen) {
+      setActiveItem(null);
+      if (itemSlug) navigate(`/${slug}`, { replace: true });
+    }
   };
 
   /** One-tap add for simple items; the stepper appears on the card afterwards. */
@@ -329,6 +403,154 @@ export function StorefrontPage() {
     });
   };
 
+  const handleOrderSent = (result: OrderSentResult) => {
+    // Server returns a relative tracking path; absolutize for display,
+    // sharing and WhatsApp messages (relative links break off-origin).
+    const trackingUrl = new URL(result.tracking_url, window.location.origin).href;
+    const absoluteResult = { ...result, tracking_url: trackingUrl };
+    setCart([]);
+    setRequestOpen(false);
+    setActiveItem(null);
+    if (itemSlug) navigate(`/${slug}`, { replace: true });
+    setConfirmation(absoluteResult);
+    setLastOrder(trackingUrl);
+    try {
+      localStorage.setItem(LAST_ORDER_KEY, trackingUrl);
+      const snapshot = cart
+        .filter((line) => line.variant === null && line.modifiers.length === 0)
+        .map((line) => ({ itemId: line.item.id, qty: line.qty }));
+      localStorage.setItem(lastCartKey(slug), JSON.stringify(snapshot));
+      setLastCart(snapshot);
+    } catch {
+      /* private mode: the link is still shown on the confirmation */
+    }
+  };
+
+  // Checkout and the confirmation sheet are shared by the shop and the
+  // full-screen item page (the item endpoint carries merchant + storefront).
+  const orderOverlays =
+    shopMerchant && shopStorefront ? (
+      <>
+        <RequestSheet
+          open={requestOpen}
+          onOpenChange={setRequestOpen}
+          slug={slug}
+          cart={cart}
+          onCartChange={setCart}
+          merchant={shopMerchant}
+          defaultCity={cityFromLocationLabel(shopStorefront.location_label)}
+          needAddress={shopStorefront.customer_address !== false}
+          orderingOpen={orderingOpen}
+          onSent={handleOrderSent}
+        />
+        <PublicSheet
+          open={confirmation !== null}
+          theme="storefront"
+          onOpenChange={(open) => {
+            if (!open) setConfirmation(null);
+          }}
+          title="Request sent!"
+          footer={
+            confirmation ? (
+              <a
+                href={waLink(
+                  shopStorefront.whatsapp_number,
+                  buildCustomerMessage("cust_order_sent", "en", {
+                    shop_name: shopMerchant.display_name,
+                    order_no: confirmation.order_number,
+                    total: formatPaise(confirmation.total_paise),
+                    parchi_url: confirmation.tracking_url,
+                  }),
+                )}
+                target="_blank"
+                rel="noreferrer"
+                className="flex h-12 items-center justify-center gap-2 rounded-full bg-whatsapp-600 font-semibold text-white transition active:scale-[0.99]"
+              >
+                <MessageCircle className="h-4 w-4" /> Send details on WhatsApp
+              </a>
+            ) : null
+          }
+        >
+          {confirmation ? (
+            <div className="space-y-4 pb-2 text-center">
+              <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-sf-primary-container text-sf-on-primary-container">
+                <Check className="h-8 w-8" />
+              </div>
+              <div>
+                <p className="font-display text-lg font-semibold">
+                  Order {confirmation.order_number}
+                </p>
+                <p className="mt-1 text-[15px] text-sf-on-surface-variant">
+                  The shop will accept shortly. Save this link to check status:
+                </p>
+              </div>
+              <a
+                href={confirmation.tracking_url}
+                className="block break-all rounded-sf-md bg-sf-surface-container-high p-3 text-[13px] text-sf-primary"
+              >
+                {confirmation.tracking_url}
+              </a>
+              <SfButton
+                variant="tonal"
+                className="w-full"
+                leading={shared ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+                onClick={() =>
+                  void shareTracking({
+                    title: `Order ${confirmation.order_number}`,
+                    url: confirmation.tracking_url,
+                  })
+                }
+              >
+                {shared ? "Link copied!" : "Share tracking link"}
+              </SfButton>
+            </div>
+          ) : null}
+        </PublicSheet>
+      </>
+    ) : null;
+
+  if (itemSlug) {
+    if (!pageItem) {
+      if (itemStore.isLoading || store.isLoading) return <ItemPageSkeleton />;
+      return <ItemNotFound onBack={() => navigate(`/${slug}`, { replace: true })} />;
+    }
+    if (!shopMerchant || !shopStorefront) return <ItemPageSkeleton />;
+    return (
+      <div
+        data-accent={shopStorefront.storefront_accent ?? "teal"}
+        className="spatial-canvas min-h-dvh bg-sf-surface font-sans text-sf-on-surface"
+      >
+        <ItemSheet
+          key={pageItem.id}
+          item={pageItem}
+          slug={slug}
+          timezone={shopMerchant.timezone}
+          shopName={shopMerchant.display_name}
+          shopWhatsapp={shopStorefront.whatsapp_number}
+          orderingOpen={orderingOpen}
+          asPage
+          related={relatedItems}
+          categoryName={categoryName}
+          cartCount={cartCount}
+          onOpenCart={() => {
+            if (cartCount > 0) setRequestOpen(true);
+          }}
+          onRelated={(next) => {
+            setActiveItem(next);
+            navigate(`/${slug}/i/${next.slug}`);
+          }}
+          onClose={() => {
+            setActiveItem(null);
+            navigate(`/${slug}`, { replace: true });
+          }}
+          onAdd={addToCart}
+          onCheckout={() => setRequestOpen(true)}
+        />
+        {orderOverlays}
+      </div>
+    );
+  }
+
   if (store.isLoading) {
     return <StorefrontSkeleton />;
   }
@@ -359,7 +581,6 @@ export function StorefrontPage() {
   const isGrid = (storefront.storefront_layout ?? "list") === "grid";
   const awayActive = Boolean(storefront.away_until && new Date(storefront.away_until) > new Date());
   const closed = !storefront.is_live || awayActive;
-  const orderingOpen = !closed;
   const hoursMap = hoursByDay(storefront.weekly_hours);
   const hoursToday = hoursMap[DAY_KEYS[new Date().getDay()]] ?? null;
   const addressMode = storefront.address_display ?? "locality";
@@ -893,121 +1114,19 @@ export function StorefrontPage() {
         shopName={merchant.display_name}
         shopWhatsapp={storefront.whatsapp_number}
         orderingOpen={orderingOpen}
-        asPage={Boolean(itemSlug)}
-        related={(data.items ?? [])
-          .filter(
-            (entry) =>
-              entry.id !== activeItem?.id &&
-              entry.category_id === activeItem?.category_id,
-          )
-          .slice(0, 4)}
-        onRelated={(next) => {
-          setActiveItem(next);
-          if (itemSlug) navigate(`/${slug}/i/${next.slug}`);
+        related={relatedItems}
+        categoryName={categoryName}
+        cartCount={cartCount}
+        onOpenCart={() => {
+          if (cartCount > 0) setRequestOpen(true);
         }}
-        onClose={() => {
-          setActiveItem(null);
-          if (itemSlug) navigate(`/${slug}`, { replace: true });
-        }}
+        onRelated={(next) => setActiveItem(next)}
+        onClose={() => setActiveItem(null)}
         onAdd={addToCart}
         onCheckout={() => setRequestOpen(true)}
       />
 
-      <RequestSheet
-        open={requestOpen}
-        onOpenChange={setRequestOpen}
-        slug={slug}
-        cart={cart}
-        onCartChange={setCart}
-        merchant={merchant}
-        defaultCity={cityFromLocationLabel(storefront.location_label)}
-        needAddress={storefront.customer_address !== false}
-        orderingOpen={orderingOpen}
-        onSent={(result) => {
-          // Server returns a relative tracking path; absolutize for display,
-          // sharing and WhatsApp messages (relative links break off-origin).
-          const trackingUrl = new URL(result.tracking_url, window.location.origin).href;
-          const absoluteResult = { ...result, tracking_url: trackingUrl };
-          setCart([]);
-          setRequestOpen(false);
-          setConfirmation(absoluteResult);
-          setLastOrder(trackingUrl);
-          try {
-            localStorage.setItem(LAST_ORDER_KEY, trackingUrl);
-            const snapshot = cart
-              .filter((line) => line.variant === null && line.modifiers.length === 0)
-              .map((line) => ({ itemId: line.item.id, qty: line.qty }));
-            localStorage.setItem(lastCartKey(slug), JSON.stringify(snapshot));
-            setLastCart(snapshot);
-          } catch {
-            /* private mode: the link is still shown on the confirmation */
-          }
-        }}
-      />
-
-      <PublicSheet
-        open={confirmation !== null}
-        theme="storefront"
-        onOpenChange={(open) => {
-          if (!open) setConfirmation(null);
-        }}
-        title="Request sent!"
-        footer={
-          confirmation ? (
-            <a
-              href={waLink(
-                storefront.whatsapp_number,
-                buildCustomerMessage("cust_order_sent", "en", {
-                  shop_name: merchant.display_name,
-                  order_no: confirmation.order_number,
-                  total: formatPaise(confirmation.total_paise),
-                  parchi_url: confirmation.tracking_url,
-                }),
-              )}
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-12 items-center justify-center gap-2 rounded-full bg-whatsapp-600 font-semibold text-white transition active:scale-[0.99]"
-            >
-              <MessageCircle className="h-4 w-4" /> Send details on WhatsApp
-            </a>
-          ) : null
-        }
-      >
-        {confirmation ? (
-          <div className="space-y-4 pb-2 text-center">
-            <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-sf-primary-container text-sf-on-primary-container">
-              <Check className="h-8 w-8" />
-            </div>
-            <div>
-              <p className="font-display text-lg font-semibold">
-                Order {confirmation.order_number}
-              </p>
-              <p className="mt-1 text-[15px] text-sf-on-surface-variant">
-                The shop will accept shortly. Save this link to check status:
-              </p>
-            </div>
-            <a
-              href={confirmation.tracking_url}
-              className="block break-all rounded-sf-md bg-sf-surface-container-high p-3 text-[13px] text-sf-primary"
-            >
-              {confirmation.tracking_url}
-            </a>
-            <SfButton
-              variant="tonal"
-              className="w-full"
-              leading={shared ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
-              onClick={() =>
-                void shareTracking({
-                  title: `Order ${confirmation.order_number}`,
-                  url: confirmation.tracking_url,
-                })
-              }
-            >
-              {shared ? "Link copied!" : "Share tracking link"}
-            </SfButton>
-          </div>
-        ) : null}
-      </PublicSheet>
+      {orderOverlays}
     </div>
   );
 }
@@ -1021,6 +1140,9 @@ function ItemSheet({
   orderingOpen,
   asPage = false,
   related = [],
+  categoryName = null,
+  cartCount = 0,
+  onOpenCart,
   onRelated,
   onClose,
   onAdd,
@@ -1035,17 +1157,25 @@ function ItemSheet({
   /** Full-screen item page (deep link) instead of a bottom sheet. */
   asPage?: boolean;
   related?: StoreItem[];
+  categoryName?: string | null;
+  cartCount?: number;
+  onOpenCart?: () => void;
   onRelated?: (item: StoreItem) => void;
   onClose: () => void;
-  onAdd: (line: CartLine) => void;
+  onAdd: (line: CartLine, options?: { keepOpen?: boolean }) => void;
   /** Add the line, then take the customer straight to the request form. */
   onCheckout?: () => void;
 }) {
-  const [variantId, setVariantId] = useState<string | null>(null);
+  const [variantId, setVariantId] = useState<string | null>(() => {
+    const active = item?.variants.filter((entry) => entry.is_active) ?? [];
+    return active.length === 1 ? active[0].id : null;
+  });
   const [modifierIds, setModifierIds] = useState<string[]>([]);
   const [activeMedia, setActiveMedia] = useState(0);
+  const activeMediaRef = useRef(0);
   const galleryRef = useRef<HTMLDivElement>(null);
   const galleryFrame = useRef<number | null>(null);
+  const thumbRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [qty, setQty] = useState(item?.min_order_qty || 1);
   const [note, setNote] = useState("");
   const [slot, setSlot] = useState<{ startsAt: string; endsAt: string; label: string } | null>(null);
@@ -1055,6 +1185,8 @@ function ItemSheet({
   const [preferredWindow, setPreferredWindow] = useState<string>("anytime");
   // The button stays tappable so a missing choice can be pointed at, not just greyed out.
   const [showErrors, setShowErrors] = useState(false);
+  const [added, setAdded] = useState(false);
+  const { shared: itemShared, share: shareItemLink } = useShare();
 
   useEffect(
     () => () => {
@@ -1063,12 +1195,29 @@ function ItemSheet({
     [],
   );
 
+  // A changed configuration starts a fresh "added" confirmation.
+  useEffect(() => {
+    setAdded(false);
+  }, [variantId, modifierIds, qty, note, preferredDate, preferredWindow, slot?.startsAt]);
+
+  useEffect(() => {
+    activeMediaRef.current = activeMedia;
+  }, [activeMedia]);
+
   const syncGalleryMedia = () => {
     galleryFrame.current = null;
     const node = galleryRef.current;
     if (!node || !node.clientWidth) return;
     const next = Math.round(node.scrollLeft / node.clientWidth);
-    setActiveMedia((current) => (current === next ? current : next));
+    if (next !== activeMediaRef.current) {
+      activeMediaRef.current = next;
+      setActiveMedia(next);
+      thumbRefs.current[next]?.scrollIntoView({
+        block: "nearest",
+        inline: "center",
+        behavior: "smooth",
+      });
+    }
   };
 
   const handleGalleryScroll = () => {
@@ -1077,7 +1226,6 @@ function ItemSheet({
     }
   };
 
-  const variant = item?.variants.find((entry) => entry.id === variantId) ?? null;
   const slotData = useAsync<
     Array<{ starts_at: string; ends_at: string; session_ends_at?: string }>
   >(
@@ -1087,7 +1235,8 @@ function ItemSheet({
       if (modifierIds.length) query.set("modifier_ids", [...modifierIds].sort().join(","));
       const response = await fetch(
         `/api/v1/public/s/${slug}/items/${item!.slug}/slots?${query.toString()}`,
-      );      if (!response.ok) return [];
+      );
+      if (!response.ok) return [];
       const payload = (await response.json()) as {
         slots: Array<{ starts_at: string; ends_at: string; session_ends_at?: string }>;
       };
@@ -1096,13 +1245,22 @@ function ItemSheet({
     [slug, item?.id, variantId, modifierIds.join(","), qty],
     { enabled: Boolean(item && item.timing_mode === "exact_slot") },
   );
-  const needsDate = ["date_window"].includes(
-    item?.timing_mode ?? "",
-  );
+  const needsDate = ["date_window"].includes(item?.timing_mode ?? "");
   const today = new Date();
   const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const slotDays = groupSlotsByDay(slotData.data ?? []);
   const activeSlotDay = slotDays.find((entry) => entry.day === slotDay) ?? slotDays[0] ?? null;
+
+  // Changing the variant, modifiers or quantity can make the picked slot stale.
+  useEffect(() => {
+    if (!slot || slotData.isLoading) return;
+    const days = groupSlotsByDay(slotData.data ?? []);
+    const stillAvailable = days.some((day) =>
+      day.slots.some((entry) => entry.starts_at === slot.startsAt),
+    );
+    if (!stillAvailable) setSlot(null);
+  }, [slot, slotData.data, slotData.isLoading]);
+
   const windowData = useAsync<{
     windows: Array<{ window: string; label: string; remaining: number | null }>;
   }>(
@@ -1121,6 +1279,8 @@ function ItemSheet({
 
   if (!item) return null;
 
+  const activeVariants = item.variants.filter((entry) => entry.is_active);
+  const variant = item.variants.find((entry) => entry.id === variantId) ?? null;
   const selectedModifiers = item.modifier_groups.flatMap((group) =>
     group.options.filter((option) => modifierIds.includes(option.id)),
   );
@@ -1130,6 +1290,10 @@ function ItemSheet({
   const needsSlot = item.timing_mode === "exact_slot";
   const isPlan = Boolean(item.recurring_interval);
   const singleSeat = item.max_qty_per_order === 1;
+  const soldOut = item.availability_badge === "out_of_stock";
+  const minQty = item.min_order_qty || 1;
+  const stepQty = item.qty_step || 1;
+  const maxQty = item.max_order_qty ?? null;
 
   const toggleModifier = (group: ModifierGroup, optionId: string) => {
     setModifierIds((current) => {
@@ -1157,46 +1321,141 @@ function ItemSheet({
     item.pricing_mode !== "ask_price" &&
     (item.base_price_paise != null ||
       item.variants.some((entry) => entry.is_active && entry.price_paise != null));
-  const fromPrice = item.variants.length > 0 && !variantId ? displayPrice(item) : null;
+  const fromPrice = hasPrice && activeVariants.length > 0 && !variantId ? displayPrice(item) : null;
+  const shownPrice = fromPrice ?? unitPrice;
+  const compareAt = variant?.compare_at_price_paise ?? item.compare_at_price_paise;
+  const compareBase = hasPrice && compareAt != null && compareAt > shownPrice ? compareAt : null;
+  const savings = compareBase != null ? compareBase - shownPrice : 0;
+  const savingsPct =
+    compareBase != null && compareBase > 0 ? Math.round((savings / compareBase) * 100) : 0;
   const blockReason = !orderingOpen
     ? "This shop is closed right now"
-    : item.variants.length > 0 && variantId === null
-      ? "Choose an option to continue"
-      : firstInvalidGroup
-        ? `Choose ${firstInvalidGroup.name} to continue`
-        : needsSlot && slot === null
-          ? "Pick a time to continue"
-          : needsDate && !preferredDate
-            ? "Pick a date to continue"
-            : null;
+    : soldOut
+      ? "Out of stock"
+      : activeVariants.length > 0 && variantId === null
+        ? "Choose an option to continue"
+        : firstInvalidGroup
+          ? `Choose ${firstInvalidGroup.name} to continue`
+          : needsSlot && slot === null
+            ? "Pick a time to continue"
+            : needsDate && !preferredDate
+              ? "Pick a date to continue"
+              : null;
 
   const canAdd =
     orderingOpen &&
+    !soldOut &&
     item.modifier_groups.every(groupValid) &&
-    (item.variants.length === 0 || variantId !== null) &&
+    (activeVariants.length === 0 || variantId !== null) &&
     (!needsSlot || slot !== null) &&
     (!needsDate || Boolean(preferredDate));
 
-  const addLine = () =>
-    onAdd({
-      key: [
-        item.id,
-        variantId ?? "",
-        [...modifierIds].sort().join(","),
-        slot?.startsAt ?? "",
-        needsDate || isPlan ? `${preferredDate}|${preferredWindow}` : "",
-      ].join("|"),
-      item,
-      variant,
-      modifiers: selectedModifiers,
-      qty,
-      note,
-      startsAt: slot?.startsAt ?? null,
-      endsAt: slot?.endsAt ?? null,
-      slotLabel: slot?.label,
-      preferredDate: needsDate || isPlan ? preferredDate || null : null,
-      preferredWindow: needsDate ? preferredWindow : null,
+  const scrollToIssue = () => {
+    setShowErrors(true);
+    let targetId: string | null = null;
+    if (activeVariants.length > 0 && variantId === null) targetId = "sf-item-variants";
+    else if (firstInvalidGroup) targetId = `sf-item-modifier-${firstInvalidGroup.id}`;
+    else if (needsSlot && !slot) targetId = "sf-item-slot";
+    else if (needsDate && !preferredDate) targetId = "sf-item-date";
+    if (targetId) {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
+
+  const addLine = (options?: { keepOpen?: boolean }) =>
+    onAdd(
+      {
+        key: [
+          item.id,
+          variantId ?? "",
+          [...modifierIds].sort().join(","),
+          slot?.startsAt ?? "",
+          needsDate || isPlan ? `${preferredDate}|${preferredWindow}` : "",
+        ].join("|"),
+        item,
+        variant,
+        modifiers: selectedModifiers,
+        qty,
+        note,
+        startsAt: slot?.startsAt ?? null,
+        endsAt: slot?.endsAt ?? null,
+        slotLabel: slot?.label,
+        preferredDate: needsDate || isPlan ? preferredDate || null : null,
+        preferredWindow: needsDate ? preferredWindow : null,
+      },
+      options,
+    );
+
+  const selectVariant = (entry: Variant) => {
+    setVariantId(entry.id);
+    const index = entry.media_id
+      ? item.media.findIndex((media) => media.id === entry.media_id)
+      : -1;
+    if (index >= 0) {
+      activeMediaRef.current = index;
+      setActiveMedia(index);
+      requestAnimationFrame(() => {
+        const node = galleryRef.current;
+        if (node) node.scrollTo({ left: index * node.clientWidth, behavior: "smooth" });
+      });
+    }
+  };
+
+  const shareCurrentItem = () => {
+    void shareItemLink({
+      title: `${item.name} · ${itemPriceLabel(item)}`,
+      text: `Check out ${item.name} at ${shopName}`,
+      url: `${window.location.origin}/${slug}/i/${item.slug}`,
     });
+  };
+
+  const detailRows: Array<{ label: string; value: string }> = [];
+  if (categoryName) detailRows.push({ label: "Category", value: categoryName });
+  const durationMins = variant?.duration_mins ?? item.duration_mins;
+  if (durationMins) detailRows.push({ label: "Duration", value: `${durationMins} min` });
+  if (item.unit_label) detailRows.push({ label: "Unit", value: item.unit_label });
+  if (item.schedule_label) detailRows.push({ label: "Schedule", value: item.schedule_label });
+  if (item.lead_time_mins) {
+    detailRows.push({ label: "Book at least", value: `${item.lead_time_mins} min ahead` });
+  }
+  if (item.max_advance_days) {
+    detailRows.push({ label: "Book up to", value: `${item.max_advance_days} days ahead` });
+  }
+  if (maxQty != null && maxQty > 1) {
+    detailRows.push({ label: "Order limit", value: `Max ${maxQty} per order` });
+  }
+
+  const headerActions = (
+    <>
+      <button
+        type="button"
+        aria-label={itemShared ? "Link copied" : "Share this item"}
+        title="Share"
+        onClick={shareCurrentItem}
+        className="spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-sf-on-surface-variant outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
+      >
+        {itemShared ? <Check className="h-5 w-5" /> : <Share2 className="h-5 w-5" />}
+      </button>
+      {asPage ? (
+        <button
+          type="button"
+          aria-label={cartCount > 0 ? `Cart, ${cartCount} items` : "Cart"}
+          title="Cart"
+          onClick={() => {
+            if (cartCount > 0) onOpenCart?.();
+          }}
+          className="spatial-icon-key relative grid h-11 w-11 shrink-0 place-items-center rounded-full text-sf-on-surface-variant outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
+        >
+          <ShoppingCart className="h-5 w-5" />
+          {cartCount > 0 ? (
+            <span className="spatial-sf-key spatial-sf-filled absolute right-0 top-0 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-semibold">
+              {cartCount}
+            </span>
+          ) : null}
+        </button>
+      ) : null}
+    </>
+  );
 
   return (
     <PublicSheet
@@ -1207,10 +1466,24 @@ function ItemSheet({
         if (!open) onClose();
       }}
       title={item.name}
+      description={shopName}
+      actions={headerActions}
       footer={
         <div className="space-y-2">
-          {blockReason ? (
-            <p className="text-center text-[13px] text-sf-on-surface-variant">{blockReason}</p>
+          {added ? (
+            <p
+              role="status"
+              className="flex items-center justify-center gap-1.5 text-[13px] font-medium text-sf-primary"
+            >
+              <Check className="h-4 w-4" /> Added to cart
+            </p>
+          ) : blockReason ? (
+            <p
+              aria-live="polite"
+              className="text-center text-[13px] text-sf-on-surface-variant"
+            >
+              {blockReason}
+            </p>
           ) : null}
           <div className="flex items-baseline justify-between text-[15px] font-semibold">
             <span>Total</span>
@@ -1222,26 +1495,27 @@ function ItemSheet({
             <SfButton
               variant="outlined"
               className="flex-1 px-4"
-              disabled={!orderingOpen}
+              disabled={!orderingOpen || soldOut}
               onClick={() => {
                 if (!canAdd) {
-                  setShowErrors(true);
+                  scrollToIssue();
                   return;
                 }
-                addLine();
+                addLine({ keepOpen: asPage });
+                if (asPage) setAdded(true);
               }}
             >
               Add to cart
             </SfButton>
             <SfButton
               className="flex-1 px-4"
-              disabled={!orderingOpen}
+              disabled={!orderingOpen || soldOut}
               onClick={() => {
                 if (!canAdd) {
-                  setShowErrors(true);
+                  scrollToIssue();
                   return;
                 }
-                addLine();
+                addLine({ keepOpen: false });
                 onCheckout?.();
               }}
             >
@@ -1257,43 +1531,62 @@ function ItemSheet({
       <div className="space-y-5 pb-2">
         {item.media.length ? (
           <div>
-            <div
-              ref={galleryRef}
-              onScroll={handleGalleryScroll}
-              className={cn("no-scrollbar overscroll-contain mb-3 flex snap-x snap-mandatory overflow-x-auto rounded-b-sf-xl bg-sf-surface-container-low", asPage ? "-mx-4 -mt-4" : "-mx-5")}
-            >
-              {item.media.map((media) => (
-                <div key={media.id} className="w-full shrink-0 snap-center">
-                  <img
-                    src={media.url}
-                    alt={item.name}
-                    className="aspect-[4/3] max-h-[38dvh] w-full object-cover"
-                  />
-                </div>
-              ))}
+            <div className={cn("relative mb-3", asPage ? "-mx-4 -mt-4" : "-mx-5")}>
+              <div
+                ref={galleryRef}
+                onScroll={handleGalleryScroll}
+                className="no-scrollbar overscroll-contain flex snap-x snap-mandatory overflow-x-auto rounded-b-sf-xl bg-sf-surface-container-low"
+              >
+                {item.media.map((media, index) => (
+                  <div key={media.id} className="w-full shrink-0 snap-center">
+                    <img
+                      src={media.url}
+                      alt={media.alt_text || item.name}
+                      loading={index === 0 ? "eager" : "lazy"}
+                      fetchPriority={index === 0 ? "high" : "auto"}
+                      decoding="async"
+                      className="aspect-[4/3] max-h-[38dvh] w-full object-cover"
+                    />
+                  </div>
+                ))}
+              </div>
+              {item.media.length > 1 ? (
+                <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/60 px-2 py-1 text-[11px] font-semibold tabular-nums text-white">
+                  {activeMedia + 1} / {item.media.length}
+                </span>
+              ) : null}
             </div>
             {item.media.length > 1 ? (
               <div className="no-scrollbar mb-2 flex gap-2 overflow-x-auto">
                 {item.media.map((media, index) => (
                   <button
                     key={media.id}
+                    ref={(node) => {
+                      thumbRefs.current[index] = node;
+                    }}
                     type="button"
                     aria-label={`Photo ${index + 1}`}
                     title={`Photo ${index + 1}`}
                     aria-pressed={index === activeMedia}
                     onClick={() => {
+                      activeMediaRef.current = index;
                       setActiveMedia(index);
                       const node = galleryRef.current;
                       node?.scrollTo({ left: index * node.clientWidth, behavior: "smooth" });
                     }}
                     className={cn(
-                      "h-14 w-14 shrink-0 overflow-hidden rounded-sf-sm border-2 transition",
+                      "h-14 w-14 shrink-0 overflow-hidden rounded-sf-sm border-2 transition outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40",
                       index === activeMedia
                         ? "border-sf-primary"
                         : "border-transparent opacity-70 hover:opacity-100",
                     )}
                   >
-                    <img src={media.url} alt="" className="h-full w-full object-cover" />
+                    <img
+                      src={media.url}
+                      alt=""
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
                   </button>
                 ))}
               </div>
@@ -1307,7 +1600,7 @@ function ItemSheet({
             </span>
           </div>
         )}
-        <div className="flex flex-wrap items-baseline gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="spatial-title font-display text-[30px] font-semibold leading-none tabular-nums">
             {fromPrice != null
               ? `From ${formatPaise(fromPrice)}`
@@ -1320,10 +1613,15 @@ function ItemSheet({
               </span>
             ) : null}
           </span>
-          {item.compare_at_price_paise != null &&
-          item.compare_at_price_paise > unitPrice ? (
+          {compareBase != null ? (
             <span className="text-[14px] text-sf-outline line-through">
-              {formatPaise(item.compare_at_price_paise)}
+              {formatPaise(compareBase)}
+            </span>
+          ) : null}
+          {compareBase != null ? (
+            <span className="rounded-full bg-sf-tertiary-container px-2 py-0.5 text-[11px] font-semibold text-sf-on-tertiary-container">
+              Save {formatPaise(savings)}
+              {savingsPct > 0 ? ` · ${savingsPct}% off` : ""}
             </span>
           ) : null}
           <span
@@ -1376,7 +1674,20 @@ function ItemSheet({
             ) : null}
           </div>
         ) : null}
-        {item.availability_badge === "out_of_stock" && shopWhatsapp ? (
+        {detailRows.length ? (
+          <div>
+            <p className="mb-2 text-[13px] font-medium text-sf-on-surface-variant">Details</p>
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 rounded-sf-md bg-sf-surface-container-low px-4 py-3 text-[13px] sm:grid-cols-2">
+              {detailRows.map((row) => (
+                <div key={row.label} className="flex items-baseline justify-between gap-3">
+                  <dt className="shrink-0 text-sf-on-surface-variant">{row.label}</dt>
+                  <dd className="min-w-0 text-right font-medium">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : null}
+        {(soldOut || !orderingOpen) && shopWhatsapp ? (
           <a
             href={waLink(
               shopWhatsapp,
@@ -1389,11 +1700,12 @@ function ItemSheet({
             rel="noreferrer"
             className="flex h-11 items-center justify-center gap-2 rounded-full bg-whatsapp-600 text-sm font-semibold text-white"
           >
-            <MessageCircle className="h-4 w-4" /> Ask if available
+            <MessageCircle className="h-4 w-4" />{" "}
+            {soldOut ? "Ask if available" : "Ask the shop"}
           </a>
         ) : null}
-        {item.variants.length ? (
-          <div>
+        {activeVariants.length ? (
+          <div id="sf-item-variants">
             <p
               className={cn(
                 "mb-2 text-[13px] font-medium",
@@ -1405,37 +1717,39 @@ function ItemSheet({
               Choose option
             </p>
             <div className="flex flex-wrap gap-2">
-              {item.variants
-                .filter((entry) => entry.is_active)
-                .map((entry) => {
-                  const soldOut = entry.availability_badge === "out_of_stock";
-                  return (
-                    <button
-                      key={entry.id}
-                      disabled={soldOut}
-                      onClick={() => setVariantId(entry.id)}
-                      className={cn(
-                        "min-h-11 rounded-full border px-4 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40",
-                        variantId === entry.id
-                          ? "spatial-sf-filled border-transparent shadow-sf-1"
-                          : "border-sf-outline-variant/70 text-sf-on-surface-variant hover:bg-sf-surface-container-high",
-                      )}
-                    >
-                      {variantId === entry.id ? (
-                        <Check className="mr-1 inline h-3 w-3" />
-                      ) : null}
-                      {entry.label}
-                      {entry.price_paise != null ? ` · ${formatPaise(entry.price_paise)}` : ""}
-                      {soldOut ? " · Sold out" : ""}
-                    </button>
-                  );
-                })}
+              {activeVariants.map((entry) => {
+                const soldOutVariant = entry.availability_badge === "out_of_stock";
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    disabled={soldOutVariant}
+                    aria-pressed={variantId === entry.id}
+                    onClick={() => selectVariant(entry)}
+                    className={cn(
+                      "min-h-11 rounded-full border px-4 text-[13px] font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 disabled:cursor-not-allowed disabled:opacity-40",
+                      variantId === entry.id
+                        ? "spatial-sf-filled border-transparent shadow-sf-1"
+                        : "border-sf-outline-variant/70 text-sf-on-surface-variant hover:bg-sf-surface-container-high",
+                    )}
+                  >
+                    {variantId === entry.id ? (
+                      <Check className="mr-1 inline h-3 w-3" />
+                    ) : null}
+                    {entry.label}
+                    {entry.duration_mins ? ` · ${entry.duration_mins} min` : ""}
+                    {entry.price_paise != null ? ` · ${formatPaise(entry.price_paise)}` : ""}
+                    {entry.availability_badge === "low_stock" ? " · Low stock" : ""}
+                    {soldOutVariant ? " · Sold out" : ""}
+                  </button>
+                );
+              })}
             </div>
           </div>
         ) : null}
 
         {item.modifier_groups.map((group) => (
-          <div key={group.id}>
+          <div key={group.id} id={`sf-item-modifier-${group.id}`}>
             <p
               className={cn(
                 "mb-2 flex items-center justify-between text-[13px] font-medium",
@@ -1449,7 +1763,13 @@ function ItemSheet({
                 {group.is_required ? <span className="text-sf-error"> *</span> : null}
               </span>
               <span className="text-xs text-sf-outline">
-                {group.selection_type === "single" ? "Choose 1" : `Up to ${group.max_select ?? "many"}`}
+                {group.is_required
+                  ? group.selection_type === "single"
+                    ? "Choose 1"
+                    : `Up to ${group.max_select ?? "many"}`
+                  : group.selection_type === "single"
+                    ? "Optional · Choose 1"
+                    : `Optional${group.max_select ? ` · up to ${group.max_select}` : ""}`}
               </span>
             </p>
             <div className="space-y-1.5">
@@ -1459,48 +1779,48 @@ function ItemSheet({
                   option.track_inventory && option.stock_qty != null && option.stock_qty <= 0,
                 );
                 return (
-                <label
-                  key={option.id}
-                  className={cn(
-                    "flex min-h-12 items-center gap-3 rounded-sf-md px-4 text-[15px] transition",
-                    soldOut
-                      ? "bg-sf-surface-container-low opacity-50"
-                      : checked
-                        ? "bg-sf-primary-container ring-1 ring-sf-primary"
-                        : "bg-sf-surface-container-low hover:bg-sf-surface-container",
-                  )}
-                >
-                  <input
-                    type={group.selection_type === "single" ? "radio" : "checkbox"}
-                    name={group.id}
-                    checked={checked}
-                    disabled={soldOut}
-                    onChange={() => toggleModifier(group, option.id)}
-                    className="peer sr-only"
-                  />
-                  <span
-                    aria-hidden
+                  <label
+                    key={option.id}
                     className={cn(
-                      "grid h-5 w-5 shrink-0 place-items-center border-2 transition",
-                      group.selection_type === "single" ? "rounded-full" : "rounded-md",
-                      checked
-                        ? "border-sf-primary bg-sf-primary text-sf-on-primary"
-                        : "border-sf-outline",
+                      "flex min-h-12 items-center gap-3 rounded-sf-md px-4 text-[15px] transition focus-within:ring-2 focus-within:ring-sf-primary/40",
+                      soldOut
+                        ? "bg-sf-surface-container-low opacity-50"
+                        : checked
+                          ? "bg-sf-primary-container ring-1 ring-sf-primary"
+                          : "bg-sf-surface-container-low hover:bg-sf-surface-container",
                     )}
                   >
-                    {checked ? <Check className="h-3 w-3" /> : null}
-                  </span>
-                  <span className="flex-1">{option.label}</span>
-                  {soldOut ? (
-                    <span className="text-[13px] font-medium text-sf-on-surface-variant">
-                      Sold out
+                    <input
+                      type={group.selection_type === "single" ? "radio" : "checkbox"}
+                      name={group.id}
+                      checked={checked}
+                      disabled={soldOut}
+                      onChange={() => toggleModifier(group, option.id)}
+                      className="peer sr-only"
+                    />
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "grid h-5 w-5 shrink-0 place-items-center border-2 transition peer-focus-visible:ring-2 peer-focus-visible:ring-sf-primary peer-focus-visible:ring-offset-2",
+                        group.selection_type === "single" ? "rounded-full" : "rounded-md",
+                        checked
+                          ? "border-sf-primary bg-sf-primary text-sf-on-primary"
+                          : "border-sf-outline",
+                      )}
+                    >
+                      {checked ? <Check className="h-3 w-3" /> : null}
                     </span>
-                  ) : option.price_delta_paise ? (
-                    <span className="text-[13px] font-medium text-sf-on-surface-variant">
-                      +{formatPaise(option.price_delta_paise)}
-                    </span>
-                  ) : null}
-                </label>
+                    <span className="flex-1">{option.label}</span>
+                    {soldOut ? (
+                      <span className="text-[13px] font-medium text-sf-on-surface-variant">
+                        Sold out
+                      </span>
+                    ) : option.price_delta_paise ? (
+                      <span className="text-[13px] font-medium text-sf-on-surface-variant">
+                        +{formatPaise(option.price_delta_paise)}
+                      </span>
+                    ) : null}
+                  </label>
                 );
               })}
             </div>
@@ -1508,7 +1828,7 @@ function ItemSheet({
         ))}
 
         {needsSlot ? (
-          <div>
+          <div id="sf-item-slot">
             <p
               className={cn(
                 "mb-2 text-[13px] font-medium",
@@ -1524,7 +1844,19 @@ function ItemSheet({
                 {item.max_advance_days ? `up to ${item.max_advance_days} days ahead` : ""}
               </p>
             ) : null}
-            {slotDays.length ? (
+            {slotData.isLoading ? (
+              <div className="space-y-3" aria-label="Loading available times">
+                <div className="h-11 w-full animate-pulse rounded-sf-md bg-sf-surface-container-high" />
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {[0, 1, 2].map((index) => (
+                    <div
+                      key={index}
+                      className="h-11 animate-pulse rounded-sf-sm bg-sf-surface-container-high"
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : slotDays.length ? (
               <div className="space-y-3">
                 <SlotCalendar
                   days={slotDays}
@@ -1560,6 +1892,7 @@ function ItemSheet({
                       <button
                         key={entry.starts_at}
                         type="button"
+                        aria-pressed={active}
                         onClick={() =>
                           setSlot({
                             startsAt: entry.starts_at,
@@ -1568,7 +1901,7 @@ function ItemSheet({
                           })
                         }
                         className={cn(
-                          "min-h-11 rounded-sf-sm px-1 text-[13px] font-medium transition",
+                          "min-h-11 rounded-sf-sm px-1 text-[13px] font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40",
                           active
                             ? "bg-sf-primary text-sf-on-primary shadow-sf-1"
                             : "bg-sf-surface-container-low text-sf-on-surface-variant hover:bg-sf-surface-container-high",
@@ -1581,15 +1914,28 @@ function ItemSheet({
                 </div>
               </div>
             ) : (
-              <p className="text-[13px] text-sf-outline">
-                No open slots in the next days. Contact the shop.
-              </p>
+              <div className="space-y-2">
+                <p className="text-[13px] text-sf-outline">
+                  {slotData.error
+                    ? "Couldn't load available times. Check your connection and try again."
+                    : "No open slots in the next days. Contact the shop."}
+                </p>
+                {slotData.error ? (
+                  <SfButton
+                    variant="outlined"
+                    className="w-full"
+                    onClick={() => void slotData.refetch()}
+                  >
+                    Try again
+                  </SfButton>
+                ) : null}
+              </div>
             )}
           </div>
         ) : null}
 
         {needsDate ? (
-          <div>
+          <div id="sf-item-date">
             <p
               className={cn(
                 "mb-2 text-[13px] font-medium",
@@ -1621,6 +1967,7 @@ function ItemSheet({
                     key={option.value}
                     type="button"
                     disabled={soldOut}
+                    aria-pressed={preferredWindow === option.value}
                     onClick={() => setPreferredWindow(option.value)}
                     className={cn(
                       "spatial-sf-chip min-h-10 rounded-full px-3 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 disabled:opacity-40",
@@ -1637,7 +1984,11 @@ function ItemSheet({
                 );
               })}
             </div>
+            {preferredDate && windowData.isLoading ? (
+              <p className="mt-2 text-[13px] text-sf-outline">Checking availability…</p>
+            ) : null}
             {preferredDate &&
+            !windowData.isLoading &&
             windowData.data &&
             windowData.data.windows.length > 0 &&
             windowData.data.windows.every((entry) => entry.remaining === 0) ? (
@@ -1672,18 +2023,21 @@ function ItemSheet({
             <span className="text-[15px] font-medium">Quantity</span>
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 aria-label="Less"
-                onClick={() => setQty((value) => Math.max(item.min_order_qty || 1, value - (item.qty_step || 1)))}
-                className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container transition active:scale-95"
+                disabled={qty <= minQty}
+                onClick={() => setQty((value) => Math.max(minQty, value - stepQty))}
+                className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container outline-none transition focus-visible:ring-2 focus-visible:ring-sf-primary/40 active:scale-95 disabled:opacity-40"
               >
                 <Minus className="h-4 w-4" />
               </button>
               <span className="w-10 text-center text-[16px] font-semibold tabular-nums">{qty}</span>
               <button
+                type="button"
                 aria-label="More"
-                onClick={() => setQty((value) => value + (item.qty_step || 1))}
-                disabled={item.max_order_qty != null && qty >= item.max_order_qty}
-                className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container transition active:scale-95 disabled:opacity-40"
+                onClick={() => setQty((value) => value + stepQty)}
+                disabled={maxQty != null && qty >= maxQty}
+                className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container outline-none transition focus-visible:ring-2 focus-visible:ring-sf-primary/40 active:scale-95 disabled:opacity-40"
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -1698,6 +2052,13 @@ function ItemSheet({
               {formatPaise(total)}
             </span>
           </div>
+          {minQty > 1 || maxQty != null ? (
+            <p className="mt-1 text-[11px] text-sf-outline">
+              {minQty > 1 ? `Minimum ${minQty}${item.unit_label ? ` ${item.unit_label}` : ""}` : ""}
+              {minQty > 1 && maxQty != null ? " · " : ""}
+              {maxQty != null ? `Max ${maxQty} per order` : ""}
+            </p>
+          ) : null}
         </div>
         )}
 
@@ -1719,7 +2080,7 @@ function ItemSheet({
                   key={entry.id}
                   type="button"
                   onClick={() => onRelated?.(entry)}
-                  className="w-32 shrink-0 overflow-hidden rounded-sf-md bg-sf-surface-container-low text-left md:w-36"
+                  className="w-32 shrink-0 overflow-hidden rounded-sf-md bg-sf-surface-container-low text-left outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 md:w-36"
                 >
                   {entry.media[0] ? (
                     <img
@@ -1742,6 +2103,15 @@ function ItemSheet({
                       pricingMode={entry.pricing_mode}
                       className="text-[11px]"
                     />
+                    {entry.availability_badge === "out_of_stock" ? (
+                      <span className="block truncate text-[11px] text-sf-error">
+                        Out of stock
+                      </span>
+                    ) : entry.availability_badge === "low_stock" ? (
+                      <span className="block truncate text-[11px] text-sf-on-tertiary-container">
+                        Low stock
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               ))}
@@ -2047,6 +2417,48 @@ function RequestSheet({
 }
 
 
+
+function ItemPageSkeleton() {
+  return (
+    <div className="min-h-dvh bg-sf-surface pb-8">
+      <div className="sticky top-0 z-30 flex items-center gap-1 border-b border-sf-outline-variant/60 bg-sf-surface px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+        <div className="h-11 w-11 shrink-0 animate-pulse rounded-full bg-sf-surface-container-high" />
+        <div className="ml-2 h-5 w-40 max-w-[60%] animate-pulse rounded-full bg-sf-surface-container-high" />
+      </div>
+      <div className="mx-auto w-full max-w-2xl animate-pulse space-y-4 px-4 py-4 md:max-w-3xl">
+        <div className="aspect-[4/3] max-h-[38dvh] w-full rounded-b-sf-xl bg-sf-surface-container-high" />
+        <div className="h-8 w-1/2 rounded-full bg-sf-surface-container-high" />
+        <div className="h-4 w-full rounded-full bg-sf-surface-container-high" />
+        <div className="h-4 w-3/4 rounded-full bg-sf-surface-container-high" />
+        <div className="h-24 rounded-sf-md bg-sf-surface-container-low" />
+        <div className="h-12 w-full rounded-full bg-sf-surface-container-high" />
+      </div>
+    </div>
+  );
+}
+
+function ItemNotFound({ onBack }: { onBack: () => void }) {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-sf-surface px-6 text-center text-sf-on-surface">
+      <div className="max-w-sm rounded-sf-xl bg-sf-surface-container-low p-8 shadow-sf-1">
+        <span className="mx-auto grid h-16 w-16 place-items-center rounded-sf-lg bg-sf-surface-container-high text-sf-on-surface-variant">
+          <Search className="h-7 w-7" />
+        </span>
+        <p className="mt-4 font-display text-2xl font-semibold">Item not found</p>
+        <p className="mt-2 text-[15px] text-sf-on-surface-variant">
+          This item may be sold out, hidden or the link is old.
+        </p>
+        <button
+          type="button"
+          onClick={onBack}
+          className="spatial-sf-key spatial-sf-filled mt-5 inline-flex h-11 items-center rounded-full px-6 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40"
+        >
+          Back to shop
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function StorefrontSkeleton() {
   return (

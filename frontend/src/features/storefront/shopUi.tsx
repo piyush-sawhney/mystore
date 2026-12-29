@@ -42,8 +42,10 @@ export interface Variant {
   price_paise: number | null;
   compare_at_price_paise: number | null;
   duration_mins: number | null;
+  recurring_interval?: string | null;
   is_active: boolean;
   availability_badge?: "available" | "low_stock" | "out_of_stock";
+  media_id?: string | null;
 }
 
 export interface StoreItem {
@@ -70,7 +72,16 @@ export interface StoreItem {
   duration_mins: number | null;
   lead_time_mins: number | null;
   max_qty_per_order?: number | null;
-  media: Array<{ id: string; url: string }>;
+  tags?: string[];
+  is_featured?: boolean;
+  track_inventory?: boolean;
+  is_out_of_stock?: boolean;
+  media: Array<{
+    id: string;
+    url: string;
+    alt_text?: string | null;
+    og_thumb_url?: string | null;
+  }>;
   variants: Variant[];
   modifier_groups: ModifierGroup[];
 }
@@ -107,6 +118,25 @@ export function displayPrice(item: StoreItem): number | null {
     .filter((entry) => entry.is_active && entry.price_paise != null)
     .map((entry) => entry.price_paise as number);
   return variantPrices.length ? Math.min(...variantPrices) : item.base_price_paise;
+}
+
+/**
+ * Same wording as the backend Open Graph price label (`_price_label` in
+ * `backend/src/app/og_injector.py`), so the browser title and the shared
+ * preview never disagree.
+ */
+export function itemPriceLabel(item: StoreItem): string {
+  const variantPrices = item.variants
+    .filter((entry) => entry.is_active && entry.price_paise != null)
+    .map((entry) => entry.price_paise as number);
+  const base = variantPrices.length ? Math.min(...variantPrices) : item.base_price_paise;
+  if (item.pricing_mode === "ask_price" || base == null) return "Ask for Price";
+  const label = formatPaise(base);
+  if (item.pricing_mode === "starts_from" || variantPrices.length > 1) {
+    return `Starts from ${label}`;
+  }
+  if (base === 0) return "Free";
+  return label;
 }
 
 export function SfPrice({

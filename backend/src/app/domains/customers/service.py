@@ -13,6 +13,7 @@ from app.domains.billing.entitlements import check_quarterly_cap
 from app.errors import AppError
 from app.field_crypto import decrypt_upi_from_row
 from app.message_templates import render_template
+from app.platform_controls import platform_upi_on_bills_enabled
 from app.security import build_upi_link, build_whatsapp_url, format_inr
 
 _ENTRY_TYPE_BY_KIND: dict[str, str] = {
@@ -757,7 +758,8 @@ async def build_reminder(ctx: WorkspaceContext, customer_id: uuid.UUID) -> dict[
     ).fetchone()
     upi_link = None
     active_upi = None
-    if payee and not payee.get("upi_qr_paused"):
+    upi_globally_enabled = await platform_upi_on_bills_enabled(ctx.conn)
+    if upi_globally_enabled and payee and not payee.get("upi_qr_paused"):
         active_upi = decrypt_upi_from_row(payee, ctx.merchant_id, get_app_settings())
     if payee and active_upi:
         upi_link = build_upi_link(
