@@ -53,7 +53,10 @@ def test_admin_rejects_a_regular_merchant(owner: Account) -> None:
     for path in ADMIN_READ_PATHS:
         response = owner.client.get(path, expected=403)
         assert problem(response).code == "ADMIN_FORBIDDEN"
-        assert "items" not in response.text
+        payload = response.json()
+        assert set(payload) <= {"type", "title", "status", "detail", "instance", "code"}
+        assert "items" not in payload
+        assert not END_CUSTOMER_PII_KEYS & payload.keys()
 
 
 def test_admin_reads_expose_no_end_customer_pii(
