@@ -10,14 +10,21 @@ import type {
   AdminChangePlanRequest,
   AdminDailyPoint,
   AdminGrowthMetrics,
+  AdminItemBlockRequest,
+  AdminItemList,
+  AdminItemReportRow,
   AdminManualPayment,
   AdminMerchantDetail,
   AdminMerchantList,
   AdminMerchantSummary,
   AdminMerchantUpdate,
+  AdminPlatformControl,
+  AdminPlatformControlRequest,
   AdminPlatformStats,
   AdminPlansOverview,
+  AdminReportPage,
   AdminSecurityOverview,
+  AdminShopReportRow,
   PlanCatalogEntry,
 } from "./types";
 
@@ -47,6 +54,27 @@ export interface AuthEventFilters {
   ip: string;
 }
 
+export interface ItemFilters {
+  q: string;
+  merchantId: string;
+  blockStatus: string;
+}
+
+export interface ShopReportFilters {
+  since: string;
+  until: string;
+  q: string;
+  status: string;
+}
+
+export interface ItemReportFilters {
+  since: string;
+  until: string;
+  q: string;
+  merchantId: string;
+  blockStatus: string;
+}
+
 const adminKeys = {
   all: ["admin"] as const,
   overview: ["admin", "growth-metrics"] as const,
@@ -57,6 +85,10 @@ const adminKeys = {
   audit: (filters: AuditFilters) => ["admin", "audit", filters] as const,
   admins: ["admin", "admins"] as const,
   plans: ["admin", "plans"] as const,
+  controls: ["admin", "controls"] as const,
+  items: (filters: ItemFilters) => ["admin", "items", filters] as const,
+  shopReport: (filters: ShopReportFilters) => ["admin", "reports", "shops", filters] as const,
+  itemReport: (filters: ItemReportFilters) => ["admin", "reports", "items", filters] as const,
   security: ["admin", "security", "overview"] as const,
   authEvents: (filters: AuthEventFilters) => ["admin", "security", "auth-events", filters] as const,
 };
@@ -483,5 +515,142 @@ export function useSetMerchantStatus(merchantId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
     },
+  });
+}
+
+export function useAdminControls() {
+  return useQuery({
+    queryKey: adminKeys.controls,
+    queryFn: async (): Promise<AdminPlatformControl[]> => {
+      const { data, error } = await api.GET("/api/v1/admin/controls");
+      if (error || !data) throw error ?? new Error("Failed to load platform controls");
+      return data as unknown as AdminPlatformControl[];
+    },
+  });
+}
+
+export function useSetPlatformControl() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { key: string; payload: AdminPlatformControlRequest }) => {
+      const { data, error } = await api.PUT("/api/v1/admin/controls/{control_key}", {
+        params: { path: { control_key: input.key } },
+        body: input.payload,
+      });
+      if (error || !data) throw error ?? new Error("Failed to update the control");
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useAdminItems(filters: ItemFilters) {
+  return useInfiniteQuery({
+    queryKey: adminKeys.items(filters),
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }): Promise<AdminItemList> => {
+      const { data, error } = await api.GET("/api/v1/admin/items", {
+        params: {
+          query: {
+            q: filters.q || undefined,
+            merchant_id: filters.merchantId || undefined,
+            block_status: filters.blockStatus as "all" | "blocked" | "clear",
+            limit: ADMIN_PAGE_SIZE,
+            offset: pageParam,
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("Failed to load items");
+      return data as unknown as AdminItemList;
+    },
+    getNextPageParam: (last) =>
+      last.offset + last.limit < last.total ? last.offset + last.limit : undefined,
+  });
+}
+
+export function useBlockAdminItem() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { itemId: string; payload: AdminItemBlockRequest }) => {
+      const { data, error } = await api.POST("/api/v1/admin/items/{item_id}/block", {
+        params: { path: { item_id: input.itemId } },
+        body: input.payload,
+      });
+      if (error || !data) throw error ?? new Error("Failed to block the item");
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useUnblockAdminItem() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { itemId: string; reason: string }) => {
+      const { data, error } = await api.POST("/api/v1/admin/items/{item_id}/unblock", {
+        params: { path: { item_id: input.itemId } },
+        body: { reason: input.reason },
+      });
+      if (error || !data) throw error ?? new Error("Failed to unblock the item");
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useAdminShopReport(filters: ShopReportFilters) {
+  return useInfiniteQuery({
+    queryKey: adminKeys.shopReport(filters),
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }): Promise<AdminReportPage<AdminShopReportRow>> => {
+      const { data, error } = await api.GET("/api/v1/admin/reports/shops", {
+        params: {
+          query: {
+            since: filters.since || undefined,
+            until: filters.until || undefined,
+            q: filters.q || undefined,
+            status: filters.status as "all" | "active" | "paused" | "suspended",
+            limit: 100,
+            offset: pageParam,
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("Failed to load the shop report");
+      return data as unknown as AdminReportPage<AdminShopReportRow>;
+    },
+    getNextPageParam: (last) =>
+      last.offset + last.limit < last.total ? last.offset + last.limit : undefined,
+  });
+}
+
+export function useAdminItemReport(filters: ItemReportFilters) {
+  return useInfiniteQuery({
+    queryKey: adminKeys.itemReport(filters),
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }): Promise<AdminReportPage<AdminItemReportRow>> => {
+      const { data, error } = await api.GET("/api/v1/admin/reports/items", {
+        params: {
+          query: {
+            since: filters.since || undefined,
+            until: filters.until || undefined,
+            q: filters.q || undefined,
+            merchant_id: filters.merchantId || undefined,
+            block_status: filters.blockStatus as "all" | "blocked" | "clear",
+            limit: 100,
+            offset: pageParam,
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("Failed to load the item report");
+      return data as unknown as AdminReportPage<AdminItemReportRow>;
+    },
+    getNextPageParam: (last) =>
+      last.offset + last.limit < last.total ? last.offset + last.limit : undefined,
   });
 }

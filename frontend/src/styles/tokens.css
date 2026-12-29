@@ -555,7 +555,7 @@ html[data-theme="dark"] .hover\:shadow-sf-2:hover { --tw-shadow: var(--shadow-sf
 }
 
 @utility pb-nav {
-  /* Clears the floating tab pill plus the raised Orders orb. */
+  /* Clears the floating tab tray with its arched Orders orb. */
   padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
 }
 

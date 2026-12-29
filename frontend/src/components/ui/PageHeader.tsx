@@ -14,6 +14,7 @@ export function PageHeader({
   back = false,
   backTo,
   actions,
+  balanced = false,
 }: {
   title: string;
   subtitle?: string;
@@ -22,6 +23,8 @@ export function PageHeader({
   /** Safe destination when the screen was opened directly (no in-app history). */
   backTo?: string;
   actions?: ReactNode;
+  /** Split the header evenly between the title and actions, vertically centred. */
+  balanced?: boolean;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -31,8 +34,20 @@ export function PageHeader({
     else navigate(-1);
   };
   return (
-    <div className="flex items-start justify-between gap-2 pt-2">
-      <div className="flex min-w-0 items-center gap-1">
+    <div
+      className={
+        balanced
+          ? "flex items-center gap-2 pt-2"
+          : "flex items-start justify-between gap-2 pt-2"
+      }
+    >
+      <div
+        className={
+          balanced
+            ? "flex min-h-11 min-w-0 flex-1 items-center gap-1"
+            : "flex min-w-0 items-center gap-1"
+        }
+      >
         {back ? (
           <IconButton label="Back" onClick={goBack} className="-ml-1 rounded-full">
             <ChevronLeft className="h-5 w-5" />
@@ -45,7 +60,17 @@ export function PageHeader({
           ) : null}
         </div>
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div
+          className={
+            balanced
+              ? "flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-end gap-2"
+              : "flex shrink-0 items-center gap-2"
+          }
+        >
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }

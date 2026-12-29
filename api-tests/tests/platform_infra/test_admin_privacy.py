@@ -25,6 +25,10 @@ ADMIN_READ_PATHS = (
     "/api/v1/admin/growth-metrics",
     "/api/v1/admin/admins",
     "/api/v1/admin/plans",
+    "/api/v1/admin/controls",
+    "/api/v1/admin/items",
+    "/api/v1/admin/reports/shops",
+    "/api/v1/admin/reports/items",
     "/api/v1/admin/security/overview",
     "/api/v1/admin/security/auth-events",
 )

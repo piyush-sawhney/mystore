@@ -13,11 +13,16 @@ export const ACTION_LABELS: Record<string, string> = {
   set_extra_seats: "Seats",
   set_storage_packs: "Storage",
   set_merchant_status: "Shop status",
+  set_platform_control: "Platform control",
+  block_item: "Item blocked",
+  unblock_item: "Item unblocked",
   change_plan: "Plan changed",
   reset_overrides: "Overrides cleared",
   adjust_credit: "Credit adjusted",
   export_merchants: "Export shops",
   export_audit: "Export audit",
+  export_report_shops: "Export shop report",
+  export_report_items: "Export item report",
 };
 
 export const AUDIT_ACTION_OPTIONS = Object.entries(ACTION_LABELS);
@@ -81,8 +86,26 @@ export function auditSummary(action: string, details: Record<string, unknown>): 
       const note = text(details.note);
       return `${delta >= 0 ? "+" : ""}${formatPaise(delta)} credit${note ? ` · ${note}` : ""}`;
     }
+    case "set_platform_control": {
+      const key = text(details.key);
+      const after = (details.after ?? {}) as Record<string, unknown>;
+      const reason = text(details.reason);
+      return `${key} → ${after.enabled ? "ON" : "OFF"}${reason ? ` · ${reason}` : ""}`;
+    }
+    case "block_item": {
+      const itemId = text(details.item_id);
+      const reason = text(details.reason_code);
+      return `Blocked item ${itemId.slice(0, 8)}…${reason ? ` · ${reason}` : ""}`;
+    }
+    case "unblock_item": {
+      const itemId = text(details.item_id);
+      const reason = text(details.reason);
+      return `Unblocked item ${itemId.slice(0, 8)}…${reason ? ` · ${reason}` : ""}`;
+    }
     case "export_merchants":
     case "export_audit":
+    case "export_report_shops":
+    case "export_report_items":
       return `Exported ${Number(details.rows ?? 0)} rows`;
     default:
       return titleCase(action);

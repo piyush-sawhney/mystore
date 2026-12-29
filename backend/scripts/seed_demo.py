@@ -1875,7 +1875,7 @@ async def seed_business(
                         ]
                     ),
                     "lifecycle_status": rng.choice(
-                        ["active", "active", "active", "lead", "archived"]
+                        ["active", "active", "active", "lead"]
                     ),
                     "tags": rng.sample(
                         ["regular", "wholesale", "vip", "credit", "delivery"],
@@ -1903,11 +1903,13 @@ async def seed_business(
     plan_cycle = [
         "accepted_paid",
         "accepted_paid",
+        "completed_paid",
         "accepted_partial",
         "accepted_partial",
         "accepted_unpaid",
         "accepted",
         "accepted_active",
+        "completed",
         "requested",
         "requested_unfinalized",
         "accepted_finalized",
@@ -1919,7 +1921,7 @@ async def seed_business(
         "gst_invoiced",
     ]
     total_orders = min(60, max(18, business["age_days"] // 22))
-    # Repeat buyers dominate a small shop; archived customers stop ordering.
+    # Repeat buyers dominate a small shop; any legacy archived rows are skipped.
     active_customers = [
         row for row in customers if row.get("lifecycle_status") != "archived"
     ] or customers
@@ -2085,7 +2087,7 @@ async def seed_business(
             elif plan in {"accepted_active", "accepted_paid", "accepted_partial", "accepted_unpaid", "gst_invoiced"}:
                 pass  # accepted orders need no further status steps
 
-            if plan in {"accepted_paid", "paid_active", "gst_invoiced"}:
+            if plan in {"accepted_paid", "completed_paid", "paid_active", "gst_invoiced"}:
                 # Some customers settle in two instalments, not one.
                 if total_paise > 5000 and rng.random() < 0.3:
                     first = total_paise // 2
@@ -2101,6 +2103,9 @@ async def seed_business(
                 # Confirming an order with a linked customer already posts the
                 # Credit charge, so there is nothing left to bill manually.
                 pass
+
+            if plan in {"completed_paid", "completed"}:
+                await act("complete")
 
             if plan in {"accepted_paid", "gst_invoiced"}:
                 existing_detail = await attempt(
@@ -2791,9 +2796,12 @@ async def write_demo_doc() -> None:
         "- **Stock**: stocked items carry stock levels and an append-only stock ledger.",
         "- **GST**: only shops marked `✓` charge tax; the rest keep GST off so the",
         "  simple bill flow is also represented.",
+        "- **Order states**: every demo shop has requested, accepted, completed and",
+        "  cancelled orders, with full, partial and no payments.",
         "- **Full-feature shop**: `demo-superstore` additionally has digital delivery,",
-        "  ask-price and starts-from items, add-ons, staff, blocked time, invoices and",
-        "  recurring bills.",
+        "  ask-price and starts-from items, add-ons, staff, blocked time, invoices,",
+        "  recurring bills, a verified UPI claim and a pending payment request waiting",
+        "  for review.",
         "",
     ]
     DEMO_DOC_PATH.write_text("\n".join(lines), encoding="utf-8")
@@ -2821,7 +2829,8 @@ async def seed_full_features(
     order_ids: list[str],
 ) -> None:
     """One shop that touches everything: add-ons, digital goods, stock,
-    invoice, recurring bill, storefront order with a UPI claim, and staff."""
+    invoice, recurring bill, storefront orders with verified and pending UPI
+    claims, and staff."""
 
     group = await attempt(
         "add-on group",
@@ -3063,6 +3072,49 @@ async def seed_full_features(
                                 "verify",
                             ),
                         )
+
+        # Second storefront order: leave this UPI claim pending so the
+        # Payment Requests highlight has something to review immediately.
+        pending_sent = await attempt(
+            "pending-claim storefront order",
+            lambda: send(
+                client.post(
+                    f"{API}/public/s/{slug}/orders",
+                    json={
+                        "buyer_name": "Meera Pending Claim",
+                        "buyer_phone": "+919999000444",
+                        "lines": [{"item_id": sellable["id"], "qty": 1}],
+                    },
+                ),
+                "storefront order",
+            ),
+        )
+        if pending_sent:
+            pending_token = (
+                str(pending_sent.get("tracking_url", "")).rstrip("/").split("/")[-1]
+            )
+            pending_tracked = await attempt(
+                "tracked pending order",
+                lambda: send(
+                    client.get(f"{API}/public/o/{pending_token}"), "tracked order"
+                ),
+            )
+            pending_due = int((pending_tracked or {}).get("balance_due_paise") or 0)
+            if pending_due > 0:
+                await attempt(
+                    "pending payment claim",
+                    lambda: send(
+                        client.post(
+                            f"{API}/public/o/{pending_token}/claim",
+                            json={
+                                "amount_paise": pending_due,
+                                "payment_mode": "upi",
+                                "utr_reference": "DEMO87654321",
+                            },
+                        ),
+                        "claim",
+                    ),
+                )
 
     window_item = next(
         (row for row in public.get("items", []) if row.get("timing_mode") == "date_window"),

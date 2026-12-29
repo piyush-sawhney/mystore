@@ -1247,7 +1247,7 @@ async def today_queue(
         await ctx.conn.execute(
             """
             SELECT p.id, p.order_id, p.amount_paise, p.payment_mode, p.utr_reference,
-                   p.occurred_at, o.order_number, o.buyer_name, o.buyer_phone,
+                   p.note, p.occurred_at, o.order_number, o.buyer_name, o.buyer_phone,
                    o.grand_total_paise, o.balance_due_paise,
                    (
                        SELECT string_agg(s.name, ', ')

@@ -530,6 +530,7 @@ export function useOrders(
       return data as unknown as {
         items: OrderRow[];
         total: number;
+        filtered_due_paise?: number;
         counts?: OrderCounts;
         history_window_days?: number | null;
       };
@@ -546,6 +547,7 @@ export function useOrders(
       ? {
           items,
           total: query.data.pages[0]?.total ?? 0,
+          filteredDuePaise: query.data.pages[0]?.filtered_due_paise ?? 0,
           counts: query.data.pages[0]?.counts,
         }
       : undefined,

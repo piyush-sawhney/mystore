@@ -555,9 +555,10 @@ Every demo account uses the password **`DemoPass123!`**:
 
 `demo-superstore` exercises the whole product: add-on modifier groups, a
 digital-delivery item, stock adjustments, a finalized invoice, a recurring bill
-plan, a storefront order whose UPI claim was verified, and a staff member who
-accepted an invite. That team member signs in as
-`helper.demo-superstore@demo.mystore.dev` with the same password.
+plan, storefront orders with a verified UPI claim and a pending claim waiting
+for review, completed orders, and a staff member who accepted an invite. That
+team member signs in as `helper.demo-superstore@demo.mystore.dev` with the same
+password.
 
 ### Sign in
 

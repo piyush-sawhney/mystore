@@ -72,6 +72,15 @@ export function AdminMerchantDetailPage() {
   const compActive =
     subscription?.comp_until &&
     new Date(String(subscription.comp_until)).getTime() > Date.now();
+  const latestStatusAction = (audit ?? []).find(
+    (entry) => entry.action === "set_merchant_status",
+  );
+  const suspensionReason =
+    merchant.status === "suspended" &&
+    latestStatusAction?.details?.status === "suspended" &&
+    typeof latestStatusAction.details.reason === "string"
+      ? latestStatusAction.details.reason
+      : null;
 
   const orderCap =
     entitlements?.limits?.max_quarterly_accepted_orders === null ||
@@ -86,8 +95,28 @@ export function AdminMerchantDetailPage() {
         subtitle={`/${merchant.slug} · ${merchant.id}`}
         back
         backTo="/admin/merchants"
-        actions={<CopyValue value={merchant.id} label="Copy merchant id" />}
+        actions={
+          <div className="flex items-center gap-2">
+            <Link
+              to={`/admin/items?merchant_id=${merchant.id}`}
+              className="spatial-key spatial-key-secondary inline-flex min-h-11 items-center rounded-xl border border-border-strong bg-surface px-3 text-[13px] font-medium hover:bg-surface-subtle"
+            >
+              Items / moderation
+            </Link>
+            <CopyValue value={merchant.id} label="Copy merchant id" />
+          </div>
+        }
       />
+
+      {merchant.status === "suspended" ? (
+        <p
+          role="status"
+          className="spatial-banner rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
+        >
+          Shop suspended{suspensionReason ? `: ${suspensionReason}` : ""}. The
+          workspace and public shop are unavailable until reactivated.
+        </p>
+      ) : null}
 
       {/* Operator strip: what is going on with this shop right now. */}
       <div className="flex flex-wrap items-center gap-1.5">

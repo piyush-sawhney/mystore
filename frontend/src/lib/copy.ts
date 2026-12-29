@@ -49,7 +49,7 @@ export const copy = {
   // === Orders / payments ------------------------------------------------
   newRequests: "New Requests",
   walkInSale: "Walk-in Order",
-  customerMarkedPaid: "Customer marked Paid — Check UPI",
+  paymentRequest: "Payment Request",
   regularBills: "Regular / Monthly Bills",
 
   // === Money / expenses ------------------------------------------------

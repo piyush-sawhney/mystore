@@ -1,7 +1,8 @@
 import { Plus, Printer, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
+import { api } from "../../api/client";
 import { APP_NAME } from "../../lib/brand";
 import { BillView } from "../tracking/BillView";
 
@@ -30,9 +31,23 @@ export function UpiBillMaker() {
   const [upi, setUpi] = useState("");
   const [note, setNote] = useState("Bill");
   const [discount, setDiscount] = useState("");
+  const [upiAllowed, setUpiAllowed] = useState(true);
   const [lines, setLines] = useState<BillLine[]>([
     { id: 1, name: "Item", qty: "1", price: "" },
   ]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.GET("/api/v1/public/runtime-config").then(({ data, error }) => {
+      if (!cancelled && !error && data) {
+        const config = data as { upi_on_bills?: boolean };
+        setUpiAllowed(config.upi_on_bills !== false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const nextId = useMemo(
     () => lines.reduce((max, line) => Math.max(max, line.id), 0) + 1,
@@ -44,7 +59,7 @@ export function UpiBillMaker() {
   );
   const discountPaise = Math.min(toPaise(discount), subtotal);
   const total = subtotal - discountPaise;
-  const upiLink = upi.trim()
+  const upiLink = upiAllowed && upi.trim()
     ? `upi://pay?pa=${encodeURIComponent(upi.trim())}&pn=${encodeURIComponent(
         shop || "Shop",
       )}&am=${(total / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(note || "Bill")}`
@@ -80,15 +95,22 @@ export function UpiBillMaker() {
               Shop name
               <input className={`${inputClass} mt-1`} value={shop} onChange={(e) => setShop(e.target.value)} />
             </label>
-            <label className="block text-[13px] text-ink-secondary">
-              UPI ID (optional QR)
-              <input
-                className={`${inputClass} mt-1`}
-                placeholder="Enter UPI ID"
-                value={upi}
-                onChange={(e) => setUpi(e.target.value)}
-              />
-            </label>
+            {upiAllowed ? (
+              <label className="block text-[13px] text-ink-secondary">
+                UPI ID (optional QR)
+                <input
+                  className={`${inputClass} mt-1`}
+                  placeholder="Enter UPI ID"
+                  value={upi}
+                  onChange={(e) => setUpi(e.target.value)}
+                />
+              </label>
+            ) : (
+              <p className="flex items-center text-[13px] text-ink-muted">
+                UPI QR on bills is temporarily unavailable. You can still make a
+                text-only bill.
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -178,7 +200,7 @@ export function UpiBillMaker() {
             discountPaise={discountPaise}
             grandTotalPaise={total}
             upiQrValue={upiLink}
-            upiQrLabel={upi.trim() ? `Scan to pay ${upi}` : null}
+            upiQrLabel={upiAllowed && upi.trim() ? `Scan to pay ${upi}` : null}
             footerNote={`Powered by ${APP_NAME} · this is not a tax invoice`}
           />
         </div>

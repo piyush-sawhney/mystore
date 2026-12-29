@@ -239,7 +239,7 @@ function LocalShell() {
               aria-label="Orders"
               onClick={() => go("orders")}
               data-active={tab === "orders" || undefined}
-              className="spatial-orb absolute -top-6 grid h-14 w-14 place-items-center rounded-full ring-4 ring-canvas/80 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+              className="spatial-orb absolute -top-3.5 grid h-14 w-14 place-items-center rounded-full ring-4 ring-surface outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
             >
               <ListOrdered className="h-6 w-6" strokeWidth={1.75} />
               {badge.orders ? (

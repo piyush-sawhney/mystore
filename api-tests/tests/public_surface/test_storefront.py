@@ -71,6 +71,28 @@ def test_og_preview_has_shop_meta_and_no_pii(api: ApiClient, owner: Account) -> 
     assert owner.email not in body
 
 
+def test_item_page_og_preview_has_item_title_description_and_canonical(
+    api: ApiClient, owner: Account, create_item
+) -> None:
+    item = create_item(
+        name="Masala Chai",
+        description="Hot spiced tea brewed fresh",
+        base_price_paise=1500,
+    )
+    response = api.get(f"/{owner.slug}/i/{item['slug']}", expected=200)
+    body = response.text
+    assert response.headers["content-type"].startswith("text/html")
+    assert (
+        f"<title>Masala Chai · ₹15 · {owner.display_name} | Powered by" in body
+    )
+    assert 'name="description" content="Hot spiced tea brewed fresh"' in body
+    assert (
+        'rel="canonical" href="' in body
+        and f"/{owner.slug}/i/{item['slug']}" in body
+    )
+    assert owner.email not in body
+
+
 def test_og_preview_highlights_shared_items(
     api: ApiClient, owner: Account, create_item
 ) -> None:

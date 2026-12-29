@@ -4,7 +4,7 @@ import {
   Check,
   CheckSquare,
   Download,
-  Phone,
+  IndianRupee,
   Plus,
   Repeat,
   SlidersHorizontal,
@@ -16,6 +16,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 
 import { api, errorMessage } from "../../api/client";
+import { useAuth } from "../../auth/AuthProvider";
 import { InstallAppAction } from "../../components/InstallAppAction";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
@@ -31,22 +32,22 @@ import { copy } from "../../lib/copy";
 import { endExclusiveYmd, isYmd, startOfYmd, ymdShift } from "../../lib/date";
 import { isStandalone, useInstallPrompt } from "../../lib/install";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
-import { useAuth } from "../../auth/AuthProvider";
-import { hasPermission, moneyPermissions } from "../../lib/permissions";
-import { telLink } from "../../lib/customerLinks";
-import { formatDate, formatDateTime, formatTime, titleCase } from "../../lib/utils";
+import { hasPermission } from "../../lib/permissions";
+import { shopSetupGuideActiveKey } from "../../lib/setupGuide";
+import { formatDate, formatDateTime, formatDmy, formatTime, titleCase } from "../../lib/utils";
 import { AsyncCombobox } from "../../components/ui/AsyncCombobox";
 import { NewOrderSheet } from "./NewOrderSheet";
 import { OrderDetailSheet } from "./OrderDetailSheet";
+import { PaymentDetailSheet } from "./PaymentDetailSheet";
 import { ShopSetupGuide } from "./ShopSetupGuide";
 import { useOrderActions } from "./orderActions";
+import { paymentDecisionWaLink } from "./paymentNotify";
 import {
-  useCashflow,
   useCustomerQuery,
-  useKhataSummary,
   useOrderActivity,
   useOrders,
   useShopCapabilities,
+  useShopSetupSummary,
   useSubscription,
   useToday,
   useWorkspace,
@@ -102,8 +103,10 @@ const SOURCE_OPTIONS = [
 ] as const;
 type SourceFilter = (typeof SOURCE_OPTIONS)[number]["value"];
 
-const STATUS_CHIPS: Array<{ value: string; label: string }> = [
-  { value: "all", label: "All" },
+type OrderStatusFilter = "all" | "requested" | "accepted" | "completed" | "cancelled";
+
+const STATUS_OPTIONS: Array<{ value: OrderStatusFilter; label: string }> = [
+  { value: "all", label: "All statuses" },
   { value: "requested", label: "New" },
   { value: "accepted", label: "Accepted" },
   { value: "completed", label: "Completed" },
@@ -123,29 +126,28 @@ export function OrdersPage() {
   const { merchantId, openShare } = useWorkspace();
   const { canInstall, install } = useInstallPrompt();
   const [installed, setInstalled] = useState(false);
-  const showInstallBanner = !installed && !isStandalone();
   const { params, update } = useWorkspaceParams();
   const rawFilter = params.get("filter");
-  // Attention triage panels: all four header chips open bottom sheets,
+  // Attention triage panels: the header chips open bottom sheets,
   // driven by one ?panel= param so back/deep-links behave identically.
   // Legacy ?claims=1 / ?filter=claims deep links map to the claims sheet.
   const panelParam = params.get("panel");
   const legacyClaims = params.get("claims") === "1" || rawFilter === "claims";
-  const panel: "claims" | "bills" | "credit" | "tasks" | null =
-    panelParam === "claims" || panelParam === "bills" || panelParam === "credit" || panelParam === "tasks"
+  const panel: "claims" | "bills" | "tasks" | null =
+    panelParam === "claims" || panelParam === "bills" || panelParam === "tasks"
       ? panelParam
       : legacyClaims
         ? "claims"
         : null;
-  const setPanel = (next: "claims" | "bills" | "credit" | "tasks" | null) =>
+  const setPanel = (next: "claims" | "bills" | "tasks" | null) =>
     update((nextParams) => {
       setParam(nextParams, "panel", next);
       nextParams.delete("claims");
       if (nextParams.get("filter") === "claims") nextParams.delete("filter");
     });
-  const statusFilter =
+  const statusFilter: OrderStatusFilter =
     rawFilter && ["requested", "accepted", "completed", "cancelled"].includes(rawFilter)
-      ? rawFilter
+      ? (rawFilter as OrderStatusFilter)
       : "all";
   const setStatusFilter = (value: string) =>
     update((next) => setParam(next, "filter", value === "all" ? null : value));
@@ -248,23 +250,30 @@ export function OrdersPage() {
     },
   );
   const navigate = useNavigate();
-  const { data: today } = useToday(merchantId);
   const { membership } = useAuth();
+  const { data: today } = useToday(merchantId);
   const { slots } = useShopCapabilities(merchantId);
-  const { data: khata } = useKhataSummary(merchantId);
   const { data: subscriptionOverview } = useSubscription(merchantId);
+  const setup = useShopSetupSummary(merchantId, true, 0);
   const orderActions = useOrderActions(merchantId);
   const [newSubOpen, setNewSubOpen] = useState(false);
+  const [pendingPaymentId, setPendingPaymentId] = useState<string | null>(null);
+  const [paymentRequestDetail, setPaymentRequestDetail] = useState<
+    Record<string, unknown> | null
+  >(null);
   const [toast, setToast] = useState<{ message: string } | null>(null);
-  const canCashflow = hasPermission(membership, moneyPermissions.cashflowRead);
-  const dayRange = useMemo(() => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
-    return { dateFrom: start.toISOString(), dateTo: end.toISOString() };
-  }, []);
-  const { data: cashflow } = useCashflow(merchantId, canCashflow, dayRange);
+  const [localSetupGuideActive] = useState(
+    () => localStorage.getItem(shopSetupGuideActiveKey(merchantId)) === "1",
+  );
+  const serverSetupGuideActive = setup.data?.merchant?.settings?.setup_guide?.active;
+  const setupGuideActive =
+    serverSetupGuideActive === false
+      ? false
+      : (serverSetupGuideActive ?? localSetupGuideActive);
+  // The install prompt waits until the three-step setup guide is finished
+  // (and its done state is saved), so new shops focus on setup first.
+  const showInstallBanner =
+    setup.isSuccess && !setupGuideActive && !installed && !isStandalone();
 
   // Recurring bills due (moved here from the retired Today page).
   const plansQuery = useQuery({
@@ -313,47 +322,36 @@ export function OrdersPage() {
   const { data: linkedCustomer } = useCustomerQuery(merchantId, customerFilter);
   const rows = data?.items ?? [];
   const orderCounts = data?.counts;
-
-  const filterCount = (key: string): number | undefined => {
-    const counts = data?.counts;
-    if (!counts) return undefined;
-    if (key === "requested") return counts.requested;
-    if (key === "accepted") return counts.accepted;
-    if (key === "completed") return counts.completed;
-    if (key === "cancelled") return counts.cancelled;
-    if (key === "unpaid") return counts.unpaid;
-    return undefined;
-  };
+  const filteredDuePaise = data?.filteredDuePaise ?? 0;
+  const dueAmountText = formatPaise(filteredDuePaise).replace("₹", "").trim();
 
   const clearCustomer = () => update((next) => next.delete("customer"));
 
   const setNew = (open: boolean) =>
     update((next) => setParam(next, "new", open ? "1" : null));
 
-  const showTodayOnly = () => {
-    // Only the date axis changes; status/payment/search stay as the user set
-    // them (the date pill below the toolbar shows and can clear this).
-    const today = ymdShift(0);
-    update((next) => {
-      next.set("from", today);
-      next.set("to", today);
-      next.delete("range");
-    });
-  };
-  const isTodayRange = fromParam === ymdShift(0) && effectiveTo === ymdShift(0);
-
-  // Filters-button badge: axes that live in the sheet (Due is visible as a chip).
+  // Filters-button badge: axes that live only in the sheet. New, accepted
+  // and due have their own summary cards above the search bar.
   const sheetFilterCount =
+    (statusFilter === "completed" || statusFilter === "cancelled" ? 1 : 0) +
     (paymentFilter !== "all" && paymentFilter !== "due" ? 1 : 0) +
     (fromParam ? 1 : 0) +
     (sort !== "newest" ? 1 : 0) +
     (sourceFilter !== "all" ? 1 : 0);
+  const sheetHasActiveFilters =
+    statusFilter !== "all" ||
+    paymentFilter !== "all" ||
+    Boolean(fromParam) ||
+    sort !== "newest" ||
+    sourceFilter !== "all";
   // Customer has its own banner in the toolbar, so it is not a pill here.
   const hasActivePills =
+    (statusFilter === "completed" || statusFilter === "cancelled") ||
     Boolean(fromParam) ||
     (paymentFilter !== "all" && paymentFilter !== "due") ||
     sort !== "newest" ||
     sourceFilter !== "all";
+  const showFilterRow = hasActivePills || statusFilter !== "all" || dueOnly;
 
   const clearAllFilters = () => {
     setSearchText("");
@@ -372,9 +370,9 @@ export function OrdersPage() {
   };
   const clearSheetFilters = () => {
     update((next) => {
+      next.delete("filter");
       next.delete("pay");
       next.delete("unpaid");
-      if (next.get("filter") === "unpaid") next.delete("filter");
       next.delete("from");
       next.delete("to");
       next.delete("range");
@@ -534,6 +532,7 @@ export function OrdersPage() {
     <div className="space-y-3">
       <PageHeader
         title="Orders"
+        balanced
         actions={
           <>
             {slots ? (
@@ -553,7 +552,75 @@ export function OrdersPage() {
         }
       />
 
-      {/* Search + quick filters: first thing on the page, sticky on scroll. */}
+      {/* Clickable status summary cards: the quick filters above search. */}
+      <div className="grid grid-cols-3 gap-2" aria-label="Order summary">
+        {(
+          [
+            {
+              key: "requested",
+              label: "New",
+              count: orderCounts?.requested,
+              active: statusFilter === "requested",
+              attention: false,
+              onClick: () =>
+                setStatusFilter(statusFilter === "requested" ? "all" : "requested"),
+            },
+            {
+              key: "accepted",
+              label: "Accepted",
+              count: orderCounts?.accepted,
+              active: statusFilter === "accepted",
+              attention: false,
+              onClick: () =>
+                setStatusFilter(statusFilter === "accepted" ? "all" : "accepted"),
+            },
+            {
+              key: "due",
+              label: "Payment Due",
+              count: orderCounts?.unpaid,
+              active: dueOnly,
+              attention: true,
+              onClick: () => setPaymentFilter(dueOnly ? "all" : "due"),
+            },
+          ] as const
+        ).map((card) => (
+          <button
+            key={card.key}
+            type="button"
+            aria-pressed={card.active}
+            aria-label={
+              card.key === "due" && card.active && orderCounts
+                ? `Payment Due, ${card.count} orders, ${formatPaise(filteredDuePaise)} due`
+                : undefined
+            }
+            onClick={card.onClick}
+            className={
+              card.active
+                ? card.attention
+                  ? "spatial-card min-w-0 rounded-2xl bg-attention-50 px-3 py-2.5 text-center ring-2 ring-attention-200"
+                  : "spatial-card min-w-0 rounded-2xl bg-brand-50 px-3 py-2.5 text-center ring-2 ring-brand-200"
+                : "spatial-card min-w-0 rounded-2xl px-3 py-2.5 text-center transition-colors hover:bg-surface-subtle/60"
+            }
+          >
+            <span
+              className={
+                card.active
+                  ? card.attention
+                    ? "block truncate text-[11px] font-medium uppercase tracking-wide text-attention-700"
+                    : "block truncate text-[11px] font-medium uppercase tracking-wide text-brand-700"
+                  : "block truncate text-[11px] font-medium uppercase tracking-wide text-ink-muted"
+              }
+            >
+              {card.label}
+            </span>
+            <span className="mt-0.5 block text-lg font-semibold tabular-nums">
+              {orderCounts ? card.count : "–"}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* Search + active filter pills: sticky on scroll. */}
       <div className="spatial-glass sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 space-y-2 border-x-0 border-t-0 px-4 py-2 md:top-0">
         <SearchInput
           aria-label="Search orders and bills"
@@ -564,49 +631,17 @@ export function OrdersPage() {
           placeholder="Search name, phone, order no, item…"
         />
 
-        <div className="flex items-center gap-2">
-          <div
-            className="no-scrollbar flex flex-1 gap-2 overflow-x-auto"
-            role="group"
-            aria-label="Filter by status"
-          >
-            {STATUS_CHIPS.map((chip) => {
-              const count = chip.value === "all" ? undefined : filterCount(chip.value);
-              const active = statusFilter === chip.value;
-              return (
-                <button
-                  key={chip.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setStatusFilter(chip.value)}
-                  className={
-                    active
-                      ? "spatial-chip min-h-11 shrink-0 rounded-full bg-brand-50 px-3.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                      : "spatial-chip min-h-11 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
-                  }
-                >
-                  {chip.label}
-                  {count ? ` (${count})` : ""}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              aria-pressed={dueOnly}
-              onClick={() => setPaymentFilter(dueOnly ? "all" : "due")}
-              className={
-                dueOnly
-                  ? "min-h-9 shrink-0 rounded-full bg-attention-50 px-3.5 text-[13px] font-medium text-attention-700 ring-1 ring-attention-200"
-                  : "spatial-chip min-h-11 shrink-0 rounded-full border border-border-subtle bg-surface px-3.5 text-[13px] text-ink-secondary"
-              }
-            >
-              Due{filterCount("unpaid") ? ` (${filterCount("unpaid")})` : ""}
-            </button>
-          </div>
-        </div>
-
-        {hasActivePills ? (
+        {showFilterRow ? (
           <div className="flex flex-wrap items-center gap-1.5">
+            {statusFilter !== "all" &&
+            statusFilter !== "requested" &&
+            statusFilter !== "accepted"
+              ? filterPill(
+                  STATUS_OPTIONS.find((option) => option.value === statusFilter)?.label ??
+                    statusFilter,
+                  () => setStatusFilter("all"),
+                )
+              : null}
             {fromParam
               ? filterPill(dateLabel, () => applyDateRange(null, null))
               : null}
@@ -683,6 +718,72 @@ export function OrdersPage() {
         </button>
       </div>
 
+      {/* Non-filter attention actions only; status/due filtering lives in
+          the summary cards above so there is one obvious place to change it.
+          Kept directly under the cards/search so requests and the active Due
+          total stay visible without scrolling past the setup guide. */}
+      {(today &&
+        (today.counts.unverified_claims > 0 ||
+          (today.counts.due_recurring ?? 0) > 0 ||
+          (today.counts.open_tasks ?? 0) > 0)) ||
+      dueOnly ? (
+        <div className="flex flex-wrap gap-2">
+          {today && today.counts.unverified_claims > 0 ? (
+            <button
+              type="button"
+              onClick={() => setPanel("claims")}
+              className="spatial-banner flex w-full items-center gap-2.5 rounded-xl border-attention-200 bg-attention-50 px-3.5 py-3 text-left text-attention-700"
+            >
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-attention-200/70">
+                <IndianRupee className="h-5 w-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold">
+                  {today.counts.unverified_claims}{" "}
+                  {today.counts.unverified_claims === 1
+                    ? "Payment Request"
+                    : "Payment Requests"}
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full bg-attention-600 px-2.5 py-1 text-xs font-semibold text-ink-inverse">
+                Review
+              </span>
+            </button>
+          ) : null}
+          {today && (today.counts.due_recurring ?? 0) > 0 ? (
+            <button
+              type="button"
+              onClick={() => setPanel("bills")}
+              className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
+            >
+              <Repeat className="h-3.5 w-3.5" />
+              {today.counts.due_recurring}{" "}
+              {today.counts.due_recurring === 1 ? "bill" : "bills"} due
+            </button>
+          ) : null}
+          {today && (today.counts.open_tasks ?? 0) > 0 ? (
+            <button
+              type="button"
+              onClick={() => setPanel("tasks")}
+              className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              {today.counts.open_tasks}{" "}
+              {today.counts.open_tasks === 1 ? "task" : "tasks"} due
+            </button>
+          ) : null}
+          {dueOnly ? (
+            <span
+              className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-semibold tabular-nums text-attention-700"
+              role="status"
+              aria-live="polite"
+            >
+              <IndianRupee className="h-3.5 w-3.5 shrink-0" />
+              {orderCounts ? `${dueAmountText} due` : "…"}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {showInstallBanner ? (
         <div className="flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50/50 p-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface text-brand-700">
@@ -706,107 +807,6 @@ export function OrdersPage() {
         </div>
       ) : null}
       <ShopSetupGuide key={merchantId} merchantId={merchantId} onShare={openShare} />
-      {/* Non-filter attention actions only; status/due filtering lives in
-          the toolbar chips above so there is one obvious place to change it. */}
-      {today &&
-      (today.counts.unverified_claims > 0 ||
-        (today.counts.due_recurring ?? 0) > 0 ||
-        (today.counts.open_tasks ?? 0) > 0 ||
-        (khata?.total_receivable_paise ?? 0) > 0) ? (
-        <div className="flex flex-wrap gap-2">
-          {today.counts.unverified_claims > 0 ? (
-            <button
-              type="button"
-              onClick={() => setPanel("claims")}
-              className="min-h-9 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
-            >
-              {today.counts.unverified_claims}{" "}
-              {today.counts.unverified_claims === 1
-                ? "Payment Request"
-                : "Payment Requests"}
-            </button>
-          ) : null}
-          {(today.counts.due_recurring ?? 0) > 0 ? (
-            <button
-              type="button"
-              onClick={() => setPanel("bills")}
-              className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
-            >
-              <Repeat className="h-3.5 w-3.5" />
-              {today.counts.due_recurring}{" "}
-              {today.counts.due_recurring === 1 ? "bill" : "bills"} due
-            </button>
-          ) : null}
-          {(khata?.total_receivable_paise ?? 0) > 0 ? (
-            <button
-              type="button"
-              onClick={() => setPanel("credit")}
-              className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
-            >
-              <UserRound className="h-3.5 w-3.5" />
-              {formatPaise(khata?.total_receivable_paise ?? 0)} credit due
-            </button>
-          ) : null}
-          {(today.counts.open_tasks ?? 0) > 0 ? (
-            <button
-              type="button"
-              onClick={() => setPanel("tasks")}
-              className="flex min-h-9 items-center gap-1.5 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
-            >
-              <CheckSquare className="h-3.5 w-3.5" />
-              {today.counts.open_tasks}{" "}
-              {today.counts.open_tasks === 1 ? "task" : "tasks"} due
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {today ? (
-        <div className="grid grid-cols-3 divide-x divide-border-subtle spatial-card rounded-2xl shadow-e3">
-          <button
-            type="button"
-            aria-pressed={isTodayRange}
-            onClick={showTodayOnly}
-            className="px-3 py-2.5 text-left"
-          >
-            <span className="block text-[11px] font-medium uppercase tracking-wide text-ink-muted">
-              Today
-            </span>
-            <span className="block truncate text-[15px] font-semibold tabular-nums">
-              {today.counts.orders_today} orders
-            </span>
-          </button>
-          {canCashflow ? (
-            <Link to="/app/money" className="px-3 py-2.5">
-              <span className="block text-[11px] font-medium uppercase tracking-wide text-ink-muted">
-                Collected
-              </span>
-              <MoneyAmount paise={cashflow?.total_cash_in_paise ?? 0} tone="positive" size="sm" />
-            </Link>
-          ) : (
-            <button type="button" onClick={showTodayOnly} className="px-3 py-2.5 text-left">
-              <span className="block text-[11px] font-medium uppercase tracking-wide text-ink-muted">
-                Sales today
-              </span>
-              <span className="block truncate text-[15px] font-semibold tabular-nums">
-                {formatPaise(today.counts.orders_today_sales_paise ?? 0)}
-              </span>
-            </button>
-          )}
-          <button
-            type="button"
-            aria-pressed={dueOnly}
-            onClick={() => setPaymentFilter(dueOnly ? "all" : "due")}
-            className="px-3 py-2.5 text-left"
-          >
-            <span className="block text-[11px] font-medium uppercase tracking-wide text-ink-muted">
-              Due
-            </span>
-            <span className="block truncate text-[15px] font-semibold tabular-nums">
-              {formatPaise(orderCounts?.unpaid_paise ?? 0)}
-            </span>
-          </button>
-        </div>
-      ) : null}
       {subscriptionOverview?.entitlements.effective_plan === "trial_90_plus_90" ? (
         <TrialMilestoneBar
           acceptedOrders={subscriptionOverview.accepted_orders_total ?? 0}
@@ -899,14 +899,14 @@ export function OrdersPage() {
         open={filtersOpen}
         onOpenChange={setFiltersOpen}
         title="Filters"
-        description="Changes apply instantly. Status and search stay in the toolbar."
+        description="Changes apply instantly. Search stays at the top."
         footer={
           <div className="flex gap-2">
             <Button
               variant="secondary"
               className="flex-1"
               onClick={clearSheetFilters}
-              disabled={sheetFilterCount === 0 && paymentFilter === "all"}
+              disabled={!sheetHasActiveFilters}
             >
               Clear all
             </Button>
@@ -917,6 +917,17 @@ export function OrdersPage() {
         }
       >
         <div className="space-y-5 pb-2">
+          {sheetSection(
+            "Status",
+            STATUS_OPTIONS.map((option) =>
+              radioRow(
+                option.value,
+                statusFilter === option.value,
+                option.label,
+                () => setStatusFilter(option.value),
+              ),
+            ),
+          )}
           {sheetSection(
             "Payment",
             PAYMENT_OPTIONS.map((option) =>
@@ -1002,7 +1013,14 @@ export function OrdersPage() {
           if (result?.warning) setToast({ message: result.warning });
         }}
       />
-      <OrderDetailSheet orderId={selected} onOpenChange={() => setSelected(null)} />
+      <OrderDetailSheet
+        orderId={selected}
+        initialPaymentId={pendingPaymentId}
+        onOpenChange={() => {
+          setSelected(null);
+          setPendingPaymentId(null);
+        }}
+      />
 
       <AdaptiveSheet
         open={panel === "bills"}
@@ -1072,14 +1090,23 @@ export function OrdersPage() {
         open={panel === "claims"}
         onOpenChange={(open) => setPanel(open ? "claims" : null)}
         onOpenOrder={(orderId) => {
-          setPanel(null);
-          setSelected(orderId);
+          setPendingPaymentId(null);
+          update((next) => {
+            setParam(next, "panel", null);
+            next.delete("claims");
+            if (next.get("filter") === "claims") next.delete("filter");
+            setParam(next, "order", orderId);
+          });
         }}
-      />
-      <CreditDuesSheet
-        open={panel === "credit"}
-        onOpenChange={(open) => setPanel(open ? "credit" : null)}
-        onNavigate={() => setPanel(null)}
+        onOpenPayment={(claim) => {
+          setPanel(null);
+          setPaymentRequestDetail({
+            ...claim,
+            status: "claimed",
+            direction: "inflow",
+            note: claim.note ?? null,
+          });
+        }}
       />
       <TasksDueSheet
         open={panel === "tasks"}
@@ -1090,6 +1117,60 @@ export function OrdersPage() {
         open={newSubOpen}
         onOpenChange={setNewSubOpen}
         onCreated={() => void plansQuery.refetch()}
+      />
+      <PaymentDetailSheet
+        payment={paymentRequestDetail}
+        orderId={
+          paymentRequestDetail ? String(paymentRequestDetail.order_id) : null
+        }
+        orderNumber={
+          paymentRequestDetail ? String(paymentRequestDetail.order_number) : null
+        }
+        open={paymentRequestDetail !== null}
+        onOpenChange={(open) => {
+          if (!open) setPaymentRequestDetail(null);
+        }}
+        canVerifyPayment={hasPermission(membership, "orders.payment.verify")}
+        canVoidPayment={false}
+        canEditPayment={hasPermission(membership, "orders.payment.verify")}
+        paymentBusy={orderActions.claimBusy}
+        onDecide={async (paymentId, action) => {
+          if (
+            !paymentRequestDetail ||
+            String(paymentRequestDetail.id) !== paymentId
+          ) {
+            return false;
+          }
+          const waWindow = window.open("", "_blank");
+          const ok = await orderActions.decideClaim(
+            String(paymentRequestDetail.order_id),
+            paymentId,
+            action,
+          );
+          if (!ok) {
+            waWindow?.close();
+            return false;
+          }
+          const url = paymentDecisionWaLink({
+            decision: action === "verify" ? "received" : "not_received",
+            buyerName: paymentRequestDetail.buyer_name
+              ? String(paymentRequestDetail.buyer_name)
+              : null,
+            buyerPhone: paymentRequestDetail.buyer_phone
+              ? String(paymentRequestDetail.buyer_phone)
+              : null,
+            amountPaise: Number(paymentRequestDetail.amount_paise),
+            orderNumber: paymentRequestDetail.order_number
+              ? String(paymentRequestDetail.order_number)
+              : null,
+            balanceDuePaise: Number(paymentRequestDetail.balance_due_paise ?? 0),
+            shopName: membership?.display_name ?? null,
+          });
+          if (waWindow) waWindow.location.href = url;
+          else window.open(url, "_blank", "noopener,noreferrer");
+          return true;
+        }}
+        onStartVoid={() => {}}
       />
 
       <UndoToast state={toast} onDismiss={() => setToast(null)} duration={2600} />
@@ -1102,28 +1183,48 @@ function ClaimsSheet({
   open,
   onOpenChange,
   onOpenOrder,
+  onOpenPayment,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onOpenOrder?: (orderId: string) => void;
+  onOpenPayment?: (claim: Record<string, unknown>) => void;
 }) {
   const { merchantId } = useWorkspace();
+  const { membership } = useAuth();
   const { data: today } = useToday(merchantId);
   const actions = useOrderActions(merchantId);
   const claims = today?.unverified_claims ?? [];
+
+  const decideClaim = async (
+    claim: Record<string, unknown>,
+    action: "verify" | "reject",
+  ) => {
+    const waWindow = window.open("", "_blank");
+    const ok = await actions.decideClaim(String(claim.order_id), String(claim.id), action);
+    if (!ok) {
+      waWindow?.close();
+      return;
+    }
+    const url = paymentDecisionWaLink({
+      decision: action === "verify" ? "received" : "not_received",
+      buyerName: claim.buyer_name ? String(claim.buyer_name) : null,
+      buyerPhone: claim.buyer_phone ? String(claim.buyer_phone) : null,
+      amountPaise: Number(claim.amount_paise),
+      orderNumber: claim.order_number ? String(claim.order_number) : null,
+      balanceDuePaise: Number(claim.balance_due_paise ?? 0),
+      shopName: membership?.display_name ?? null,
+    });
+    if (waWindow) waWindow.location.href = url;
+    else window.open(url, "_blank", "noopener,noreferrer");
+  };
 
   return (
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title={copy.customerMarkedPaid}
-      description={
-        today
-          ? `${today.counts.unverified_claims} ${
-              today.counts.unverified_claims === 1 ? "payment" : "payments"
-            } marked paid by customers — verify against your UPI/bank before confirming.`
-          : undefined
-      }
+      title={copy.paymentRequest}
+      description="Check your UPI/bank before confirming."
     >
       <div className="pb-2">
       {claims.length === 0 ? (
@@ -1140,69 +1241,69 @@ function ClaimsSheet({
             const balancePaise = Number(claim.balance_due_paise ?? 0);
             const isFullPayment = claimedPaise >= balancePaise && balancePaise > 0;
             return (
-            <li key={String(claim.id)} className="spatial-card rounded-xl p-3">
+            <li key={String(claim.id)} className="spatial-card relative rounded-xl p-3">
               <button
                 type="button"
-                className="flex w-full items-center justify-between gap-2 text-left"
-                onClick={() => onOpenOrder?.(String(claim.order_id))}
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-[15px] font-medium">
-                    {claim.buyer_name ? String(claim.buyer_name) : "Walk-in customer"}
-                    {claim.buyer_phone ? (
-                      <span className="font-normal text-ink-muted">
-                        {" · "}
-                        {String(claim.buyer_phone)}
-                      </span>
-                    ) : null}
+                onClick={() => onOpenPayment?.(claim)}
+                aria-label={`Open payment for order ${String(claim.order_number)}`}
+                className="absolute inset-0 z-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-inset"
+              />
+              <div className="pointer-events-none relative z-10">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-medium">
+                      {claim.buyer_name ? String(claim.buyer_name) : "Walk-in customer"}
+                      {claim.buyer_phone ? (
+                        <span className="font-normal text-ink-muted">
+                          {" · "}
+                          {String(claim.buyer_phone)}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="block truncate text-[13px] text-ink-secondary">
+                      {itemNames
+                        ? `${itemNames}${extraItems ? ` +${extraItems} more` : ""}`
+                        : "Order items"}
+                    </span>
                   </span>
-                  <span className="block truncate text-[13px] text-ink-secondary">
-                    {itemNames
-                      ? `${itemNames}${extraItems ? ` +${extraItems} more` : ""}`
-                      : "Order items"}
-                    {` · ${String(claim.order_number)}`}
-                  </span>
-                </span>
-                <MoneyAmount paise={claimedPaise} />
-              </button>
-              <p className="mt-1 text-[12px] text-ink-muted">
-                {titleCase(String(claim.payment_mode ?? "upi"))} claimed{" "}
-                {claim.occurred_at ? formatDateTime(String(claim.occurred_at)) : ""}
-                {claim.utr_reference ? ` · UTR ${String(claim.utr_reference)}` : ""}
-                {" · "}
-                {isFullPayment
-                  ? "covers the full balance due"
-                  : balancePaise > 0
-                    ? `order due ${formatPaise(balancePaise)}`
-                    : ""}
-              </p>
-              <div className="mt-2 flex gap-2">
+                  <MoneyAmount paise={claimedPaise} />
+                </div>
+                <p className="mt-1 text-[12px] text-ink-muted">
+                  {String(claim.order_number)} ·{" "}
+                  {titleCase(String(claim.payment_mode ?? "upi"))} claimed{" "}
+                  {claim.occurred_at ? formatDmy(String(claim.occurred_at)) : ""}
+                  {claim.utr_reference ? ` · UTR ${String(claim.utr_reference)}` : ""}
+                  {" · "}
+                  {isFullPayment
+                    ? "covers the full balance due"
+                    : balancePaise > 0
+                      ? `order due ${formatPaise(balancePaise)}`
+                      : ""}
+                </p>
+              </div>
+              <div className="relative z-10 mt-2 grid grid-cols-3 gap-2">
                 <Button
                   variant="secondary"
-                  className="h-9 min-h-9 flex-1 text-[13px]"
+                  className="h-9 min-h-9 px-2 text-[12px] whitespace-nowrap"
+                  onClick={() => onOpenOrder?.(String(claim.order_id))}
+                >
+                  Open order
+                </Button>
+                <Button
+                  variant="danger"
+                  className="h-9 min-h-9 px-2 text-[12px] whitespace-nowrap"
                   loading={actions.claimBusy === `${String(claim.id)}:reject`}
-                  onClick={() =>
-                    void actions.decideClaim(
-                      String(claim.order_id),
-                      String(claim.id),
-                      "reject",
-                    )
-                  }
+                  onClick={() => void decideClaim(claim, "reject")}
                 >
                   Not received
                 </Button>
                 <Button
-                  className="h-9 min-h-9 flex-1 text-[13px]"
+                  variant="positive"
+                  className="h-9 min-h-9 px-2 text-[12px] whitespace-nowrap"
                   loading={actions.claimBusy === `${String(claim.id)}:verify`}
-                  onClick={() =>
-                    void actions.decideClaim(
-                      String(claim.order_id),
-                      String(claim.id),
-                      "verify",
-                    )
-                  }
+                  onClick={() => void decideClaim(claim, "verify")}
                 >
-                  Verify received
+                  Received
                 </Button>
               </div>
             </li>
@@ -1215,90 +1316,6 @@ function ClaimsSheet({
           {actions.error}
         </p>
       ) : null}
-      </div>
-    </AdaptiveSheet>
-  );
-}
-
-/** Credit-due triage sheet: top debtors with call/open actions. */
-function CreditDuesSheet({
-  open,
-  onOpenChange,
-  onNavigate,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onNavigate: () => void;
-}) {
-  const { merchantId } = useWorkspace();
-  const query = useQuery({
-    queryKey: ["credit-dues", merchantId],
-    enabled: open,
-    queryFn: async () => {
-      const { data, error } = await api.GET("/api/v1/m/{merchant_id}/customers", {
-        params: {
-          path: { merchant_id: merchantId },
-          query: { has_dues: true, sort: "dues", limit: 20 },
-        },
-      });
-      if (error) throw error;
-      return data as unknown as { items: CustomerRow[] };
-    },
-  });
-  const rows = query.data?.items ?? [];
-
-  return (
-    <AdaptiveSheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Credit due"
-      description="Customers who owe you, biggest first. Tap a name for their khata."
-    >
-      <div className="space-y-2 pb-2">
-        {query.isLoading ? (
-          <p className="text-sm text-ink-muted">Loading…</p>
-        ) : rows.length === 0 ? (
-          <p className="text-[15px] text-ink-secondary">No dues. All clear!</p>
-        ) : (
-          <ul className="space-y-2">
-            {rows.map((customer) => (
-              <li
-                key={customer.id}
-                className="spatial-card flex items-center gap-2 rounded-xl px-3 py-2.5"
-              >
-                <Link
-                  to={`/app/customers/${customer.id}?tab=ledger`}
-                  onClick={onNavigate}
-                  className="min-w-0 flex-1"
-                >
-                  <span className="block truncate text-[15px] font-medium">
-                    {customer.name}
-                  </span>
-                  <span className="block truncate text-xs text-ink-secondary">
-                    {customer.phone ?? "No phone"}
-                  </span>
-                </Link>
-                <MoneyAmount paise={customer.balance_paise} tone="due" size="sm" />
-                {customer.phone ? (
-                  <a
-                    aria-label={`Call ${customer.name}`}
-                    href={telLink(customer.phone)}
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border-strong text-ink-secondary"
-                  >
-                    <Phone className="h-4 w-4" />
-                  </a>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-        <Link
-          to="/app/customers?tab=dues"
-          onClick={onNavigate}
-          className="spatial-key spatial-key-secondary flex h-11 w-full items-center justify-center rounded-xl border border-border-strong bg-surface text-[14px] font-medium"
-        >
-          Open Customers
-        </Link>
       </div>
     </AdaptiveSheet>
   );

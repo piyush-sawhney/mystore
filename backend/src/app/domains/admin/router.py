@@ -13,6 +13,7 @@ from app.domains.admin.schemas import (
     AdminAdjustCredit,
     AdminAuditList,
     AdminAuthEventList,
+    AdminBlockItem,
     AdminChangePlan,
     AdminDailyPoint,
     AdminExtendSubscription,
@@ -22,9 +23,11 @@ from app.domains.admin.schemas import (
     AdminPlatformStats,
     AdminResetOverrides,
     AdminSecurityOverview,
+    AdminSetControl,
     AdminSetSeats,
     AdminSetStatus,
     AdminSetStorage,
+    AdminUnblockItem,
 )
 from app.errors import AppError
 from app.middleware.auth import AuthUser, require_user
@@ -346,6 +349,203 @@ async def set_merchant_status(
         reason=payload.reason,
         actor_ip=_client_ip(request),
         actor_user_agent=_user_agent(request),
+    )
+
+
+@router.get("/controls")
+async def list_platform_controls(request: Request, user: AdminDep) -> list[dict]:
+    """Global platform switches (UPI on bills, etc.)."""
+    return await service.list_platform_controls(request.app.state.pools.admin, user)
+
+
+@router.put("/controls/{control_key}")
+async def set_platform_control(
+    request: Request,
+    user: AdminDep,
+    control_key: str,
+    payload: AdminSetControl,
+) -> dict:
+    """Flip one platform switch; reason is required and the change is audited."""
+    return await service.set_platform_control(
+        request.app.state.pools.admin,
+        user,
+        control_key,
+        enabled=payload.enabled,
+        reason=payload.reason,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+
+
+@router.get("/items")
+async def list_admin_items(
+    request: Request,
+    user: AdminDep,
+    q: str | None = Query(default=None, max_length=120),
+    merchant_id: uuid.UUID | None = None,
+    block_status: Annotated[
+        str, Query(pattern="^(all|blocked|clear)$")
+    ] = "all",
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    """Search tenant items for moderation without granting app_admin catalog access."""
+    return await service.list_admin_items(
+        request.app.state.pools.admin,
+        user,
+        q=q,
+        merchant_id=merchant_id,
+        block_status=block_status,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/items/{item_id}/block")
+async def block_admin_item(
+    request: Request,
+    user: AdminDep,
+    item_id: uuid.UUID,
+    payload: AdminBlockItem,
+) -> dict:
+    """Block one item platform-wide (hidden from storefront and order creation)."""
+    return await service.block_admin_item(
+        request.app.state.pools.admin,
+        user,
+        item_id,
+        reason_code=payload.reason_code,
+        merchant_message=payload.merchant_message,
+        internal_note=payload.internal_note,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+
+
+@router.post("/items/{item_id}/unblock")
+async def unblock_admin_item(
+    request: Request,
+    user: AdminDep,
+    item_id: uuid.UUID,
+    payload: AdminUnblockItem,
+) -> dict:
+    """Lift an active item block."""
+    return await service.unblock_admin_item(
+        request.app.state.pools.admin,
+        user,
+        item_id,
+        reason=payload.reason,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+
+
+@router.get("/reports/shops")
+async def shop_report(
+    request: Request,
+    user: AdminDep,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    q: str | None = Query(default=None, max_length=120),
+    status: Annotated[
+        str, Query(pattern="^(all|active|paused|suspended)$")
+    ] = "all",
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    return await service.shop_report(
+        request.app.state.pools.admin,
+        user,
+        since=since,
+        until=until,
+        q=q,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/reports/shops/export.csv")
+async def export_shop_report(
+    request: Request,
+    user: AdminDep,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    q: str | None = Query(default=None, max_length=120),
+    status: Annotated[
+        str, Query(pattern="^(all|active|paused|suspended)$")
+    ] = "all",
+) -> Response:
+    content = await service.export_shop_report_csv(
+        request.app.state.pools.admin,
+        user,
+        since=since,
+        until=until,
+        q=q,
+        status=status,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mystore-shop-report.csv"'},
+    )
+
+
+@router.get("/reports/items")
+async def item_report(
+    request: Request,
+    user: AdminDep,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    q: str | None = Query(default=None, max_length=120),
+    merchant_id: uuid.UUID | None = None,
+    block_status: Annotated[
+        str, Query(pattern="^(all|blocked|clear)$")
+    ] = "all",
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    return await service.item_report(
+        request.app.state.pools.admin,
+        user,
+        since=since,
+        until=until,
+        q=q,
+        merchant_id=merchant_id,
+        block_status=block_status,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/reports/items/export.csv")
+async def export_item_report(
+    request: Request,
+    user: AdminDep,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    q: str | None = Query(default=None, max_length=120),
+    merchant_id: uuid.UUID | None = None,
+    block_status: Annotated[
+        str, Query(pattern="^(all|blocked|clear)$")
+    ] = "all",
+) -> Response:
+    content = await service.export_item_report_csv(
+        request.app.state.pools.admin,
+        user,
+        since=since,
+        until=until,
+        q=q,
+        merchant_id=merchant_id,
+        block_status=block_status,
+        actor_ip=_client_ip(request),
+        actor_user_agent=_user_agent(request),
+    )
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mystore-item-report.csv"'},
     )
 
 

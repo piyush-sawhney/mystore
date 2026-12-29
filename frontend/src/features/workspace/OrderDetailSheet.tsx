@@ -8,7 +8,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
@@ -18,7 +18,7 @@ import { Button } from "../../components/ui/Button";
 import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import { DateInput, MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SwitchRow } from "../../components/ui/Switches";
 import { UndoToast, type UndoToastState } from "../../components/ui/UndoToast";
@@ -30,13 +30,19 @@ import {
 import { waShareLink } from "../../lib/customerLinks";
 import { formatPaise, rupeesToPaise } from "../../lib/money";
 import { hasPermission } from "../../lib/permissions";
-import { cn, formatDate, formatDateTime, titleCase } from "../../lib/utils";
+import { cn, formatDate, formatDateTime, formatDmy, titleCase } from "../../lib/utils";
 import { copy } from "../../lib/copy";
 import { formatBookingLabel } from "../../lib/slots";
-import { MoneyEntrySheet } from "./money/MoneyEntrySheet";
+import {
+  MoneyEntrySheet,
+  PAYMENT_MODES,
+  todayLocalDate,
+} from "./money/MoneyEntrySheet";
 import { useMoneyCategories } from "./money/queries";
 import type { LinkedCustomer, LinkedOrder } from "./money/types";
 import { OrderEditSheet } from "./OrderEditSheet";
+import { PaymentDetailSheet } from "./PaymentDetailSheet";
+import { paymentDecisionWaLink } from "./paymentNotify";
 import {
   useGstEnabled,
   useItems,
@@ -62,9 +68,11 @@ type StatusConfirmAction = "accept" | "cancel" | "restore";
 export function OrderDetailSheet({
   orderId,
   onOpenChange,
+  initialPaymentId,
 }: {
   orderId: string | null;
   onOpenChange: () => void;
+  initialPaymentId?: string | null;
 }) {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
@@ -72,6 +80,8 @@ export function OrderDetailSheet({
   const gstEnabled = useGstEnabled(merchantId);
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [paymentDetailId, setPaymentDetailId] = useState<string | null>(null);
+  const initialPaymentHandled = useRef<string | null>(null);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [createInvoiceOnComplete, setCreateInvoiceOnComplete] = useState(false);
   const [statusConfirm, setStatusConfirm] = useState<StatusConfirmAction | null>(null);
@@ -100,6 +110,9 @@ export function OrderDetailSheet({
   });
   const [amount, setAmount] = useState("");
   const [mode, setMode] = useState("cash");
+  const [paymentDate, setPaymentDate] = useState(todayLocalDate());
+  const [paymentReference, setPaymentReference] = useState("");
+  const [paymentNote, setPaymentNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [finalPrices, setFinalPrices] = useState<Record<string, string>>({});
@@ -144,11 +157,31 @@ export function OrderDetailSheet({
     setExpenseOpen(false);
     setCompleteOpen(false);
     setCreateInvoiceOnComplete(false);
+    setPaymentDetailId(null);
     setStatusConfirm(null);
     setCancelReason("");
     setUndoToast(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId, orderDataId]);
+
+  useEffect(() => {
+    if (!initialPaymentId) {
+      initialPaymentHandled.current = null;
+      return;
+    }
+    const current = order as unknown as OrderDetailRow | null;
+    if (!current) return;
+    const token = `${orderId ?? ""}:${initialPaymentId}`;
+    if (initialPaymentHandled.current === token) return;
+    if (
+      (current.payments ?? []).some(
+        (payment) => String(payment.id) === initialPaymentId,
+      )
+    ) {
+      initialPaymentHandled.current = token;
+      setPaymentDetailId(initialPaymentId);
+    }
+  }, [initialPaymentId, order, orderId]);
 
   const runAction = async (
     action: "accept" | "complete" | "cancel" | "restore",
@@ -302,12 +335,19 @@ export function OrderDetailSheet({
             payment_mode: mode as "upi" | "cash" | "bank_transfer" | "card" | "other",
             direction: "inflow",
             verified: true,
+            occurred_at: paymentDate
+              ? new Date(`${paymentDate}T12:00:00`).toISOString()
+              : null,
+            utr_reference: paymentReference.trim() || null,
+            note: paymentNote.trim() || null,
           },
         },
       );
       if (apiError) throw apiError;
       setPaymentOpen(false);
       setAmount("");
+      setPaymentReference("");
+      setPaymentNote("");
       await queryClient.invalidateQueries();
     } catch (err) {
       setError(errorMessage(err));
@@ -317,6 +357,13 @@ export function OrderDetailSheet({
   };
 
   const row = order as unknown as OrderDetailRow | null;
+  const paymentRequestCount = (row?.payments ?? []).filter(
+    (payment) => String(payment.status) === "claimed",
+  ).length;
+  const detailPayment =
+    (row?.payments ?? []).find(
+      (payment) => String(payment.id) === paymentDetailId,
+    ) ?? null;
   const startNoteEdit = (which: "order" | "internal") => {
     setNoteBaseline({
       orderNote: buyer.orderNote,
@@ -390,6 +437,9 @@ export function OrderDetailSheet({
     );
     setAmount(balance ? String(balance / 100) : "");
     setMode("cash");
+    setPaymentDate(todayLocalDate());
+    setPaymentReference("");
+    setPaymentNote("");
     setPaymentOpen(true);
   };
 
@@ -435,8 +485,14 @@ export function OrderDetailSheet({
   const decidePayment = async (
     paymentId: string,
     action: "verify" | "reject" | "void",
-  ) => {
-    if (!orderId) return;
+  ): Promise<boolean> => {
+    if (!orderId) return false;
+    const current = order as unknown as OrderDetailRow | null;
+    const payment = (current?.payments ?? []).find(
+      (entry) => String(entry.id) === paymentId,
+    );
+    const notify = action === "verify" || action === "reject";
+    const waWindow = notify ? window.open("", "_blank") : null;
     setPaymentBusy(`${paymentId}:${action}`);
     setError("");
     try {
@@ -457,13 +513,35 @@ export function OrderDetailSheet({
                 { params: { path }, body: { reason: voidReason.trim() } },
               );
       if (apiError) throw apiError;
+      if (notify) {
+        const url = paymentDecisionWaLink({
+          decision: action === "verify" ? "received" : "not_received",
+          buyerName: current?.buyer_name ?? null,
+          buyerPhone: current?.buyer_phone ?? null,
+          amountPaise: Number(payment?.amount_paise ?? 0),
+          orderNumber: current?.order_number ?? null,
+          balanceDuePaise: Number(
+            current?.balance_due_paise ??
+              Math.max(
+                (current?.grand_total_paise ?? 0) - (current?.paid_paise ?? 0),
+                0,
+              ),
+          ),
+          shopName: membership?.display_name ?? null,
+        });
+        if (waWindow) waWindow.location.href = url;
+        else window.open(url, "_blank", "noopener,noreferrer");
+      }
       if (action === "void") {
         setVoidingPaymentId(null);
         setVoidReason("");
       }
       await queryClient.invalidateQueries();
+      return true;
     } catch (err) {
+      waWindow?.close();
       setError(errorMessage(err));
+      return false;
     } finally {
       setPaymentBusy(null);
     }
@@ -642,9 +720,24 @@ export function OrderDetailSheet({
         <p className="text-sm text-ink-muted">Loading…</p>
       ) : (
         <div className="space-y-3 pb-2">
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge status={row.order_status} />
             <StatusBadge status={row.payment_status} />
+            {paymentRequestCount > 0 ? (
+              <button
+                type="button"
+                aria-label="Open payment request"
+                onClick={() => {
+                  const firstClaim = (row.payments ?? []).find(
+                    (payment) => String(payment.status) === "claimed",
+                  );
+                  if (firstClaim) setPaymentDetailId(String(firstClaim.id));
+                }}
+                className="spatial-badge inline-flex items-center rounded-full border border-attention-200 bg-attention-50 px-2.5 py-0.5 leading-tight text-attention-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+              >
+                Payment Request
+              </button>
+            ) : null}
           </div>
           {row.order_status === "cancelled" &&
           (row.invoice_number || row.credit_note_number) ? (
@@ -962,7 +1055,7 @@ export function OrderDetailSheet({
               ) : null}
             </div>
           </section>
-          <div>
+          <div id="order-payments" className="scroll-mt-24">
             <div className="mb-2 flex items-center justify-between">
               <p className="text-[13px] font-medium text-ink-secondary">Payments</p>
               <span className="text-xs text-ink-muted">
@@ -981,89 +1074,97 @@ export function OrderDetailSheet({
                   return (
                     <li
                       key={String(payment.id ?? index)}
-                      className="spatial-card flex items-center gap-3 rounded-xl px-3 py-2.5"
+                      className="spatial-card rounded-xl px-3 py-2.5"
                     >
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
-                        <Wallet className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[14px] font-medium">
-                          {titleCase(String(payment.payment_mode ?? "other"))}
+                      <button
+                        type="button"
+                        onClick={() => setPaymentDetailId(String(payment.id))}
+                        className="flex w-full items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+                      >
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
+                          <Wallet className="h-4 w-4" />
                         </span>
-                        <span className="block truncate text-xs text-ink-muted">
-                          {statusLabel(String(payment.status ?? ""))}
-                          {payment.utr_reference
-                            ? ` · UTR ${String(payment.utr_reference)}`
-                            : ""}
-                          {when ? ` · ${formatDateTime(String(when))}` : ""}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px] font-medium">
+                            {titleCase(String(payment.payment_mode ?? "other"))}
+                          </span>
+                          <span className="block truncate text-xs text-ink-muted">
+                            {statusLabel(String(payment.status ?? ""))}
+                            {payment.utr_reference
+                              ? ` · UTR ${String(payment.utr_reference)}`
+                              : ""}
+                            {when ? ` · ${formatDmy(String(when))}` : ""}
+                          </span>
                         </span>
-                      </span>
-                      <span className="flex shrink-0 flex-col items-end gap-1">
                         <MoneyAmount
                           paise={Number(payment.amount_paise)}
                           size="sm"
                           tone={inflow ? "positive" : "due"}
                         />
-                        {String(payment.status) === "claimed" && canVerifyPayment ? (
-                          <span className="flex gap-1">
-                            <button
-                              type="button"
-                              className="rounded-full border border-border-strong px-2 py-0.5 text-[11px] font-medium text-ink-secondary disabled:opacity-50"
-                              disabled={paymentBusy !== null}
-                              onClick={() =>
-                                void decidePayment(String(payment.id), "reject")
-                              }
-                            >
-                              Reject
-                            </button>
-                            <button
-                              type="button"
-                              className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-medium text-ink-inverse disabled:opacity-50"
-                              disabled={paymentBusy !== null}
-                              onClick={() =>
-                                void decidePayment(String(payment.id), "verify")
-                              }
-                            >
-                              Verify
-                            </button>
-                          </span>
-                        ) : String(payment.status) === "verified" && canVoidPayment ? (
-                          voidingPaymentId === String(payment.id) ? (
-                            <span className="block w-44 space-y-1">
-                              <TextInput
-                                aria-label="Why are you cancelling this payment?"
-                                placeholder="Enter reason for cancelling this payment"
-                                value={voidReason}
-                                onChange={(event) => setVoidReason(event.target.value)}
-                              />
-                              <span className="block text-[11px] text-ink-muted">
-                                It will stay in your records but will not count as paid.
-                              </span>
-                              <span className="flex gap-1">
-                                <Button
-                                  variant="danger"
-                                  className="h-7 min-h-7 flex-1 px-2 text-[11px]"
-                                  disabled={paymentBusy !== null || !voidReason.trim()}
-                                  onClick={() =>
-                                    void decidePayment(String(payment.id), "void")
-                                  }
-                                >
-                                  Cancel payment
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  className="h-7 min-h-7 px-2 text-[11px]"
-                                  disabled={paymentBusy !== null}
-                                  onClick={() => {
-                                    setVoidingPaymentId(null);
-                                    setVoidReason("");
-                                  }}
-                                >
-                                  Keep payment
-                                </Button>
-                              </span>
+                      </button>
+                      {String(payment.status) === "claimed" && canVerifyPayment ? (
+                        <div className="mt-2 flex justify-end gap-1">
+                          <Button
+                            variant="danger"
+                            className="h-8 min-h-8 min-w-0 rounded-full px-2 text-[12px]"
+                            loading={paymentBusy === `${String(payment.id)}:reject`}
+                            disabled={paymentBusy !== null}
+                            onClick={() =>
+                              void decidePayment(String(payment.id), "reject")
+                            }
+                          >
+                            Not received
+                          </Button>
+                          <Button
+                            variant="positive"
+                            className="h-8 min-h-8 min-w-0 rounded-full px-2 text-[12px]"
+                            loading={paymentBusy === `${String(payment.id)}:verify`}
+                            disabled={paymentBusy !== null}
+                            onClick={() =>
+                              void decidePayment(String(payment.id), "verify")
+                            }
+                          >
+                            Received
+                          </Button>
+                        </div>
+                      ) : String(payment.status) === "verified" && canVoidPayment ? (
+                        voidingPaymentId === String(payment.id) ? (
+                          <div className="mt-2 ml-auto w-44 space-y-1">
+                            <TextInput
+                              aria-label="Why are you cancelling this payment?"
+                              placeholder="Enter reason for cancelling this payment"
+                              value={voidReason}
+                              onChange={(event) => setVoidReason(event.target.value)}
+                            />
+                            <span className="block text-[11px] text-ink-muted">
+                              It will stay in your records but will not count as paid.
                             </span>
-                          ) : (
+                            <span className="flex gap-1">
+                              <Button
+                                variant="danger"
+                                className="h-7 min-h-7 flex-1 px-2 text-[11px]"
+                                disabled={paymentBusy !== null || !voidReason.trim()}
+                                onClick={() =>
+                                  void decidePayment(String(payment.id), "void")
+                                }
+                              >
+                                Cancel payment
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                className="h-7 min-h-7 px-2 text-[11px]"
+                                disabled={paymentBusy !== null}
+                                onClick={() => {
+                                  setVoidingPaymentId(null);
+                                  setVoidReason("");
+                                }}
+                              >
+                                Keep payment
+                              </Button>
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="mt-2 flex justify-end">
                             <button
                               type="button"
                               className="rounded-full border border-danger-200 px-2 py-0.5 text-[11px] font-medium text-danger-700 disabled:opacity-50"
@@ -1075,9 +1176,9 @@ export function OrderDetailSheet({
                             >
                               Cancel payment
                             </button>
-                          )
-                        ) : null}
-                      </span>
+                          </div>
+                        )
+                      ) : null}
                     </li>
                   );
                 })}
@@ -1192,15 +1293,68 @@ export function OrderDetailSheet({
             onChange={(event) => setAmount(event.target.value)}
             autoFocus
           />
-          <Select label="Mode" value={mode} onChange={(event) => setMode(event.target.value)}>
-            <option value="cash">Cash</option>
-            <option value="upi">UPI</option>
-            <option value="bank_transfer">Bank transfer</option>
-            <option value="card">Card</option>
-            <option value="other">Other</option>
+          <Select
+            label="Payment type"
+            value={mode}
+            onChange={(event) => setMode(event.target.value)}
+          >
+            {PAYMENT_MODES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </Select>
+          <DateInput
+            label="Date"
+            hint="defaults to today"
+            max={todayLocalDate()}
+            value={paymentDate}
+            onChange={(event) => setPaymentDate(event.target.value)}
+          />
+          <TextInput
+            label="Reference number"
+            hint="optional"
+            maxLength={120}
+            placeholder="UTR / UPI reference"
+            value={paymentReference}
+            onChange={(event) => setPaymentReference(event.target.value)}
+          />
+          <TextInput
+            label="Note"
+            hint="optional"
+            maxLength={240}
+            placeholder="Anything to remember about this payment"
+            value={paymentNote}
+            onChange={(event) => setPaymentNote(event.target.value)}
+          />
         </div>
       </AdaptiveSheet>
+
+      <PaymentDetailSheet
+        payment={detailPayment}
+        orderId={row?.id}
+        orderNumber={row?.order_number}
+        open={detailPayment !== null}
+        onOpenChange={(open) => {
+          if (!open) setPaymentDetailId(null);
+        }}
+        canVerifyPayment={canVerifyPayment}
+        canVoidPayment={canVoidPayment}
+        canEditPayment={Boolean(
+          detailPayment &&
+            (String(detailPayment.status) === "claimed"
+              ? canVerifyPayment
+              : String(detailPayment.status) === "verified"
+                ? canVoidPayment
+                : false),
+        )}
+        paymentBusy={paymentBusy}
+        onDecide={decidePayment}
+        onStartVoid={(paymentId) => {
+          setVoidingPaymentId(paymentId);
+          setVoidReason("");
+        }}
+      />
 
       <AdaptiveSheet
         open={completeOpen}

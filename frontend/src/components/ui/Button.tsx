@@ -3,12 +3,20 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 
-type Variant = "primary" | "secondary" | "whatsapp" | "danger" | "ghost" | "attention";
+type Variant =
+  | "primary"
+  | "secondary"
+  | "positive"
+  | "whatsapp"
+  | "danger"
+  | "ghost"
+  | "attention";
 type Size = "md" | "lg" | "icon";
 
 const variants: Record<Variant, string> = {
   primary: "spatial-key spatial-key-primary disabled:opacity-60",
   secondary: "spatial-key spatial-key-secondary disabled:opacity-60",
+  positive: "spatial-key spatial-key-positive disabled:opacity-60",
   whatsapp: "spatial-key spatial-key-whatsapp disabled:opacity-60",
   danger: "spatial-key spatial-key-danger disabled:opacity-60",
   attention: "spatial-key spatial-key-attention disabled:opacity-60",

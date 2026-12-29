@@ -176,6 +176,9 @@ jobs:
           DATABASE_URL_RUNTIME: postgresql://app_runtime:app_runtime@localhost:5432/mystore
           DATABASE_URL_WORKER: postgresql://app_worker:app_worker@localhost:5432/mystore
           DATABASE_URL_ADMIN: postgresql://app_admin:app_admin@localhost:5432/mystore
+          # Used only by the admin-route integration test to promote a temporary
+          # platform admin (creating one through the API is intentionally impossible).
+          DATABASE_URL_SUPERUSER: postgresql://postgres:postgres@localhost:5432/mystore
         run: pytest -q ../tests/integration
 
       - name: Install black-box API suite

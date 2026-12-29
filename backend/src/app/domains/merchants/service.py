@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 
 from app.config import Settings
 from app.config import get_settings as get_app_settings
+from app.content_policy import check_text_fields
 from app.db.context import auth_transaction, tenant_transaction, worker_transaction
 from app.deps import WorkspaceContext, appointments_enabled
 from app.domains.auth.passkeys import passkey_stepup_options, verify_passkey_assertion
@@ -96,6 +97,20 @@ _STOREFRONT_FIELDS = frozenset(
         "links",
         "weekly_hours",
         "away_until",
+        "away_note",
+    }
+)
+_STOREFRONT_PUBLIC_TEXT_FIELDS = frozenset(
+    {
+        "contact_name",
+        "tagline",
+        "description",
+        "pinned_notice",
+        "shop_notice",
+        "location_label",
+        "full_address",
+        "service_area",
+        "order_notes",
         "away_note",
     }
 )
@@ -255,6 +270,7 @@ async def create_onboarding(
     accepts_bookings: bool | None = None,
     weekly_hours: dict[str, Any] | list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    check_text_fields({"display_name": display_name})
     merchant_id = await _onboarding_core(
         pool,
         user_id=user_id,
@@ -516,6 +532,8 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
                 # Invariant slots ⇒ services: never store slots without services.
                 merged_flags["slots"] = False
             values["feature_flags"] = merged_flags
+        if "display_name" in values:
+            check_text_fields({"display_name": values["display_name"]})
         if "settings" in values:
             # Merge instead of replacing, so a setup-guide patch never drops
             # message-template overrides (and vice versa).
@@ -538,6 +556,13 @@ async def update_settings(ctx: WorkspaceContext, payload: dict[str, Any]) -> dic
             for key, value in storefront_payload.items()
             if value is not None and key in _STOREFRONT_FIELDS
         }
+        check_text_fields(
+            {
+                key: value
+                for key, value in values.items()
+                if key in _STOREFRONT_PUBLIC_TEXT_FIELDS
+            }
+        )
         await _update_row(
             ctx.conn,
             "merchant_storefronts",
@@ -1114,6 +1139,7 @@ async def update_storefront_appearance(    ctx: WorkspaceContext, payload: dict[
     display_name = payload.get("display_name")
     if display_name is not None:
         ctx.require("merchant.core.write")
+        check_text_fields({"display_name": display_name})
         await _update_row(
             ctx.conn,
             "merchants",
@@ -1129,6 +1155,13 @@ async def update_storefront_appearance(    ctx: WorkspaceContext, payload: dict[
     }
     if values:
         ctx.require("storefront.write")
+        check_text_fields(
+            {
+                key: value
+                for key, value in values.items()
+                if key in _STOREFRONT_PUBLIC_TEXT_FIELDS
+            }
+        )
         await _update_row(
             ctx.conn,
             "merchant_storefronts",

@@ -1,4 +1,4 @@
-import { Check, Eye, EyeOff, Loader2, Search, X } from "lucide-react";
+import { CalendarDays, Check, Eye, EyeOff, Loader2, Search, X } from "lucide-react";
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState } from "react";
 import type {
   ChangeEvent,
@@ -10,7 +10,7 @@ import type {
 
 import { formatRupeeInput } from "../../lib/money";
 import { canonicalPhone, nationalPhone } from "../../lib/phone";
-import { cn } from "../../lib/utils";
+import { cn, formatDmy } from "../../lib/utils";
 
 const control =
   "spatial-field w-full px-3 text-[15px] outline-none disabled:cursor-not-allowed";
@@ -58,6 +58,70 @@ export function TextInput({
         </Label>
       ) : null}
       <input id={inputId} required={required} className={cn(control, "h-11", className)} {...props} />
+    </div>
+  );
+}
+
+/**
+ * Date input that keeps the native picker but always displays Indian
+ * DD/MM/YYYY format, regardless of the browser's locale.
+ */
+export function DateInput({
+  label,
+  hint,
+  id,
+  className,
+  required,
+  value,
+  onChange,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange"> & {
+  label?: string;
+  hint?: string;
+  value: string;
+  onChange: (event: ChangeEvent<HTMLInputElement>) => void;
+}) {
+  const inputId = id ?? props.name;
+  const display =
+    value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDmy(value) : "";
+  return (
+    <div>
+      {label ? (
+        <Label htmlFor={inputId} hint={hint} required={required}>
+          {label}
+        </Label>
+      ) : null}
+      <div className="relative">
+        <input
+          id={inputId}
+          type="date"
+          lang="en-IN"
+          required={required}
+          value={value}
+          onChange={onChange}
+          onClick={(event) => {
+            try {
+              event.currentTarget.showPicker?.();
+            } catch {
+              /* Native picker unavailable; keyboard input still works. */
+            }
+          }}
+          className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+          {...props}
+        />
+        <div
+          aria-hidden="true"
+          className={cn(
+            control,
+            "flex h-11 items-center justify-between gap-2 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-200",
+            !display && "text-ink-muted",
+            className,
+          )}
+        >
+          <span className="tabular-nums">{display || "DD/MM/YYYY"}</span>
+          <CalendarDays className="h-4 w-4 shrink-0 text-ink-muted" />
+        </div>
+      </div>
     </div>
   );
 }

@@ -119,6 +119,15 @@
   }
   .spatial-key-whatsapp:not(:disabled):hover { filter: brightness(1.05); }
 
+  .spatial-key-positive {
+    background: linear-gradient(180deg,
+      color-mix(in srgb, var(--color-positive-50) 72%, var(--material-mix-tint)),
+      var(--color-positive-50) 60%,
+      color-mix(in srgb, var(--color-positive-50) 84%, var(--color-positive-200)));
+    color: var(--color-positive-700);
+    border-color: var(--color-positive-200);
+  }
+
   .spatial-key-danger {
     background: linear-gradient(180deg,
       color-mix(in srgb, var(--color-danger-50) 72%, var(--material-mix-tint)),
@@ -398,13 +407,43 @@
     box-shadow: inset 0 -1px 0 var(--material-highlight), 0 10px 24px -14px rgb(0 0 0 / 0.45);
   }
 
-  /* --- Navigation tray & raised centre orb ------------------------------- */
+  /* --- Navigation tray & centre orb -------------------------------------- */
+  /* Opaque tray whose top boundary arches around the Orders orb. The body
+     and the concentric arch share the same fill and border so the orb reads
+     as part of the menu rather than floating above a flat rectangle. */
   .spatial-tabbar {
-    background: var(--color-glass);
-    -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
-    backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
-    border: 1px solid var(--color-glass-border);
+    --tabbar-arch-radius: 34px;
+    --tabbar-bump: 20px;
+    position: relative;
+    isolation: isolate;
+    padding-top: var(--tabbar-bump);
+    background: transparent;
+    border: none;
+    box-shadow: none;
+  }
+  .spatial-tabbar::before {
+    content: "";
+    position: absolute;
+    inset: var(--tabbar-bump) 0 0 0;
+    z-index: -1;
+    background: var(--color-surface);
+    border: 1px solid var(--color-layer-edge);
+    border-radius: 26px;
     box-shadow: var(--shadow-e4), inset 0 1px 0 var(--material-highlight);
+  }
+  .spatial-tabbar::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    z-index: -1;
+    width: calc(var(--tabbar-arch-radius) * 2);
+    height: calc(var(--tabbar-arch-radius) * 2);
+    transform: translateX(-50%);
+    background: var(--color-surface);
+    border: 1px solid var(--color-layer-edge);
+    border-radius: 9999px;
+    clip-path: inset(0 0 calc(100% - var(--tabbar-bump) - 1px) 0);
   }
   .spatial-tab-item {
     transition: background-color var(--duration-fast) var(--ease-spatial),
@@ -663,8 +702,7 @@
   .spatial-glass,
   .spatial-menu,
   .spatial-sheet,
-  .spatial-topbar,
-  .spatial-tabbar {
+  .spatial-topbar {
     background: var(--color-glass-strong);
   }
   .spatial-toast { background: var(--color-toast-solid); }
@@ -677,8 +715,7 @@
   .spatial-glass,
   .spatial-menu,
   .spatial-sheet,
-  .spatial-topbar,
-  .spatial-tabbar {
+  .spatial-topbar {
     background: var(--color-glass-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -717,8 +754,7 @@
   .spatial-glass,
   .spatial-menu,
   .spatial-sheet,
-  .spatial-topbar,
-  .spatial-tabbar {
+  .spatial-topbar {
     background: var(--color-glass-strong);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

@@ -1,9 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  BarChart3,
   LayoutDashboard,
+  PackageSearch,
   ScrollText,
   ShieldCheck,
+  SlidersHorizontal,
   Store,
 } from "lucide-react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
@@ -27,6 +30,9 @@ const queryClient = new QueryClient({
 const tabs: { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean }[] = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/admin/merchants", label: "Shops", icon: Store },
+  { to: "/admin/items", label: "Items", icon: PackageSearch },
+  { to: "/admin/reports", label: "Reports", icon: BarChart3 },
+  { to: "/admin/controls", label: "Controls", icon: SlidersHorizontal },
   { to: "/admin/security", label: "Security", icon: ShieldCheck },
   { to: "/admin/audit", label: "Audit", icon: ScrollText },
 ];
