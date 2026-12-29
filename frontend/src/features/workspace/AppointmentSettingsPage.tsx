@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, CalendarDays, Clock } from "lucide-react";
+import { CalendarDays, Clock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -20,8 +20,8 @@ interface SettingsPayload {
 
 /**
  * Dedicated appointment settings page. Opening it from the drawer is one tap;
- * it owns the booking switch, opening hours and appointment books instead of
- * burying them inside the main Settings screen.
+ * it owns opening hours and appointment books. The appointments switch lives
+ * in the main Shop settings alongside the other "What you offer" toggles.
  */
 export function AppointmentSettingsPage() {
   const { merchantId } = useWorkspace();
@@ -68,14 +68,13 @@ export function AppointmentSettingsPage() {
       JSON.stringify({
         showHours: next.showHours,
         weeklyHours: next.weeklyHours,
-        slotsEnabled: next.slotsEnabled,
       }),
     );
   }, [settings.data]);
 
   const dirty =
     initial !== "" &&
-    JSON.stringify({ showHours, weeklyHours, slotsEnabled }) !== initial;
+    JSON.stringify({ showHours, weeklyHours }) !== initial;
 
   const save = async () => {
     setBusy(true);
@@ -85,9 +84,6 @@ export function AppointmentSettingsPage() {
       const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
         params: { path: { merchant_id: merchantId } },
         body: {
-          merchant: {
-            feature_flags: { slots: servicesEnabled && slotsEnabled },
-          },
           storefront: {
             show_hours: showHours,
             weekly_hours: weeklyHours,
@@ -95,7 +91,7 @@ export function AppointmentSettingsPage() {
         },
       });
       if (apiError) throw apiError;
-      setInitial(JSON.stringify({ showHours, weeklyHours, slotsEnabled }));
+      setInitial(JSON.stringify({ showHours, weeklyHours }));
       setMessage("Saved.");
       await queryClient.invalidateQueries({ queryKey: ["settings", merchantId] });
     } catch (err) {
@@ -145,28 +141,6 @@ export function AppointmentSettingsPage() {
         </div>
       ) : (
         <>
-          <SettingsSection
-            defaultOpen
-            icon={<CalendarClock className="h-4 w-4" />}
-            title="Appointments"
-            description="Turn appointment booking on or off"
-          >
-            {servicesEnabled ? (
-              <ToggleRow
-                label="Appointments & time slots"
-                hint="Adds the Appointments page and lets customers book a time"
-                checked={slotsEnabled}
-                tone="positive"
-                offTone="attention"
-                onChange={setSlotsEnabled}
-              />
-            ) : (
-              <p className="spatial-inset rounded-xl px-3 py-2.5 text-[13px] text-ink-secondary">
-                Appointments need Services. Turn on Services in Shop settings first.
-              </p>
-            )}
-          </SettingsSection>
-
           <SettingsSection
             defaultOpen
             icon={<Clock className="h-4 w-4" />}

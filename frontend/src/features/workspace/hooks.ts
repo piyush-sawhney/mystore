@@ -623,10 +623,7 @@ export function useCustomers(merchantId: string, search = "", filter = "all", so
       if (search) params.q = search;
       if (filter === "dues") params.has_dues = true;
       else if (filter === "advance") params.has_advance = true;
-      else if (filter === "blocked") params.is_blocked = true;
-      else if (filter === "winback") params.filter = "winback";
-      else if (filter === "archived") params.lifecycle_status = "archived";
-      if (filter !== "archived") params.exclude_archived = true;
+      params.exclude_archived = true;
       if (sort !== "recent") params.sort = sort;
       const { data, error } = await api.GET("/api/v1/m/{merchant_id}/customers", {
         params: { path: { merchant_id: merchantId }, query: params },

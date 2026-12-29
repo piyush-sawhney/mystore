@@ -94,7 +94,6 @@ mindmap
       You gave / you got
       Pending due / advance
       Reverse an entry
-      Merge duplicates
       WhatsApp reminder
     Money
       Expenses and income
@@ -257,7 +256,7 @@ non-production) and described by `backend/openapi.json`. It is grouped by tag:
 | `auth` | Register, login, Google, refresh, logout, me, push subscriptions |
 | `merchants` | Onboarding, settings, slug, team and invites |
 | `catalog` / `catalog-public` | Items, categories, variants, stock, modifiers, media, slots |
-| `customers` | Khata customers, ledger, merge, block, reminder, summary |
+| `customers` | Khata customers, ledger, block, reminder, summary |
 | `orders` / `orders-public` | Workspace orders, invoices, payments, recurring plans; public requests and tracking |
 | `money-tasks` | Expenses, cashflow, profit, tasks and today's queue |
 | `billing` / `billing-public` / `billing-webhook` | Plans, checkout, seats, payments, export, Razorpay |

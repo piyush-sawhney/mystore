@@ -459,35 +459,74 @@ export function Select({
   );
 }
 
+export type SegmentedTone = "brand" | "positive" | "danger" | "attention";
+
+const segmentedTone: Record<SegmentedTone, string> = {
+  brand: "bg-brand-50 text-brand-700 ring-brand-200",
+  positive: "bg-positive-50 text-positive-700 ring-positive-200",
+  danger: "bg-danger-50 text-danger-700 ring-danger-200",
+  attention: "bg-attention-50 text-attention-700 ring-attention-200",
+};
+
 export function Segmented<T extends string>({
   options,
   value,
   onChange,
   label,
+  ariaLabel,
+  disabled = false,
+  size = "md",
+  className,
 }: {
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; tone?: SegmentedTone }[];
   value: T;
   onChange: (value: T) => void;
   label?: string;
+  ariaLabel?: string;
+  disabled?: boolean;
+  /** `compact` fits inline beside a row label; `md` is the full-width tray. */
+  size?: "md" | "compact";
+  className?: string;
 }) {
+  const compact = size === "compact";
   return (
-    <div>
+    <div className={cn(compact && "inline-block", className)}>
       {label ? <Label>{label}</Label> : null}
-      <div className="spatial-tray flex gap-1 rounded-xl p-1">
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            onClick={() => onChange(option.value)}
-            data-active={value === option.value || undefined}
-            className={cn(
-              "spatial-segment min-h-11 flex-1 rounded-lg px-3 text-[13px] font-medium",
-              value !== option.value && "text-ink-secondary hover:text-ink-primary",
-            )}
-          >
-            {option.label}
-          </button>
-        ))}
+      <div
+        role="group"
+        aria-label={ariaLabel ?? label}
+        className={cn(
+          "spatial-tray flex gap-1 rounded-xl p-1",
+          compact && "inline-flex gap-0.5 rounded-xl p-0.5",
+          disabled && "opacity-50",
+        )}
+      >
+        {options.map((option) => {
+          const selected = value === option.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              disabled={disabled}
+              aria-pressed={selected}
+              onClick={() => onChange(option.value)}
+              data-active={selected || undefined}
+              className={cn(
+                "spatial-segment rounded-lg font-medium",
+                compact
+                  ? "min-h-9 px-2.5 text-[12px]"
+                  : "min-h-11 flex-1 px-3 text-[13px]",
+                selected
+                  ? option.tone
+                    ? cn("shadow-e3 ring-1", segmentedTone[option.tone])
+                    : undefined
+                  : "text-ink-secondary hover:text-ink-primary",
+              )}
+            >
+              {option.label}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

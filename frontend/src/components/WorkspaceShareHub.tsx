@@ -26,6 +26,7 @@ import { formatItemPriceLabel, formatPaise } from "../lib/money";
 import { waShareLink } from "../lib/customerLinks";
 import { buildCustomerMessage } from "../lib/templates";
 import { useCopy } from "../lib/useCopy";
+import { useHistoryBack } from "../lib/useHistoryBack";
 
 type ShareView = "menu" | "items";
 type PosterKind = "standee" | "status";
@@ -78,27 +79,36 @@ export function WorkspaceShareHub({
   };
   const availability = status.label;
 
-  const close = () => {
-    onOpenChange(false);
+  const backToMenu = () => {
     setView("menu");
     setSearch("");
   };
+  const close = () => {
+    onOpenChange(false);
+    backToMenu();
+  };
   const openPoster = (kind: PosterKind) => {
     setPosterKind(kind);
-    close();
-    window.setTimeout(() => setPosterOpen(true), 0);
+    setPosterOpen(true);
   };
-  // The poster is reached from these sharing options, so leaving it (its
-  // back button, Escape or the overlay) returns here rather than closing
-  // the whole sharing flow.
+  // The share hub stays open under the poster, so leaving the poster returns
+  // here immediately with no close/reopen flicker.
   const handlePosterOpenChange = (nextOpen: boolean) => {
     setPosterOpen(nextOpen);
-    if (!nextOpen) {
-      setView("menu");
-      setSearch("");
-      window.setTimeout(() => onOpenChange(true), 0);
-    }
+    if (!nextOpen) backToMenu();
   };
+  useHistoryBack(open, () => {
+    if (posterOpen) {
+      setPosterOpen(false);
+      return true;
+    }
+    if (view === "items") {
+      backToMenu();
+      return true;
+    }
+    close();
+    return false;
+  });
   const shopMessage = buildCustomerMessage(
     "storefront_share",
     "en",
@@ -136,14 +146,7 @@ export function WorkspaceShareHub({
         }
         closeIcon={view === "items" ? "back" : "close"}
         closeLabel={view === "items" ? "Back to sharing options" : undefined}
-        onBack={
-          view === "items"
-            ? () => {
-                setView("menu");
-                setSearch("");
-              }
-            : undefined
-        }
+        onBack={view === "items" ? backToMenu : undefined}
       >
         {view === "menu" ? (
           <div className="space-y-3">
@@ -307,6 +310,7 @@ export function WorkspaceShareHub({
       <PosterGeneratorModal
         open={posterOpen}
         onOpenChange={handlePosterOpenChange}
+        onBack={() => handlePosterOpenChange(false)}
         initialKind={posterKind}
         backToLabel="Back to sharing options"
         shopName={shopName}

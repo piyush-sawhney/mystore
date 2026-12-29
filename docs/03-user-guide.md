@@ -192,7 +192,6 @@ What you can do:
 | **Statement** | A clean list of every entry - perfect to share as a screenshot |
 | **Remind on WhatsApp** | Sends the due amount with a ready message |
 | **Cancel entry** | Fixes a mistake (reason required); the original stays and a correction entry is added |
-| **Merge customers** | Two profiles for one person? Merge them - balances move safely |
 | **Block** | Stop taking orders from a customer who does not pay |
 
 Phone numbers are stored in one standard format, so the same number written
@@ -343,7 +342,6 @@ plan.
 | Wrong credit amount | **Cancel entry** (reason required), then enter the correct one |
 | Wrong payment marked verified | Cancel the payment with a reason; never edit the ledger |
 | Wrong item price on a bill | Edit the order *before* it is completed or invoiced |
-| Two customer profiles for one person | **Merge** them in Customers |
 | Customer says "I paid" but you see no money | Check UPI, then **Reject** - do not verify blindly |
 | Team member sees too much | Change their role in Team (Staff hides buying cost and profit; Manager hides profit) |
 

@@ -12,17 +12,16 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
-import { PhoneInput, Select, TextArea, TextInput } from "../../components/ui/Field";
+import { PhoneInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
-import { cn, formatDate, formatDateTime } from "../../lib/utils";
+import { formatDate, formatDateTime } from "../../lib/utils";
 import { useWorkspaceParams } from "../../lib/workspaceParams";
 import { useWorkspace } from "./hooks";
 import { UpiStepupSheet } from "./settings/UpiStepupSheet";
@@ -417,6 +416,8 @@ export function SettingsPage() {
   const upiFieldError = upiIdError(form.upi_id);
   const productsEnabled = form.featureFlags.products !== false;
   const servicesEnabled = form.featureFlags.services !== false;
+  const offerValue = productsEnabled && servicesEnabled ? "both" : servicesEnabled ? "services" : "products";
+  const slotsEnabled = form.featureFlags.slots === true;
   const plansEnabled = form.featureFlags.plans === true;
   const customerAddressEnabled = form.featureFlags.customer_address !== false;
   const customerGstEnabled = form.featureFlags.customer_gst === true;
@@ -607,18 +608,6 @@ export function SettingsPage() {
             ) : null}
           </div>
         ) : null}
-        <Link
-          to="/app/items"
-          className="inline-flex items-center gap-1 text-[13px] text-brand-600 underline"
-        >
-          Edit how it looks in Items → Shop view <ChevronRight className="h-3 w-3" />
-        </Link>
-        <p className="spatial-inset rounded-xl px-3 py-2.5 text-[13px] text-ink-secondary">
-          Shop open/closed is a quick toggle — use{" "}
-          <span className="font-medium text-ink-primary">Shop status</span> in the sidebar
-          menu (or the status light at the top) to switch it anytime. Closed shops show a
-          closed notice and stop taking new orders.
-        </p>
       </SettingsSection>
 
       <SettingsSection
@@ -698,48 +687,28 @@ export function SettingsPage() {
         title="What you offer"
         description="Products, services, appointments and plans"
       >
-        <div className="space-y-2">
-          <p className="text-[13px] font-medium text-ink-secondary">What do you sell?</p>
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                { label: "Products", products: true, services: false },
-                { label: "Services", products: false, services: true },
-                { label: "Both products and services", products: true, services: true, wide: true },
-              ] as const
-            ).map((entry) => {
-              const active =
-                productsEnabled === entry.products && servicesEnabled === entry.services;
-              return (
-                <button
-                  key={entry.label}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setOffer(entry.products, entry.services)}
-                  className={cn(
-                    "min-h-11 rounded-xl border px-3 text-[14px] font-medium transition-colors",
-                    "wide" in entry && entry.wide ? "col-span-2" : "",
-                    active
-                      ? "border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-200"
-                      : "border-border-subtle bg-surface text-ink-secondary",
-                  )}
-                >
-                  {entry.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <p className="text-[12px] text-ink-muted">
-          Appointments, opening hours and appointment books are in{" "}
-          <Link
-            to="/app/appointments/settings"
-            className="font-medium text-brand-600 underline"
-          >
-            Appointment settings
-          </Link>
-          . Appointments turn off with services.
-        </p>
+        <Segmented
+          ariaLabel="What do you sell"
+          options={[
+            { value: "products", label: "Products" },
+            { value: "services", label: "Services" },
+            { value: "both", label: "Both" },
+          ]}
+          value={offerValue}
+          onChange={(value) =>
+            setOffer(value === "products" || value === "both", value === "services" || value === "both")
+          }
+        />
+        {servicesEnabled ? (
+          <ToggleRow
+            label="Appointments & time slots"
+            hint="Adds the Appointments page and lets customers book a time"
+            checked={slotsEnabled}
+            tone="positive"
+            offTone="attention"
+            onChange={(value) => setFlag("slots", value)}
+          />
+        ) : null}
         {productsEnabled || servicesEnabled ? (
           <ToggleRow
             label="Subscriptions (weekly / monthly)"

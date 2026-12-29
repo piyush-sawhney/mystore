@@ -43,7 +43,7 @@ All merchant → customer messages use the same 4-block assembler in
 | Mode | Use | Block 1 | Block 4 prefix |
 |---|---|---|---|
 | A - Transactional slip | Orders, receipts, invoices, khata, bookings, recurring bills | Shop name + event label | `Digital Parchi via` (orders/receipts/invoices/recurring) or `Sent via` (khata/bookings) |
-| B - Promotional letterhead | Storefront share, share picks, win-back | Shop name + optional tagline | `Online page on` (shares) or `Sent via` (win-back) |
+| B - Promotional letterhead | Storefront share, share picks | Shop name + optional tagline | `Online page on` |
 | Direct | Customer → merchant, staff invite | None | None |
 
 Storefront / picks shares put the tagline directly under the shop name so a
@@ -99,7 +99,6 @@ template's metadata (`mode`, `eventLabel`, `refVariable`, `cta`,
 | Khata “You Got” receipt | `khata_payment_ack` | A | `customer_name`, `amount`, `remaining_due` | Thank you {customer_name}! Received *{amount}*. ⏎ • Remaining due: *{remaining_due}* |
 | Booking reminder | `booking_reminder` | A | `customer_name`, `item_name`, `slot_time` | Hi {customer_name}, this is a reminder for your booking. ⏎ • Service: *{item_name}* ⏎ • Time: *{slot_time}* |
 | Booking rescheduled | `booking_rescheduled` | A | `customer_name`, `item_name`, `slot_time` | Hi {customer_name}, your booking has been rescheduled. ⏎ • Service: *{item_name}* ⏎ • New time: *{slot_time}* |
-| Win-back “Say hi” action | `customer_winback` | B | `customer_name` | Hi {customer_name}, it's been a while! Fresh stock is waiting for you. |
 
 Mode A header: `*{shop_name}*` then `{Event Label} · #{ref_id}` (the ref
 variable is `order_no` for order/payment slips and `invoice_no` for

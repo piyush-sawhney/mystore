@@ -1297,23 +1297,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/m/{merchant_id}/customers/merge": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Merge Customers */
-        post: operations["merge_customers_api_v1_m__merchant_id__customers_merge_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/m/{merchant_id}/customers/{customer_id}": {
         parameters: {
             query?: never;
@@ -1325,46 +1308,11 @@ export interface paths {
         get: operations["get_customer_api_v1_m__merchant_id__customers__customer_id__get"];
         put?: never;
         post?: never;
-        /** Archive Customer */
-        delete: operations["archive_customer_api_v1_m__merchant_id__customers__customer_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         /** Update Customer */
         patch: operations["update_customer_api_v1_m__merchant_id__customers__customer_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/m/{merchant_id}/customers/{customer_id}/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Restore Customer */
-        post: operations["restore_customer_api_v1_m__merchant_id__customers__customer_id__restore_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/m/{merchant_id}/customers/{customer_id}/permanent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Customer Permanent */
-        delete: operations["delete_customer_permanent_api_v1_m__merchant_id__customers__customer_id__permanent_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/m/{merchant_id}/customers/{customer_id}/block": {
@@ -3189,7 +3137,7 @@ export interface components {
              * @default active
              * @enum {string}
              */
-            lifecycle_status: "lead" | "active" | "archived";
+            lifecycle_status: "lead" | "active";
         };
         /** CustomerListResponse */
         CustomerListResponse: {
@@ -3356,7 +3304,7 @@ export interface components {
             /** State Code */
             state_code?: string | null;
             /** Lifecycle Status */
-            lifecycle_status?: ("lead" | "active" | "archived") | null;
+            lifecycle_status?: ("lead" | "active") | null;
         };
         /** ExtraChargeInput */
         ExtraChargeInput: {
@@ -4064,38 +4012,6 @@ export interface components {
             google_review_url?: string | null;
             /** Daily Summary Push Enabled */
             daily_summary_push_enabled?: boolean | null;
-        };
-        /** MergeRequest */
-        MergeRequest: {
-            /**
-             * Source Customer Id
-             * Format: uuid
-             */
-            source_customer_id: string;
-            /**
-             * Target Customer Id
-             * Format: uuid
-             */
-            target_customer_id: string;
-            /**
-             * Override Blocked
-             * @default false
-             */
-            override_blocked: boolean;
-        };
-        /** MergeResponse */
-        MergeResponse: {
-            /**
-             * Target Customer Id
-             * Format: uuid
-             */
-            target_customer_id: string;
-            /** Merged Entries */
-            merged_entries: number;
-            /** Source Balance Paise */
-            source_balance_paise: number;
-            /** Message */
-            message: string;
         };
         /** MessageResponse */
         MessageResponse: {
@@ -8319,7 +8235,6 @@ export interface operations {
                 has_advance?: boolean | null;
                 is_blocked?: boolean | null;
                 exclude_archived?: boolean;
-                filter?: string | null;
                 sort?: string;
                 limit?: number;
                 offset?: number;
@@ -8425,42 +8340,6 @@ export interface operations {
             };
         };
     };
-    merge_customers_api_v1_m__merchant_id__customers_merge_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Merchant tenant id */
-                merchant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MergeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MergeResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_customer_api_v1_m__merchant_id__customers__customer_id__get: {
         parameters: {
             query?: never;
@@ -8481,41 +8360,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomerOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    archive_customer_api_v1_m__merchant_id__customers__customer_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                customer_id: string;
-                /** @description Merchant tenant id */
-                merchant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
                 };
             };
             /** @description Validation Error */
@@ -8553,74 +8397,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomerOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    restore_customer_api_v1_m__merchant_id__customers__customer_id__restore_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                customer_id: string;
-                /** @description Merchant tenant id */
-                merchant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CustomerOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_customer_permanent_api_v1_m__merchant_id__customers__customer_id__permanent_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                customer_id: string;
-                /** @description Merchant tenant id */
-                merchant_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
                 };
             };
             /** @description Validation Error */

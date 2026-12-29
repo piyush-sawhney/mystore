@@ -1,4 +1,4 @@
-"""Khata: phone normalization, immutable ledger, reversal, merge and blocking."""
+"""Khata: phone normalization, immutable ledger, reversal and blocking."""
 
 from __future__ import annotations
 
@@ -72,38 +72,6 @@ def test_phone_normalization_duplicate_and_ledger_math(owner: Account, create_cu
         lambda body: body.get("balance_paise") == 10000,
     )
     assert after_void.json()["balance_paise"] == 10000
-
-
-def test_merge_moves_balance_and_archives_source(owner: Account, create_customer) -> None:
-    source = create_customer(name="Source")
-    target = create_customer(name="Target")
-    _ledger(owner, source["id"], kind="you_gave", amount_paise=5000)
-    owner.client.wait_for(
-        "GET",
-        f"/api/v1/m/{owner.merchant_id}/customers/{source['id']}",
-        lambda body: body.get("balance_paise") == 5000,
-    )
-
-    merged = owner.client.post(
-        f"/api/v1/m/{owner.merchant_id}/customers/merge",
-        json={"source_customer_id": source["id"], "target_customer_id": target["id"]},
-        expected=200,
-    ).json()
-    assert merged["target_customer_id"] == target["id"]
-    assert merged["source_balance_paise"] == 5000
-    assert merged["merged_entries"] >= 1
-
-    target_after = owner.client.wait_for(
-        "GET",
-        f"/api/v1/m/{owner.merchant_id}/customers/{target['id']}",
-        lambda body: body.get("balance_paise") == 5000,
-    ).json()
-    assert target_after["balance_paise"] == 5000
-
-    source_after = owner.client.get(
-        f"/api/v1/m/{owner.merchant_id}/customers/{source['id']}", expected=200
-    ).json()
-    assert source_after["merged_into_customer_id"] == target["id"]
 
 
 def test_block_toggle_and_whatsapp_reminder(owner: Account, create_customer) -> None:

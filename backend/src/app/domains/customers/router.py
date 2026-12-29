@@ -20,8 +20,6 @@ from app.domains.customers.schemas import (
     LedgerEntryOut,
     LedgerPostRequest,
     LedgerStatementResponse,
-    MergeRequest,
-    MergeResponse,
     ReminderResponse,
     VoidRequest,
 )
@@ -38,7 +36,6 @@ async def list_customers(
     has_advance: bool | None = None,
     is_blocked: bool | None = None,
     exclude_archived: bool = False,
-    filter: Annotated[str | None, Query(pattern="^(winback)$")] = None,
     sort: Annotated[str, Query(pattern="^(recent|name|dues|advances)$")] = "recent",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -54,7 +51,6 @@ async def list_customers(
         sort=sort,
         limit=limit,
         offset=offset,
-        filter=filter,
     )
 
 
@@ -74,11 +70,6 @@ async def bulk_create_customers(ctx: WorkspaceDep, payload: BulkCustomerCreate) 
     )
 
 
-@router.post("/customers/merge", response_model=MergeResponse)
-async def merge_customers(ctx: WorkspaceDep, payload: MergeRequest) -> dict:
-    return await service.merge_customers(ctx, payload.model_dump())
-
-
 @router.get("/customers/{customer_id}", response_model=CustomerOut)
 async def get_customer(ctx: WorkspaceDep, customer_id: uuid.UUID) -> dict:
     return await service.get_customer(ctx, customer_id)
@@ -89,21 +80,6 @@ async def update_customer(
     ctx: WorkspaceDep, customer_id: uuid.UUID, payload: CustomerUpdate
 ) -> dict:
     return await service.update_customer(ctx, customer_id, payload.model_dump(exclude_none=True))
-
-
-@router.delete("/customers/{customer_id}")
-async def archive_customer(ctx: WorkspaceDep, customer_id: uuid.UUID) -> dict:
-    return await service.archive_customer(ctx, customer_id)
-
-
-@router.post("/customers/{customer_id}/restore", response_model=CustomerOut)
-async def restore_customer(ctx: WorkspaceDep, customer_id: uuid.UUID) -> dict:
-    return await service.restore_customer(ctx, customer_id)
-
-
-@router.delete("/customers/{customer_id}/permanent")
-async def delete_customer_permanent(ctx: WorkspaceDep, customer_id: uuid.UUID) -> dict:
-    return await service.delete_customer_permanent(ctx, customer_id)
 
 
 @router.post("/customers/{customer_id}/block", response_model=CustomerOut)

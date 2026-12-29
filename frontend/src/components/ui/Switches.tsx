@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { Segmented } from "./Field";
 
 export type SwitchTone = "brand" | "positive" | "attention" | "danger";
 
@@ -47,15 +48,16 @@ export function SwitchVisual({
   );
 }
 
-/** Label + switch row, the one on/off control used across the app. */
+/**
+ * Label + on/off control, the one boolean toggle used across the app.
+ * Uses the same segmented tray as the Appearance Light/Dark/System control.
+ */
 export function SwitchRow({
   label,
   hint,
   checked,
   onChange,
   disabled = false,
-  tone = "brand",
-  offTone,
   className,
 }: {
   label: string;
@@ -68,31 +70,32 @@ export function SwitchRow({
   className?: string;
 }) {
   return (
-    <label
+    <div
       className={cn(
-        "flex min-h-11 cursor-pointer items-center justify-between gap-3",
-        disabled && "cursor-not-allowed opacity-50",
+        "flex min-h-11 items-center justify-between gap-3",
+        disabled && "opacity-60",
         className,
       )}
     >
-      <span className="min-w-0">
+      <div className="min-w-0 flex-1">
         <span className="block text-[15px] text-ink-primary">{label}</span>
         {hint ? (
           <span className="mt-0.5 block text-[12px] leading-snug text-ink-muted">{hint}</span>
         ) : null}
-      </span>
-      <span className="relative inline-flex shrink-0 items-center">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={checked}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.checked)}
-          className="peer sr-only"
-        />
-        <SwitchVisual checked={checked} tone={tone} offTone={offTone} />
-      </span>
-    </label>
+      </div>
+      <Segmented
+        size="compact"
+        ariaLabel={label}
+        className="shrink-0"
+        options={[
+          { value: "off", label: "Off", tone: "danger" },
+          { value: "on", label: "On", tone: "positive" },
+        ]}
+        value={checked ? "on" : "off"}
+        onChange={(value) => onChange(value === "on")}
+        disabled={disabled}
+      />
+    </div>
   );
 }
 

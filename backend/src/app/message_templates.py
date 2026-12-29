@@ -42,13 +42,12 @@ KNOWN_TEMPLATE_KEYS: frozenset[str] = frozenset(
         "khata_payment_ack",
         "booking_reminder",
         "booking_rescheduled",
-        "customer_winback",
         "cust_shop_inquiry",
         "cust_item_inquiry",
         "cust_order_sent",
         "cust_payment_proof",
         "staff_invite",
-        # Platform -> merchant alert (not one of the 19 customer messages).
+        # Platform -> merchant alert (not one of the 18 customer messages).
         "new_order_alert",
     }
 )

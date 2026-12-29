@@ -3058,8 +3058,8 @@ export function ItemSheet({
               ) : (
                 <p className="text-[13px] text-ink-secondary">
                   Bookings are off. Turn them on in{" "}
-                  <Link to="/app/appointments/settings" className="text-brand-600 underline">
-                    Appointment settings
+                  <Link to="/app/settings?section=what-you-offer" className="text-brand-600 underline">
+                    Shop settings
                   </Link>{" "}
                   to sell appointments and time slots.
                 </p>

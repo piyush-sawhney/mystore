@@ -179,7 +179,7 @@ export function WorkspaceNavContent({
         </Section>
       ) : null}
 
-      {services ? (
+      {services && slots ? (
         <Section title="Appointments">
           <div className="spatial-card divide-y divide-border-subtle overflow-hidden rounded-2xl">
             <SettingsRow
@@ -187,14 +187,14 @@ export function WorkspaceNavContent({
               onClick={onNavigate}
               icon={<CalendarDays className="h-4 w-4" />}
               label="Appointments"
-              description={slots ? "Bookings, blocks and rescheduling" : "Appointments are off"}
+              description="Bookings, blocks and rescheduling"
             />
             <SettingsRow
               to="/app/appointments/settings"
               onClick={onNavigate}
               icon={<CalendarClock className="h-4 w-4" />}
               label="Appointment settings"
-              description="Booking switch, hours and appointment books"
+              description="Opening hours and appointment books"
             />
           </div>
         </Section>

@@ -217,12 +217,6 @@ def create_customer(owner: Account, cleanup: CleanupRegistry):
         response = owner.client.post(
             f"/api/v1/m/{owner.merchant_id}/customers", json=payload, expected=201
         )
-        customer_id = response.json()["id"]
-        cleanup.add(
-            owner.client.delete,
-            f"/api/v1/m/{owner.merchant_id}/customers/{customer_id}",
-            expected={200, 404},
-        )
         return response.json()
 
     return _create

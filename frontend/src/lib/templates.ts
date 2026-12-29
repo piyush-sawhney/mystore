@@ -46,7 +46,6 @@ export type TemplateKey =
   | "khata_reminder"
   | "khata_payment_ack"
   | "booking_reminder"
-  | "customer_winback"
   | "booking_rescheduled"
   // Customer -> merchant.
   | "cust_shop_inquiry"
@@ -151,27 +150,6 @@ export const MESSAGE_TEMPLATES: Record<TemplateKey, MessageTemplate> = {
       hi: "*{tag_label}*\n{items_summary}",
     },
   },
-  customer_winback: {
-    key: "customer_winback",
-    label: "Say hi to an inactive customer",
-    channel: "both",
-    audience: "customer",
-    mode: "promotional",
-    footer: "sent_via",
-    linkVariable: "store_url",
-    cta: {
-      en: "See what's new:",
-      hinglish: "Dekhein kya naya hai:",
-      hi: "देखें क्या नया है:",
-    },
-    variables: ["customer_name"],
-    presets: {
-      en: "Hi {customer_name}, it's been a while! Fresh stock is waiting for you.",
-      hinglish: "Namaste {customer_name}, kaafi din ho gaye! Naya stock aapka intezaar kar raha hai.",
-      hi: "नमस्ते {customer_name}, काफी दिन हो गए! नया स्टॉक आपका इंतज़ार कर रहा है।",
-    },
-  },
-
   // -------------------------------------------------------------------------
   // Mode A - Transactional slips (merchant header + event label)
   // -------------------------------------------------------------------------

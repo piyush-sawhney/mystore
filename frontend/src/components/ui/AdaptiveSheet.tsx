@@ -21,8 +21,8 @@ export interface AdaptiveSheetProps {
   side?: "right" | "left";
   /**
    * Label for the top-right dismiss button (default "Close"). With
-   * `closeIcon="back"` it renders as a labelled back button, for sheets
-   * opened from a hub menu that should return there instead of closing.
+   * `closeIcon="back"` it labels the back button, for sheets opened from a
+   * hub menu that should return there instead of closing.
    */
   closeLabel?: string;
   closeIcon?: "close" | "back";
@@ -55,19 +55,15 @@ export function AdaptiveSheet({
   onBack,
 }: AdaptiveSheetProps) {
   const keyboardFrame = useKeyboardViewport();
-  const closeClassName =
-    closeIcon === "back"
-      ? "spatial-key spatial-key-secondary flex min-h-11 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
-      : "spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200";
-  const closeContent =
-    closeIcon === "back" ? (
-      <>
-        <ArrowLeft className="h-4 w-4" />
-        {closeLabel ?? "Back"}
-      </>
-    ) : (
-      <X className="h-5 w-5" />
-    );
+  const hasBack = Boolean(onBack) || closeIcon === "back";
+  const iconButtonClassName =
+    "spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200";
+  const backButtonClassName = cn(iconButtonClassName, "text-brand-700");
+  const closeContent = hasBack ? (
+    <ArrowLeft className="h-5 w-5" />
+  ) : (
+    <X className="h-5 w-5" />
+  );
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -92,10 +88,31 @@ export function AdaptiveSheet({
         >
           <div
             className={cn(
-              "flex items-start justify-between gap-3 px-5 pb-2 pt-[max(1rem,env(safe-area-inset-top))]",
+              "flex items-start justify-between gap-2 px-5 pb-2 pt-[max(1rem,env(safe-area-inset-top))]",
               headerClassName,
             )}
           >
+            {hasBack ? (
+              onBack ? (
+                <button
+                  type="button"
+                  aria-label={closeLabel ?? "Back"}
+                  title={closeLabel ?? "Back"}
+                  className={backButtonClassName}
+                  onClick={onBack}
+                >
+                  {closeContent}
+                </button>
+              ) : (
+                <Dialog.Close
+                  aria-label={closeLabel ?? "Back"}
+                  title={closeLabel ?? "Back"}
+                  className={backButtonClassName}
+                >
+                  {closeContent}
+                </Dialog.Close>
+              )
+            ) : null}
             {headerContent ? (
               <>
                 <Dialog.Title className="sr-only">{title}</Dialog.Title>
@@ -105,34 +122,34 @@ export function AdaptiveSheet({
                 {headerContent}
               </>
             ) : (
-              <div>
+              <div className="min-w-0 flex-1">
                 <Dialog.Title className="spatial-title text-base font-semibold text-ink-primary">
                   {title}
                 </Dialog.Title>
                 {description ? (
-                  <Dialog.Description className="mt-0.5 text-[13px] text-ink-secondary">
+                  <Dialog.Description className="mt-0.5 text-[13px] leading-snug text-ink-secondary">
                     {description}
                   </Dialog.Description>
                 ) : null}
               </div>
             )}
-            {onBack ? (
-              <button
-                type="button"
-                aria-label={closeLabel ?? "Back"}
-                title={closeLabel ?? "Back"}
-                className={closeClassName}
-                onClick={onBack}
-              >
-                {closeContent}
-              </button>
+            {hasBack ? (
+              onBack ? (
+                <Dialog.Close
+                  aria-label="Close"
+                  title="Close"
+                  className={iconButtonClassName}
+                >
+                  <X className="h-5 w-5" />
+                </Dialog.Close>
+              ) : null
             ) : (
               <Dialog.Close
                 aria-label={closeLabel ?? "Close"}
                 title={closeLabel ?? "Close"}
-                className={closeClassName}
+                className={iconButtonClassName}
               >
-                {closeContent}
+                <X className="h-5 w-5" />
               </Dialog.Close>
             )}
           </div>

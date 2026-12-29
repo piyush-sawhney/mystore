@@ -4565,23 +4565,6 @@
             }
           },
           {
-            "name": "filter",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "pattern": "^(winback)$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Filter"
-            }
-          },
-          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -4748,61 +4731,6 @@
         }
       }
     },
-    "/api/v1/m/{merchant_id}/customers/merge": {
-      "post": {
-        "tags": [
-          "customers"
-        ],
-        "summary": "Merge Customers",
-        "operationId": "merge_customers_api_v1_m__merchant_id__customers_merge_post",
-        "parameters": [
-          {
-            "name": "merchant_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Merchant tenant id",
-              "title": "Merchant Id"
-            },
-            "description": "Merchant tenant id"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MergeRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MergeResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/m/{merchant_id}/customers/{customer_id}": {
       "get": {
         "tags": [
@@ -4904,173 +4832,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CustomerOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "customers"
-        ],
-        "summary": "Archive Customer",
-        "operationId": "archive_customer_api_v1_m__merchant_id__customers__customer_id__delete",
-        "parameters": [
-          {
-            "name": "customer_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Customer Id"
-            }
-          },
-          {
-            "name": "merchant_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Merchant tenant id",
-              "title": "Merchant Id"
-            },
-            "description": "Merchant tenant id"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Archive Customer Api V1 M  Merchant Id  Customers  Customer Id  Delete"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/m/{merchant_id}/customers/{customer_id}/restore": {
-      "post": {
-        "tags": [
-          "customers"
-        ],
-        "summary": "Restore Customer",
-        "operationId": "restore_customer_api_v1_m__merchant_id__customers__customer_id__restore_post",
-        "parameters": [
-          {
-            "name": "customer_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Customer Id"
-            }
-          },
-          {
-            "name": "merchant_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Merchant tenant id",
-              "title": "Merchant Id"
-            },
-            "description": "Merchant tenant id"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CustomerOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/m/{merchant_id}/customers/{customer_id}/permanent": {
-      "delete": {
-        "tags": [
-          "customers"
-        ],
-        "summary": "Delete Customer Permanent",
-        "operationId": "delete_customer_permanent_api_v1_m__merchant_id__customers__customer_id__permanent_delete",
-        "parameters": [
-          {
-            "name": "customer_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Customer Id"
-            }
-          },
-          {
-            "name": "merchant_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Merchant tenant id",
-              "title": "Merchant Id"
-            },
-            "description": "Merchant tenant id"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Delete Customer Permanent Api V1 M  Merchant Id  Customers  Customer Id  Permanent Delete"
                 }
               }
             }
@@ -12114,8 +11875,7 @@
             "type": "string",
             "enum": [
               "lead",
-              "active",
-              "archived"
+              "active"
             ],
             "title": "Lifecycle Status",
             "default": "active"
@@ -12762,8 +12522,7 @@
                 "type": "string",
                 "enum": [
                   "lead",
-                  "active",
-                  "archived"
+                  "active"
                 ]
               },
               {
@@ -15364,60 +15123,6 @@
         },
         "type": "object",
         "title": "MerchantUpdate"
-      },
-      "MergeRequest": {
-        "properties": {
-          "source_customer_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Source Customer Id"
-          },
-          "target_customer_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Target Customer Id"
-          },
-          "override_blocked": {
-            "type": "boolean",
-            "title": "Override Blocked",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "source_customer_id",
-          "target_customer_id"
-        ],
-        "title": "MergeRequest"
-      },
-      "MergeResponse": {
-        "properties": {
-          "target_customer_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Target Customer Id"
-          },
-          "merged_entries": {
-            "type": "integer",
-            "title": "Merged Entries"
-          },
-          "source_balance_paise": {
-            "type": "integer",
-            "title": "Source Balance Paise"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "target_customer_id",
-          "merged_entries",
-          "source_balance_paise",
-          "message"
-        ],
-        "title": "MergeResponse"
       },
       "MessageResponse": {
         "properties": {

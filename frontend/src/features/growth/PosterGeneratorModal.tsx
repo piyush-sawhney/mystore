@@ -29,10 +29,12 @@ interface PosterGeneratorModalProps {
   logoUrl?: string | null;
   initialKind?: PosterKind;
   /**
-   * When opened from the sharing hub, the dismiss button goes back to the
-   * sharing options instead of closing everything (label shown on it).
+   * When opened from the sharing hub, the back control returns to the
+   * sharing options instead of closing everything.
    */
   backToLabel?: string;
+  /** Explicit back action; when omitted, back closes this sheet. */
+  onBack?: () => void;
 }
 
 interface Preset {
@@ -101,6 +103,7 @@ export function PosterGeneratorModal({
   logoUrl,
   initialKind = "standee",
   backToLabel,
+  onBack,
 }: PosterGeneratorModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [kind, setKind] = useState<PosterKind>("standee");
@@ -372,7 +375,12 @@ export function PosterGeneratorModal({
           : "Made on your phone - nothing is uploaded or stored."
       }
       closeLabel={backToLabel}
-      closeIcon={backToLabel ? "back" : "close"}
+      closeIcon={backToLabel || onBack ? "back" : "close"}
+      onBack={
+        backToLabel || onBack
+          ? (onBack ?? (() => onOpenChange(false)))
+          : undefined
+      }
       footer={
         <div className="flex w-full gap-2">
           <Button variant="secondary" className="flex-1" leading={<Download className="h-4 w-4" />} onClick={() => void download()}>

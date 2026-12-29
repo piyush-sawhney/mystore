@@ -5,7 +5,6 @@ import {
   ListOrdered,
   MailWarning,
   Package,
-  Pencil,
   Share2,
   ShieldCheck,
   Users,
@@ -13,17 +12,15 @@ import {
   WifiOff,
   type LucideIcon,
 } from "lucide-react";
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
-import { api, errorMessage } from "../api/client";
+import { api } from "../api/client";
 import { ImportLocalData, useLocalImportSummary } from "../local/ImportLocalData";
 import { AdaptiveSheet } from "./ui/AdaptiveSheet";
 import { Banner } from "./ui/Banner";
-import { Button } from "./ui/Button";
-import { TextInput } from "./ui/Field";
 import { StatusLight, StatusLightPill } from "./ui/StatusLight";
 import { BottomTabBar } from "./ui/BottomTabBar";
 import { WorkspaceNavContent } from "./WorkspaceNavContent";
@@ -37,7 +34,6 @@ import {
 } from "../features/workspace/hooks";
 import { WorkspaceShareHub } from "./WorkspaceShareHub";
 import { adminConsoleUrl } from "../lib/adminHost";
-import { hasPermission } from "../lib/permissions";
 import { useAppBadge } from "../lib/useAppBadge";
 import { cn, formatDate, formatDateTime } from "../lib/utils";
 import { outboxAll } from "../offline/db";
@@ -393,9 +389,8 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
 }
 
 /**
- * Mobile Quick settings sheet. The shop logo, full shop name, name-edit
- * action and close cross share one header line; the same body is used in the
- * desktop rail.
+ * Mobile Quick settings sheet. The shop logo and full shop name share one
+ * header line; the same body is used in the desktop rail.
  */
 function QuickSettingsSheet({
   open,
@@ -410,57 +405,8 @@ function QuickSettingsSheet({
   hasLocalData: boolean;
   onImportLocal: () => void;
 }) {
-  const { membership, reload } = useAuth();
-  const queryClient = useQueryClient();
+  const { membership } = useAuth();
   const displayName = membership?.display_name ?? "My Store";
-  const canEditName = hasPermission(membership, "merchant.core.write");
-  const [editingName, setEditingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState(displayName);
-  const [nameBusy, setNameBusy] = useState(false);
-  const [nameError, setNameError] = useState("");
-
-  useEffect(() => {
-    if (!open) {
-      setEditingName(false);
-      setNameError("");
-    }
-  }, [open]);
-
-  const startEditingName = () => {
-    setNameDraft(displayName);
-    setNameError("");
-    setEditingName(true);
-  };
-
-  const saveName = async () => {
-    const trimmed = nameDraft.trim();
-    if (!trimmed) {
-      setNameError("Enter a shop name.");
-      return;
-    }
-    if (trimmed === displayName) {
-      setEditingName(false);
-      return;
-    }
-    setNameBusy(true);
-    setNameError("");
-    try {
-      const { error } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
-        params: { path: { merchant_id: merchantId } },
-        body: { merchant: { display_name: trimmed } },
-      });
-      if (error) throw error;
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["settings", merchantId] }),
-        reload(),
-      ]);
-      setEditingName(false);
-    } catch (err) {
-      setNameError(errorMessage(err));
-    } finally {
-      setNameBusy(false);
-    }
-  };
 
   return (
     <AdaptiveSheet
@@ -478,69 +424,17 @@ function QuickSettingsSheet({
             minSize={11}
             className="flex-1"
           />
-          {canEditName ? (
-            <button
-              type="button"
-              aria-label="Edit shop name"
-              title="Edit shop name"
-              onClick={startEditingName}
-              className="spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-          ) : null}
         </div>
       }
     >
-      <div className="space-y-4">
-        {editingName ? (
-          <div className="spatial-card space-y-2 rounded-2xl p-3">
-            <TextInput
-              label="Shop name"
-              autoFocus
-              maxLength={120}
-              value={nameDraft}
-              onChange={(event) => setNameDraft(event.target.value)}
-            />
-            {nameError ? (
-              <p role="alert" className="text-[12px] text-danger-700">
-                {nameError}
-              </p>
-            ) : null}
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                className="flex-1"
-                disabled={nameBusy}
-                onClick={() => {
-                  setEditingName(false);
-                  setNameError("");
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                className="flex-1"
-                loading={nameBusy}
-                onClick={() => void saveName()}
-              >
-                Save name
-              </Button>
-            </div>
-          </div>
-        ) : null}
-        <WorkspaceNavContent
-          merchantId={merchantId}
-          adminConsoleUrl={ADMIN_CONSOLE_URL}
-          statusControls={<StoreStatusControls merchantId={merchantId} />}
-          hasLocalData={hasLocalData}
-          onImportLocal={onImportLocal}
-          onNavigate={() => {
-            setEditingName(false);
-            onOpenChange(false);
-          }}
-        />
-      </div>
+      <WorkspaceNavContent
+        merchantId={merchantId}
+        adminConsoleUrl={ADMIN_CONSOLE_URL}
+        statusControls={<StoreStatusControls merchantId={merchantId} />}
+        hasLocalData={hasLocalData}
+        onImportLocal={onImportLocal}
+        onNavigate={() => onOpenChange(false)}
+      />
     </AdaptiveSheet>
   );
 }

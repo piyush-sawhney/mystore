@@ -721,7 +721,9 @@ export function OrdersPage() {
               className="min-h-9 rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium text-attention-700"
             >
               {today.counts.unverified_claims}{" "}
-              {today.counts.unverified_claims === 1 ? "payment" : "payments"} to verify
+              {today.counts.unverified_claims === 1
+                ? "Payment Request"
+                : "Payment Requests"}
             </button>
           ) : null}
           {(today.counts.due_recurring ?? 0) > 0 ? (

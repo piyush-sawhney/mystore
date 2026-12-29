@@ -29,11 +29,10 @@ def test_known_keys_cover_the_customer_catalog() -> None:
     assert "khata_reminder" in KNOWN_TEMPLATE_KEYS
     assert "order_accepted" in KNOWN_TEMPLATE_KEYS
     assert "cust_payment_proof" in KNOWN_TEMPLATE_KEYS
-    assert "customer_winback" in KNOWN_TEMPLATE_KEYS
     assert "booking_rescheduled" in KNOWN_TEMPLATE_KEYS
     assert "staff_invite" in KNOWN_TEMPLATE_KEYS
-    # 19 customer-facing templates + the platform new-order alert.
-    assert len(KNOWN_TEMPLATE_KEYS) == 20
+    # 18 customer-facing templates + the platform new-order alert.
+    assert len(KNOWN_TEMPLATE_KEYS) == 19
 
 
 def test_render_substitutes_known_placeholders() -> None:
@@ -55,9 +54,9 @@ def test_merge_override_and_reset() -> None:
     assert resolve_template(settings, "khata_reminder") == "Hi {customer_name}!"
     assert template_overrides(settings) == {"khata_reminder": "Hi {customer_name}!"}
 
-    winback = merge_template_overrides(None, {"customer_winback": "Checking in, {customer_name}."})
-    assert template_overrides(winback) == {
-        "customer_winback": "Checking in, {customer_name}."
+    followup = merge_template_overrides(None, {"booking_reminder": "See you soon, {customer_name}."})
+    assert template_overrides(followup) == {
+        "booking_reminder": "See you soon, {customer_name}."
     }
 
     reset = merge_template_overrides(settings, {"khata_reminder": ""})

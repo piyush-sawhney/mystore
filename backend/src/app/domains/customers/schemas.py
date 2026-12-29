@@ -51,7 +51,7 @@ class CustomerCreate(BaseModel):
     legal_name: str | None = Field(default=None, max_length=160)
     gstin: str | None = None
     state_code: str | None = None
-    lifecycle_status: Literal["lead", "active", "archived"] = "active"
+    lifecycle_status: Literal["lead", "active"] = "active"
 
     @field_validator("phone")
     @classmethod
@@ -107,7 +107,7 @@ class CustomerUpdate(BaseModel):
     legal_name: str | None = Field(default=None, max_length=160)
     gstin: str | None = None
     state_code: str | None = None
-    lifecycle_status: Literal["lead", "active", "archived"] | None = None
+    lifecycle_status: Literal["lead", "active"] | None = None
 
     @field_validator("phone")
     @classmethod
@@ -222,19 +222,6 @@ class LedgerStatementResponse(BaseModel):
 
 class VoidRequest(BaseModel):
     note: str = Field(min_length=1, max_length=240)
-
-
-class MergeRequest(BaseModel):
-    source_customer_id: uuid.UUID
-    target_customer_id: uuid.UUID
-    override_blocked: bool = False
-
-
-class MergeResponse(BaseModel):
-    target_customer_id: uuid.UUID
-    merged_entries: int
-    source_balance_paise: int
-    message: str
 
 
 class BlockRequest(BaseModel):

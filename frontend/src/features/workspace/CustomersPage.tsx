@@ -1,9 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  Check,
   Contact,
-  GitMerge,
   MessageCircle,
   Phone,
   Plus,
@@ -20,10 +18,8 @@ import { PostActionNotifySheet, type NotifyMessage } from "../../components/Post
 import { AddressFields } from "../../components/ui/AddressFields";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
-import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyInput, PhoneInput, SearchInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
-import { Chip } from "../../components/ui/Chip";
 import { LoadMore } from "../../components/ui/LoadMore";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
@@ -50,14 +46,8 @@ import {
   type CustomerRow,
 } from "./hooks";
 
-const tabs = [
-  { key: "all", label: "All" },
-  { key: "dues", label: "Dues" },
-  { key: "advance", label: "Advance" },
-  { key: "blocked", label: "Blocked" },
-  { key: "winback", label: "Win-back" },
-  { key: "archived", label: "Archived" },
-] as const;
+const filterTabs = ["all", "dues", "advance"] as const;
+type CustomerTab = (typeof filterTabs)[number];
 
 const detailTabs = [
   { key: "profile", label: "Profile" },
@@ -112,7 +102,6 @@ export function CustomersPage() {
   const { membership } = useAuth();
   const templateOverrides = useMessageTemplateOverrides(merchantId);
   const { tagline } = useShopBranding(merchantId);
-  const canMerge = hasPermission(membership, "customers.merge_and_block");
   const { params, update } = useWorkspaceParams();
   // Search text lives in ?q= (so links/refresh preserve it); the input keeps
   // a local mirror and a debounced timer writes the trimmed value to the URL.
@@ -135,13 +124,12 @@ export function CustomersPage() {
   }, [qParam]);
   const search = qParam;
   const tabParam = params.get("tab");
-  const tab = tabs.some((entry) => entry.key === tabParam) ? tabParam! : "all";
-  const setTab = (value: string) =>
+  const tab: CustomerTab = filterTabs.includes(tabParam as CustomerTab)
+    ? (tabParam as CustomerTab)
+    : "all";
+  const setTab = (value: CustomerTab) =>
     update((next) => setParam(next, "tab", value === "all" ? null : value));
   const navigate = useNavigate();
-  const [mergeMode, setMergeMode] = useState(false);
-  const [mergePicked, setMergePicked] = useState<CustomerRow[]>([]);
-  const [mergeOpen, setMergeOpen] = useState(false);
   const [notify, setNotify] = useState<{
     title: string;
     message: NotifyMessage;
@@ -187,86 +175,24 @@ export function CustomersPage() {
     });
   };
 
-  const sayHi = (customer: CustomerRow) => {
-    setNotify({
-      title: `Say hi to ${customer.name}`,
-      message: notifyMessage(
-        "customer_winback",
-        {
-          customer_name: customer.name,
-          shop_name: membership?.display_name ?? "",
-          shop_tagline: tagline ?? "",
-          store_url: membership?.slug
-            ? `${window.location.origin}/${membership.slug}`
-            : "",
-        },
-        templateOverrides,
-      ),
-      phone: customer.phone,
-    });
-  };
-
-  const togglePicked = (customer: CustomerRow) => {
-    setMergePicked((current) => {
-      if (current.some((entry) => entry.id === customer.id)) {
-        return current.filter((entry) => entry.id !== customer.id);
-      }
-      if (current.length >= 2) return [current[1], customer];
-      return [...current, customer];
-    });
-  };
-
-  const exitMerge = () => {
-    setMergeMode(false);
-    setMergePicked([]);
-    setMergeOpen(false);
-  };
-
   const summary = data?.summary;
   const customersCount = Number(summary?.customers_count ?? 0);
   const duesCount = Number(summary?.customers_with_dues_count ?? 0);
   const advanceCount = Number(summary?.customers_with_advances_count ?? 0);
-  const tabCount = (key: string): number | undefined =>
-    key === "all"
-      ? customersCount
-      : key === "dues"
-        ? duesCount
-        : key === "advance"
-          ? advanceCount
-          : undefined;
 
   return (
     <div className="space-y-3">
       <PageHeader
         title={copy.customers}
         actions={
-          mergeMode ? (
-            <Button variant="secondary" onClick={exitMerge}>
-              Cancel
-            </Button>
-          ) : (
-            <div className="flex items-center gap-2">
-              {canMerge ? (
-                <Button
-                  variant="secondary"
-                  leading={<GitMerge className="h-4 w-4" />}
-                  onClick={() => {
-                    setMergeMode(true);
-                  }}
-                >
-                  Merge
-                </Button>
-              ) : null}
-              <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
-                Customer
-              </Button>
-            </div>
-          )
+          <Button leading={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+            Customer
+          </Button>
         }
       />
 
-      {/* Search + quick filters: first thing on the page, sticky on scroll. */}
-      <div className="spatial-glass sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 space-y-2 border-x-0 border-t-0 px-4 py-2 md:top-0">
+      {/* Search: first thing on the page, sticky on scroll. */}
+      <div className="spatial-glass sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 border-x-0 border-t-0 px-4 py-2 md:top-0">
         <SearchInput
           aria-label="Search customers"
           value={searchText}
@@ -275,32 +201,6 @@ export function CustomersPage() {
           loading={isFetching || searchText.trim() !== search}
           placeholder="Search name or phone"
         />
-
-        <div
-          className="no-scrollbar flex gap-2 overflow-x-auto"
-          role="group"
-          aria-label="Filter customers"
-        >
-          {tabs.map((entry) => {
-            const active = tab === entry.key;
-            const count = tabCount(entry.key);
-            // Dues-first: while money is owed and the Dues tab isn't open,
-            // its chip carries the attention tone instead of a plain border.
-            const attention =
-              entry.key === "dues" && !active && duesCount > 0 && Boolean(summary);
-            return (
-              <Chip
-                key={entry.key}
-                active={active}
-                tone={attention ? "attention" : "default"}
-                onClick={() => setTab(entry.key)}
-              >
-                {entry.label}
-                {count ? ` (${count})` : ""}
-              </Chip>
-            );
-          })}
-        </div>
       </div>
 
       {summary ? (
@@ -405,7 +305,6 @@ export function CustomersPage() {
 
       <ul className="space-y-2">
         {data?.items.map((customer) => {
-          const picked = mergePicked.some((entry) => entry.id === customer.id);
           const identity = (
             <>
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-subtle text-sm font-semibold text-ink-secondary">
@@ -416,9 +315,6 @@ export function CustomersPage() {
                   <span className="block truncate text-[15px] font-medium">{customer.name}</span>
                   {customer.is_blocked ? (
                     <StatusBadge status="blocked" tone="danger" label="Blocked" />
-                  ) : null}
-                  {customer.lifecycle_status === "archived" ? (
-                    <StatusBadge status="archived" label="Archived" />
                   ) : null}
                 </span>
                 <span className="block truncate text-[13px] text-ink-secondary">
@@ -467,72 +363,35 @@ export function CustomersPage() {
           );
           return (
             <li key={customer.id}>
-              <div
-                className={cn(
-                  "spatial-card flex items-center gap-2 rounded-2xl border p-3",
-                  mergeMode && picked
-                    ? "border-brand-600 ring-1 ring-brand-200"
-                    : "border-border-subtle",
-                )}
-              >
-                {mergeMode ? (
-                  <button
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                    onClick={() => togglePicked(customer)}
-                  >
-                    <span
-                      className={cn(
-                        "grid h-5 w-5 shrink-0 place-items-center rounded-md border",
-                        picked
-                          ? "border-brand-600 bg-brand-600 text-ink-inverse"
-                          : "border-border-strong",
-                      )}
-                    >
-                      {picked ? <Check className="h-3.5 w-3.5" /> : null}
-                    </span>
-                    {identity}
-                  </button>
-                ) : (
+              <div className="spatial-card flex items-center gap-2 rounded-2xl border border-border-subtle p-3">
+                <button
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  onClick={() => navigate(`/app/customers/${customer.id}`)}
+                >
+                  {identity}
+                </button>
+                {customer.phone ? (
                   <>
-                    <button
-                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                      onClick={() => navigate(`/app/customers/${customer.id}`)}
+                    <a
+                      aria-label={`Call ${customer.name}`}
+                      title="Call customer"
+                      href={telLink(customer.phone)}
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
                     >
-                      {identity}
-                    </button>
-                    {customer.phone ? (
-                      <>
-                        <a
-                          aria-label={`Call ${customer.name}`}
-                          title="Call customer"
-                          href={telLink(customer.phone)}
-                          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-surface-subtle"
-                        >
-                          <Phone className="h-5 w-5" />
-                        </a>
-                        {!customer.is_blocked && tab === "winback" ? (
-                          <button
-                            aria-label={`Say hi to ${customer.name} on WhatsApp`}
-                            title="Say hi on WhatsApp"
-                            onClick={() => sayHi(customer)}
-                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
-                          >
-                            <MessageCircle className="h-5 w-5" />
-                          </button>
-                        ) : customer.balance_paise > 0 ? (
-                          <button
-                            aria-label={`Send reminder to ${customer.name}`}
-                            title="Send dues reminder on WhatsApp"
-                            onClick={() => void remind(customer)}
-                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
-                          >
-                            <MessageCircle className="h-5 w-5" />
-                          </button>
-                        ) : null}
-                      </>
+                      <Phone className="h-5 w-5" />
+                    </a>
+                    {customer.balance_paise > 0 ? (
+                      <button
+                        aria-label={`Send reminder to ${customer.name}`}
+                        title="Send dues reminder on WhatsApp"
+                        onClick={() => void remind(customer)}
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-whatsapp-600 hover:bg-whatsapp-50"
+                      >
+                        <MessageCircle className="h-5 w-5" />
+                      </button>
                     ) : null}
                   </>
-                )}
+                ) : null}
               </div>
             </li>
           );
@@ -547,31 +406,7 @@ export function CustomersPage() {
         onLoadMore={loadMore}
       />
 
-      {mergeMode ? (
-        <div className="spatial-glass sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-2 rounded-2xl p-2 shadow-e5 md:bottom-4">
-          <p className="flex-1 px-2 text-[13px] text-ink-secondary">
-            {mergePicked.length === 0
-              ? "Pick two customers to merge"
-              : mergePicked.length === 1
-                ? "Pick one more"
-                : "Ready to merge"}
-          </p>
-          <Button
-            disabled={mergePicked.length !== 2}
-            onClick={() => setMergeOpen(true)}
-          >
-            Merge
-          </Button>
-        </div>
-      ) : null}
-
       <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} />
-      <MergeCustomerSheet
-        pair={mergePicked}
-        open={mergeOpen}
-        onOpenChange={setMergeOpen}
-        onMerged={exitMerge}
-      />
       <PostActionNotifySheet
         open={notify !== null}
         onOpenChange={(open) => {
@@ -639,7 +474,7 @@ function AddCustomerSheet({
         {
           params: {
             path: { merchant_id: merchantId },
-            query: { q: phoneDigits, limit: 10, exclude_archived: false },
+            query: { q: phoneDigits, limit: 10 },
           },
         },
       );
@@ -1020,124 +855,6 @@ function AddCustomerSheet({
   );
 }
 
-function MergeCustomerSheet({
-  pair,
-  open,
-  onOpenChange,
-  onMerged,
-}: {
-  pair: CustomerRow[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onMerged: () => void;
-}) {
-  const { merchantId } = useWorkspace();
-  const queryClient = useQueryClient();
-  const [keepId, setKeepId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-    setKeepId(pair[0]?.id ?? null);
-    setError("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  const keep = pair.find((entry) => entry.id === keepId) ?? null;
-  const other = pair.find((entry) => entry.id !== keepId) ?? null;
-
-  const merge = async () => {
-    if (!keep || !other) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { error: apiError } = await api.POST(
-        "/api/v1/m/{merchant_id}/customers/merge",
-        {
-          params: { path: { merchant_id: merchantId } },
-          body: {
-            source_customer_id: other.id,
-            target_customer_id: keep.id,
-            override_blocked: other.is_blocked,
-          },
-        },
-      );
-      if (apiError) throw apiError;
-      await queryClient.invalidateQueries();
-      onMerged();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <AdaptiveSheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Merge customers"
-      description="Keep one profile and move everything into it."
-      footer={
-        <Button
-          className="w-full"
-          size="lg"
-          loading={busy}
-          disabled={!keep || !other}
-          onClick={() => void merge()}
-        >
-          Merge into {keep?.name ?? "…"}
-        </Button>
-      }
-    >
-      <div className="space-y-3">
-        <p className="text-[13px] text-ink-secondary">Which profile should stay?</p>
-        {pair.map((customer) => {
-          const active = keepId === customer.id;
-          return (
-            <button
-              key={customer.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setKeepId(customer.id)}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-xl border p-3 text-left",
-                active
-                  ? "border-brand-600 bg-brand-50/40 ring-1 ring-brand-200"
-                  : "border-border-subtle",
-              )}
-            >
-              <span
-                className={cn(
-                  "grid h-4 w-4 shrink-0 place-items-center rounded-full border",
-                  active ? "border-brand-600" : "border-border-strong",
-                )}
-              >
-                {active ? <span className="h-2 w-2 rounded-full bg-brand-600" /> : null}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-medium">{customer.name}</span>
-                <span className="block truncate text-xs text-ink-muted">
-                  {customer.phone || "No phone"} · {formatPaise(customer.balance_paise)}
-                </span>
-              </span>
-              <span className="text-xs text-ink-muted">{active ? "Keep" : ""}</span>
-            </button>
-          );
-        })}
-        <p className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700">
-          The other profile is archived. Its balance, orders and notes move into the one
-          you keep. This cannot be undone.
-        </p>
-        {error ? (
-          <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
-        ) : null}
-      </div>
-    </AdaptiveSheet>
-  );
-}
-
 function CustomerDetail({
   customer,
   onClose,
@@ -1153,7 +870,6 @@ function CustomerDetail({
   const { membership } = useAuth();
   const { params: detailParams, update: updateDetailParams } = useWorkspaceParams();
   const canBlock = hasPermission(membership, "customers.merge_and_block");
-  const canWrite = hasPermission(membership, "customers.write");
   const canVoid = hasPermission(membership, "khata.entry.void");
   const [kind, setKind] = useState<string>("you_got");
   const [openingDirection, setOpeningDirection] = useState<"debit" | "credit">("debit");
@@ -1505,64 +1221,6 @@ function CustomerDetail({
       setSnapshot(data as unknown as CustomerRow);
       await queryClient.invalidateQueries();
       await ledger.refetch();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const archive = async () => {
-    if (!customer) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { error: apiError } = await api.DELETE(
-        "/api/v1/m/{merchant_id}/customers/{customer_id}",
-        { params: { path: { merchant_id: merchantId, customer_id: customer.id } } },
-      );
-      if (apiError) throw apiError;
-      await queryClient.invalidateQueries();
-      onClose?.();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const restore = async () => {
-    if (!customer) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { data, error: apiError } = await api.POST(
-        "/api/v1/m/{merchant_id}/customers/{customer_id}/restore",
-        { params: { path: { merchant_id: merchantId, customer_id: customer.id } } },
-      );
-      if (apiError) throw apiError;
-      setSnapshot(data as unknown as CustomerRow);
-      await queryClient.invalidateQueries();
-      await ledger.refetch();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const deletePermanently = async () => {
-    if (!customer) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { error: apiError } = await api.DELETE(
-        "/api/v1/m/{merchant_id}/customers/{customer_id}/permanent",
-        { params: { path: { merchant_id: merchantId, customer_id: customer.id } } },
-      );
-      if (apiError) throw apiError;
-      await queryClient.invalidateQueries();
-      onClose?.();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -2325,78 +1983,40 @@ function CustomerDetail({
               </>
             )}
 
-            <div className="spatial-card rounded-xl p-3">
-              <p className="mb-2 text-[13px] font-medium text-ink-secondary">Manage</p>
-              {current?.lifecycle_status === "archived" ? (
-                <>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canWrite ? (
-                      <Button variant="secondary" loading={busy} onClick={() => void restore()}>
-                        Restore customer
-                      </Button>
-                    ) : null}
-                    {canWrite ? (
-                      <ConfirmButton
-                        variant="danger"
-                        confirmLabel="Tap again to delete permanently"
-                        onConfirm={() => void deletePermanently()}
-                      >
-                        Delete permanently
-                      </ConfirmButton>
-                    ) : null}
+            {canBlock ? (
+              <div className="spatial-card rounded-xl p-3">
+                <p className="mb-2 text-[13px] font-medium text-ink-secondary">Manage</p>
+                {!current?.is_blocked ? (
+                  <div className="mb-2">
+                    <TextInput
+                      label="Block reason"
+                      hint="optional"
+                      placeholder="Enter reason"
+                      value={blockReason}
+                      onChange={(event) => setBlockReason(event.target.value)}
+                    />
                   </div>
-                  <p className="mt-1.5 text-xs text-ink-muted">
-                    This customer is archived and hidden from the active list. Restore
-                    brings it back. Delete permanently removes it for good - available
-                    only when it has no orders or credit history.
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    loading={busy}
+                    disabled={!current?.phone}
+                    onClick={() => void toggleBlock()}
+                  >
+                    {current?.is_blocked ? "Unblock customer" : "Block customer"}
+                  </Button>
+                </div>
+                <p className="mt-1.5 text-xs text-ink-muted">
+                  Blocking stops new credit charges.
+                </p>
+                {!current?.phone ? (
+                  <p className="mt-1 text-xs text-attention-700">
+                    Add a phone number to block this customer.
                   </p>
-                </>
-              ) : (
-                <>
-                  {canBlock && !current?.is_blocked ? (
-                    <div className="mb-2">
-                      <TextInput
-                        label="Block reason"
-                        hint="optional"
-                        placeholder="Enter reason"
-                        value={blockReason}
-                        onChange={(event) => setBlockReason(event.target.value)}
-                      />
-                    </div>
-                  ) : null}
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canBlock ? (
-                      <Button
-                        variant="secondary"
-                        loading={busy}
-                        disabled={!current?.phone}
-                        onClick={() => void toggleBlock()}
-                      >
-                        {current?.is_blocked ? "Unblock customer" : "Block customer"}
-                      </Button>
-                    ) : null}
-                    {canWrite ? (
-                      <ConfirmButton
-                        variant="danger"
-                        confirmLabel="Tap again to archive"
-                        onConfirm={() => void archive()}
-                      >
-                        Archive
-                      </ConfirmButton>
-                    ) : null}
-                  </div>
-                  <p className="mt-1.5 text-xs text-ink-muted">
-                    Blocking stops new credit charges. Archiving hides the customer from
-                    the active list and keeps the history.
-                  </p>
-                  {!current?.phone ? (
-                    <p className="mt-1 text-xs text-attention-700">
-                      Add a phone number to block this customer.
-                    </p>
-                  ) : null}
-                </>
-              )}
-            </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {error ? (
               <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">{error}</p>
@@ -2444,7 +2064,7 @@ export function CustomerDetailPage() {
         <div className="spatial-card rounded-2xl p-5 text-center shadow-e3">
           <p className="text-[15px] font-semibold">Customer not found</p>
           <p className="mt-1 text-[13px] text-ink-secondary">
-            This customer may have been merged or removed.
+            This customer may have been removed.
           </p>
         </div>
       ) : (
