@@ -417,8 +417,8 @@ erDiagram
         uuid id PK
         uuid merchant_id FK
         uuid category_id FK
-        uuid order_id FK "optional, expenses only"
-        uuid customer_id FK "optional, expenses only"
+        uuid order_id FK "optional, any money entry"
+        uuid customer_id FK "optional, any money entry"
         text entry_type "expense or other_income"
         bigint amount_paise
         text payment_mode
@@ -440,7 +440,7 @@ erDiagram
 | Table | Holds |
 |---|---|
 | `money_categories` | Expense/income buckets. Every shop starts with four (Stock, Rent, Staff, Other Expense); owners add, hide or delete more. |
-| `money_entries` | Cash out (`expense`) and other income (`other_income`). Expenses can link to an order and/or a customer (save `order_id` / `customer_id`, shown on the order for reconciliation); links never change cashflow or profit totals. Voiding keeps the row (soft delete) with a reason. |
+| `money_entries` | Money out (`expense`) and other income (`other_income`). Both can link to an order and/or a customer (save `order_id` / `customer_id`, shown on the order for reconciliation); links never change cashflow or profit totals. Voiding keeps the row (soft delete) with a reason. |
 | `tasks` | Simple reminders. Completing a repeating task creates the next occurrence, keeping the series id. |
 
 ---

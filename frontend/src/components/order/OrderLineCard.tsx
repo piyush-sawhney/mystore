@@ -265,7 +265,7 @@ export function OrderLineCard({
             <div className="space-y-2">
               <TextInput
                 label="Item name"
-                placeholder="Custom item"
+                placeholder="Enter item name"
                 className="h-9"
                 value={line.name}
                 onChange={(event) => onChange({ name: event.target.value })}
@@ -319,7 +319,7 @@ export function OrderLineCard({
                   />
                   <TextInput
                     label="HSN / SAC"
-                    placeholder="9968"
+                    placeholder="Enter HSN/SAC"
                     className="h-9"
                     value={line.hsnSacCode ?? ""}
                     onChange={(event) => onChange({ hsnSacCode: event.target.value })}
@@ -516,7 +516,7 @@ export function OrderLineCard({
                       ? "Final price (₹)"
                       : "Unit price (₹)"
                   }
-                  hint={capabilities.canPrice ? "add-ons extra" : "ask a manager"}
+                  hint={capabilities.canPrice ? "extras extra" : "ask a manager"}
                   placeholder={
                     item?.basePricePaise != null ? paiseToRupees(item.basePricePaise) : "0"
                   }
@@ -557,7 +557,7 @@ export function OrderLineCard({
           <TextInput
             label="Item note"
             hint="optional"
-            placeholder="Less sugar, no bag…"
+            placeholder="Add a note for this item"
             className="h-9"
             value={line.customerNote}
             onChange={(event) => onChange({ customerNote: event.target.value })}

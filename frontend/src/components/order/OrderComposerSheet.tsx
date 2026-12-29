@@ -103,6 +103,7 @@ export function OrderComposerSheet({
   const [detailsLoading, setDetailsLoading] = useState<Record<string, boolean>>({});
   const detailRequests = useRef(new Set<string>());
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [step, setStep] = useState<"customer" | "items" | "review">("customer");
   const [expandedLineKey, setExpandedLineKey] = useState<string | null>(null);
   const [previewState, setPreviewState] = useState<{
     key: string;
@@ -118,6 +119,10 @@ export function OrderComposerSheet({
     draftRef.current = next;
     setDraft(next);
   }, []);
+
+  useEffect(() => {
+    if (open) setStep("customer");
+  }, [open]);
 
   // Merge catalog rows (search pages, local items, loaded details) into a
   // cache so lines keep their item info even after the picker search changes.
@@ -377,6 +382,18 @@ export function OrderComposerSheet({
     [gateway, catalogCache, applyDraft],
   );
 
+  const addItemFromFullFlow = async () => {
+    const openNewItemFlow = gateway.openNewItemFlow;
+    if (!openNewItemFlow) return;
+    const created = await openNewItemFlow();
+    if (!created) return;
+    setCatalogCache((previous) =>
+      previous[created.id] ? previous : { ...previous, [created.id]: created },
+    );
+    addCatalogItem(created);
+    setPickerOpen(false);
+  };
+
   const togglePayment = (enabled: boolean) => {
     applyDraft((prev) => ({
       ...prev,
@@ -412,6 +429,7 @@ export function OrderComposerSheet({
       setPreviewState(null);
       setExpandedLineKey(null);
       setPickerOpen(false);
+      setStep("customer");
       onOpenChange(false);
       onCreated?.(result ?? undefined);
     } catch (err) {
@@ -443,7 +461,7 @@ export function OrderComposerSheet({
         description={description}
         footer={
           <div className="space-y-2">
-            {error ? (
+            {step === "review" && error ? (
               <p
                 role="alert"
                 className="spatial-banner rounded-xl border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700"
@@ -451,31 +469,74 @@ export function OrderComposerSheet({
                 {error}
               </p>
             ) : null}
-            <Button
-              className="w-full"
-              size="lg"
-              loading={busy}
-              disabled={draft.lines.length === 0}
-              onClick={() => void save()}
-            >
-              {draft.accepted ? "Create order" : "Save as request"} ·{" "}
-              {formatPaise(grandTotalPaise)}
-            </Button>
+            {step === "customer" ? (
+              <Button className="w-full" size="lg" onClick={() => setStep("items")}>
+                Next: Add items
+              </Button>
+            ) : step === "items" ? (
+              <div className="flex gap-2">
+                <Button variant="secondary" size="lg" onClick={() => setStep("customer")}>
+                  Back
+                </Button>
+                <Button
+                  className="flex-1"
+                  size="lg"
+                  disabled={draft.lines.length === 0}
+                  onClick={() => setStep("review")}
+                >
+                  Review &amp; save
+                </Button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <Button variant="secondary" size="lg" onClick={() => setStep("items")}>
+                  Back
+                </Button>
+                <Button
+                  className="flex-1"
+                  size="lg"
+                  loading={busy}
+                  disabled={draft.lines.length === 0}
+                  onClick={() => void save()}
+                >
+                  {draft.accepted ? "Create order" : "Save as request"} ·{" "}
+                  {formatPaise(grandTotalPaise)}
+                </Button>
+              </div>
+            )}
           </div>
         }
       >
         <div className="space-y-4 pb-2">
-          <OrderCustomerPicker
-            draft={draft}
-            capabilities={capabilities}
-            grandTotalPaise={grandTotalPaise}
-            searchCustomers={gateway.searchCustomers}
-            createCustomer={gateway.createCustomer}
-            onLink={linkCustomer}
-            onPatch={(patch) => applyDraft((prev) => ({ ...prev, ...patch }))}
-          />
+          {step === "customer" ? (
+            <>
+              <div className="space-y-1">
+                <p className="spatial-label">Step 1 of 3 · Customer</p>
+                <p className="text-[12px] text-ink-muted">
+                  Find an existing customer, create a new one, or continue as a walk-in.
+                </p>
+              </div>
+              <OrderCustomerPicker
+                draft={draft}
+                capabilities={capabilities}
+                grandTotalPaise={grandTotalPaise}
+                searchCustomers={gateway.searchCustomers}
+                createCustomer={gateway.createCustomer}
+                onLink={linkCustomer}
+                onPatch={(patch) => applyDraft((prev) => ({ ...prev, ...patch }))}
+              />
+            </>
+          ) : null}
 
-          <section className="space-y-2" aria-label="Items">
+          {step === "items" ? (
+            <section className="space-y-2" aria-label="Items">
+            <div className="space-y-1">
+              <p className="spatial-label">Step 2 of 3 · Items</p>
+              <p className="text-[12px] text-ink-muted">
+                Add from your catalog or create a new item. Tap an added item to choose
+                its options.
+              </p>
+            </div>
             <div className="flex items-center justify-between gap-2">
               <h3 className="spatial-label">
                 Items{draft.lines.length > 0 ? ` (${draft.lines.length})` : ""}
@@ -542,15 +603,19 @@ export function OrderComposerSheet({
                 </Button>
               ) : null}
             </div>
-          </section>
+            </section>
+          ) : null}
 
-          <OrderExtrasSection
-            draft={draft}
-            capabilities={capabilities}
-            issues={allIssues}
-            grandTotalPaise={grandTotalPaise}
-            onChange={(patch) => applyDraft((prev) => ({ ...prev, ...patch }))}
-          />
+          {step === "review" ? (
+            <>
+              <p className="spatial-label">Step 3 of 3 · Review &amp; save</p>
+              <OrderExtrasSection
+                draft={draft}
+                capabilities={capabilities}
+                issues={allIssues}
+                grandTotalPaise={grandTotalPaise}
+                onChange={(patch) => applyDraft((prev) => ({ ...prev, ...patch }))}
+              />
 
           <div className="space-y-1.5">
             <p className="spatial-label">Save as</p>
@@ -591,6 +656,7 @@ export function OrderComposerSheet({
                 label="Payment received now"
                 hint="Records a verified payment when you save the order"
                 checked={draft.payment.enabled}
+                tone="positive"
                 onChange={togglePayment}
               />
               {draft.payment.enabled ? (
@@ -658,18 +724,20 @@ export function OrderComposerSheet({
             </div>
           </AccordionSection>
 
-          {nonLineIssues.length > 0 ? (
-            <ul className="space-y-1">
-              {nonLineIssues.map((issue, index) => (
-                <li
-                  key={`${issue.code}-${index}`}
-                  className="flex items-start gap-1.5 text-[12px] text-attention-700"
-                >
-                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{issue.message}</span>
-                </li>
-              ))}
-            </ul>
+              {nonLineIssues.length > 0 ? (
+                <ul className="space-y-1">
+                  {nonLineIssues.map((issue, index) => (
+                    <li
+                      key={`${issue.code}-${index}`}
+                      className="flex items-start gap-1.5 text-[12px] text-attention-700"
+                    >
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{issue.message}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </>
           ) : null}
         </div>
       </AdaptiveSheet>
@@ -688,7 +756,10 @@ export function OrderComposerSheet({
         onLoadMore={gateway.onLoadMoreItems}
         addedCounts={addedCounts}
         onAdd={addCatalogItem}
-        onCreateItem={gateway.createItem ? createItem : undefined}
+        onCreateItem={
+          gateway.openNewItemFlow ? undefined : gateway.createItem ? createItem : undefined
+        }
+        onNewItem={gateway.openNewItemFlow ? addItemFromFullFlow : undefined}
       />
     </>
   );

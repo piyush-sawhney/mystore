@@ -378,7 +378,7 @@ function CreateInviteSheet({
         />
         <TextInput
           label="Memo"
-          hint="e.g. Ramesh - Counter"
+          hint="Name and role"
           value={label}
           onChange={(event) => setLabel(event.target.value)}
         />

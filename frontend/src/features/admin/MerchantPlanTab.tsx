@@ -304,7 +304,7 @@ function PlanChangeCard({
 
         <TextInput
           label="Reason (required)"
-          placeholder="Why is the plan being changed?"
+          placeholder="Enter reason"
           maxLength={240}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
@@ -442,7 +442,7 @@ function EntitlementsCard({
         <TextInput
           label="Why (notes)"
           maxLength={2000}
-          placeholder="Why this shop is comped or limited"
+          placeholder="Enter reason"
           value={form.notes}
           onChange={(event) =>
             setForm((current) => ({ ...current, notes: event.target.value }))
@@ -734,7 +734,7 @@ function PlanActionsCard({
               <TextInput
                 label="Reason (optional)"
                 maxLength={240}
-                placeholder="Why is this shop being suspended?"
+                placeholder="Enter reason"
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
               />
@@ -833,7 +833,7 @@ function ResetOverridesCard({
       <div className="mt-2 space-y-2">
         <TextInput
           label="Reason (required)"
-          placeholder="Why are the overrides being cleared?"
+          placeholder="Enter reason"
           maxLength={240}
           value={reason}
           onChange={(event) => setReason(event.target.value)}

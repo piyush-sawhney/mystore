@@ -26,6 +26,8 @@ export interface OrderItemPickerSheetProps {
   onAdd: (item: OrderCatalogItem) => void;
   /** Create an item inline (name + price) and add it to the draft. */
   onCreateItem?: (input: { name: string; pricePaise: number }) => Promise<void>;
+  /** Open the full Add item flow; the saved item is added to the draft. */
+  onNewItem?: () => Promise<void>;
 }
 
 function ItemBadge({
@@ -52,7 +54,7 @@ function ItemBadge({
 function itemBadges(item: OrderCatalogItem) {
   const badges: Array<{ label: string; tone?: "neutral" | "attention" | "danger" }> = [];
   if (item.variantCount > 0) badges.push({ label: "Options" });
-  if (item.modifierGroupCount > 0) badges.push({ label: "Add-ons" });
+  if (item.modifierGroupCount > 0) badges.push({ label: "Extras" });
   if (item.timingMode === "exact_slot") badges.push({ label: "Time slot" });
   if (item.timingMode === "date_window") badges.push({ label: "By date" });
   if (item.recurringInterval) badges.push({ label: `Renews ${item.recurringInterval}` });
@@ -90,6 +92,7 @@ export function OrderItemPickerSheet({
   addedCounts,
   onAdd,
   onCreateItem,
+  onNewItem,
 }: OrderItemPickerSheetProps) {
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
@@ -296,7 +299,21 @@ export function OrderItemPickerSheet({
           />
         ) : null}
 
-        {onCreateItem ? (
+        {onNewItem ? (
+          <div className="spatial-inset space-y-2 rounded-xl p-3">
+            <p className="text-[13px] font-medium text-ink-secondary">
+              Don&apos;t see it in your catalog?
+            </p>
+            <Button
+              variant="secondary"
+              className="w-full"
+              leading={<Plus className="h-4 w-4" />}
+              onClick={() => void onNewItem()}
+            >
+              New item
+            </Button>
+          </div>
+        ) : onCreateItem ? (
           <div className="spatial-inset space-y-2 rounded-xl p-3">
             {newItemOpen || items.length === 0 ? (
               <>
@@ -317,7 +334,7 @@ export function OrderItemPickerSheet({
                 </div>
                 <TextInput
                   label="Name"
-                  placeholder="Sugar 1kg"
+                  placeholder="Enter item name"
                   value={newItem.name}
                   onChange={(event) =>
                     setNewItem((current) => ({ ...current, name: event.target.value }))

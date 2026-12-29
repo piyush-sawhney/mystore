@@ -309,7 +309,7 @@ export function ShopSetupGuide({
               {!hoursConfigured && !hoursSkipped ? (
                 <>
                   <Link
-                    to="/app/settings?section=opening-hours"
+                    to="/app/appointments/settings"
                     className="inline-flex min-h-9 items-center text-xs font-medium text-brand-700"
                   >
                     Set hours

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 
 import { cn } from "../../../lib/utils";
 import { IconTile } from "../../../components/ui/Card";
-import { SwitchRow } from "../../../components/ui/Switches";
+import { SwitchRow, type SwitchTone } from "../../../components/ui/Switches";
 
 /** Inline switch used for simple on/off settings. Delegates to SwitchRow. */
 export function ToggleRow({
@@ -12,13 +12,29 @@ export function ToggleRow({
   hint,
   checked,
   onChange,
+  tone,
+  offTone,
+  disabled,
 }: {
   label: string;
   hint?: string;
   checked: boolean;
   onChange: (value: boolean) => void;
+  tone?: SwitchTone;
+  offTone?: SwitchTone;
+  disabled?: boolean;
 }) {
-  return <SwitchRow label={label} hint={hint} checked={checked} onChange={onChange} />;
+  return (
+    <SwitchRow
+      label={label}
+      hint={hint}
+      checked={checked}
+      onChange={onChange}
+      tone={tone}
+      offTone={offTone}
+      disabled={disabled}
+    />
+  );
 }
 
 /**

@@ -173,7 +173,7 @@ export function LocalCustomersPage({
           <TextInput
             label="Name"
             autoFocus
-            placeholder="Ramesh"
+            placeholder="Enter customer name"
             value={form.name}
             onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
           />
@@ -187,7 +187,7 @@ export function LocalCustomersPage({
             <TextInput
               label="Address"
               hint="optional"
-              placeholder="12, Gandhi Market, Pune"
+              placeholder="Enter full address"
               value={form.address}
               onChange={(event) =>
                 setForm((current) => ({ ...current, address: event.target.value }))

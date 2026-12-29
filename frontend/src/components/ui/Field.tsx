@@ -101,7 +101,7 @@ export function PhoneInput({
           type="tel"
           inputMode="tel"
           autoComplete="tel-national"
-          placeholder={placeholder ?? "98111 22334"}
+          placeholder={placeholder ?? "Enter mobile number"}
           className={cn(control, "h-11 pl-12", className)}
           value={nationalPhone(String(value ?? ""))}
           onChange={(event) => {

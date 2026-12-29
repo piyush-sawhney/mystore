@@ -8,6 +8,7 @@ export interface ScheduleBooking {
   order_item_id: string;
   starts_at: string;
   ends_at: string;
+  service_ends_at?: string | null;
   booking_status: string;
   seats_booked: number;
   resource_name?: string | null;
@@ -32,7 +33,7 @@ export interface SchedulePayload {
   timezone: string;
   bookings: ScheduleBooking[];
   blocks: ScheduleBlock[];
-  resources: Array<{ id: string; name: string; max_capacity: number }>;
+  resources: Array<{ id: string; name: string; max_capacity: number; is_active?: boolean }>;
 }
 
 export interface MonthScheduleDay {

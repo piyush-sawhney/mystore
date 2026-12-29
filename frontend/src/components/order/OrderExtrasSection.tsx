@@ -146,7 +146,7 @@ export function OrderExtrasSection({
                   <TextInput
                     label="Label"
                     hint="optional"
-                    placeholder="Festive offer"
+                    placeholder="Discount label"
                     value={draft.discountLabel}
                     onChange={(event) => onChange({ discountLabel: event.target.value })}
                   />
@@ -172,7 +172,7 @@ export function OrderExtrasSection({
                       <div className="min-w-0 flex-1">
                         <TextInput
                           label="Label"
-                          placeholder="Delivery"
+                          placeholder="Charge label"
                           required
                           aria-invalid={invalid || undefined}
                           className={cn(
@@ -233,7 +233,7 @@ export function OrderExtrasSection({
                       <div className="grid grid-cols-2 gap-2">
                         <TextInput
                           label="HSN / SAC"
-                          placeholder="9968"
+                          placeholder="Enter HSN/SAC"
                           value={charge.hsnSacCode}
                           onChange={(event) =>
                             updateCharge(charge.key, { hsnSacCode: event.target.value })
@@ -242,7 +242,7 @@ export function OrderExtrasSection({
                         <TextInput
                           label="GST %"
                           inputMode="decimal"
-                          placeholder="18"
+                          placeholder="GST %"
                           value={charge.taxRate}
                           onChange={(event) =>
                             updateCharge(charge.key, {
@@ -320,7 +320,7 @@ export function OrderExtrasSection({
           label="Order note"
           hint="optional"
           rows={2}
-          placeholder="Deliver by evening, call before coming…"
+          placeholder="Add a note for the order"
           value={draft.customerNote}
           onChange={(event) => onChange({ customerNote: event.target.value })}
         />

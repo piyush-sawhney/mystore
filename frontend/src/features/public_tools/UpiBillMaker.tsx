@@ -84,7 +84,7 @@ export function UpiBillMaker() {
               UPI ID (optional QR)
               <input
                 className={`${inputClass} mt-1`}
-                placeholder="shop@upi"
+                placeholder="Enter UPI ID"
                 value={upi}
                 onChange={(e) => setUpi(e.target.value)}
               />
@@ -97,7 +97,7 @@ export function UpiBillMaker() {
                 <input
                   aria-label="Item name"
                   className={`${inputClass} col-span-2 sm:col-span-1`}
-                  placeholder="Item"
+                  placeholder="Enter item name"
                   value={line.name}
                   onChange={(e) => update(line.id, { name: e.target.value })}
                 />

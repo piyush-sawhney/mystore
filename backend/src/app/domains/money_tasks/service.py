@@ -290,7 +290,7 @@ _ENTRY_FROM = (
 async def _resolve_entry_links(
     ctx: WorkspaceContext, payload: dict[str, Any]
 ) -> tuple[uuid.UUID | None, uuid.UUID | None]:
-    """Validate optional expense links and default customer from the order."""
+    """Validate optional entry links and default customer from the order."""
     order_id = payload.get("order_id")
     customer_id = payload.get("customer_id")
     if order_id is not None:

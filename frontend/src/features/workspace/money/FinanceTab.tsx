@@ -13,6 +13,7 @@ import { errorMessage } from "../../../api/client";
 import { MoneyAmount } from "../../../components/ui/MoneyAmount";
 import { formatPaise } from "../../../lib/money";
 import { cn } from "../../../lib/utils";
+import { useShopSetupSummary } from "../hooks";
 import { SettingsRow } from "../settings/controls";
 import { currentMonth, monthLabel, shiftMonth } from "./month";
 import { MonthPickerSheet } from "./MonthPickerSheet";
@@ -40,6 +41,11 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
 
   const profit = useProfitSummary(merchantId, { month });
   const cashflow = useCashflowSummary(merchantId, { month });
+  const settingsSummary = useShopSetupSummary(merchantId);
+  const upiSetup =
+    Boolean(settingsSummary.data?.finance?.upi_id) ||
+    settingsSummary.data?.finance?.upi_status === "active";
+  const showPaymentSetup = settingsSummary.data !== undefined && !upiSetup;
 
   const p = profit.data;
   const c = cashflow.data;
@@ -239,14 +245,16 @@ export function FinanceTab({ merchantId }: { merchantId: string }) {
         ) : null}
       </section>
 
-      <div className="overflow-hidden spatial-card rounded-2xl shadow-e3">
-        <SettingsRow
-          to="/app/settings?section=payments-gst"
-          icon={<Landmark className="h-4 w-4" />}
-          label="Payment setup"
-          description="UPI, GST and invoice details — in Settings"
-        />
-      </div>
+      {showPaymentSetup ? (
+        <div className="overflow-hidden spatial-card rounded-2xl shadow-e3">
+          <SettingsRow
+            to="/app/settings?section=payments-gst"
+            icon={<Landmark className="h-4 w-4" />}
+            label="Payment setup"
+            description="UPI, GST and invoice details — in Settings"
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

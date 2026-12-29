@@ -145,6 +145,27 @@ def _require_appointments(ctx: WorkspaceContext) -> None:
         )
 
 
+async def _require_active_resource(
+    conn,
+    merchant_id,
+    resource_id,
+) -> None:
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM booking_resources "
+            "WHERE merchant_id = %s AND id = %s AND is_active = true",
+            (merchant_id, resource_id),
+        )
+    ).fetchone()
+    if row is None:
+        raise AppError(
+            422,
+            "RESOURCE_UNAVAILABLE",
+            "Schedule unavailable",
+            "Pick an active appointment book.",
+        )
+
+
 def _validate_item_payload(payload: dict[str, Any]) -> None:
     mode = payload.get("pricing_mode", "fixed")
     has_variant_pricing = bool(payload.get("variant_options")) or any(
@@ -553,6 +574,8 @@ async def create_item(
     _validate_item_payload(payload)
     if payload.get("timing_mode") == "exact_slot":
         _require_appointments(ctx)
+    if payload.get("resource_id") is not None:
+        await _require_active_resource(ctx.conn, ctx.merchant_id, payload["resource_id"])
 
     if payload.get("is_featured"):
         await _check_featured_cap(ctx.conn, ctx.merchant_id, exclude_item_id=None)
@@ -669,6 +692,8 @@ async def update_item(
         # Covers editing an item into a slot item and unarchiving one via
         # visibility: both need appointments on.
         _require_appointments(ctx)
+    if payload.get("resource_id") is not None:
+        await _require_active_resource(ctx.conn, ctx.merchant_id, payload["resource_id"])
     if merged.get("is_featured") and not existing.get("is_featured"):
         await _check_featured_cap(ctx.conn, ctx.merchant_id, exclude_item_id=item_id)
     if variants is not None:
@@ -1246,7 +1271,7 @@ async def update_modifier_group(
         )
     ).fetchone()
     if existing is None:
-        raise AppError(404, "MODIFIER_GROUP_NOT_FOUND", "Add-on group not found", "Check the id.")
+        raise AppError(404, "MODIFIER_GROUP_NOT_FOUND", "Extras group not found", "Check the id.")
     options = payload.pop("options", None)
     values = {key: value for key, value in payload.items() if value is not None}
     if values:
@@ -1284,13 +1309,13 @@ async def update_modifier_group(
     for group in groups:
         if group["id"] == group_id:
             return group
-    raise AppError(404, "MODIFIER_GROUP_NOT_FOUND", "Add-on group not found", "Check the id.")
+    raise AppError(404, "MODIFIER_GROUP_NOT_FOUND", "Extras group not found", "Check the id.")
 
 
 async def delete_modifier_group(ctx: WorkspaceContext, group_id: uuid.UUID) -> dict[str, Any]:
     ctx.require("catalog.write")
     await ctx.conn.execute("DELETE FROM catalog_modifier_groups WHERE id = %s", (group_id,))
-    return {"message": "Add-on group deleted."}
+    return {"message": "Extras group deleted."}
 
 
 # ---------------------------------------------------------------------------

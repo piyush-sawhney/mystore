@@ -12,10 +12,12 @@ import type {
   OrderCustomerOption,
   OrderDraft,
   OrderItemType,
+  OrderNewCustomerInput,
   OrderPreviewResult,
   OrderSubmitResult,
 } from "../../components/order/types";
 import { rupeesToPaise } from "../../lib/money";
+import { ItemSheet } from "./ItemsPage";
 import {
   useGstEnabled,
   useShopCapabilities,
@@ -162,6 +164,9 @@ export function NewOrderSheet({
     categoryId: string | null;
   }>({ search: "", categoryId: null });
   const [pickerLimit, setPickerLimit] = useState(50);
+  const [itemFlowOpen, setItemFlowOpen] = useState(false);
+  const itemFlowResolve = useRef<((item: OrderCatalogItem | null) => void) | null>(null);
+  const itemFlowCreated = useRef<OrderCatalogItem | null>(null);
   const onItemsFilterChange = useCallback(
     (search: string, categoryId: string | null) => {
       setPickerFilter({ search, categoryId });
@@ -251,12 +256,17 @@ export function NewOrderSheet({
   );
 
   const createCustomer = useCallback(
-    async (input: { name: string; phone: string }): Promise<OrderCustomerOption> => {
+    async (input: OrderNewCustomerInput): Promise<OrderCustomerOption> => {
       const { data, error } = await api.POST("/api/v1/m/{merchant_id}/customers", {
         params: { path: { merchant_id: merchantId } },
         body: {
           name: input.name.trim(),
           phone: input.phone.trim() || null,
+          address: capabilities.customerAddress ? input.address?.trim() || null : null,
+          company_name: capabilities.customerGst ? input.companyName?.trim() || null : null,
+          legal_name: capabilities.customerGst ? input.legalName?.trim() || null : null,
+          gstin: capabilities.customerGst ? input.gstin?.trim().toUpperCase() || null : null,
+          state_code: capabilities.customerGst ? input.stateCode?.trim() || null : null,
           country: "India",
           lifecycle_status: "active",
         },
@@ -264,49 +274,35 @@ export function NewOrderSheet({
       if (error || !data) throw new Error(errorMessage(error ?? new Error("Could not create customer.")));
       return customerRowToOption(data as unknown as CustomerRow);
     },
-    [merchantId],
+    [merchantId, capabilities.customerAddress, capabilities.customerGst],
   );
 
-  const createItem = useCallback(
-    async (input: { name: string; pricePaise: number }): Promise<OrderCatalogItem | null> => {
-      const { data, error } = await api.POST("/api/v1/m/{merchant_id}/catalog/items", {
-        params: { path: { merchant_id: merchantId } },
-        body: {
-          name: input.name.trim(),
-          visibility: "public",
-          is_featured: false,
-          sort_order: 0,
-          fulfillment_type: "physical",
-          pricing_mode: "fixed",
-          billing_cadence: "one_time",
-          min_order_qty: 1,
-          qty_step: 1,
-          is_out_of_stock: false,
-          show_when_out_of_stock: true,
-          buffer_mins: 0,
-          max_bookings_per_slot: 1,
-          is_tax_inclusive: true,
-          base_price_paise: input.pricePaise > 0 ? input.pricePaise : null,
-          category_id: null,
-          track_inventory: false,
-          stock_qty: null,
-          cost_price_paise: null,
-          tax_rate_bps: null,
-          hsn_sac_code: null,
-          timing_mode: "none",
-          duration_mins: null,
-          media: [],
-          variant_options: [],
-          variants: [],
-        },
-      });
-      if (error || !data) throw new Error(errorMessage(error ?? new Error("Could not create item.")));
-      await queryClient.invalidateQueries({ queryKey: ["new-order-items", merchantId] });
-      await queryClient.invalidateQueries({ queryKey: ["items", merchantId] });
-      return itemDetailToCatalog(data as unknown as ItemDetailRow);
-    },
-    [merchantId, queryClient],
+  const openNewItemFlow = useCallback(
+    () =>
+      new Promise<OrderCatalogItem | null>((resolve) => {
+        itemFlowResolve.current = resolve;
+        itemFlowCreated.current = null;
+        setItemFlowOpen(true);
+      }),
+    [],
   );
+
+  const handleNewItemCreated = useCallback((row: Record<string, unknown>) => {
+    itemFlowCreated.current = itemDetailToCatalog(row as unknown as ItemDetailRow);
+  }, []);
+
+  const handleNewItemOpenChange = useCallback((next: boolean) => {
+    if (next) {
+      setItemFlowOpen(true);
+      return;
+    }
+    setItemFlowOpen(false);
+    const resolve = itemFlowResolve.current;
+    const created = itemFlowCreated.current;
+    itemFlowResolve.current = null;
+    itemFlowCreated.current = null;
+    resolve?.(created);
+  }, []);
 
   const preview = useCallback(
     async (payload: OrderCreatePayload): Promise<OrderPreviewResult | null> => {
@@ -431,19 +427,35 @@ export function NewOrderSheet({
     loadItemDetail,
     searchCustomers,
     createCustomer,
-    createItem,
+    openNewItemFlow,
     preview,
     submit,
   };
 
   return (
-    <OrderComposerSheet
-      open={open}
-      onOpenChange={onOpenChange}
-      gateway={gateway}
-      onCreated={onCreated}
-      title="New Order"
-      description="Add items, then save. Stock, slots and Khata update automatically."
-    />
+    <>
+      <OrderComposerSheet
+        open={open}
+        onOpenChange={onOpenChange}
+        gateway={gateway}
+        onCreated={onCreated}
+        title="New Order"
+        description="Pick a customer, add items, then save."
+      />
+      <ItemSheet
+        open={itemFlowOpen}
+        itemId={null}
+        productsEnabled={capabilities.products}
+        servicesEnabled={capabilities.services}
+        slotsEnabled={capabilities.slots}
+        plansEnabled={capabilities.plans}
+        defaultCategoryId={null}
+        featuredFull={false}
+        onOpenChange={handleNewItemOpenChange}
+        onCreated={handleNewItemCreated}
+        categories={categories}
+        draftScope="order"
+      />
+    </>
   );
 }

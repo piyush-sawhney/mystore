@@ -10,7 +10,7 @@ import {
 } from "../../../components/PostActionNotifySheet";
 import { AdaptiveSheet } from "../../../components/ui/AdaptiveSheet";
 import { Button } from "../../../components/ui/Button";
-import { TextArea, TextInput } from "../../../components/ui/Field";
+import { Select, TextArea, TextInput } from "../../../components/ui/Field";
 import { notifyMessage } from "../../../lib/templates";
 import { formatDate, formatDateTime, formatTime } from "../../../lib/utils";
 import { useMessageTemplateOverrides } from "../hooks";
@@ -58,7 +58,12 @@ export function DailyTimelineView({
   onDayChange: (day: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const [block, setBlock] = useState<{ starts: string; ends: string; note: string } | null>(null);
+  const [block, setBlock] = useState<{
+    starts: string;
+    ends: string;
+    note: string;
+    resourceId: string;
+  } | null>(null);
   const [move, setMove] = useState<ScheduleBooking | null>(null);
   const [moveStart, setMoveStart] = useState("");
   const [moveMinutes, setMoveMinutes] = useState("45");
@@ -82,6 +87,7 @@ export function DailyTimelineView({
       starts: toLocalInput(startsAt),
       ends: toLocalInput(new Date(startsAt.getTime() + minutes * 60000)),
       note: "",
+      resourceId: "",
     });
   };
 
@@ -96,6 +102,7 @@ export function DailyTimelineView({
           starts_at: new Date(block.starts).toISOString(),
           ends_at: new Date(block.ends).toISOString(),
           note: block.note.trim() || null,
+          ...(block.resourceId ? { resource_id: block.resourceId } : {}),
         },
       });
       if (apiError) throw apiError;
@@ -129,12 +136,13 @@ export function DailyTimelineView({
     setError("");
     setMove(booking);
     setMoveStart(toLocalInput(booking.starts_at));
+    const serviceEnd = booking.service_ends_at ?? booking.ends_at;
     setMoveMinutes(
       String(
         Math.max(
           5,
           Math.round(
-            (new Date(booking.ends_at).getTime() - new Date(booking.starts_at).getTime()) / 60000,
+            (new Date(serviceEnd).getTime() - new Date(booking.starts_at).getTime()) / 60000,
           ),
         ),
       ),
@@ -147,7 +155,13 @@ export function DailyTimelineView({
     setError("");
     try {
       const starts = new Date(moveStart);
-      const ends = new Date(starts.getTime() + Number(moveMinutes || 0) * 60000);
+      const serviceEnd = new Date(starts.getTime() + Math.max(1, Number(moveMinutes) || 0) * 60000);
+      const bufferMs = Math.max(
+        0,
+        new Date(move.ends_at).getTime() -
+          new Date(move.service_ends_at ?? move.ends_at).getTime(),
+      );
+      const ends = new Date(serviceEnd.getTime() + bufferMs);
       const { error: apiError } = await api.POST(
         "/api/v1/m/{merchant_id}/orders/{order_id}/items/{order_item_id}/reschedule",
         {
@@ -158,7 +172,11 @@ export function DailyTimelineView({
               order_item_id: move.order_item_id,
             },
           },
-          body: { starts_at: starts.toISOString(), ends_at: ends.toISOString() },
+          body: {
+            starts_at: starts.toISOString(),
+            ends_at: ends.toISOString(),
+            service_ends_at: serviceEnd.toISOString(),
+          },
         },
       );
       if (apiError) throw apiError;
@@ -384,11 +402,32 @@ export function DailyTimelineView({
                 setBlock((current) => (current ? { ...current, ends: event.target.value } : current))
               }
             />
+            {(schedule.data?.resources ?? []).filter((pool) => pool.is_active !== false).length >
+            1 ? (
+              <Select
+                label="Applies to"
+                value={block.resourceId}
+                onChange={(event) =>
+                  setBlock((current) =>
+                    current ? { ...current, resourceId: event.target.value } : current,
+                  )
+                }
+              >
+                <option value="">Whole shop (all appointment books)</option>
+                {(schedule.data?.resources ?? [])
+                  .filter((pool) => pool.is_active !== false)
+                  .map((pool) => (
+                    <option key={pool.id} value={pool.id}>
+                      {pool.name}
+                    </option>
+                  ))}
+              </Select>
+            ) : null}
             <TextArea
               label="Reason"
               hint="optional"
               rows={2}
-              placeholder="Lunch break, personal errand…"
+              placeholder="Enter reason (optional)"
               value={block.note}
               onChange={(event) =>
                 setBlock((current) => (current ? { ...current, note: event.target.value } : current))
@@ -423,7 +462,7 @@ export function DailyTimelineView({
               onChange={(event) => setMoveStart(event.target.value)}
             />
             <TextInput
-              label="Duration (minutes)"
+              label="Service duration (minutes)"
               inputMode="numeric"
               value={moveMinutes}
               onChange={(event) => setMoveMinutes(event.target.value)}

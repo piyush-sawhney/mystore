@@ -1599,7 +1599,7 @@ function NewSubscriptionSheet({
         />
         <TextInput
           label="Subscription name"
-          placeholder="Monthly subscription · Morning tuition"
+          placeholder="Enter item name"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />

@@ -25,6 +25,7 @@ class BlockTimeRequest(BaseModel):
 class RescheduleRequest(BaseModel):
     starts_at: datetime
     ends_at: datetime
+    service_ends_at: datetime | None = None
 
 
 class ResourceCreate(BaseModel):
@@ -103,6 +104,20 @@ async def update_resource(
                 "LAST_RESOURCE",
                 "Keep one schedule",
                 "At least one schedule must stay active.",
+            )
+        used_by_items = await (
+            await ctx.conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM catalog_items "
+                "WHERE merchant_id = %s AND resource_id = %s) AS used",
+                (ctx.merchant_id, resource_id),
+            )
+        ).fetchone()
+        if used_by_items and used_by_items["used"]:
+            raise AppError(
+                409,
+                "RESOURCE_IN_USE",
+                "Schedule is in use",
+                "Move its items to another appointment book first.",
             )
     row = await (
         await ctx.conn.execute(
@@ -259,5 +274,6 @@ async def reschedule_order_item(
         booking_id=booking["id"],
         starts_at=payload.starts_at,
         ends_at=payload.ends_at,
+        service_ends_at=payload.service_ends_at,
     )
     return updated

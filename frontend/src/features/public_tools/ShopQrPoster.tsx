@@ -55,7 +55,7 @@ export function ShopQrPoster() {
                 <span className="shrink-0">{APP_DOMAIN.replace(/^https?:\/\//, "")}/</span>
                 <input
                   className="h-11 min-w-0 flex-1 bg-transparent px-1 text-[15px] text-ink-primary outline-none"
-                  placeholder="your-shop"
+                  placeholder="Enter shop name"
                   value={slug}
                   onChange={(e) => setSlug(e.target.value)}
                 />

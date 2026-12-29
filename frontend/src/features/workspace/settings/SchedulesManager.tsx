@@ -54,8 +54,7 @@ export function SchedulesManager({ merchantId }: { merchantId: string }) {
   };
 
   return (
-    <div className="space-y-2 border-t border-border-subtle pt-3">
-      <p className="text-[13px] font-medium text-ink-secondary">Appointment books</p>
+    <div className="space-y-2">
       <p className="text-xs text-ink-muted">
         One appointment book is enough for most shops. Add more when services run in parallel
         (for example two staff taking appointments at once).
@@ -72,7 +71,7 @@ export function SchedulesManager({ merchantId }: { merchantId: string }) {
         <div className="min-w-0 flex-1">
           <TextInput
             label="New appointment book"
-            placeholder="Second chair, Lab room…"
+            placeholder="Enter appointment book name"
             className="h-10"
             value={newName}
             onChange={(event) => setNewName(event.target.value)}

@@ -133,7 +133,7 @@ function ManualPaymentCard({
         ) : null}
         <TextInput
           label="UTR / transfer reference"
-          placeholder="e.g. 420819223301"
+          placeholder="Enter reference number"
           minLength={4}
           maxLength={40}
           value={utr}
@@ -143,7 +143,7 @@ function ManualPaymentCard({
           label="Note"
           hint="optional"
           maxLength={240}
-          placeholder="Bank transfer received on…"
+          placeholder="Enter note"
           value={note}
           onChange={(event) => setNote(event.target.value)}
         />
@@ -233,7 +233,7 @@ function AdjustCreditCard({
           label="Reason (required)"
           hint="shown in the ledger"
           maxLength={240}
-          placeholder="Goodwill credit for downtime…"
+          placeholder="Enter reason"
           value={note}
           onChange={(event) => setNote(event.target.value)}
         />

@@ -149,8 +149,8 @@ export function CategoriesSheet({
       title={adding ? "New category" : "Categories"}
       description={
         adding
-          ? "Add a group for expenses or money in."
-          : "Group your expenses and money in. Changes show up in Add expense right away."
+          ? "Add a group for money out or money in."
+          : "Group your money out and money in. Changes show up in the Money out and Money in forms right away."
       }
       footer={
         adding ? (
@@ -208,7 +208,7 @@ export function CategoriesSheet({
           <TextInput
             label="Name"
             autoFocus
-            placeholder="Rent, Stock, Delivery…"
+            placeholder="Enter category name"
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
@@ -249,7 +249,7 @@ export function CategoriesSheet({
           ) : rows.length === 0 ? (
             <p className="text-[15px] text-ink-secondary">
               {allRows.length === 0
-                ? "No categories yet. Add one so expenses are easy to read later."
+                ? "No categories yet. Add one so money out and money in are easy to read later."
                 : "All categories are paused. Resume one to use it again."}
             </p>
           ) : (

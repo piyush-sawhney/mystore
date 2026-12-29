@@ -271,7 +271,7 @@ async def checkout(
         )
     if purpose != "plan_upgrade" and purpose != "plan_renewal" and seat_delta <= 0 and storage_delta <= 0:
         raise AppError(
-            422, "ADDON_DELTA_REQUIRED", "Choose an add-on", "Add at least one seat or storage pack."
+            422, "ADDON_DELTA_REQUIRED", "Choose an extra", "Add at least one seat or storage pack."
         )
 
     now = datetime.now(UTC)
@@ -710,7 +710,7 @@ async def topup_seats(
             422,
             "AUTOPAY_PLAN_REQUIRED",
             "Choose a paid plan first",
-            "Seats are an add-on to a paid plan.",
+            "Seats are an extra to a paid plan.",
         )
     delta = int(payload["extra_seats_delta"])
     checkout_result = await checkout(

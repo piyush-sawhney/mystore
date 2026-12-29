@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CalendarClock,
   ChevronRight,
   CreditCard,
   Link2,
@@ -26,12 +25,9 @@ import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
 import { cn, formatDate, formatDateTime } from "../../lib/utils";
 import { useWorkspaceParams } from "../../lib/workspaceParams";
 import { useWorkspace } from "./hooks";
-import { SchedulesManager } from "./settings/SchedulesManager";
 import { UpiStepupSheet } from "./settings/UpiStepupSheet";
 import { SettingsSection } from "./settings/SettingsSection";
-import { WeekHoursEditor } from "./settings/WeekHoursEditor";
 import { ToggleRow } from "./settings/controls";
-import { normalizeWeeklyHours, validOpenDays, type DayHours } from "./settings/hours";
 
 interface SettingsPayload {
   merchant: Record<string, unknown>;
@@ -84,13 +80,11 @@ export function SettingsPage() {
     description: "",
     whatsapp_number: "",
     address_display: "locality",
-    show_hours: true,
     show_upi_qr: true,
     location_label: "",
     full_address: "",
     links: [] as Array<{ label: string; url: string }>,
     featureFlags: {} as Record<string, unknown>,
-    weeklyHours: {} as Record<string, DayHours>,
     upi_id: "",
     upi_payee_name: "",
     legal_name: "",
@@ -129,20 +123,12 @@ export function SettingsPage() {
       sectionParam === "shop-profile" || sectionParam === "shop-page"
         ? "shop"
         : sectionParam;
-    // Appointment settings only exists when appointments are enabled; wait for
-    // the loaded feature flags before scrolling to it.
-    if (
-      target === "appointment-settings" &&
-      !(form.featureFlags.services !== false && form.featureFlags.slots === true)
-    ) {
-      return;
-    }
     setOpenSections((current) => ({ ...current, [target]: true }));
     const frame = requestAnimationFrame(() => {
       document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [sectionParam, form.featureFlags.services, form.featureFlags.slots]);
+  }, [sectionParam]);
 
   const formRef = useRef(form);
   const dirtyRef = useRef(false);
@@ -164,7 +150,6 @@ export function SettingsPage() {
         storefront.address_display ??
           (storefront.show_full_address ? "full" : "locality"),
       ),
-      show_hours: Boolean(storefront.show_hours ?? true),
       show_upi_qr: Boolean(storefront.show_upi_qr ?? true),
       location_label: String(storefront.location_label ?? ""),
       full_address: String(storefront.full_address ?? ""),
@@ -172,7 +157,6 @@ export function SettingsPage() {
         ? (storefront.links as Array<{ label: string; url: string }>)
         : [],
       featureFlags: { ...((merchant.feature_flags as Record<string, unknown>) ?? {}) },
-      weeklyHours: normalizeWeeklyHours(storefront.weekly_hours),
       upi_id: String(finance.upi_id ?? ""),
       upi_payee_name: String(finance.upi_payee_name ?? ""),
       legal_name: String(finance.legal_name ?? ""),
@@ -233,11 +217,9 @@ export function SettingsPage() {
             | "full"
             | "locality"
             | "none",
-          show_hours: form.show_hours,
           show_upi_qr: form.show_upi_qr,
           location_label: form.location_label || null,
           full_address: form.full_address || null,
-          weekly_hours: form.weeklyHours,
           links: form.links
             .map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
             .filter((link) => link.label && link.url),
@@ -259,19 +241,6 @@ export function SettingsPage() {
   };
 
   const save = async () => {
-    if (form.show_hours && validOpenDays(form.weeklyHours).length === 0) {
-      setMessage("");
-      setError(
-        "Add opening hours for at least one day, or turn off “Show opening hours on my page”.",
-      );
-      setOpenSections((current) => ({ ...current, "opening-hours": true }));
-      requestAnimationFrame(() => {
-        document
-          .getElementById("opening-hours")
-          ?.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-      return;
-    }
     const serverFinance = (settings.data?.finance ?? {}) as Record<string, unknown>;
     const activeUpi = String(serverFinance.upi_id ?? "").trim().toLowerCase();
     const wantedUpi = form.upi_id.trim().toLowerCase();
@@ -448,7 +417,6 @@ export function SettingsPage() {
   const upiFieldError = upiIdError(form.upi_id);
   const productsEnabled = form.featureFlags.products !== false;
   const servicesEnabled = form.featureFlags.services !== false;
-  const slotsEnabled = Boolean(form.featureFlags.slots);
   const plansEnabled = form.featureFlags.plans === true;
   const customerAddressEnabled = form.featureFlags.customer_address !== false;
   const customerGstEnabled = form.featureFlags.customer_gst === true;
@@ -501,14 +469,14 @@ export function SettingsPage() {
           label="Description"
           hint="shown under your tagline"
           rows={3}
-          placeholder="Fresh bakery items, custom cakes and quick local delivery."
+          placeholder="Describe your shop"
           value={form.description}
           onChange={(event) => update("description", event.target.value)}
         />
         <TextInput
           label="Google review link"
           hint="shown on paid bills"
-          placeholder="https://g.page/r/..."
+          placeholder="Enter Google review link"
           value={form.google_review_url}
           onChange={(event) => update("google_review_url", event.target.value)}
         />
@@ -530,7 +498,7 @@ export function SettingsPage() {
                   autoCorrect="off"
                   spellCheck={false}
                   maxLength={50}
-                  placeholder="my-shop"
+                  placeholder="Enter shop link"
                   value={slugDraft}
                   onChange={(event) => setSlugDraft(event.target.value.toLowerCase())}
                   className="spatial-field h-11 min-w-0 flex-1 px-3 text-[15px] outline-none"
@@ -624,7 +592,7 @@ export function SettingsPage() {
             <TextInput
               label="Area / city label"
               hint="shown on your page"
-              placeholder="Kothrud, Pune"
+              placeholder="Enter area or city"
               value={form.location_label}
               onChange={(event) => update("location_label", event.target.value)}
             />
@@ -632,7 +600,7 @@ export function SettingsPage() {
               <TextArea
                 label="Full address"
                 rows={3}
-                placeholder="Shop 4, MG Road, Kothrud, Pune 411038"
+                placeholder="Enter full address"
                 value={form.full_address}
                 onChange={(event) => update("full_address", event.target.value)}
               />
@@ -664,7 +632,7 @@ export function SettingsPage() {
               <div className="w-28 shrink-0">
                 <TextInput
                   aria-label={`Link ${index + 1} label`}
-                  placeholder="Label"
+                  placeholder="Link label"
                   value={link.label}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -679,7 +647,7 @@ export function SettingsPage() {
               <div className="min-w-0 flex-1">
                 <TextInput
                   aria-label={`Link ${index + 1} URL`}
-                  placeholder="https://…"
+                  placeholder="Enter link URL"
                   inputMode="url"
                   value={link.url}
                   onChange={(event) =>
@@ -762,19 +730,16 @@ export function SettingsPage() {
             })}
           </div>
         </div>
-        {servicesEnabled ? (
-          <ToggleRow
-            label="Appointments & time slots"
-            hint="Adds the Appointments page"
-            checked={slotsEnabled}
-            onChange={(value) => setFlag("slots", value)}
-          />
-        ) : (
-          <p className="text-[12px] text-ink-muted">
-            Appointments turn off with services. If the shop has active appointment
-            items, the save is blocked until they are archived.
-          </p>
-        )}
+        <p className="text-[12px] text-ink-muted">
+          Appointments, opening hours and appointment books are in{" "}
+          <Link
+            to="/app/appointments/settings"
+            className="font-medium text-brand-600 underline"
+          >
+            Appointment settings
+          </Link>
+          . Appointments turn off with services.
+        </p>
         {productsEnabled || servicesEnabled ? (
           <ToggleRow
             label="Subscriptions (weekly / monthly)"
@@ -805,44 +770,6 @@ export function SettingsPage() {
         />
       </SettingsSection>
 
-      <SettingsSection
-        {...sectionProps("opening-hours")}
-        icon={<CalendarClock className="h-4 w-4" />}
-        title="Opening hours"
-        description="When customers can visit or book"
-      >
-        <ToggleRow
-          label="Show opening hours on my page"
-          hint="Uses the hours below"
-          checked={form.show_hours}
-          onChange={(value) => update("show_hours", value)}
-        />
-        {form.show_hours && validOpenDays(form.weeklyHours).length === 0 ? (
-          <p
-            role="alert"
-            className="spatial-banner rounded-xl border-attention-200 bg-attention-50 px-3 py-2 text-[13px] text-attention-700"
-          >
-            Add opening hours for at least one day, or turn off “Show opening hours on my
-            page”.
-          </p>
-        ) : null}
-        <WeekHoursEditor
-          hours={form.weeklyHours}
-          onChange={(weeklyHours) => update("weeklyHours", weeklyHours)}
-        />
-      </SettingsSection>
-
-      {servicesEnabled && slotsEnabled ? (
-        <SettingsSection
-          {...sectionProps("appointment-settings")}
-          icon={<CalendarClock className="h-4 w-4" />}
-          title="Appointment settings"
-          description="Appointment books and how many appointments you can take"
-        >
-          <SchedulesManager merchantId={merchantId} />
-        </SettingsSection>
-      ) : null}
-
       {financeVisible ? (
         <SettingsSection
           {...sectionProps("payments-gst")}
@@ -853,7 +780,7 @@ export function SettingsPage() {
           <div className="grid grid-cols-2 gap-2">
             <TextInput
               label="UPI ID"
-              placeholder="shop@okaxis"
+              placeholder="Enter UPI ID"
               value={form.upi_id}
               onChange={(event) => update("upi_id", event.target.value)}
             />
@@ -927,6 +854,7 @@ export function SettingsPage() {
                 : "Blocks any UPI change until you unlock it"
             }
             checked={upiLocked}
+            tone="attention"
             onChange={(value) => void toggleUpiLock(value)}
           />
           <ToggleRow

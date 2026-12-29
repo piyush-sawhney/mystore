@@ -10,6 +10,7 @@ from app.domains.bookings.service import (
     compute_available_slots,
     effective_duration_mins,
     peak_seats,
+    rescheduled_service_end,
 )
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -126,3 +127,34 @@ def test_blocked_time_and_away_until_remove_slots() -> None:
 
 def test_lead_time_rounds_up_to_the_next_step() -> None:
     assert _starts(lead_time_mins=70) == ["10:00", "11:00", "12:00"]
+
+
+def test_rescheduled_service_end_keeps_service_duration_and_buffer() -> None:
+    old_start = MONDAY_8AM.replace(hour=9, minute=0)
+    old_service_end = old_start.replace(minute=45)
+    old_end = old_start.replace(hour=10, minute=0)  # 15-minute buffer
+    new_start = MONDAY_8AM.replace(hour=13, minute=0)
+    new_end = new_start.replace(hour=14, minute=0)
+
+    assert rescheduled_service_end(
+        old_starts_at=old_start,
+        old_ends_at=old_end,
+        old_service_ends_at=old_service_end,
+        new_starts_at=new_start,
+        new_ends_at=new_end,
+    ) == new_start.replace(minute=45)
+
+
+def test_rescheduled_service_end_falls_back_and_clamps_to_new_span() -> None:
+    old_start = MONDAY_8AM.replace(hour=9, minute=0)
+    old_end = old_start.replace(minute=45)
+    new_start = MONDAY_8AM.replace(hour=9, minute=0)
+    new_end = new_start.replace(minute=30)
+
+    assert rescheduled_service_end(
+        old_starts_at=old_start,
+        old_ends_at=old_end,
+        old_service_ends_at=None,
+        new_starts_at=new_start,
+        new_ends_at=new_end,
+    ) == new_end

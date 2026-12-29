@@ -148,10 +148,9 @@ export function VariantEditor({
             Does this come in sizes, packs or flavours?
           </p>
           <p className="mt-0.5">
-            Add a choice like “Size” with values Small, Medium — each
-            combination gets its own price. For extras on top of the item
-            (extra cheese, gift wrap), use Extras instead. Skip this if the
-            item has one price.
+            Add a choice with its own options — each combination gets its own
+            price. For optional choices on top of the item, use Extras instead.
+            Skip this if the item has one price.
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {OPTION_PRESETS.map((preset) => (
@@ -215,7 +214,7 @@ export function VariantEditor({
                 >
                   <input
                     aria-label={`Option ${index + 1} value ${choiceIndex + 1}`}
-                    placeholder="Variant one"
+                    placeholder="Enter option name"
                     className="w-16 min-w-0 bg-transparent text-[12px] font-medium text-brand-700 outline-none placeholder:text-brand-700/50"
                     autoFocus={focusTarget?.axis === index && focusTarget.choice === choiceIndex}
                     onFocus={() => setFocusTarget(null)}

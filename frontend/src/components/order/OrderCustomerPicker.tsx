@@ -10,6 +10,7 @@ import type {
   OrderComposerCapabilities,
   OrderCustomerOption,
   OrderDraft,
+  OrderNewCustomerInput,
 } from "./types";
 
 export interface OrderCustomerPickerProps {
@@ -17,15 +18,15 @@ export interface OrderCustomerPickerProps {
   capabilities: OrderComposerCapabilities;
   grandTotalPaise: number;
   searchCustomers: (search: string) => Promise<OrderCustomerOption[]>;
-  createCustomer?: (input: { name: string; phone: string }) => Promise<OrderCustomerOption>;
+  createCustomer?: (input: OrderNewCustomerInput) => Promise<OrderCustomerOption>;
   onLink: (customer: OrderCustomerOption | null) => void;
   onPatch: (patch: Partial<OrderDraft>) => void;
 }
 
 /**
- * Customer + contact block shared by online and offline New Order.
- * Picking a customer links their Khata and pre-fills the buyer snapshot;
- * walk-in orders keep just the name/phone fields.
+ * Customer step shared by online and offline New Order. Picking a customer
+ * links Khata and auto-fills the buyer snapshot; a new customer form collects
+ * address/GST fields only when the shop's global settings enable them.
  */
 export function OrderCustomerPicker({
   draft,
@@ -40,7 +41,11 @@ export function OrderCustomerPicker({
   const [results, setResults] = useState<OrderCustomerOption[]>([]);
   const [searching, setSearching] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [newCustomer, setNewCustomer] = useState({ name: "", phone: "" });
+  const [walkInOpen, setWalkInOpen] = useState(false);
+  const [newCustomer, setNewCustomer] = useState<OrderNewCustomerInput>({
+    name: "",
+    phone: "",
+  });
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const requestId = useRef(0);
@@ -80,6 +85,7 @@ export function OrderCustomerPicker({
   const openCreate = () => {
     setNewCustomer({ name: search.trim(), phone: "" });
     setCreateOpen(true);
+    setWalkInOpen(false);
     setError("");
   };
 
@@ -93,7 +99,22 @@ export function OrderCustomerPicker({
     setCreating(true);
     setError("");
     try {
-      const created = await createCustomer({ name, phone: newCustomer.phone });
+      const input: OrderNewCustomerInput = {
+        name,
+        phone: newCustomer.phone,
+        ...(capabilities.customerAddressEnabled
+          ? { address: newCustomer.address?.trim() ?? "" }
+          : {}),
+        ...(capabilities.customerGstEnabled
+          ? {
+              companyName: newCustomer.companyName?.trim() ?? "",
+              legalName: newCustomer.legalName?.trim() ?? "",
+              gstin: newCustomer.gstin?.trim().toUpperCase() ?? "",
+              stateCode: newCustomer.stateCode?.trim() ?? "",
+            }
+          : {}),
+      };
+      const created = await createCustomer(input);
       onLink(created);
       setCreateOpen(false);
       setNewCustomer({ name: "", phone: "" });
@@ -107,52 +128,130 @@ export function OrderCustomerPicker({
 
   const balanceText = selected ? formatCustomerBalance(selected.balancePaise) : null;
 
-  return (
-    <section className="space-y-2" aria-label="Customer">
-      {selected ? (
-        <div
-          className={cn(
-            "spatial-card flex items-center gap-2.5 rounded-xl p-2.5",
-            selected.isBlocked && "border-attention-200",
-          )}
-        >
-          <span
-            aria-hidden="true"
-            className="spatial-inset grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold text-brand-700"
-          >
-            {initials(selected.name)}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-medium text-ink-primary">
-              {selected.name}
-            </p>
-            <p className="truncate text-[12px] text-ink-secondary">
-              {selected.phone ?? "No phone"}
-              {balanceText ? ` · ${balanceText}` : ""}
-            </p>
-            {selected.isBlocked ? (
-              <p className="mt-0.5 flex items-center gap-1 text-[12px] text-attention-700">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                {selected.blockedReason?.trim()
-                  ? `Blocked: ${selected.blockedReason}`
-                  : "Blocked customer"}
-              </p>
-            ) : null}
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Change customer"
-            className="h-9 w-9 min-h-9 min-w-9 shrink-0"
-            onClick={() => {
-              onLink(null);
-              setSearch("");
-              setResults([]);
-            }}
-          >
-            <X className="h-4 w-4" />
-          </Button>
+  const buyerFields = (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <TextInput
+          label="Customer name"
+          placeholder="Enter customer name"
+          value={draft.buyerName}
+          onChange={(event) => onPatch({ buyerName: event.target.value })}
+        />
+        <PhoneInput
+          label="Phone number"
+          hint="optional"
+          value={draft.buyerPhone}
+          onChange={(event) => onPatch({ buyerPhone: event.target.value })}
+        />
+      </div>
+
+      {capabilities.customerAddressEnabled ? (
+        <TextInput
+          label="Billing address"
+          hint="optional"
+          placeholder="Enter billing address"
+          value={draft.buyerAddress}
+          onChange={(event) => onPatch({ buyerAddress: event.target.value })}
+        />
+      ) : null}
+
+      {capabilities.customerGstEnabled ? (
+        <div className="grid grid-cols-2 gap-2">
+          <TextInput
+            label="Company name"
+            hint="optional"
+            value={draft.buyerCompanyName}
+            onChange={(event) => onPatch({ buyerCompanyName: event.target.value })}
+          />
+          <TextInput
+            label="Legal name"
+            hint="optional"
+            value={draft.buyerLegalName}
+            onChange={(event) => onPatch({ buyerLegalName: event.target.value })}
+          />
+          <TextInput
+            label="GSTIN"
+            hint="optional"
+            placeholder="Enter GSTIN"
+            value={draft.buyerGstin}
+            onChange={(event) => onPatch({ buyerGstin: event.target.value })}
+          />
+          <TextInput
+            label="State code"
+            hint="place of supply"
+            placeholder="Enter state code"
+            value={draft.buyerStateCode}
+            onChange={(event) => onPatch({ buyerStateCode: event.target.value })}
+          />
         </div>
+      ) : null}
+    </>
+  );
+
+  return (
+    <section className="space-y-3" aria-label="Customer">
+      {selected ? (
+        <>
+          <div
+            className={cn(
+              "spatial-card flex items-center gap-2.5 rounded-xl p-2.5",
+              selected.isBlocked && "border-attention-200",
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className="spatial-inset grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold text-brand-700"
+            >
+              {initials(selected.name)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px] font-medium text-ink-primary">
+                {selected.name}
+              </p>
+              <p className="truncate text-[12px] text-ink-secondary">
+                {selected.phone ?? "No phone"}
+                {balanceText ? ` · ${balanceText}` : ""}
+              </p>
+              {selected.address ? (
+                <p className="truncate text-[12px] text-ink-muted">{selected.address}</p>
+              ) : null}
+              {selected.gstin ? (
+                <p className="truncate text-[12px] text-ink-muted">
+                  GSTIN {selected.gstin}
+                  {selected.stateCode ? ` · State ${selected.stateCode}` : ""}
+                </p>
+              ) : null}
+              {selected.isBlocked ? (
+                <p className="mt-0.5 flex items-center gap-1 text-[12px] text-attention-700">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  {selected.blockedReason?.trim()
+                    ? `Blocked: ${selected.blockedReason}`
+                    : "Blocked customer"}
+                </p>
+              ) : null}
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Change customer"
+              className="h-9 w-9 min-h-9 min-w-9 shrink-0"
+              onClick={() => {
+                onLink(null);
+                setSearch("");
+                setResults([]);
+                setWalkInOpen(false);
+              }}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+          <details className="spatial-card rounded-xl p-3">
+            <summary className="cursor-pointer text-[13px] text-ink-secondary">
+              Edit contact &amp; billing details
+            </summary>
+            <div className="mt-2 space-y-2">{buyerFields}</div>
+          </details>
+        </>
       ) : (
         <>
           <SearchInput
@@ -176,7 +275,7 @@ export function OrderCustomerPicker({
                 <li className="px-3 py-2 text-[13px] text-ink-muted">Searching…</li>
               ) : results.length === 0 ? (
                 <li className="px-3 py-2 text-[13px] text-ink-muted">
-                  No matches — keep typing a name below to save as walk-in.
+                  No matches — create a new customer or continue as walk-in.
                 </li>
               ) : (
                 results.map((customer) => {
@@ -190,6 +289,7 @@ export function OrderCustomerPicker({
                           onLink(customer);
                           setSearch("");
                           setResults([]);
+                          setWalkInOpen(false);
                         }}
                       >
                         <span className="flex min-w-0 items-center gap-2">
@@ -217,15 +317,14 @@ export function OrderCustomerPicker({
               )}
             </ul>
           ) : null}
-          {createCustomer ? (
-            createOpen ? (
-              <div className="spatial-inset space-y-2 rounded-xl p-3">
-                <p className="text-[13px] font-medium text-ink-secondary">
-                  New customer
-                </p>
+
+          {createOpen ? (
+            <div className="spatial-inset space-y-2 rounded-xl p-3">
+              <p className="text-[13px] font-medium text-ink-secondary">New customer</p>
+              <div className="grid grid-cols-2 gap-2">
                 <TextInput
                   label="Name"
-                  placeholder="Ramesh"
+                  placeholder="Enter customer name"
                   value={newCustomer.name}
                   onChange={(event) =>
                     setNewCustomer((current) => ({ ...current, name: event.target.value }))
@@ -239,36 +338,115 @@ export function OrderCustomerPicker({
                     setNewCustomer((current) => ({ ...current, phone: event.target.value }))
                   }
                 />
-                <div className="flex gap-2">
-                  <Button
-                    variant="secondary"
-                    className="flex-1"
-                    onClick={() => setCreateOpen(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    className="flex-1"
-                    loading={creating}
-                    disabled={!newCustomer.name.trim()}
-                    onClick={() => void create()}
-                  >
-                    Create &amp; link
-                  </Button>
-                </div>
               </div>
-            ) : (
+              {capabilities.customerAddressEnabled ? (
+                <TextInput
+                  label="Billing address"
+                  hint="optional"
+                  placeholder="Enter billing address"
+                  value={newCustomer.address ?? ""}
+                  onChange={(event) =>
+                    setNewCustomer((current) => ({
+                      ...current,
+                      address: event.target.value,
+                    }))
+                  }
+                />
+              ) : null}
+              {capabilities.customerGstEnabled ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <TextInput
+                    label="Company name"
+                    hint="optional"
+                    value={newCustomer.companyName ?? ""}
+                    onChange={(event) =>
+                      setNewCustomer((current) => ({
+                        ...current,
+                        companyName: event.target.value,
+                      }))
+                    }
+                  />
+                  <TextInput
+                    label="Legal name"
+                    hint="optional"
+                    value={newCustomer.legalName ?? ""}
+                    onChange={(event) =>
+                      setNewCustomer((current) => ({
+                        ...current,
+                        legalName: event.target.value,
+                      }))
+                    }
+                  />
+                  <TextInput
+                    label="GSTIN"
+                    hint="optional"
+                    placeholder="Enter GSTIN"
+                    value={newCustomer.gstin ?? ""}
+                    onChange={(event) =>
+                      setNewCustomer((current) => ({
+                        ...current,
+                        gstin: event.target.value.toUpperCase(),
+                      }))
+                    }
+                  />
+                  <TextInput
+                    label="State code"
+                    hint="place of supply"
+                    placeholder="Enter state code"
+                    value={newCustomer.stateCode ?? ""}
+                    onChange={(event) =>
+                      setNewCustomer((current) => ({
+                        ...current,
+                        stateCode: event.target.value,
+                      }))
+                    }
+                  />
+                </div>
+              ) : null}
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  onClick={() => setCreateOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1"
+                  loading={creating}
+                  disabled={!newCustomer.name.trim()}
+                  onClick={() => void create()}
+                >
+                  Create &amp; link
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {createCustomer ? (
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  className="flex min-h-9 items-center gap-1.5 text-[13px] font-medium text-brand-700"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  {search.trim()
+                    ? `Create "${search.trim()}" as a new customer`
+                    : "New customer"}
+                </button>
+              ) : null}
               <button
                 type="button"
-                onClick={openCreate}
-                className="flex min-h-9 items-center gap-1.5 text-[13px] font-medium text-brand-700"
+                onClick={() => setWalkInOpen((current) => !current)}
+                className="flex min-h-9 items-center text-[13px] font-medium text-ink-secondary"
               >
-                <Search className="h-3.5 w-3.5" />
-                {search.trim()
-                  ? `Create "${search.trim()}" as a new customer`
-                  : "New customer"}
+                {walkInOpen ? "Hide walk-in details" : "Walk-in customer"}
               </button>
-            )
+            </div>
+          )}
+
+          {walkInOpen && !createOpen ? (
+            <div className="space-y-2">{buyerFields}</div>
           ) : null}
         </>
       )}
@@ -286,62 +464,6 @@ export function OrderCustomerPicker({
                 grandTotalPaise > 0 ? formatPaise(grandTotalPaise) : "The order total"
               } will be added to ${selected.name}'s Khata. Record a payment below to settle it now.`}
         </p>
-      ) : null}
-
-      <div className="grid grid-cols-2 gap-2">
-        <TextInput
-          label="Customer name"
-          placeholder="Walk-in"
-          value={draft.buyerName}
-          onChange={(event) => onPatch({ buyerName: event.target.value })}
-        />
-        <PhoneInput
-          label="Phone number"
-          hint="optional"
-          value={draft.buyerPhone}
-          onChange={(event) => onPatch({ buyerPhone: event.target.value })}
-        />
-      </div>
-
-      {capabilities.customerAddressEnabled ? (
-        <TextInput
-          label="Billing address"
-          hint="optional"
-          placeholder="House, street, city, PIN"
-          value={draft.buyerAddress}
-          onChange={(event) => onPatch({ buyerAddress: event.target.value })}
-        />
-      ) : null}
-
-      {capabilities.customerGstEnabled ? (
-        <div className="grid grid-cols-2 gap-2">
-          <TextInput
-            label="Company name"
-            hint="optional"
-            value={draft.buyerCompanyName}
-            onChange={(event) => onPatch({ buyerCompanyName: event.target.value })}
-          />
-          <TextInput
-            label="Legal name"
-            hint="optional"
-            value={draft.buyerLegalName}
-            onChange={(event) => onPatch({ buyerLegalName: event.target.value })}
-          />
-          <TextInput
-            label="GSTIN"
-            hint="optional"
-            placeholder="27ABCDE1234F1Z5"
-            value={draft.buyerGstin}
-            onChange={(event) => onPatch({ buyerGstin: event.target.value })}
-          />
-          <TextInput
-            label="State code"
-            hint="place of supply"
-            placeholder="27"
-            value={draft.buyerStateCode}
-            onChange={(event) => onPatch({ buyerStateCode: event.target.value })}
-          />
-        </div>
       ) : null}
     </section>
   );

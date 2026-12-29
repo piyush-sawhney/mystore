@@ -1986,7 +1986,7 @@ function CustomerDetail({
                           <span className="mt-1 block w-44 space-y-1">
                             <TextInput
                               aria-label="Why are you cancelling this entry?"
-                              placeholder="Why are you cancelling this entry?"
+                              placeholder="Enter reason for cancellation"
                               value={voidReason}
                               onChange={(event) => setVoidReason(event.target.value)}
                             />
@@ -2133,7 +2133,7 @@ function CustomerDetail({
               label="Customer Note (internal)"
               hint="team only · shown on every order for this customer"
               rows={4}
-              placeholder="Prefers UPI. Delivers on Sundays. Asked for a bulk quote."
+              placeholder="Add a note about this customer"
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
             />
@@ -2282,7 +2282,7 @@ function CustomerDetail({
                 <TextInput
                   label="Tags"
                   hint="comma separated"
-                  placeholder="vip, wholesale"
+                  placeholder="Add tags"
                   value={tags}
                   onChange={(event) => setTags(event.target.value)}
                 />
@@ -2358,7 +2358,7 @@ function CustomerDetail({
                       <TextInput
                         label="Block reason"
                         hint="optional"
-                        placeholder="e.g. Cheque returned twice"
+                        placeholder="Enter reason"
                         value={blockReason}
                         onChange={(event) => setBlockReason(event.target.value)}
                       />

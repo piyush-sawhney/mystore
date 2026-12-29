@@ -358,7 +358,7 @@ export function UpgradeSheet({
             <MoneyAmount paise={netPayable} />
           </div>
           <p className="flex items-center gap-1 pt-1 text-xs text-ink-muted">
-            <Sparkles className="h-3 w-3" /> GST included. Add-ons bought mid-cycle
+            <Sparkles className="h-3 w-3" /> GST included. Extras bought mid-cycle
             are prorated at checkout.
           </p>
         </div>

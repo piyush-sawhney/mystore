@@ -35,6 +35,11 @@ async def webhook_retention(conn: AsyncConnection, settings: Settings) -> dict[s
 
 
 async def booking_hold_sweep(conn: AsyncConnection, settings: Settings) -> dict[str, Any]:
-    """Release soft-held slots that can never be confirmed anymore."""
-    row = await (await conn.execute("SELECT app.release_expired_booking_holds() AS n")).fetchone()
+    """Release soft holds that are past, cancelled, or older than the hold TTL."""
+    row = await (
+        await conn.execute(
+            "SELECT app.release_expired_booking_holds(%s) AS n",
+            (settings.booking_hold_ttl_minutes,),
+        )
+    ).fetchone()
     return {"bookings_released": int(row["n"] if row else 0)}

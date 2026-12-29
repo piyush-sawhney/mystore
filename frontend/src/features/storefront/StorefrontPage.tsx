@@ -2011,7 +2011,7 @@ function RequestSheet({
           inputMode="tel"
           autoComplete="tel-national"
           prefix="+91"
-          placeholder="98111 22334"
+          placeholder="Enter mobile number"
           value={nationalPhone(phone)}
           onChange={(event) => {
             const national = nationalPhone(event.target.value);

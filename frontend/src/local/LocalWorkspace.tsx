@@ -348,7 +348,7 @@ function LocalShell() {
           <TextInput
             label="Shop name"
             autoFocus
-            placeholder="Sharma Kirana"
+            placeholder="Enter shop name"
             value={shopForm.name}
             onChange={(event) =>
               setShopForm((current) => ({ ...current, name: event.target.value }))

@@ -88,6 +88,17 @@ export interface OrderCustomerOption {
   stateCode?: string | null;
 }
 
+/** Fields collected when creating a customer from the order flow. */
+export interface OrderNewCustomerInput {
+  name: string;
+  phone: string;
+  address?: string;
+  companyName?: string;
+  legalName?: string;
+  gstin?: string;
+  stateCode?: string;
+}
+
 export interface OrderDraftModifier {
   optionId: string | null;
   groupName: string;
@@ -298,8 +309,10 @@ export interface OrderComposerGateway {
   /** Workspace: lazily load variants + add-on groups for an item. */
   loadItemDetail?: (itemId: string) => Promise<OrderCatalogItem | null>;
   searchCustomers: (search: string) => Promise<OrderCustomerOption[]>;
-  createCustomer?: (input: { name: string; phone: string }) => Promise<OrderCustomerOption>;
+  createCustomer?: (input: OrderNewCustomerInput) => Promise<OrderCustomerOption>;
   createItem?: (input: { name: string; pricePaise: number }) => Promise<OrderCatalogItem | null>;
+  /** Workspace: open the full Add item flow and return the saved item. */
+  openNewItemFlow?: () => Promise<OrderCatalogItem | null>;
   /** Workspace: dry-run totals + validation issues from the server. */
   preview?: (payload: OrderCreatePayload) => Promise<OrderPreviewResult | null>;
   submit: (payload: OrderCreatePayload, draft: OrderDraft) => Promise<OrderSubmitResult | void>;

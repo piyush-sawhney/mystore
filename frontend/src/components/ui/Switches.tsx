@@ -19,9 +19,12 @@ const segmentTone: Record<SwitchTone, string> = {
 export function SwitchVisual({
   checked,
   tone = "brand",
+  offTone,
 }: {
   checked: boolean;
   tone?: SwitchTone;
+  /** Optional semantic colour while the switch is off (e.g. closed shop). */
+  offTone?: SwitchTone;
 }) {
   return (
     <span className="relative inline-flex h-6 w-10 shrink-0 items-center">
@@ -29,6 +32,7 @@ export function SwitchVisual({
         aria-hidden
         data-checked={checked || undefined}
         data-tone={tone}
+        data-off-tone={!checked ? offTone : undefined}
         className="spatial-switch-track absolute inset-0 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-brand-200 peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-canvas"
       />
       <span
@@ -51,6 +55,7 @@ export function SwitchRow({
   onChange,
   disabled = false,
   tone = "brand",
+  offTone,
   className,
 }: {
   label: string;
@@ -59,6 +64,7 @@ export function SwitchRow({
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   tone?: SwitchTone;
+  offTone?: SwitchTone;
   className?: string;
 }) {
   return (
@@ -84,7 +90,7 @@ export function SwitchRow({
           onChange={(event) => onChange(event.target.checked)}
           className="peer sr-only"
         />
-        <SwitchVisual checked={checked} tone={tone} />
+        <SwitchVisual checked={checked} tone={tone} offTone={offTone} />
       </span>
     </label>
   );

@@ -268,7 +268,7 @@ export function LocalItemsPage({
             autoFocus
             formatIndian
             className="h-14 rounded-2xl text-xl"
-            placeholder="40"
+            placeholder="Enter price"
             value={form.price}
             onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))}
             onKeyDown={(event) => {
@@ -364,7 +364,7 @@ export function LocalItemsPage({
             aria-label="Item name"
             autoFocus
             className={FLOW_INPUT}
-            placeholder="Masala Chai"
+            placeholder="Enter item name"
             value={form.name}
             onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
             onKeyDown={(event) => {
@@ -634,14 +634,14 @@ export function LocalItemsPage({
           <TextInput
             label="Item name"
             autoFocus
-            placeholder="Masala Chai"
+            placeholder="Enter item name"
             value={form.name}
             onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
           />
           <MoneyInput
             label="Price"
             formatIndian
-            placeholder="40"
+            placeholder="Enter price"
             value={form.price}
             onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))}
           />

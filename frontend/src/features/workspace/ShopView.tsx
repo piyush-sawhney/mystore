@@ -740,7 +740,7 @@ export function ShopView({
                     <input
                       value={link.label}
                       maxLength={40}
-                      placeholder="Instagram"
+                      placeholder="Link label"
                       aria-label={`Link ${index + 1} label`}
                       onChange={(event) =>
                         setLinksDraft((current) =>
@@ -755,7 +755,7 @@ export function ShopView({
                     />
                     <input
                       value={link.url}
-                      placeholder="https://..."
+                      placeholder="Enter URL"
                       aria-label={`Link ${index + 1} URL`}
                       onChange={(event) =>
                         setLinksDraft((current) =>

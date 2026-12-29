@@ -96,7 +96,7 @@ export function BillPage() {
         ].filter((v): v is string => Boolean(v)),
         extraRows: breakdown
           .slice(1)
-          .map((row) => ({ name: row.label ?? "Add-on", amountPaise: row.total_paise })),
+          .map((row) => ({ name: row.label ?? "Extras", amountPaise: row.total_paise })),
       };
     }
     const modifiers = (item.selected_modifiers ?? [])
@@ -107,7 +107,7 @@ export function BillPage() {
       ...base,
       subLines: [
         item.variant_label,
-        modifiers ? `Add-ons: ${modifiers}` : null,
+        modifiers ? `Extras: ${modifiers}` : null,
         bookingLabel,
         item.tax_rate_bps
           ? `GST ${item.tax_rate_bps / 100}%${item.hsn_sac_code ? ` · HSN ${item.hsn_sac_code}` : ""}`

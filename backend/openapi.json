@@ -18046,6 +18046,18 @@
             "type": "string",
             "format": "date-time",
             "title": "Ends At"
+          },
+          "service_ends_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Ends At"
           }
         },
         "type": "object",

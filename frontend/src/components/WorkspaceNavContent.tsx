@@ -1,6 +1,6 @@
 import {
-  CalendarCog,
   CalendarClock,
+  CalendarDays,
   CheckSquare,
   ChevronDown,
   CloudUpload,
@@ -114,8 +114,8 @@ function NavRow({
 /**
  * The one navigation body behind the top-left logo (mobile drawer) and the
  * desktop rail. Primary destinations mirror the mobile bottom bar
- * (Customers · Items · Orders · Money · Tasks); Appointments, when enabled,
- * gets its own section above Quick settings.
+ * (Customers · Items · Orders · Money · Tasks); Appointments and its separate
+ * settings page get their own section above Quick settings.
  */
 export function WorkspaceNavContent({
   merchantId,
@@ -137,7 +137,7 @@ export function WorkspaceNavContent({
 }) {
   const { user, membership, signOut } = useAuth();
   const { data: today } = useToday(merchantId);
-  const { slots } = useShopCapabilities(merchantId);
+  const { services, slots } = useShopCapabilities(merchantId);
   const { canInstall, install } = useInstallPrompt();
   const showInstall = !isStandalone();
   const isLocalAdmin = adminConsoleUrl.startsWith("/");
@@ -179,22 +179,22 @@ export function WorkspaceNavContent({
         </Section>
       ) : null}
 
-      {slots ? (
+      {services ? (
         <Section title="Appointments">
           <div className="spatial-card divide-y divide-border-subtle overflow-hidden rounded-2xl">
             <SettingsRow
               to="/app/appointments"
               onClick={onNavigate}
-              icon={<CalendarClock className="h-4 w-4" />}
+              icon={<CalendarDays className="h-4 w-4" />}
               label="Appointments"
-              description="Bookings and time slots"
+              description={slots ? "Bookings, blocks and rescheduling" : "Appointments are off"}
             />
             <SettingsRow
-              to="/app/settings?section=appointment-settings"
+              to="/app/appointments/settings"
               onClick={onNavigate}
-              icon={<CalendarCog className="h-4 w-4" />}
+              icon={<CalendarClock className="h-4 w-4" />}
               label="Appointment settings"
-              description="Appointment books and capacity"
+              description="Booking switch, hours and appointment books"
             />
           </div>
         </Section>
@@ -207,7 +207,7 @@ export function WorkspaceNavContent({
             onClick={onNavigate}
             icon={<Settings className="h-4 w-4" />}
             label="Shop settings"
-            description="Profile, shop page, hours and payments"
+            description="Profile, shop page and payments"
           />
           <AppearanceNavRow />
           <SettingsRow

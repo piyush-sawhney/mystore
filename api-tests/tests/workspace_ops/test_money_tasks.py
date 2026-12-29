@@ -222,6 +222,55 @@ def test_expense_can_link_a_cancelled_order(
     assert created["order_status"] == "cancelled"
 
 
+def test_money_in_can_link_order_and_customer_and_shows_on_order(
+    owner: Account, create_item, create_customer
+) -> None:
+    customer = create_customer(name="Meera Income")
+    item = create_item(name="Income Link Item", base_price_paise=10000)
+    order = _create_order_for_links(owner, customer, item)
+
+    created = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={
+            "entry_type": "other_income",
+            "amount_paise": 3000,
+            "payment_mode": "upi",
+            "order_id": order.id,
+        },
+        expected=201,
+    ).json()
+    assert created["entry_type"] == "other_income"
+    assert created["order_id"] == order.id
+    assert created["customer_id"] == customer["id"]
+    assert created["order_number"] == order.order_number
+    assert created["customer_name"] == "Meera Income"
+
+    detail = owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}", expected=200
+    ).json()
+    assert [row["id"] for row in detail["expenses"]] == [created["id"]]
+    assert detail["expenses"][0]["entry_type"] == "other_income"
+
+
+def test_money_category_must_match_entry_direction(owner: Account) -> None:
+    category = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/categories",
+        json={"entry_type": "expense", "name": f"Out only {uuid.uuid4().hex[:6]}"},
+        expected=201,
+    ).json()
+    rejected = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/money/entries",
+        json={
+            "entry_type": "other_income",
+            "amount_paise": 1000,
+            "payment_mode": "cash",
+            "category_id": category["id"],
+        },
+        expected=422,
+    )
+    assert problem(rejected).code == "MONEY_CATEGORY_TYPE_MISMATCH"
+
+
 def test_money_in_is_separate_and_counts_as_cash_in(owner: Account) -> None:
     income = owner.client.post(
         f"/api/v1/m/{owner.merchant_id}/money/entries",
@@ -229,19 +278,6 @@ def test_money_in_is_separate_and_counts_as_cash_in(owner: Account) -> None:
         expected=201,
     ).json()
     assert income["entry_type"] == "other_income"
-
-    # Linking is an expense-only concept.
-    rejected = owner.client.post(
-        f"/api/v1/m/{owner.merchant_id}/money/entries",
-        json={
-            "entry_type": "other_income",
-            "amount_paise": 1000,
-            "payment_mode": "cash",
-            "customer_id": str(uuid.uuid4()),
-        },
-        expected=422,
-    )
-    assert problem(rejected).code == "VALIDATION_ERROR"
 
     cashflow = _cashflow_with_in(owner, 4000)
     assert cashflow.other_income_paise == 4000

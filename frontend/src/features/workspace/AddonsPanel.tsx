@@ -126,13 +126,13 @@ export function AddonsPanel() {
       {isLoading ? <p className="text-sm text-ink-muted">Loading…</p> : null}
       {!isLoading && (groups ?? []).length === 0 ? (
         <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
-          <p className="text-base font-semibold">No add-ons yet</p>
+          <p className="text-base font-semibold">No extras yet</p>
           <p className="mt-1 text-[15px] text-ink-secondary">
-            An add-on group holds the extras customers can pick - for example
-            “Extras” with “Gift wrap +₹20” or “Extra 30 minutes +₹100”.
+            An extras group holds the optional choices customers can add on top of an
+            item.
           </p>
           <Button className="mt-4" onClick={() => setEditing("new")}>
-            Create your first add-on
+            Create your first extras group
           </Button>
         </div>
       ) : null}
@@ -162,7 +162,7 @@ export function AddonsPanel() {
                 variant="ghost"
                 size="icon"
                 aria-label={`Edit ${group.name}`}
-                title="Edit add-on"
+                title="Edit extras"
                 className="h-9 w-9 min-h-9 min-w-9"
                 onClick={() => setEditing(group)}
               >
@@ -172,7 +172,7 @@ export function AddonsPanel() {
                 variant="ghost"
                 size="icon"
                 aria-label={`Delete ${group.name}`}
-                title="Delete add-on"
+                title="Delete extras"
                 className="h-9 w-9 min-h-9 min-w-9 text-danger-700"
                 onClick={() => setConfirmingId(group.id)}
               >
@@ -248,7 +248,7 @@ export function AddonsPanel() {
         onOpenChange={(open) => {
           if (!open) setEditing(null);
         }}
-        title={editing === "new" ? "New add-on group" : "Edit add-on group"}
+        title={editing === "new" ? "New extras group" : "Edit extras group"}
         description="One group with priced items. Attach it to as many items as you like."
       >
         {editing !== null ? (
@@ -348,7 +348,7 @@ export function AddonEditor({
           "/api/v1/m/{merchant_id}/catalog/modifier-groups",
           { params: { path: { merchant_id: merchantId } }, body },
         );
-        if (apiError || !data) throw apiError ?? new Error("Could not create add-on");
+        if (apiError || !data) throw apiError ?? new Error("Could not create extras group");
         onCreated?.((data as unknown as { id: string }).id);
       }
       await refresh();
@@ -384,7 +384,7 @@ export function AddonEditor({
     <div className="space-y-3 pb-2">
       <TextInput
         label="Group name"
-        placeholder="Extras"
+        placeholder="Enter group name"
         maxLength={80}
         value={draft.name}
         onChange={(event) => patch({ name: event.target.value })}
@@ -427,9 +427,9 @@ export function AddonEditor({
       </p>
       {!draft.multiple ? (
         <p className="text-[12px] text-ink-muted">
-          One choice only, with a different price per choice? That&apos;s a
-          Choice on the item itself. Extras are add-ons on top — extra cheese,
-          gift wrap, a side dish.
+          One choice only, with a different price per choice? Use a Choice on the
+          item itself. Extras are optional choices customers can add on top of an
+          item.
         </p>
       ) : null}
 
@@ -441,8 +441,8 @@ export function AddonEditor({
               <div className="min-w-0 flex-1">
                 <TextInput
                   label="Item"
-                  aria-label={`Add-on ${index + 1}`}
-                  placeholder="Gift wrap"
+                  aria-label={`Extra item ${index + 1}`}
+                  placeholder="Enter extra item name"
                   maxLength={80}
                   value={option.label}
                   onChange={(event) => patchOption(index, { label: event.target.value })}
@@ -451,7 +451,7 @@ export function AddonEditor({
               <div className="w-28 shrink-0">
                 <MoneyInput
                   label="Price"
-                  aria-label={`Price for add-on ${index + 1}`}
+                  aria-label={`Price for extra item ${index + 1}`}
                   placeholder="0"
                   value={option.price}
                   onChange={(event) => patchOption(index, { price: event.target.value })}
@@ -477,7 +477,7 @@ export function AddonEditor({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <TextInput
                   label="HSN / SAC"
-                  aria-label={`HSN for add-on ${index + 1}`}
+                  aria-label={`HSN for extra item ${index + 1}`}
                   placeholder="Optional"
                   value={option.hsn}
                   onChange={(event) => patchOption(index, { hsn: event.target.value })}
@@ -485,7 +485,7 @@ export function AddonEditor({
                 <TextInput
                   label="GST %"
                   hint="blank = item's"
-                  aria-label={`GST % for add-on ${index + 1}`}
+                  aria-label={`GST % for extra item ${index + 1}`}
                   inputMode="decimal"
                   value={option.taxRate}
                   onChange={(event) => patchOption(index, { taxRate: event.target.value })}
@@ -502,7 +502,7 @@ export function AddonEditor({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <TextInput
                   label="Stock"
-                  aria-label={`Stock for add-on ${index + 1}`}
+                  aria-label={`Stock for extra item ${index + 1}`}
                   inputMode="numeric"
                   value={option.stockQty}
                   onChange={(event) =>
@@ -512,7 +512,7 @@ export function AddonEditor({
                 <TextInput
                   label="Low stock at"
                   hint="optional"
-                  aria-label={`Low stock alert for add-on ${index + 1}`}
+                  aria-label={`Low stock alert for extra item ${index + 1}`}
                   inputMode="numeric"
                   value={option.lowStock}
                   onChange={(event) =>
@@ -538,7 +538,7 @@ export function AddonEditor({
           Customers see
         </p>
         <p className="mt-1 text-[15px] font-semibold text-ink-primary">
-          {draft.name.trim() || "Add-on group"}
+          {draft.name.trim() || "Extras group"}
           {draft.required ? <span className="text-danger-700"> *</span> : null}
         </p>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -592,8 +592,8 @@ export function AddonEditor({
         {initial ? (
           <Button
             variant="danger"
-            aria-label="Delete add-on group"
-            title="Delete add-on group"
+            aria-label="Delete extras group"
+            title="Delete extras group"
             loading={saving}
             onClick={() => setConfirmingRemove(true)}
           >
@@ -609,7 +609,7 @@ export function AddonEditor({
           disabled={!draft.name.trim() || !draft.options.some((option) => option.label.trim())}
           onClick={() => void save()}
         >
-          {initial ? "Save changes" : "Create add-on"}
+          {initial ? "Save changes" : "Create extras group"}
         </Button>
       </div>
     </div>

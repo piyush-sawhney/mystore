@@ -326,6 +326,24 @@
       var(--color-danger-600) 50%,
       var(--color-danger-700));
   }
+  .spatial-switch-track[data-off-tone="positive"]:not([data-checked="true"]) {
+    background: linear-gradient(180deg,
+      color-mix(in srgb, var(--color-positive-600) 82%, var(--material-mix-key)),
+      var(--color-positive-600) 50%,
+      var(--color-positive-700));
+  }
+  .spatial-switch-track[data-off-tone="attention"]:not([data-checked="true"]) {
+    background: linear-gradient(180deg,
+      color-mix(in srgb, var(--color-attention-600) 82%, var(--material-mix-key)),
+      var(--color-attention-600) 50%,
+      var(--color-attention-700));
+  }
+  .spatial-switch-track[data-off-tone="danger"]:not([data-checked="true"]) {
+    background: linear-gradient(180deg,
+      color-mix(in srgb, var(--color-danger-600) 82%, var(--material-mix-key)),
+      var(--color-danger-600) 50%,
+      var(--color-danger-700));
+  }
   /* Focus ring reaches the rail through the hidden native switch input. */
   span:has(> input.peer:focus-visible) .spatial-switch-track {
     outline: 2px solid var(--color-brand-200);

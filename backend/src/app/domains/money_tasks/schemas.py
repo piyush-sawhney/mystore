@@ -70,14 +70,6 @@ class MoneyEntryCreate(BaseModel):
             raise ValueError("gst_amount_paise cannot exceed amount_paise")
         return self
 
-    @model_validator(mode="after")
-    def _links_are_expenses_only(self) -> MoneyEntryCreate:
-        if self.entry_type != "expense" and (
-            self.order_id is not None or self.customer_id is not None
-        ):
-            raise ValueError("only expenses can be linked to an order or customer")
-        return self
-
 
 class MoneyEntryVoid(BaseModel):
     reason: str = Field(min_length=1, max_length=160)

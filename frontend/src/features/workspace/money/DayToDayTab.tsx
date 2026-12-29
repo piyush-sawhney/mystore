@@ -242,7 +242,7 @@ export function DayToDayTab({
                       <p className="truncate text-[15px]">
                         {entry.party_name ||
                           entry.category_name ||
-                          (entry.entry_type === "expense" ? "Expense" : "Money in")}
+                          (entry.entry_type === "expense" ? "Money out" : "Money in")}
                         {entry.accounting_kind === "non_operating" ? (
                           <span className="ml-1 text-xs text-ink-muted">(personal)</span>
                         ) : null}
@@ -318,7 +318,7 @@ export function DayToDayTab({
                     <div className="mt-2 space-y-2 spatial-inset rounded-xl p-2">
                       <TextInput
                         label="Why are you cancelling this?"
-                        placeholder="Wrong amount entered"
+                        placeholder="Enter reason for cancellation"
                         value={voidReason}
                         onChange={(event) => setVoidReason(event.target.value)}
                       />
@@ -368,13 +368,13 @@ export function DayToDayTab({
         </section>
       ) : (
         <section className="spatial-card rounded-2xl p-4 shadow-e3">
-          <h2 className="text-base font-semibold">Record what you spend</h2>
+          <h2 className="text-base font-semibold">Record money out</h2>
           <p className="mt-1 text-[15px] text-ink-secondary">
-            Expenses you add reach the owner right away. Only owners and managers can see
+            Money out entries reach the owner right away. Only owners and managers can see
             the full money ledger.
           </p>
           <Button className="mt-3 w-full" onClick={onAddExpense}>
-            Add expense
+            Add money out
           </Button>
         </section>
       )}

@@ -89,7 +89,7 @@ const FEATURES = [
   {
     icon: Package,
     title: "Items, stock and photos",
-    body: "Variants, add-ons, low-stock hints and time slots for services. Photos upload even on a slow connection.",
+    body: "Variants, extras, low-stock hints and time slots for services. Photos upload even on a slow connection.",
   },
   {
     icon: WifiOff,

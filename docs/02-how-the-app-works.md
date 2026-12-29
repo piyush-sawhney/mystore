@@ -133,7 +133,9 @@ mindmap
 | `/app/orders` | Orders (main page): requests/active/done/cancelled, unpaid toggle, claims section, new orders | Team |
 | `/app/customers` | Khata: dues, advances, statements | Team |
 | `/app/items` | Catalog + "my business page" share card | Team |
-| `/app/money` | Expenses and cash ledger, with a Categories sheet and an owner-only Finance tab (profit, GST) | Team (Categories owner/manager; Finance tab owner-only) |
+| `/app/appointments` | Day timeline and month calendar for appointments, blocking time and rescheduling | Team |
+| `/app/appointments/settings` | Appointment booking switch, opening hours and appointment books | Team |
+| `/app/money` | Money out / Money in entry, cash ledger, with a Categories sheet and an owner-only Finance tab (profit, GST) | Team (Categories owner/manager; Finance tab owner-only) |
 | `/app/tasks` | Reminders and repeating tasks | Team |
 | `/app/settings` | Shop details, UPI, GST, slug, security, notifications | Team |
 | `/app/message-templates` | Chat/SMS wording overrides, opened from Quick settings | Team (edit needs `storefront.write`) |
@@ -193,17 +195,17 @@ sequenceDiagram
 - **Estimated profit** = confirmed sales (without GST and deposits) − buying
   cost of items sold − operating expenses. Personal withdrawals are shown
   separately and never reduce profit.
-- **Expense categories** are just labels for grouping. Every shop starts with
+- **Money out categories** are just labels for grouping. Every shop starts with
   four (Stock, Rent, Staff, Other Expense); the owner can add, hide or delete
-  them from the Categories sheet on the Money page, and an expense never needs
-  one.
-- **Expenses are only money out.** Money comes in from order payments (logged
+  them from the Categories sheet on the Money page, and an entry never needs
+  one. Money in has its own separate category list.
+- **Money out is only money out.** Money comes in from order payments (logged
   on the order or confirming a customer's "I paid" claim) or from the separate
-  **Money in** action on the Money page (owner/manager). The expense form never
-  records money in.
-- An expense can optionally be **linked to an order and/or a customer**. Linked
-  expenses are listed on the order for owners and managers so an order's cost
-  can be checked against it.
+  **Money in** action on the Money page (owner/manager). The Money out form
+  never records money in.
+- A money entry (Money out or Money in) can optionally be **linked to an order
+  and/or a customer**. Linked entries are listed on the order for owners and
+  managers so an order's money can be checked against it.
 
 ## Team roles, in plain words
 

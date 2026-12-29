@@ -162,7 +162,7 @@ export function OnboardingPage() {
           <TextInput
             label="Business name"
             name="display_name"
-            placeholder="Sharma General Store"
+            placeholder="Enter shop name"
             value={form.display_name}
             onChange={(event) =>
               setForm((current) => ({ ...current, display_name: event.target.value }))

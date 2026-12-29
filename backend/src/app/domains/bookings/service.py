@@ -91,6 +91,32 @@ def _round_up_to_step(moment: datetime, anchor: datetime, step: timedelta) -> da
     return anchor + steps * step
 
 
+def rescheduled_service_end(
+    *,
+    old_starts_at: datetime,
+    old_ends_at: datetime,
+    old_service_ends_at: datetime | None,
+    new_starts_at: datetime,
+    new_ends_at: datetime,
+) -> datetime:
+    """Keep the real service duration when a booking moves.
+
+    The blocked span includes the cleanup buffer, so moving only ``ends_at``
+    would otherwise leave ``service_ends_at`` pointing at the old time. The
+    service duration is taken from the old row and clamped to the new blocked
+    span.
+    """
+
+    old_service_end = old_service_ends_at or old_ends_at
+    service_span = old_service_end - old_starts_at
+    if service_span <= timedelta(0):
+        service_span = old_ends_at - old_starts_at
+    candidate = new_starts_at + service_span
+    if candidate <= new_starts_at:
+        candidate = new_ends_at
+    return min(candidate, new_ends_at)
+
+
 def compute_available_slots(
     *,
     now: datetime,
@@ -420,8 +446,15 @@ async def assert_requested_slot(
                 (merchant_id, item["resource_id"]),
             )
         ).fetchone()
-        resource = dict(row) if row else None
-    if resource is None:
+        if row is None or not row["is_active"]:
+            raise AppError(
+                409,
+                "RESOURCE_UNAVAILABLE",
+                "Schedule unavailable",
+                "This appointment book is no longer accepting bookings.",
+            )
+        resource = dict(row)
+    else:
         resource = await ensure_default_resource(conn, merchant_id, create=False)
     if resource.get("id") is None:
         raise AppError(
@@ -568,6 +601,103 @@ async def reactivate_order_slots(
     return len(rows)
 
 
+async def _assert_reschedule_fits_schedule(
+    conn: AsyncConnection,
+    *,
+    merchant_id: uuid.UUID,
+    booking: dict[str, Any],
+    resource: dict[str, Any],
+    starts_at: datetime,
+    ends_at: datetime,
+    service_ends_at: datetime,
+) -> None:
+    """Apply the same opening-hours/step/lead/away rules as a fresh booking."""
+
+    merchant = await (
+        await conn.execute("SELECT timezone FROM merchants WHERE id = %s", (merchant_id,))
+    ).fetchone()
+    timezone = (merchant["timezone"] if merchant else None) or "Asia/Kolkata"
+    tz = ZoneInfo(timezone)
+    local_start = starts_at.astimezone(tz)
+    day = local_start.date()
+    day_start = datetime.combine(day, datetime.min.time(), tzinfo=tz)
+    horizon_end = day_start + timedelta(days=1)
+
+    storefront = await (
+        await conn.execute(
+            "SELECT weekly_hours, away_until FROM merchant_storefronts WHERE merchant_id = %s",
+            (merchant_id,),
+        )
+    ).fetchone()
+    item = None
+    if booking.get("catalog_item_id"):
+        item = await (
+            await conn.execute(
+                "SELECT lead_time_mins, max_advance_days FROM catalog_items "
+                "WHERE merchant_id = %s AND id = %s",
+                (merchant_id, booking["catalog_item_id"]),
+            )
+        ).fetchone()
+
+    booking_rows = await (
+        await conn.execute(
+            """
+            SELECT starts_at, ends_at, seats_booked
+              FROM slot_bookings
+             WHERE merchant_id = %s AND resource_id = %s
+               AND timing_mode = 'exact_slot'
+               AND booking_status IN ('soft_held', 'confirmed')
+               AND starts_at < %s AND ends_at > %s
+               AND id <> %s
+            """,
+            (merchant_id, resource["id"], horizon_end, day_start, booking["id"]),
+        )
+    ).fetchall()
+    block_rows = await (
+        await conn.execute(
+            """
+            SELECT starts_at, ends_at FROM merchant_blocked_times
+             WHERE merchant_id = %s
+               AND (resource_id IS NULL OR resource_id = %s)
+               AND starts_at < %s AND ends_at > %s
+            """,
+            (merchant_id, resource["id"], horizon_end, day_start),
+        )
+    ).fetchall()
+
+    service_mins = max(1, int((service_ends_at - starts_at).total_seconds() // 60))
+    buffer_mins = max(0, int((ends_at - service_ends_at).total_seconds() // 60))
+    slots = compute_available_slots(
+        now=datetime.now(UTC),
+        timezone=timezone,
+        weekly_hours=resource.get("weekly_hours_override")
+        or (storefront["weekly_hours"] if storefront else None),
+        unit_duration_mins=service_mins,
+        buffer_mins=buffer_mins,
+        quantity=max(1, int(booking["seats_booked"] or 1)),
+        quantity_mode="seats",
+        capacity=int(resource["max_capacity"]),
+        slot_step_minutes=int(resource["slot_step_minutes"]),
+        lead_time_mins=int((item or {}).get("lead_time_mins") or 0),
+        max_advance_days=int((item or {}).get("max_advance_days") or 60),
+        away_until=storefront["away_until"] if storefront else None,
+        blocked_times=[(row["starts_at"], row["ends_at"]) for row in block_rows],
+        bookings=[
+            (row["starts_at"], row["ends_at"], int(row["seats_booked"]))
+            for row in booking_rows
+        ],
+        start_date=day,
+        days=1,
+    )
+    if not any(slot.starts_at == local_start for slot in slots):
+        raise AppError(
+            409,
+            "SLOT_UNAVAILABLE",
+            "Slot unavailable",
+            "That time is outside opening hours or already taken. Pick another.",
+        )
+
+
 async def reschedule_slot_atomic(
     conn: AsyncConnection,
     *,
@@ -575,6 +705,7 @@ async def reschedule_slot_atomic(
     booking_id: uuid.UUID,
     starts_at: datetime,
     ends_at: datetime,
+    service_ends_at: datetime | None = None,
 ) -> dict[str, Any]:
     booking = await (
         await conn.execute(
@@ -586,8 +717,24 @@ async def reschedule_slot_atomic(
         raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found", "It may have been removed.")
     if booking["timing_mode"] != "exact_slot":
         raise AppError(422, "BOOKING_NOT_RESCHEDULABLE", "No time slot", "This line has no slot.")
+    if booking["booking_status"] not in ("soft_held", "confirmed"):
+        raise AppError(
+            409,
+            "BOOKING_NOT_ACTIVE",
+            "Booking is not active",
+            "This appointment was released. Create a new booking instead.",
+        )
     if ends_at <= starts_at:
         raise AppError(422, "SLOT_INVALID", "Invalid slot", "Choose a valid time.")
+    if service_ends_at is not None and not (starts_at < service_ends_at <= ends_at):
+        raise AppError(422, "SLOT_INVALID", "Invalid slot", "Choose a valid time.")
+    resolved_service_end = service_ends_at or rescheduled_service_end(
+        old_starts_at=booking["starts_at"],
+        old_ends_at=booking["ends_at"],
+        old_service_ends_at=booking.get("service_ends_at"),
+        new_starts_at=starts_at,
+        new_ends_at=ends_at,
+    )
     resource = await _lock_resource(conn, merchant_id, booking["resource_id"])
     await _assert_no_block(conn, merchant_id, resource["id"], starts_at, ends_at)
     intervals = await _active_intervals(
@@ -608,18 +755,44 @@ async def reschedule_slot_atomic(
             "Slot just filled",
             "Someone else grabbed this slot. Pick another time.",
         )
+    await _assert_reschedule_fits_schedule(
+        conn,
+        merchant_id=merchant_id,
+        booking=dict(booking),
+        resource=resource,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        service_ends_at=resolved_service_end,
+    )
     row = await (
         await conn.execute(
             """
             UPDATE slot_bookings
-               SET starts_at = %s, ends_at = %s
+               SET starts_at = %s, ends_at = %s, service_ends_at = %s
              WHERE merchant_id = %s AND id = %s
             RETURNING *
             """,
-            (starts_at, ends_at, merchant_id, booking_id),
+            (starts_at, ends_at, resolved_service_end, merchant_id, booking_id),
         )
     ).fetchone()
     return {key: value for key, value in dict(row).items() if key != "slot_range"}
+
+
+async def _lock_all_resources(conn: AsyncConnection, merchant_id: uuid.UUID) -> None:
+    """Serialize a shop-wide block against bookings in every appointment book."""
+
+    rows = await (
+        await conn.execute(
+            "SELECT id FROM booking_resources "
+            "WHERE merchant_id = %s AND is_active = true ORDER BY id",
+            (merchant_id,),
+        )
+    ).fetchall()
+    for row in rows:
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))",
+            (f"booking-resource:{row['id']}",),
+        )
 
 
 async def block_time_atomic(
@@ -634,15 +807,43 @@ async def block_time_atomic(
 ) -> uuid.UUID:
     if ends_at <= starts_at:
         raise AppError(422, "BLOCK_INVALID", "Invalid time", "End must be after start.")
-    resource = await _lock_resource(conn, merchant_id, resource_id, create=True)
-    intervals = await _active_intervals(conn, merchant_id, resource["id"], starts_at, ends_at)
-    if intervals:
-        raise AppError(
-            409,
-            "SLOT_UNAVAILABLE",
-            "Time already booked",
-            "Reschedule or release those bookings first.",
-        )
+    target_resource_id: uuid.UUID | None
+    if resource_id is None:
+        # NULL means shop-wide; match the existing blocked-time convention so
+        # every appointment book hides the window.
+        await _lock_all_resources(conn, merchant_id)
+        conflict = await (
+            await conn.execute(
+                """
+                SELECT 1 FROM slot_bookings
+                 WHERE merchant_id = %s
+                   AND timing_mode = 'exact_slot'
+                   AND booking_status IN ('soft_held', 'confirmed')
+                   AND starts_at < %s AND ends_at > %s
+                 LIMIT 1
+                """,
+                (merchant_id, ends_at, starts_at),
+            )
+        ).fetchone()
+        if conflict is not None:
+            raise AppError(
+                409,
+                "SLOT_UNAVAILABLE",
+                "Time already booked",
+                "Reschedule or release those bookings first.",
+            )
+        target_resource_id = None
+    else:
+        resource = await _lock_resource(conn, merchant_id, resource_id, create=True)
+        intervals = await _active_intervals(conn, merchant_id, resource["id"], starts_at, ends_at)
+        if intervals:
+            raise AppError(
+                409,
+                "SLOT_UNAVAILABLE",
+                "Time already booked",
+                "Reschedule or release those bookings first.",
+            )
+        target_resource_id = resource["id"]
     row = await (
         await conn.execute(
             """
@@ -651,7 +852,7 @@ async def block_time_atomic(
             VALUES (%s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
-            (merchant_id, resource["id"], starts_at, ends_at, note, created_by),
+            (merchant_id, target_resource_id, starts_at, ends_at, note, created_by),
         )
     ).fetchone()
     return row["id"]
@@ -713,6 +914,8 @@ async def public_item_slots(
         modifier_extra = int(row["extra"] if row else 0)
 
     unit_duration = effective_duration_mins(item["duration_mins"], variant_duration, modifier_extra)
+    max_qty = item.get("max_qty_per_order")
+    quantity = max(1, min(int(qty or 1), int(max_qty or 100)))
     resource = await ensure_default_resource(conn, merchant_id, create=False)
     if item.get("resource_id"):
         row = await (
@@ -722,10 +925,19 @@ async def public_item_slots(
             )
         ).fetchone()
         if row is not None:
+            if not row["is_active"]:
+                # A deactivated book must never advertise slots that booking
+                # would reject. The item stays attached until moved.
+                return {
+                    "item_id": item["id"],
+                    "timezone": timezone,
+                    "resource_id": row["id"],
+                    "duration_mins": unit_duration,
+                    "quantity": quantity,
+                    "quantity_mode": item.get("quantity_mode") or "seats",
+                    "slots": [],
+                }
             resource = dict(row)
-
-    max_qty = item.get("max_qty_per_order")
-    quantity = max(1, min(int(qty or 1), int(max_qty or 100)))
 
     tz = ZoneInfo(timezone)
     first_day = start_date or datetime.now(tz).date()
@@ -740,9 +952,9 @@ async def public_item_slots(
              WHERE merchant_id = %s AND resource_id = %s
                AND timing_mode = 'exact_slot'
                AND booking_status IN ('soft_held', 'confirmed')
-               AND starts_at >= %s AND starts_at < %s
+               AND starts_at < %s AND ends_at > %s
             """,
-            (merchant_id, resource["id"], day_start, horizon_end),
+            (merchant_id, resource["id"], horizon_end, day_start),
         )
     ).fetchall()
     block_rows = await (
@@ -802,7 +1014,7 @@ async def day_schedule(    conn: AsyncConnection,
         await conn.execute(
             """
             SELECT b.id, b.order_id, b.order_item_id, b.starts_at, b.ends_at,
-                   b.booking_status, b.seats_booked,
+                   b.service_ends_at, b.booking_status, b.seats_booked,
                    b.resource_id, r.name AS resource_name,
                    o.order_number, o.order_status, o.buyer_name, o.buyer_phone,
                    o.public_token,
@@ -814,11 +1026,11 @@ async def day_schedule(    conn: AsyncConnection,
               LEFT JOIN booking_resources r
                 ON r.id = b.resource_id AND r.merchant_id = b.merchant_id
              WHERE b.merchant_id = %s
-               AND b.starts_at >= %s AND b.starts_at < %s
+               AND b.starts_at < %s AND b.ends_at > %s
                AND b.booking_status IN ('soft_held', 'confirmed')
              ORDER BY b.starts_at ASC, b.id ASC
             """,
-            (merchant_id, day_start, day_end),
+            (merchant_id, day_end, day_start),
         )
     ).fetchall()
     blocks = await (
@@ -826,10 +1038,11 @@ async def day_schedule(    conn: AsyncConnection,
             """
             SELECT id, starts_at, ends_at, reason AS block_note, resource_id
               FROM merchant_blocked_times
-             WHERE merchant_id = %s AND starts_at >= %s AND starts_at < %s
+             WHERE merchant_id = %s
+               AND starts_at < %s AND ends_at > %s
              ORDER BY starts_at ASC, id ASC
             """,
-            (merchant_id, day_start, day_end),
+            (merchant_id, day_end, day_start),
         )
     ).fetchall()
     return {
@@ -860,34 +1073,49 @@ async def month_schedule(
     bookings = await (
         await conn.execute(
             """
-            SELECT (starts_at AT TIME ZONE %s)::date AS day, count(*) AS bookings
+            SELECT starts_at, ends_at
               FROM slot_bookings
              WHERE merchant_id = %s
-               AND starts_at >= %s AND starts_at < %s
                AND booking_status IN ('soft_held', 'confirmed')
-             GROUP BY 1
+               AND (
+                    (starts_at >= %s AND starts_at < %s)
+                    OR (starts_at < %s AND ends_at > %s)
+               )
             """,
-            (timezone, merchant_id, start, end),
+            (merchant_id, start, end, end, start),
         )
     ).fetchall()
     blocks = await (
         await conn.execute(
             """
-            SELECT (starts_at AT TIME ZONE %s)::date AS day, count(*) AS blocks
+            SELECT starts_at, ends_at
               FROM merchant_blocked_times
-             WHERE merchant_id = %s AND starts_at >= %s AND starts_at < %s
-             GROUP BY 1
+             WHERE merchant_id = %s AND starts_at < %s AND ends_at > %s
             """,
-            (timezone, merchant_id, start, end),
+            (merchant_id, end, start),
         )
     ).fetchall()
     totals: dict[date, dict[str, int]] = {}
+    first_day = start.date()
+    last_day = next_month - timedelta(days=1)
+
+    def add_span(starts_at: datetime, ends_at: datetime | None, field: str) -> None:
+        local_start = starts_at.astimezone(tz)
+        first = local_start.date()
+        if ends_at is not None and ends_at > starts_at:
+            last = (ends_at.astimezone(tz) - timedelta(microseconds=1)).date()
+        else:
+            last = first
+        first = max(first, first_day)
+        last = min(last, last_day)
+        while first <= last:
+            totals.setdefault(first, {"bookings": 0, "blocks": 0})[field] += 1
+            first += timedelta(days=1)
+
     for row in bookings:
-        totals.setdefault(row["day"], {"bookings": 0, "blocks": 0})["bookings"] = int(
-            row["bookings"]
-        )
+        add_span(row["starts_at"], row["ends_at"], "bookings")
     for row in blocks:
-        totals.setdefault(row["day"], {"bookings": 0, "blocks": 0})["blocks"] = int(row["blocks"])
+        add_span(row["starts_at"], row["ends_at"], "blocks")
     return {
         "month": start.strftime("%Y-%m"),
         "timezone": timezone,

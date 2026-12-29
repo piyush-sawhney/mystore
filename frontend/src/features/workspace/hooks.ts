@@ -187,6 +187,7 @@ export interface OrderDetailRow extends OrderRow {
   payments?: Array<Record<string, unknown>>;
   expenses?: Array<{
     id: string;
+    entry_type?: string;
     amount_paise: number;
     payment_mode: string;
     occurred_at: string;

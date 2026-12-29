@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # stored UPI IDs unreadable, so it must be independent of JWT_SECRET.
     field_encryption_key: str | None = None
     upi_pending_hours: int = 24
+    # A pending storefront request keeps its slot for this long before the
+    # worker releases the soft hold. Accepting later re-checks capacity.
+    booking_hold_ttl_minutes: int = 60
     # Founder alert recipient for fleet-wide anomalies (e.g. UPI-change burst).
     platform_alert_email: str | None = None
     # WebAuthn (passkey) relying-party overrides. Unset = derived from

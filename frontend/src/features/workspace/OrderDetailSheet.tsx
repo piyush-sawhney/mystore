@@ -20,6 +20,7 @@ import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { MoneyInput, Select, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { SwitchRow } from "../../components/ui/Switches";
 import { UndoToast, type UndoToastState } from "../../components/ui/UndoToast";
 import {
   emptyAddress,
@@ -32,7 +33,7 @@ import { hasPermission } from "../../lib/permissions";
 import { cn, formatDate, formatDateTime, titleCase } from "../../lib/utils";
 import { copy } from "../../lib/copy";
 import { formatBookingLabel } from "../../lib/slots";
-import { AddExpenseSheet } from "./money/AddExpenseSheet";
+import { MoneyEntrySheet } from "./money/MoneyEntrySheet";
 import { useMoneyCategories } from "./money/queries";
 import type { LinkedCustomer, LinkedOrder } from "./money/types";
 import { OrderEditSheet } from "./OrderEditSheet";
@@ -524,11 +525,13 @@ export function OrderDetailSheet({
         : "Confirm restore";
   const restoreTarget =
     row?.cancelled_from_status === "requested" ? "Requested" : "Accepted";
-  const linkedExpenses = row?.expenses ?? [];
-  const linkedExpenseTotal = linkedExpenses.reduce(
-    (sum, expense) => sum + Number(expense.amount_paise ?? 0),
-    0,
-  );
+  const linkedEntries = row?.expenses ?? [];
+  const linkedOutTotal = linkedEntries
+    .filter((entry) => entry.entry_type !== "other_income")
+    .reduce((sum, entry) => sum + Number(entry.amount_paise ?? 0), 0);
+  const linkedInTotal = linkedEntries
+    .filter((entry) => entry.entry_type === "other_income")
+    .reduce((sum, entry) => sum + Number(entry.amount_paise ?? 0), 0);
   const initialExpenseOrder: LinkedOrder | null = row
     ? {
         id: row.id,
@@ -1029,7 +1032,7 @@ export function OrderDetailSheet({
                             <span className="block w-44 space-y-1">
                               <TextInput
                                 aria-label="Why are you cancelling this payment?"
-                                placeholder="Why are you cancelling this payment?"
+                                placeholder="Enter reason for cancelling this payment"
                                 value={voidReason}
                                 onChange={(event) => setVoidReason(event.target.value)}
                               />
@@ -1082,58 +1085,74 @@ export function OrderDetailSheet({
             )}
           </div>
           {canViewExpenses ? (
-            <section aria-label="Expenses on this order">
+            <section aria-label="Money entries on this order">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-[13px] font-medium text-ink-secondary">Expenses</p>
+                <p className="text-[13px] font-medium text-ink-secondary">Money entries</p>
                 <button
                   type="button"
                   className="text-[12px] font-medium text-brand-600 underline"
                   onClick={() => setExpenseOpen(true)}
                 >
-                  Add expense
+                  Add money out
                 </button>
               </div>
-              {linkedExpenses.length === 0 ? (
+              {linkedEntries.length === 0 ? (
                 <p className="rounded-xl spatial-inset border border-dashed border-border-strong px-3 py-3 text-center text-[13px] text-ink-muted">
-                  No expenses linked yet.
+                  No money entries linked yet.
                 </p>
               ) : (
                 <>
                   <ul className="space-y-2">
-                    {linkedExpenses.map((expense) => (
-                      <li
-                        key={expense.id}
-                        className="spatial-card flex items-center gap-3 rounded-xl px-3 py-2.5"
-                      >
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
-                          <ReceiptText className="h-4 w-4" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14px] font-medium">
-                            {expense.category_name || expense.party_name || "Expense"}
+                    {linkedEntries.map((entry) => {
+                      const isMoneyIn = entry.entry_type === "other_income";
+                      return (
+                        <li
+                          key={entry.id}
+                          className="spatial-card flex items-center gap-3 rounded-xl px-3 py-2.5"
+                        >
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
+                            <ReceiptText className="h-4 w-4" />
                           </span>
-                          <span className="block truncate text-xs text-ink-muted">
-                            {[
-                              titleCase(String(expense.payment_mode ?? "other")),
-                              expense.occurred_at ? formatDate(expense.occurred_at) : "",
-                              expense.note || "",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[14px] font-medium">
+                              {entry.category_name ||
+                                entry.party_name ||
+                                (isMoneyIn ? "Money in" : "Money out")}
+                            </span>
+                            <span className="block truncate text-xs text-ink-muted">
+                              {[
+                                isMoneyIn ? "Money in" : "Money out",
+                                titleCase(String(entry.payment_mode ?? "other")),
+                                entry.occurred_at ? formatDate(entry.occurred_at) : "",
+                                entry.note || "",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
                           </span>
-                        </span>
-                        <MoneyAmount
-                          paise={Number(expense.amount_paise ?? 0)}
-                          tone="due"
-                          size="sm"
-                        />
-                      </li>
-                    ))}
+                          <MoneyAmount
+                            paise={Number(entry.amount_paise ?? 0)}
+                            tone={isMoneyIn ? "positive" : "due"}
+                            size="sm"
+                          />
+                        </li>
+                      );
+                    })}
                   </ul>
-                  <p className="mt-1 text-right text-[13px] text-ink-secondary">
-                    Total expense{" "}
-                    <MoneyAmount paise={linkedExpenseTotal} tone="due" size="sm" />
-                  </p>
+                  <div className="mt-1 space-y-0.5 text-right text-[13px] text-ink-secondary">
+                    {linkedOutTotal > 0 ? (
+                      <p>
+                        Money out{" "}
+                        <MoneyAmount paise={linkedOutTotal} tone="due" size="sm" />
+                      </p>
+                    ) : null}
+                    {linkedInTotal > 0 ? (
+                      <p>
+                        Money in{" "}
+                        <MoneyAmount paise={linkedInTotal} tone="positive" size="sm" />
+                      </p>
+                    ) : null}
+                  </div>
                 </>
               )}
             </section>
@@ -1146,7 +1165,8 @@ export function OrderDetailSheet({
 
       <OrderEditSheet order={row} open={orderEditOpen} onOpenChange={setOrderEditOpen} />
       {canViewExpenses ? (
-        <AddExpenseSheet
+        <MoneyEntrySheet
+          mode="expense"
           open={expenseOpen}
           onOpenChange={setExpenseOpen}
           categories={expenseCategories.data ?? []}
@@ -1212,20 +1232,12 @@ export function OrderDetailSheet({
             <p className="text-[13px] font-medium text-positive-700">Paid in full.</p>
           )}
           {canInvoice ? (
-            <label className="flex min-h-11 items-center justify-between gap-3 text-[14px]">
-              <span>
-                Create invoice now
-                <span className="block text-xs text-ink-muted">
-                  {gstEnabled ? "GST tax invoice" : "Normal bill / receipt"}
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                className="h-5 w-5 accent-[var(--color-brand-600)]"
-                checked={createInvoiceOnComplete}
-                onChange={(event) => setCreateInvoiceOnComplete(event.target.checked)}
-              />
-            </label>
+            <SwitchRow
+              label="Create invoice now"
+              hint={gstEnabled ? "GST tax invoice" : "Normal bill / receipt"}
+              checked={createInvoiceOnComplete}
+              onChange={setCreateInvoiceOnComplete}
+            />
           ) : null}
           {error ? (
             <p className="spatial-banner rounded-xl border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">

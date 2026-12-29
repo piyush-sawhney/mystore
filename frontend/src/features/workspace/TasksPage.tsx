@@ -612,7 +612,7 @@ function TaskForm({
       <TextInput
         label="What to remember?"
         autoFocus
-        placeholder="Call Sharma ji about Diwali order"
+        placeholder="Enter task title"
         value={title}
         onChange={(event) => setTitle(event.target.value)}
       />

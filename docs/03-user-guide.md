@@ -207,17 +207,17 @@ before anything is saved.
 
 **Money** is your daily cash diary:
 
-- **Expense** (the **Expense** button) is always money out - stock, rent, staff
-  salary, chai, transport. Categories are just labels; manage them in
+- **Money out** (the **Money out** button) is always money out - stock, rent,
+  staff salary, chai, transport. Categories are just labels; manage them in
   **Money → Categories**.
-- An expense can optionally be **linked to an order** and/or a **customer**.
-  Picking an order fills the customer from that order; a cancelled order is
-  allowed but shows a warning. Linked expenses appear on the order (for owners
-  and managers) so you can reconcile what an order cost.
+- Every money entry can optionally be **linked to an order** and/or a
+  **customer**. Picking an order fills the customer from that order; a
+  cancelled order is allowed but shows a warning. Linked entries appear on the
+  order (for owners and managers) so you can reconcile what moved against it.
 - **Money in** (the **Money in** button on the Money page, owner/manager only)
   records money received that is not an order payment, such as cash you added
-  to the shop. It is separate from the expense form and counts in Cash In and
-  Other income.
+  to the shop. It uses the same form as Money out, with its own category list,
+  and counts in Cash In and Other income.
 - Payments against an order are logged from the order itself (or verified from
   a customer's "I paid" claim) - that is the normal way money comes in.
 - **Personal Withdrawal (Owner)** - you take money home. This is *not* an
@@ -299,16 +299,20 @@ home screen with your shop name and logo, opening your page.
   toggle: turning it on reveals the address details (area/locality only or full
   address).
 - **Links** — website/Instagram/Google Maps links shown on your page.
-- **What you offer** — products, services, appointments and subscriptions.
+- **What you offer** — products, services and subscriptions.
 - **Customers** — save addresses, B2B billing (customer GSTIN).
-- **Opening hours** — show/hide toggle and the weekly editor. If "Show opening
-  hours on my page" is on, at least one day must have opening hours. Defaults
-  when adding a day or starting a new shop are 09:00–21:00.
-- **Appointment settings** — appointment books and capacity, shown only when
-  appointments are enabled.
 - **Payment setup** — UPI details, UPI QR and lock controls, GST details and
   invoice prefix. Legal name is asked only when "I charge GST" is on. The UPI
   security note is highlighted.
+
+Opening hours and appointment books live on their own **Appointment settings**
+page, opened with one tap from **Appointment settings** in the menu. It holds
+the appointment booking switch, the show/hide option and weekly opening hours
+(if "Show opening hours on my page" is on, at least one day must have hours;
+the default for a day is 09:00–21:00), and appointment books and capacity. The
+**Appointments** menu entry opens the day/month schedule directly. Turning
+appointments off is blocked while active appointment items exist — archive them
+first.
 
 Security, App & notifications, Appearance and Sign out are not part of Shop
 settings. Appearance and Sign out are in **Quick settings** (Appearance opens

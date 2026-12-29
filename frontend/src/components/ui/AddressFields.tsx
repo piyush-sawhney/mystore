@@ -45,7 +45,7 @@ export function AddressFields({
       />
       <TextInput
         label="Locality / Area"
-        placeholder="Kothrud"
+        placeholder="Enter city"
         className={fieldClass}
         value={value.locality}
         onChange={set("locality")}

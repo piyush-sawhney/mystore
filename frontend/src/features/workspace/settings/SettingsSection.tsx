@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../../lib/utils";
+import { SwitchVisual, type SwitchTone } from "../../../components/ui/Switches";
 
 export function SettingsSection({
   id,
@@ -21,7 +22,12 @@ export function SettingsSection({
   title: string;
   description?: string;
   hint?: string;
-  toggle?: { checked: boolean; onChange: (value: boolean) => void };
+  toggle?: {
+    checked: boolean;
+    onChange: (value: boolean) => void;
+    tone?: SwitchTone;
+    offTone?: SwitchTone;
+  };
   defaultOpen?: boolean;
   /** Optional controlled expansion (used for `?section=` deep links). */
   open?: boolean;
@@ -68,18 +74,11 @@ export function SettingsSection({
           </span>
         ) : null}
         {toggle ? (
-          <span
-            aria-hidden
-            data-checked={toggle.checked || undefined}
-            className="spatial-switch-track relative h-6 w-10 shrink-0 rounded-full"
-          >
-            <span
-              className={cn(
-                "spatial-switch-thumb absolute left-0.5 top-0.5 h-5 w-5 rounded-full",
-                toggle.checked && "translate-x-4",
-              )}
-            />
-          </span>
+          <SwitchVisual
+            checked={toggle.checked}
+            tone={toggle.tone}
+            offTone={toggle.offTone}
+          />
         ) : (
           <ChevronDown
             className={cn(

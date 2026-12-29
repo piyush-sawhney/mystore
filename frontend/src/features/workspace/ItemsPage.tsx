@@ -32,7 +32,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage, uploadHeaders } from "../../api/client";
@@ -42,7 +42,6 @@ import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { LoadMore } from "../../components/ui/LoadMore";
-import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { StatusSwitch, SwitchRow } from "../../components/ui/Switches";
 import { UndoToast, type UndoToastState } from "../../components/ui/UndoToast";
@@ -56,7 +55,6 @@ import {
 } from "../../components/ui/VariantEditor";
 import { copy } from "../../lib/copy";
 import { waShareLink } from "../../lib/customerLinks";
-import { buildCustomerMessage } from "../../lib/templates";
 import {
   PRESIGN_MAX_BYTES,
   compressImage,
@@ -77,9 +75,7 @@ import { setParam, useWorkspaceParams } from "../../lib/workspaceParams";
 import {
   useGstEnabled,
   useItems,
-  useMessageTemplateOverrides,
   useModifierGroups,
-  useShopBranding,
   useShopCapabilities,
   useWorkspace,
   type ItemRow,
@@ -106,8 +102,6 @@ function isLowStock(item: ItemRow) {
 export function ItemsPage() {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
-  const templateOverrides = useMessageTemplateOverrides(merchantId);
-  const { tagline } = useShopBranding(merchantId);
   const { params, update } = useWorkspaceParams();
   const addOpen = params.get("new") === "1";
   const setAddOpen = (open: boolean) =>
@@ -115,7 +109,6 @@ export function ItemsPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ItemsFilter>({ kind: "all" });
   const [editItem, setEditItem] = useState<ItemRow | null>(null);
-  const [shareOpen, setShareOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const look = useWorkspaceSettings(merchantId);
   const {
@@ -124,8 +117,6 @@ export function ItemsPage() {
     slots: slotsEnabled,
     plans: plansEnabled,
   } = useShopCapabilities(merchantId);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [pickTag, setPickTag] = useState("");
   const [view, setView] = useState<"shop" | "manage" | "addons">("shop");
   // Search hits the server only for the manage list, so the shop view always
   // shows the full catalog.
@@ -144,46 +135,6 @@ export function ItemsPage() {
     setAddCategoryId(categoryId ?? null);
     setAddOpen(true);
   };
-  const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
-
-  const pickedItems = picked
-    .map((id) => data?.items.find((item) => item.id === id))
-    .filter((item): item is ItemRow => Boolean(item));
-  const highlightUrl = useMemo(() => {
-    if (!membership || pickedItems.length === 0) return "";
-    const params = new URLSearchParams({
-      hi: pickedItems.map((item) => item.slug).join(","),
-    });
-    if (pickTag) params.set("tag", pickTag);
-    params.set("v", Date.now().toString(36).slice(-4));
-    return `${window.location.origin}/${membership.slug}?${params.toString()}`;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, pickTag, membership?.slug, data]);
-  const shareMessage = highlightUrl
-    ? buildCustomerMessage(
-        "storefront_picks_share",
-        "en",
-        {
-          shop_name: membership?.display_name ?? "my shop",
-          shop_tagline: tagline ?? "",
-          tag_label:
-            { special: "Today's Special", new: "Just Added", picked: "Picked for You", offer: "Featured" }[
-              pickTag
-            ] ?? "Picked for you",
-          items_summary: pickedItems
-            .map((item) => {
-              const price = formatItemPriceLabel(
-                item.pricing_mode,
-                item.base_price_paise ?? item.min_variant_price_paise ?? null,
-              );
-              return `• ${item.name} — *${price}*`;
-            })
-            .join("\n"),
-          picks_url: highlightUrl,
-        },
-        templateOverrides,
-      )
-    : "";
 
   const categories = useQuery({
     queryKey: ["categories", merchantId],
@@ -325,37 +276,6 @@ export function ItemsPage() {
       {view === "addons" ? <AddonsPanel /> : null}
 
       <div className={view === "manage" ? "space-y-3" : "hidden"}>
-        {/* Pinned business page preview / share card */}
-        <div className="rounded-2xl border border-brand-200 bg-brand-50 p-4">
-          <p className="text-[13px] font-medium text-brand-700">My Business Page</p>
-          <p className="mt-0.5 truncate text-[15px] font-semibold">{membership?.display_name}</p>
-          <p className="truncate text-[13px] text-ink-secondary">{shopUrl}</p>
-          <div className="mt-2 flex gap-2">
-            <a
-              href={shopUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-surface text-[13px] font-medium text-brand-700"
-            >
-              <ExternalLink className="h-4 w-4" /> Open
-            </a>
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(`Order from ${membership?.display_name}: ${shopUrl}`)}`}
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-whatsapp-600 text-[13px] font-medium text-white"
-            >
-              <Share2 className="h-4 w-4" /> Share
-            </a>
-          </div>
-          <button
-            onClick={() => setShareOpen(true)}
-            className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-surface text-[13px] font-medium text-brand-700"
-          >
-            <MessageCircle className="h-4 w-4" /> Share picks
-          </button>
-        </div>
-
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
           <input
@@ -488,118 +408,6 @@ export function ItemsPage() {
         }}
         categories={categories.data ?? []}
       />
-
-      <AdaptiveSheet
-        open={shareOpen}
-        onOpenChange={(open) => {
-          setShareOpen(open);
-          if (!open) {
-            setPicked([]);
-            setPickTag("");
-          }
-        }}
-        title="Share picks"
-        description="Pick up to 3 items. Customers land on your shop with them highlighted."
-        footer={
-          <a
-            href={highlightUrl ? waShareLink(shareMessage) : undefined}
-            target="_blank"
-            rel="noreferrer"
-            aria-disabled={pickedItems.length === 0}
-            className={cn(
-              "flex h-12 w-full items-center justify-center gap-2 rounded-xl font-medium text-white",
-              pickedItems.length ? "bg-whatsapp-600" : "pointer-events-none bg-whatsapp-600/50",
-            )}
-          >
-            <MessageCircle className="h-4 w-4" /> Share on WhatsApp
-          </a>
-        }
-      >
-        <div className="space-y-3 pb-2">
-          <div>
-            <p className="mb-1 text-[13px] font-medium text-ink-secondary">Label</p>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { value: "", label: "None" },
-                { value: "special", label: "Today's Special" },
-                { value: "new", label: "Just Added" },
-                { value: "picked", label: "Picked for You" },
-                { value: "offer", label: "Featured" },
-              ].map((entry) => (
-                <button
-                  key={entry.value}
-                  onClick={() => setPickTag(entry.value)}
-                  className={cn(
-                    "min-h-9 rounded-full px-3 text-[13px] font-medium",
-                    pickTag === entry.value
-                      ? "bg-brand-50 text-brand-700 ring-1 ring-brand-200"
-                      : "border border-border-subtle bg-surface text-ink-secondary",
-                  )}
-                >
-                  {entry.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="mb-1 text-[13px] font-medium text-ink-secondary">
-              Items ({picked.length}/3)
-            </p>
-            <ul className="max-h-72 space-y-1.5 overflow-y-auto">
-              {(data?.items ?? []).map((item) => {
-                const active = picked.includes(item.id);
-                return (
-                  <li key={item.id}>
-                    <button
-                      disabled={!active && picked.length >= 3}
-                      onClick={() =>
-                        setPicked((current) =>
-                          active
-                            ? current.filter((id) => id !== item.id)
-                            : [...current, item.id],
-                        )
-                      }
-                      className={cn(
-                        "flex w-full items-center gap-2 rounded-xl border p-2 text-left disabled:opacity-40",
-                        active ? "border-brand-600 bg-brand-50" : "border-border-subtle",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "grid h-5 w-5 shrink-0 place-items-center rounded-full border",
-                          active
-                            ? "border-brand-600 bg-brand-600 text-ink-inverse"
-                            : "border-border-strong",
-                        )}
-                      >
-                        {active ? <Check className="h-3 w-3" /> : null}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-[15px]">{item.name}</span>
-                      {item.base_price_paise != null ? (
-                        <MoneyAmount paise={item.base_price_paise} size="sm" tone="muted" />
-                      ) : null}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            <LoadMore
-              shown={data?.items.length ?? 0}
-              total={data?.total ?? 0}
-              hasNext={Boolean(hasNext)}
-              loading={loadingMore}
-              onLoadMore={loadMore}
-            />
-          </div>
-
-          {highlightUrl ? (
-            <p className="break-all spatial-inset rounded-xl p-2 text-xs text-ink-secondary">
-              {highlightUrl}
-            </p>
-          ) : null}
-        </div>
-      </AdaptiveSheet>
 
       <PageStyleSheet
         open={styleOpen}
@@ -1035,12 +843,15 @@ interface ItemCreateDraft {
   savedAt: number;
 }
 
-const itemDraftKey = (merchantId: string) => `mystore:item-draft:${merchantId}`;
+const itemDraftKey = (merchantId: string, scope?: string) =>
+  scope
+    ? `mystore:item-draft:${scope}:${merchantId}`
+    : `mystore:item-draft:${merchantId}`;
 const ITEM_DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-function readItemDraft(merchantId: string): ItemCreateDraft | null {
+function readItemDraft(merchantId: string, scope?: string): ItemCreateDraft | null {
   try {
-    const raw = localStorage.getItem(itemDraftKey(merchantId));
+    const raw = localStorage.getItem(itemDraftKey(merchantId, scope));
     if (!raw) return null;
     const draft = JSON.parse(raw) as ItemCreateDraft;
     if (!draft || typeof draft.savedAt !== "number") return null;
@@ -1080,7 +891,7 @@ function flowItemKind(kind: FlowKind | null, booking: FlowBooking | null): strin
  * loaded and every field (GST, photos, variants, stock...) can be edited.
  * Create mode is a short Q&A flow; edit mode keeps the full form.
  */
-function ItemSheet({
+export function ItemSheet({
   open,
   itemId,
   productsEnabled,
@@ -1090,7 +901,9 @@ function ItemSheet({
   defaultCategoryId,
   featuredFull,
   onOpenChange,
+  onCreated,
   categories,
+  draftScope,
 }: {
   open: boolean;
   itemId: string | null;
@@ -1101,7 +914,11 @@ function ItemSheet({
   defaultCategoryId?: string | null;
   featuredFull: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called with the saved item detail after a new item is created. */
+  onCreated?: (item: Record<string, unknown>) => void;
   categories: Array<{ id: string; name: string }>;
+  /** Separate autosave bucket when the add flow is embedded in another screen. */
+  draftScope?: string;
 }) {
   const { merchantId } = useWorkspace();
   const { membership } = useAuth();
@@ -1115,7 +932,7 @@ function ItemSheet({
         params: { path: { merchant_id: merchantId } },
       });
       if (apiError) throw apiError;
-      return data as unknown as Array<{ id: string; name: string }>;
+      return data as unknown as Array<{ id: string; name: string; is_active?: boolean }>;
     },
   });
   const queryClient = useQueryClient();
@@ -1173,7 +990,7 @@ function ItemSheet({
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({ basics: true });
   const [draftRestored, setDraftRestored] = useState(false);
   const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
-  const draftKey = itemDraftKey(merchantId);
+  const draftKey = itemDraftKey(merchantId, draftScope);
 
   const MAX_PHOTOS = 4;
 
@@ -1185,7 +1002,7 @@ function ItemSheet({
       const kind = initialFlowKind(productsEnabled, servicesEnabled);
       const booking = kind === "service" ? initialFlowBooking(slotsEnabled, plansEnabled) : null;
       // Autosave: resume an unfinished create-flow draft from this device.
-      const draft = readItemDraft(merchantId);
+      const draft = readItemDraft(merchantId, draftScope);
       setDraftRestored(Boolean(draft));
       setConfirmDiscardDraft(false);
       setForm(
@@ -1672,7 +1489,7 @@ function ItemSheet({
         }));
       }
 
-      const { error: apiError } = editing
+      const { data: savedItem, error: apiError } = editing
         ? await api.PATCH("/api/v1/m/{merchant_id}/catalog/items/{item_id}", {
             params: { path: { merchant_id: merchantId, item_id: itemId! } },
             body: payload as never,
@@ -1731,8 +1548,10 @@ function ItemSheet({
         setMediaDirty(false);
         setVariantsDirty(false);
         setModifiersDirty(false);
+      } else {
+        if (savedItem) onCreated?.(savedItem as Record<string, unknown>);
+        onOpenChange(false);
       }
-      else onOpenChange(false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -2257,7 +2076,7 @@ function ItemSheet({
             required
             autoFocus
             className={FLOW_INPUT}
-            placeholder={flowKind === "service" ? "Haircut, Tuition…" : "Masala chai, Notebook…"}
+            placeholder="Enter item name"
             value={form.name}
             onChange={(event) => update("name", event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && nameAnswered) { event.preventDefault(); nextFlow(); } }}
@@ -2302,7 +2121,7 @@ function ItemSheet({
                 {flowCompareOpen ? (
                   <MoneyInput
                     aria-label="Old price (compare at)"
-                    placeholder="Old price"
+                    placeholder="Enter old price"
                     formatIndian
                     className="h-14 rounded-2xl"
                     value={form.compare}
@@ -2343,7 +2162,7 @@ function ItemSheet({
         return flowQuestion("Add a description?", "Optional. Tell customers what is included.", (
           <TextArea
             aria-label="Description"
-            placeholder="Size, ingredients, what is included…"
+            placeholder="What is included"
             className="min-h-28 rounded-2xl border-transparent bg-surface-subtle px-4 py-3 text-base focus:border-brand-600 focus:bg-surface"
             rows={3}
             value={form.description}
@@ -2758,30 +2577,20 @@ function ItemSheet({
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={form.is_featured}
-              aria-label="Today's Special"
-              disabled={form.visibility !== "public" || (featuredFull && !form.is_featured)}
-              title={
+            <SwitchRow
+              label="Today's Special"
+              hint={
                 form.visibility !== "public"
                   ? "Only public items can be highlighted"
                   : featuredFull && !form.is_featured
                     ? "3 highlights max - unpin one first"
-                    : "Today's Special - pin to the top of your shop page"
+                    : "Pin to the top of your shop page"
               }
-              onClick={() => update("is_featured", !form.is_featured)}
-              className={cn(
-                "inline-flex min-h-10 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors disabled:opacity-40",
-                form.is_featured
-                  ? "bg-attention-50 text-attention-700 ring-1 ring-attention-200"
-                  : "bg-surface-subtle text-ink-secondary",
-              )}
-            >
-              <Star className={cn("h-3 w-3", form.is_featured && "fill-attention-200")} />
-              Special
-            </button>
+              checked={form.is_featured}
+              disabled={form.visibility !== "public" || (featuredFull && !form.is_featured)}
+              tone="attention"
+              onChange={(checked) => update("is_featured", checked)}
+            />
             <StatusSwitch
               label="Availability"
               value={form.out_of_stock ? "sold_out" : "available"}
@@ -2968,22 +2777,17 @@ function ItemSheet({
                   onChange={(event) => update("hsn", event.target.value)}
                 />
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[12px] text-ink-muted">
-                  {gstPreview > 0
-                    ? `On ${formatPaise(pricePaise)}: ${form.tax_inclusive ? "includes" : "plus"} ${formatPaise(gstPreview)} GST at ${form.tax_rate}%.`
-                    : "Prices stay as entered until you set a GST rate."}
-                </p>
-                <label className="flex shrink-0 items-center gap-2 text-[13px] text-ink-secondary">
-                  Includes GST
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-[var(--color-brand-600)]"
-                    checked={form.tax_inclusive}
-                    onChange={(event) => update("tax_inclusive", event.target.checked)}
-                  />
-                </label>
-              </div>
+              <p className="text-[12px] text-ink-muted">
+                {gstPreview > 0
+                  ? `On ${formatPaise(pricePaise)}: ${form.tax_inclusive ? "includes" : "plus"} ${formatPaise(gstPreview)} GST at ${form.tax_rate}%.`
+                  : "Prices stay as entered until you set a GST rate."}
+              </p>
+              <SwitchRow
+                label="Includes GST"
+                hint="The entered price already contains GST"
+                checked={form.tax_inclusive}
+                onChange={(checked) => update("tax_inclusive", checked)}
+              />
               </details>
           ) : null}
           <details id="edit-sec-category" open={!!openSections.category} onToggle={(event) => { const open = event.currentTarget.open; setOpenSections((prev) => ({ ...prev, category: open })); }} className={editSectionClass("category")}>
@@ -3014,7 +2818,7 @@ function ItemSheet({
                 <TextInput
                   label="New category"
                   autoFocus
-                  placeholder="Snacks"
+                  placeholder="Enter category name"
                   value={categoryName}
                   onChange={(event) => setCategoryName(event.target.value)}
                   onKeyDown={(event) => {
@@ -3132,15 +2936,12 @@ function ItemSheet({
 
             {form.item_kind === "simple" ? (
               <>
-                <label className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
-                  Needs delivery/pickup date?
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-[var(--color-brand-600)]"
-                    checked={form.needs_date}
-                    onChange={(event) => update("needs_date", event.target.checked)}
-                  />
-                </label>
+                <SwitchRow
+                  label="Needs delivery/pickup date?"
+                  hint="Customers pick a date when ordering"
+                  checked={form.needs_date}
+                  onChange={(checked) => update("needs_date", checked)}
+                />
                 {form.needs_date ? (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <TextInput
@@ -3237,26 +3038,28 @@ function ItemSheet({
                       onChange={(event) => update("max_advance", event.target.value)}
                     />
                   </div>
-                  {(schedulePools?.length ?? 0) > 1 ? (
+                  {(schedulePools ?? []).filter((pool) => pool.is_active !== false).length > 1 ? (
                     <Select
                       label="Appointment book"
                       value={form.resource_id}
                       onChange={(event) => update("resource_id", event.target.value)}
                     >
                       <option value="">Default appointment book</option>
-                      {(schedulePools ?? []).map((pool) => (
-                        <option key={pool.id} value={pool.id}>
-                          {pool.name}
-                        </option>
-                      ))}
+                      {(schedulePools ?? [])
+                        .filter((pool) => pool.is_active !== false)
+                        .map((pool) => (
+                          <option key={pool.id} value={pool.id}>
+                            {pool.name}
+                          </option>
+                        ))}
                     </Select>
                   ) : null}
                 </>
               ) : (
                 <p className="text-[13px] text-ink-secondary">
                   Bookings are off. Turn them on in{" "}
-                  <Link to="/app/settings?section=what-you-offer" className="text-brand-600 underline">
-                    Settings
+                  <Link to="/app/appointments/settings" className="text-brand-600 underline">
+                    Appointment settings
                   </Link>{" "}
                   to sell appointments and time slots.
                 </p>
@@ -3339,7 +3142,7 @@ function ItemSheet({
                       variant="ghost"
                       size="icon"
                       aria-label={`Edit ${group.name}`}
-                      title="Edit add-on"
+                      title="Edit extras"
                       className="h-9 w-9 min-h-9 min-w-9 shrink-0"
                       onClick={() => setAddonEditing(group)}
                     >
@@ -3373,11 +3176,11 @@ function ItemSheet({
               <div className="spatial-card rounded-xl p-2.5">
                 <div className="flex items-center justify-between gap-2 pb-1.5">
                   <p className="min-w-0 truncate text-[13px] font-medium text-ink-secondary">
-                    {addonEditing === "new" ? "New add-on" : `Editing ${addonEditing.name}`}
+                    {addonEditing === "new" ? "New extras group" : `Editing ${addonEditing.name}`}
                   </p>
                   <button
                     type="button"
-                    aria-label="Close add-on editor"
+                    aria-label="Close extras editor"
                     title="Close"
                     onClick={() => setAddonEditing(null)}
                     className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-secondary transition hover:bg-surface-subtle"
@@ -3400,11 +3203,11 @@ function ItemSheet({
               <div className="spatial-card space-y-1.5 rounded-xl p-2">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[13px] font-medium text-ink-secondary">
-                    Attach add-ons
+                    Attach extras
                   </p>
                   <button
                     type="button"
-                    aria-label="Close add-on picker"
+                    aria-label="Close extras picker"
                     title="Close"
                     onClick={() => {
                       setAttachOpen(false);
@@ -3416,7 +3219,7 @@ function ItemSheet({
                   </button>
                 </div>
                 <TextInput
-                  label="Find an add-on"
+                  label="Find an extra"
                   placeholder="Search by name"
                   value={attachSearch}
                   onChange={(event) => setAttachSearch(event.target.value)}
@@ -3445,8 +3248,8 @@ function ItemSheet({
                 ) : (
                   <p className="px-1 text-[12px] text-ink-muted">
                     {(modifierGroups ?? []).length
-                      ? "Every add-on is attached."
-                      : "No add-ons yet."}
+                      ? "Every extra is attached."
+                      : "No extras yet."}
                   </p>
                 )}
                 <Button
@@ -3468,7 +3271,7 @@ function ItemSheet({
                     className="flex-1"
                     onClick={() => setAttachOpen(true)}
                   >
-                    Attach add-ons
+                    Attach extras
                   </Button>
                 ) : null}
                 <Button
@@ -3476,7 +3279,7 @@ function ItemSheet({
                   className="flex-1"
                   onClick={() => setAddonEditing("new")}
                 >
-                  New add-on
+                  New extras group
                 </Button>
               </div>
             )}
@@ -3495,7 +3298,7 @@ function ItemSheet({
               {editSectionHead("cost", "Buying cost", sectionDirty.cost, trackCost ? "On" : "Off")}
               <SwitchRow
                 label="Track buying cost"
-                hint="What each item, option and add-on costs you - powers profit."
+                hint="What each item, option and extra costs you - powers profit."
                 checked={trackCost}
                 onChange={setTrackCost}
               />
@@ -3568,7 +3371,7 @@ function ItemSheet({
                   ) ? (
                     <div className="space-y-1.5">
                       <p className="text-[13px] font-medium text-ink-secondary">
-                        Add-on costs
+                        Extra costs
                       </p>
                       {(modifierGroups ?? [])
                         .filter((group) => modifierGroupIds.includes(group.id))
@@ -3597,7 +3400,7 @@ function ItemSheet({
                           </div>
                         ))}
                       <p className="text-[12px] text-ink-muted">
-                        Shared by every item using that add-on.
+                        Shared by every item using that extra.
                       </p>
                     </div>
                   ) : null}
@@ -3887,7 +3690,7 @@ function PageStyleSheet({
           label="Shop notice"
           hint="one line, optional"
           maxLength={140}
-          placeholder="Order cakes 24 hrs in advance"
+          placeholder="Add a note for customers"
           value={notice}
           onChange={(event) => setNotice(event.target.value)}
         />

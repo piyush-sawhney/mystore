@@ -420,7 +420,7 @@ export function OrderEditSheet({
                     <div className="min-w-0 flex-1">
                       <TextInput
                         aria-label="Custom item name"
-                        placeholder="Custom item"
+                        placeholder="Enter item name"
                         className="h-9"
                         value={line.name}
                         disabled={!canPrice}
@@ -555,7 +555,7 @@ export function OrderEditSheet({
                 <TextInput
                   label="Label"
                   hint="optional"
-                  placeholder="Festive offer"
+                  placeholder="Discount label"
                   value={discountLabel}
                   onChange={(event) => setDiscountLabel(event.target.value)}
                 />
@@ -624,7 +624,7 @@ export function OrderEditSheet({
                   <div className="min-w-0 flex-1 space-y-2">
                     <TextInput
                       label="Label"
-                      placeholder="Delivery"
+                      placeholder="Charge label"
                       required
                       aria-invalid={invalid || undefined}
                       className={cn(
@@ -680,7 +680,7 @@ export function OrderEditSheet({
                       <div className="grid grid-cols-2 gap-2">
                         <TextInput
                           label="HSN / SAC"
-                          placeholder="9968"
+                          placeholder="Enter HSN/SAC"
                           value={charge.hsnSacCode}
                           onChange={(event) =>
                             patchCharge(charge.key, { hsnSacCode: event.target.value })
@@ -689,7 +689,7 @@ export function OrderEditSheet({
                         <TextInput
                           label="GST %"
                           inputMode="decimal"
-                          placeholder="18"
+                          placeholder="GST %"
                           value={charge.taxRate}
                           onChange={(event) =>
                             patchCharge(charge.key, {
@@ -819,7 +819,7 @@ function LineOptions({
     (variants.length
       ? "Choose option"
       : groups.length
-        ? "Choose add-ons"
+        ? "Choose extras"
         : itemScheduling === "exact_slot"
           ? line.startsAt
             ? formatDateTime(line.startsAt)

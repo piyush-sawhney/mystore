@@ -4872,6 +4872,8 @@ export interface components {
              * Format: date-time
              */
             ends_at: string;
+            /** Service Ends At */
+            service_ends_at?: string | null;
         };
         /** ResetPasswordRequest */
         ResetPasswordRequest: {

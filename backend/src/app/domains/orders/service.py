@@ -367,7 +367,7 @@ async def _resolve_modifiers(
             if option is not None:
                 break
         if option is None:
-            raise AppError(404, "MODIFIER_NOT_FOUND", "Add-on unavailable", "Choose from the menu.")
+            raise AppError(404, "MODIFIER_NOT_FOUND", "Extra unavailable", "Choose from the menu.")
         chosen_by_group[owning_group["id"]] = chosen_by_group.get(owning_group["id"], 0) + 1
         resolved.append(
             {
@@ -392,14 +392,14 @@ async def _resolve_modifiers(
             raise AppError(
                 422,
                 "MODIFIER_REQUIRED",
-                "Choose required add-ons",
+                "Choose required extras",
                 f"Please choose from {group['name']}.",
             )
         if group["max_select"] is not None and chosen > int(group["max_select"]):
             raise AppError(
                 422,
                 "MODIFIER_LIMIT",
-                "Too many add-ons",
+                "Too many extras",
                 f"Choose at most {group['max_select']} from {group['name']}.",
             )
     return resolved
@@ -1307,9 +1307,9 @@ async def _order_detail(
         # qty is NUMERIC in PostgreSQL; JSON should carry a number, not "3.00".
         payload["qty"] = float(payload["qty"])
         item_payloads.append(payload)
-    # Linked expenses are only visible to roles that can read the money ledger
-    # (staff can see orders but not expenses). Managers also never see the
-    # owner's personal (non-operating) entries.
+    # Linked money entries (money out and money in) are only visible to roles
+    # that can read the money ledger (staff can see orders but not money).
+    # Managers also never see the owner's personal (non-operating) entries.
     expenses: list[dict[str, Any]] = []
     if permissions is None or (
         "money.ledger.read_operating" in permissions
@@ -1323,8 +1323,8 @@ async def _order_detail(
         expense_rows = await (
             await conn.execute(
                 f"""
-                SELECT me.id, me.amount_paise, me.payment_mode, me.occurred_at,
-                       me.party_name, me.note, me.status, me.category_id,
+                SELECT me.id, me.entry_type, me.amount_paise, me.payment_mode,
+                       me.occurred_at, me.party_name, me.note, me.status, me.category_id,
                        mc.name AS category_name,
                        COALESCE(mc.accounting_kind, 'operating') AS accounting_kind
                 FROM money_entries me
@@ -2167,6 +2167,15 @@ async def transition_order(
             "UPDATE slot_bookings SET booking_status = 'confirmed' "
             "WHERE order_id = %s AND booking_status = 'soft_held'",
             (order_id,),
+        )
+        # If the hold expired while the request waited, re-check capacity and
+        # re-acquire the slot atomically; a taken slot rolls the whole accept
+        # back instead of double-booking it.
+        await reactivate_order_slots(
+            ctx.conn,
+            merchant_id=ctx.merchant_id,
+            order_id=order_id,
+            confirmed=True,
         )
         if order["customer_id"]:
             await ctx.conn.execute(

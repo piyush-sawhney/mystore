@@ -59,14 +59,14 @@ export function SchedulePage() {
           <CalendarOff className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
           <p className="text-[15px] font-medium">Bookings are off</p>
           <p className="mx-auto mt-1 max-w-sm text-[13px] text-ink-secondary">
-            Turn on appointments in Settings to manage your day, block time and
-            reschedule bookings here.
+            Turn on appointments in Appointment settings to manage your day, block
+            time and reschedule bookings here.
           </p>
           <Link
-            to="/app/settings?section=what-you-offer"
+            to="/app/appointments/settings"
             className="spatial-key spatial-key-secondary mt-3 inline-flex h-11 items-center justify-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium text-ink-primary hover:bg-surface-hover"
           >
-            Turn on bookings
+            Open appointment settings
           </Link>
         </div>
       ) : view === "day" ? (

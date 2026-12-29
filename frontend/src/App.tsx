@@ -59,6 +59,11 @@ const ItemsPage = lazy(() => import("./features/workspace/ItemsPage").then((m) =
 const SchedulePage = lazy(() =>
   import("./features/workspace/SchedulePage").then((m) => ({ default: m.SchedulePage })),
 );
+const AppointmentSettingsPage = lazy(() =>
+  import("./features/workspace/AppointmentSettingsPage").then((m) => ({
+    default: m.AppointmentSettingsPage,
+  })),
+);
 const MoneyPage = lazy(() => import("./features/workspace/MoneyPage").then((m) => ({ default: m.MoneyPage })));
 const MessageTemplatesPage = lazy(() =>
   import("./features/workspace/MessageTemplatesPage").then((m) => ({
@@ -180,6 +185,7 @@ export function App() {
               <Route path="customers/:customerId" element={<CustomerDetailPage />} />
               <Route path="items" element={<ItemsPage />} />
               <Route path="appointments" element={<SchedulePage />} />
+              <Route path="appointments/settings" element={<AppointmentSettingsPage />} />
               <Route path="schedule" element={<RedirectWithSearch to="/app/appointments" />} />
               <Route path="money" element={<MoneyPage />} />
               <Route path="message-templates" element={<MessageTemplatesPage />} />

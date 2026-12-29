@@ -14,21 +14,24 @@ export function StoreStatusControls({ merchantId }: { merchantId: string }) {
   if (!canToggle) return null;
 
   return (
-    <div className="px-4 py-2.5">
-      <SwitchRow
-        label="Shop open"
-        hint={
-          shopOpen
-            ? "Taking new orders"
-            : "Closed — customers see a notice, no new orders"
-        }
-        checked={shopOpen}
-        disabled={busy}
-        tone="positive"
-        onChange={() => void toggleShopOpen()}
-      />
+    <div className="space-y-1.5">
+      <div className="spatial-card rounded-2xl px-3">
+        <SwitchRow
+          label="Shop open"
+          hint={
+            shopOpen
+              ? "Taking new orders"
+              : "Closed — customers see a notice, no new orders"
+          }
+          checked={shopOpen}
+          disabled={busy}
+          tone="positive"
+          offTone="danger"
+          onChange={() => void toggleShopOpen()}
+        />
+      </div>
       {error ? (
-        <p role="alert" className="mt-1 text-[12px] text-danger-700">
+        <p role="alert" className="px-3 text-[12px] text-danger-700">
           {error}
         </p>
       ) : null}

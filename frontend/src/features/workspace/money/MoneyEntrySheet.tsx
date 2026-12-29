@@ -11,6 +11,8 @@ import { titleCase } from "../../../lib/utils";
 import { useWorkspace, type CustomerRow, type OrderRow } from "../hooks";
 import type { LinkedCustomer, LinkedOrder, MoneyCategory } from "./types";
 
+export type MoneyEntryMode = "expense" | "other_income";
+
 export function todayLocalDate(): string {
   const d = new Date();
   return [
@@ -29,19 +31,21 @@ export const PAYMENT_MODES = [
 ];
 
 /**
- * Add-expense form. Expenses are always money out: money in is recorded from
- * the Money tab's separate "Money in" form or against an order payment. An
- * expense can optionally be linked to an order and/or a customer.
+ * Shared Money out / Money in form. Both directions use the same fields,
+ * link controls and party/GST details; only the category list, title and GST
+ * hint differ. `entry_type` on the API remains "expense" / "other_income".
  */
-export function AddExpenseSheet({
+export function MoneyEntrySheet({
   open,
   onOpenChange,
+  mode,
   categories,
   initialOrder = null,
   initialCustomer = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  mode: MoneyEntryMode;
   categories: MoneyCategory[];
   initialOrder?: LinkedOrder | null;
   initialCustomer?: LinkedCustomer | null;
@@ -65,14 +69,14 @@ export function AddExpenseSheet({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [showAllCategories, setShowAllCategories] = useState(false);
 
+  const isMoneyOut = mode === "expense";
   const options = categories.filter(
-    (category) => category.entry_type === "expense" && category.is_active !== false,
+    (category) => category.entry_type === mode && category.is_active !== false,
   );
 
-  // Seed on open so a fresh sheet never carries the previous draft, while an
-  // order sheet can open it pre-linked to that order.
+  // Seed on open so a fresh sheet never carries the previous draft or the
+  // other direction's category, while an order sheet can pre-link its order.
   useEffect(() => {
     if (!open) return;
     const seededOrder = initialOrder ?? null;
@@ -87,14 +91,13 @@ export function AddExpenseSheet({
     setParty(seededOrder?.buyer_name ?? seededCustomer?.name ?? "");
     setNote("");
     setError("");
-    setShowAllCategories(false);
     setOrder(seededOrder);
     setCustomer(seededCustomer);
     setCustomerFromOrder(Boolean(seededOrder?.customer_id && seededCustomer));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialOrder?.id, initialCustomer?.id]);
+  }, [open, mode, initialOrder?.id, initialCustomer?.id]);
 
-  const selectedCategory = options.find((c) => c.id === categoryId);
+  const selectedCategory = options.find((category) => category.id === categoryId);
   const gstPaise = rupeesToPaise(gstAmount);
   const amountPaise = rupeesToPaise(amount);
   const gstInvalid = gstPaise > amountPaise;
@@ -134,7 +137,7 @@ export function AddExpenseSheet({
       const { error: apiError } = await api.POST("/api/v1/m/{merchant_id}/money/entries", {
         params: { path: { merchant_id: merchantId } },
         body: {
-          entry_type: "expense",
+          entry_type: mode,
           amount_paise: amountPaise,
           category_id: categoryId || null,
           payment_mode: paymentMode as "cash",
@@ -164,7 +167,12 @@ export function AddExpenseSheet({
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Add expense"
+      title={isMoneyOut ? "Money out" : "Money in"}
+      description={
+        isMoneyOut
+          ? undefined
+          : "Money received that is not an order payment (for example cash you added to the shop)."
+      }
       footer={
         <Button
           className="w-full"
@@ -186,71 +194,55 @@ export function AddExpenseSheet({
         />
         <TextInput
           label="Date"
-          hint="backdate if bought earlier"
+          hint={isMoneyOut ? "backdate if bought earlier" : "backdate if received earlier"}
           type="date"
           max={today}
           value={entryDate}
           onChange={(event) => setEntryDate(event.target.value)}
         />
-        {options.length ? (
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap gap-1.5">
-              {(showAllCategories ? options : options.slice(0, 4)).map((category) => (
-                <button
-                  key={category.id}
-                  type="button"
-                  onClick={() => setCategoryId(category.id)}
-                  className={
-                    categoryId === category.id
-                      ? "spatial-chip min-h-11 rounded-full bg-brand-50 px-3 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
-                      : "spatial-chip min-h-11 rounded-full border border-border-subtle bg-surface px-3 text-[13px] text-ink-secondary"
-                  }
-                >
-                  {category.name}
-                </button>
-              ))}
-              {options.length > 4 ? (
-                <button
-                  type="button"
-                  onClick={() => setShowAllCategories((current) => !current)}
-                  className="min-h-9 rounded-full px-3 text-[13px] font-medium text-brand-600"
-                >
-                  {showAllCategories ? "Less" : `More (${options.length - 4})`}
-                </button>
-              ) : null}
-            </div>
+        <div className="space-y-1.5">
+          <Select
+            label={isMoneyOut ? "Money out category" : "Money in category"}
+            hint="search all"
+            value={categoryId}
+            onChange={(event) => setCategoryId(event.target.value)}
+          >
+            <option value="">Uncategorised</option>
+            {options.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </Select>
+          {options.length === 0 ? (
             <p className="text-xs text-ink-muted">
-              Categories only group your spending. Pick the closest one - manage
-              them from Categories on the Money page.
-              {selectedCategory?.accounting_kind === "inventory_purchase"
-                ? " Stock purchases count in cash today and hit profit via buying cost when items sell."
-                : selectedCategory?.accounting_kind === "non_operating"
-                  ? " Personal entries are excluded from profit."
-                  : ""}
+              No {isMoneyOut ? "money out" : "money in"} categories yet. Add one from
+              Categories on the Money page.
             </p>
-          </div>
-        ) : null}
-        <Select
-          label="Category"
-          hint="search all"
-          value={categoryId}
-          onChange={(event) => setCategoryId(event.target.value)}
-        >
-          <option value="">Uncategorised</option>
-          {options.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
-        </Select>
+          ) : selectedCategory?.accounting_kind === "inventory_purchase" ? (
+            <p className="text-xs text-ink-muted">
+              Stock purchases count in cash today and hit profit via buying cost when
+              items sell.
+            </p>
+          ) : selectedCategory?.accounting_kind === "non_operating" ? (
+            <p className="text-xs text-ink-muted">
+              Personal entries are excluded from profit.
+            </p>
+          ) : (
+            <p className="text-xs text-ink-muted">
+              Categories only group your {isMoneyOut ? "spending" : "income"}. Pick the
+              closest one - manage them from Categories on the Money page.
+            </p>
+          )}
+        </div>
         <Select
           label="Paid via"
           value={paymentMode}
           onChange={(event) => setPaymentMode(event.target.value)}
         >
-          {PAYMENT_MODES.map((mode) => (
-            <option key={mode.value} value={mode.value}>
-              {mode.label}
+          {PAYMENT_MODES.map((payment) => (
+            <option key={payment.value} value={payment.value}>
+              {payment.label}
             </option>
           ))}
         </Select>
@@ -318,8 +310,8 @@ export function AddExpenseSheet({
             role="status"
             className="spatial-banner rounded-xl bg-attention-50 border-attention-200 px-3 py-2 text-[13px] text-attention-700"
           >
-            This order is cancelled. You can still link the expense, but check it
-            is the right order.
+            This order is cancelled. You can still link this entry, but check it is the
+            right order.
           </p>
         ) : null}
         {customerLocked ? (
@@ -371,7 +363,7 @@ export function AddExpenseSheet({
         )}
         <details className="spatial-card rounded-xl p-3" open={order || customer ? true : undefined}>
           <summary className="cursor-pointer text-[13px] text-ink-secondary">
-            Add bill note / party
+            Party &amp; GST details
           </summary>
           <div className="mt-2 space-y-2">
             <TextInput
@@ -391,7 +383,9 @@ export function AddExpenseSheet({
               hint={
                 gstInvalid
                   ? "GST cannot be more than the amount"
-                  : "optional · feeds GST input credit"
+                  : isMoneyOut
+                    ? "optional · feeds GST input credit"
+                    : "optional · GST included in the amount"
               }
               value={gstAmount}
               onChange={(event) => setGstAmount(event.target.value)}

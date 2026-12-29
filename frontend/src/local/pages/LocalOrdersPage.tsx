@@ -9,6 +9,7 @@ import type {
   OrderCreatePayload,
   OrderCustomerOption,
   OrderDraft,
+  OrderNewCustomerInput,
   OrderSubmitResult,
 } from "../../components/order/types";
 import { Button } from "../../components/ui/Button";
@@ -172,10 +173,11 @@ export function LocalOrdersPage({
   );
 
   const createCustomer = useCallback(
-    async (input: { name: string; phone: string }): Promise<OrderCustomerOption> => {
+    async (input: OrderNewCustomerInput): Promise<OrderCustomerOption> => {
       const created = await addCustomer({
         name: input.name,
         phone: input.phone.trim() || null,
+        address: input.address?.trim() || null,
       });
       return localCustomerToOption(created);
     },
