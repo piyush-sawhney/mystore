@@ -5,6 +5,7 @@ import {
   ListOrdered,
   MailWarning,
   Package,
+  Pencil,
   Share2,
   ShieldCheck,
   Users,
@@ -12,18 +13,21 @@ import {
   WifiOff,
   type LucideIcon,
 } from "lucide-react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
-import { api } from "../api/client";
+import { api, errorMessage } from "../api/client";
 import { ImportLocalData, useLocalImportSummary } from "../local/ImportLocalData";
 import { AdaptiveSheet } from "./ui/AdaptiveSheet";
 import { Banner } from "./ui/Banner";
+import { Button } from "./ui/Button";
+import { TextInput } from "./ui/Field";
 import { StatusLight, StatusLightPill } from "./ui/StatusLight";
 import { BottomTabBar } from "./ui/BottomTabBar";
 import { WorkspaceNavContent } from "./WorkspaceNavContent";
+import { ShopLogo, ShopName } from "./ShopIdentity";
 import { StoreStatusControls } from "./StoreStatusControls";
 import { LocalWorkspace } from "../local/LocalWorkspace";
 import {
@@ -33,8 +37,9 @@ import {
 } from "../features/workspace/hooks";
 import { WorkspaceShareHub } from "./WorkspaceShareHub";
 import { adminConsoleUrl } from "../lib/adminHost";
+import { hasPermission } from "../lib/permissions";
 import { useAppBadge } from "../lib/useAppBadge";
-import { cn, formatDate, formatDateTime, initials } from "../lib/utils";
+import { cn, formatDate, formatDateTime } from "../lib/utils";
 import { outboxAll } from "../offline/db";
 import { PageSpinner } from "./ui/PageSpinner";
 
@@ -204,10 +209,6 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
   const shopUrl = membership ? `${window.location.origin}/${membership.slug}` : "";
   const localAdminConsole = ADMIN_CONSOLE_URL.startsWith("/");
   const shopTitle = title ?? membership?.display_name ?? "My Store";
-  const shopTitleFontSize = Math.max(
-    12,
-    16 - Math.max(0, Array.from(shopTitle).length - 20) * 0.25,
-  );
 
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has("section")) window.scrollTo(0, 0);
@@ -244,24 +245,17 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       <header className="sticky top-0 z-30 safe-top md:hidden">
         <div
           ref={topbarRef}
-          className="spatial-topbar flex h-14 items-center justify-between px-4"
+          className="spatial-topbar flex min-h-14 items-center justify-between gap-2 px-4 py-1"
         >
           <button
             aria-label="Open menu"
             aria-expanded={menuOpen}
-            className="flex min-h-11 min-w-0 items-center gap-1.5 text-left"
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 text-left"
             onClick={() => setMenuOpen((open) => !open)}
           >
-            <span className="spatial-inset grid h-8 w-8 place-items-center rounded-full text-xs font-semibold text-brand-700">
-              {initials(membership?.display_name ?? "My Store")}
-            </span>
-            <span
-              className="line-clamp-2 min-w-0 max-w-[9.5rem] break-words leading-tight font-semibold"
-              style={{ fontSize: `${shopTitleFontSize}px` }}
-            >
-              {shopTitle}
-            </span>
-            <ChevronDown className="h-4 w-4 text-ink-muted" />
+            <ShopLogo merchantId={merchantId} name={shopTitle} className="h-8 w-8" />
+            <ShopName name={shopTitle} baseSize={16} minSize={11} className="flex-1" />
+            <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
           </button>
           <div className="flex shrink-0 items-center gap-1">
             <ShopStatusLight merchantId={merchantId} withLabel />
@@ -318,15 +312,19 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
           desktop widths so phones do not pay for its hooks and queries. */}
       {isDesktop ? (
       <aside className="spatial-sheet spatial-rail fixed inset-y-3 left-3 z-30 hidden w-60 flex-col rounded-[var(--radius-sheet)] md:flex">
-        <div className="flex items-center gap-2 px-4 py-5">
-          <span className="spatial-inset grid h-9 w-9 place-items-center rounded-full text-sm font-semibold text-brand-700">
-            {initials(membership?.display_name ?? "My Store")}
-          </span>
+        <div className="flex items-start gap-2 px-4 py-5">
+          <ShopLogo
+            merchantId={merchantId}
+            name={membership?.display_name ?? "My Store"}
+            className="h-9 w-9"
+          />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-semibold">
-              {membership?.display_name ?? "My Store"}
-            </p>
-            <div className="flex items-center gap-1.5">
+            <ShopName
+              name={membership?.display_name ?? "My Store"}
+              baseSize={15}
+              minSize={11}
+            />
+            <div className="mt-0.5 flex items-center gap-1.5">
               <ShopStatusLight merchantId={merchantId} />
               <p className="truncate text-xs capitalize text-ink-muted">
                 {membership?.role ?? ""}
@@ -366,22 +364,13 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
       <BottomNav merchantId={merchantId} />
 
       {/* Sidebar behind the top-left logo (mobile). Desktop sees the rail. */}
-      <AdaptiveSheet
-        side="left"
+      <QuickSettingsSheet
         open={menuOpen}
         onOpenChange={setMenuOpen}
-        title="Menu"
-        description={membership?.display_name ?? "My Store"}
-      >
-        <WorkspaceNavContent
-          merchantId={merchantId}
-          adminConsoleUrl={ADMIN_CONSOLE_URL}
-          statusControls={<StoreStatusControls merchantId={merchantId} />}
-          hasLocalData={localSummary !== null}
-          onImportLocal={() => window.setTimeout(() => setImportOpen(true), 0)}
-          onNavigate={() => setMenuOpen(false)}
-        />
-      </AdaptiveSheet>
+        merchantId={merchantId}
+        hasLocalData={localSummary !== null}
+        onImportLocal={() => window.setTimeout(() => setImportOpen(true), 0)}
+      />
       <WorkspaceShareHub
         open={shareOpen}
         onOpenChange={setShareOpen}
@@ -400,6 +389,159 @@ function ServerWorkspaceShell({ title }: { title?: string }) {
 
     </div>
     </QueryClientProvider>
+  );
+}
+
+/**
+ * Mobile Quick settings sheet. The shop logo, full shop name, name-edit
+ * action and close cross share one header line; the same body is used in the
+ * desktop rail.
+ */
+function QuickSettingsSheet({
+  open,
+  onOpenChange,
+  merchantId,
+  hasLocalData,
+  onImportLocal,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  merchantId: string;
+  hasLocalData: boolean;
+  onImportLocal: () => void;
+}) {
+  const { membership, reload } = useAuth();
+  const queryClient = useQueryClient();
+  const displayName = membership?.display_name ?? "My Store";
+  const canEditName = hasPermission(membership, "merchant.core.write");
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(displayName);
+  const [nameBusy, setNameBusy] = useState(false);
+  const [nameError, setNameError] = useState("");
+
+  useEffect(() => {
+    if (!open) {
+      setEditingName(false);
+      setNameError("");
+    }
+  }, [open]);
+
+  const startEditingName = () => {
+    setNameDraft(displayName);
+    setNameError("");
+    setEditingName(true);
+  };
+
+  const saveName = async () => {
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      setNameError("Enter a shop name.");
+      return;
+    }
+    if (trimmed === displayName) {
+      setEditingName(false);
+      return;
+    }
+    setNameBusy(true);
+    setNameError("");
+    try {
+      const { error } = await api.PATCH("/api/v1/m/{merchant_id}/settings", {
+        params: { path: { merchant_id: merchantId } },
+        body: { merchant: { display_name: trimmed } },
+      });
+      if (error) throw error;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["settings", merchantId] }),
+        reload(),
+      ]);
+      setEditingName(false);
+    } catch (err) {
+      setNameError(errorMessage(err));
+    } finally {
+      setNameBusy(false);
+    }
+  };
+
+  return (
+    <AdaptiveSheet
+      side="left"
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Quick settings"
+      headerClassName="items-center"
+      headerContent={
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <ShopLogo merchantId={merchantId} name={displayName} className="h-9 w-9" />
+          <ShopName
+            name={displayName}
+            baseSize={16}
+            minSize={11}
+            className="flex-1"
+          />
+          {canEditName ? (
+            <button
+              type="button"
+              aria-label="Edit shop name"
+              title="Edit shop name"
+              onClick={startEditingName}
+              className="spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+          ) : null}
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {editingName ? (
+          <div className="spatial-card space-y-2 rounded-2xl p-3">
+            <TextInput
+              label="Shop name"
+              autoFocus
+              maxLength={120}
+              value={nameDraft}
+              onChange={(event) => setNameDraft(event.target.value)}
+            />
+            {nameError ? (
+              <p role="alert" className="text-[12px] text-danger-700">
+                {nameError}
+              </p>
+            ) : null}
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                className="flex-1"
+                disabled={nameBusy}
+                onClick={() => {
+                  setEditingName(false);
+                  setNameError("");
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                className="flex-1"
+                loading={nameBusy}
+                onClick={() => void saveName()}
+              >
+                Save name
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        <WorkspaceNavContent
+          merchantId={merchantId}
+          adminConsoleUrl={ADMIN_CONSOLE_URL}
+          statusControls={<StoreStatusControls merchantId={merchantId} />}
+          hasLocalData={hasLocalData}
+          onImportLocal={onImportLocal}
+          onNavigate={() => {
+            setEditingName(false);
+            onOpenChange(false);
+          }}
+        />
+      </div>
+    </AdaptiveSheet>
   );
 }
 

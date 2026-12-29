@@ -3255,7 +3255,7 @@ function ItemSheet({
               ) : (
                 <p className="text-[13px] text-ink-secondary">
                   Bookings are off. Turn them on in{" "}
-                  <Link to="/app/settings?section=opening-hours" className="text-brand-600 underline">
+                  <Link to="/app/settings?section=what-you-offer" className="text-brand-600 underline">
                     Settings
                   </Link>{" "}
                   to sell appointments and time slots.

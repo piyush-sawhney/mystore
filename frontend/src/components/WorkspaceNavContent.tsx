@@ -1,6 +1,8 @@
 import {
+  CalendarCog,
   CalendarClock,
   CheckSquare,
+  ChevronDown,
   CloudUpload,
   Download,
   ListOrdered,
@@ -14,7 +16,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -24,6 +26,7 @@ import { hasPermission } from "../lib/permissions";
 import { cn } from "../lib/utils";
 import { isStandalone, useInstallPrompt } from "../lib/install";
 import { InstallAppAction } from "./InstallAppAction";
+import { ThemeSegmented } from "./ui/ThemeToggle";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -42,6 +45,33 @@ function Badge({ count }: { count: number }) {
     <span className="spatial-badge ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-attention-700 px-1 text-ink-inverse">
       {count}
     </span>
+  );
+}
+
+function AppearanceNavRow() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <SettingsRow
+        icon={<SunMoon className="h-4 w-4" />}
+        label="Appearance"
+        description="Light, dark or match your device"
+        trailing={
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 shrink-0 text-ink-muted transition-transform",
+              open && "rotate-180",
+            )}
+          />
+        }
+        onClick={() => setOpen((value) => !value)}
+      />
+      {open ? (
+        <div className="px-4 py-3">
+          <ThemeSegmented />
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -159,6 +189,13 @@ export function WorkspaceNavContent({
               label="Appointments"
               description="Bookings and time slots"
             />
+            <SettingsRow
+              to="/app/settings?section=appointment-settings"
+              onClick={onNavigate}
+              icon={<CalendarCog className="h-4 w-4" />}
+              label="Appointment settings"
+              description="Appointment books and capacity"
+            />
           </div>
         </Section>
       ) : null}
@@ -172,13 +209,7 @@ export function WorkspaceNavContent({
             label="Shop settings"
             description="Profile, shop page, hours and payments"
           />
-          <SettingsRow
-            to="/app/settings?section=appearance"
-            onClick={onNavigate}
-            icon={<SunMoon className="h-4 w-4" />}
-            label="Appearance"
-            description="Light, dark or match your device"
-          />
+          <AppearanceNavRow />
           <SettingsRow
             to="/app/message-templates"
             onClick={onNavigate}

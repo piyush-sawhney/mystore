@@ -63,7 +63,7 @@ export function SchedulePage() {
             reschedule bookings here.
           </p>
           <Link
-            to="/app/settings?section=opening-hours"
+            to="/app/settings?section=what-you-offer"
             className="spatial-key spatial-key-secondary mt-3 inline-flex h-11 items-center justify-center rounded-xl border border-border-strong bg-surface px-4 text-[15px] font-medium text-ink-primary hover:bg-surface-hover"
           >
             Turn on bookings

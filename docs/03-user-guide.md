@@ -290,20 +290,40 @@ home screen with your shop name and logo, opening your page.
 
 ## 14. Shop settings
 
-**Settings** holds your shop profile and page together (name, contact, tagline,
-shop link, description, address), with **Links** as its own section for
-website/Instagram/Maps links. Also here: opening hours, what you offer,
-Customers (save addresses, B2B billing/GSTIN), Payment setup (UPI, GSTIN,
-invoice prefix), security, notifications, and sign out.
+**Shop settings** holds your shop profile and page together. Sections, in order:
+
+- **Basic Shop Detail** — name, number, tagline, description, Google review
+  link, shop page link and shop address. The shop page link is shown read-only
+  as your full public URL with a small edit button; editing opens a highlighted
+  panel where you set the link shown to customers. The shop address has a
+  toggle: turning it on reveals the address details (area/locality only or full
+  address).
+- **Links** — website/Instagram/Google Maps links shown on your page.
+- **What you offer** — products, services, appointments and subscriptions.
+- **Customers** — save addresses, B2B billing (customer GSTIN).
+- **Opening hours** — show/hide toggle and the weekly editor. If "Show opening
+  hours on my page" is on, at least one day must have opening hours. Defaults
+  when adding a day or starting a new shop are 09:00–21:00.
+- **Appointment settings** — appointment books and capacity, shown only when
+  appointments are enabled.
+- **Payment setup** — UPI details, UPI QR and lock controls, GST details and
+  invoice prefix. Legal name is asked only when "I charge GST" is on. The UPI
+  security note is highlighted.
+
+Security, App & notifications, Appearance and Sign out are not part of Shop
+settings. Appearance and Sign out are in **Quick settings** (Appearance opens
+the theme options inline).
 
 The menu starts with the **Shop open** switch, then (when appointments are
-enabled) an Appointments section, then **Quick settings**: Shop settings,
-Message templates, Export data, Plan & Billing and Team. Message
-templates and the other Quick settings open outside Shop settings. In Message
-templates you edit only the message body — the shop name header, event label,
-link line and app credit are added automatically and cannot be changed.
-Turning appointments off is blocked while active appointment items exist —
-archive them first.
+enabled) an Appointments section with **Appointments** and **Appointment
+settings**, then **Quick settings**: Shop settings, Appearance, Message
+templates, Export data, Plan & Billing and Team. The Quick settings header
+shows the shop logo, full shop name and an edit icon (the name is never
+truncated); signing out is at the bottom. Message templates and the other
+Quick settings open outside Shop settings. In Message templates you edit only
+the message body — the shop name header, event label, link line and app credit
+are added automatically and cannot be changed. Turning appointments off is
+blocked while active appointment items exist — archive them first.
 
 **Export data** opens a page where you pick a time period (all time, presets
 or custom dates) and download one ZIP with UTF-8 CSV files: customers, khata,

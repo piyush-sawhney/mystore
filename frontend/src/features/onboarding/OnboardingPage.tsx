@@ -9,6 +9,7 @@ import { PageSpinner } from "../../components/ui/PageSpinner";
 import { SwitchRow } from "../../components/ui/Switches";
 import { shopSetupGuideActiveKey } from "../../lib/setupGuide";
 import { cn } from "../../lib/utils";
+import { DEFAULT_DAY_HOURS } from "../workspace/settings/hours";
 
 const WEEKDAYS = [
   { key: "mon", label: "Mon" },
@@ -80,9 +81,9 @@ export function OnboardingPage() {
   const [collectAddress, setCollectAddress] = useState(true);
   // B2B billing is opt-in: most shops bill personal customers only.
   const [collectCustomerGst, setCollectCustomerGst] = useState(false);
-  const [openTime, setOpenTime] = useState("10:00");
-  const [closeTime, setCloseTime] = useState("19:00");
-  const [days, setDays] = useState<string[]>(WEEKDAYS.slice(0, 6).map((day) => day.key));
+  const [openTime, setOpenTime] = useState(DEFAULT_DAY_HOURS.open);
+  const [closeTime, setCloseTime] = useState(DEFAULT_DAY_HOURS.close);
+  const [days, setDays] = useState<string[]>(WEEKDAYS.map((day) => day.key));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 

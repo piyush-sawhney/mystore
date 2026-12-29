@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { sheetFocusCapture } from "../../lib/focusScroll";
 import { cn } from "../../lib/utils";
+import { useKeyboardViewport } from "../../lib/visualViewport";
 
 /**
  * Dependency-free bottom sheet for the public storefront / Digital Parchi.
@@ -31,6 +32,7 @@ export function PublicSheet({
   /** `page` renders the same content full-screen with a back button. */
   mode?: "sheet" | "page";
 }) {
+  const keyboardFrame = useKeyboardViewport();
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -50,7 +52,18 @@ export function PublicSheet({
 
   if (mode === "page") {
     return (
-      <div className="fixed inset-0 z-50 flex flex-col bg-sf-surface text-sf-on-surface">
+      <div
+        style={
+          keyboardFrame
+            ? {
+                height: `${keyboardFrame.height}px`,
+                top: `${keyboardFrame.offsetTop}px`,
+                bottom: "auto",
+              }
+            : undefined
+        }
+        className="fixed inset-0 z-50 flex flex-col bg-sf-surface text-sf-on-surface"
+      >
         <header className="shrink-0 border-b border-sf-outline-variant/60 bg-sf-surface px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
           <div className="mx-auto flex w-full max-w-2xl items-center gap-1 md:max-w-3xl">
             <button
@@ -100,6 +113,15 @@ export function PublicSheet({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        style={
+          keyboardFrame
+            ? {
+                height: `${keyboardFrame.height}px`,
+                top: `${keyboardFrame.offsetTop}px`,
+                bottom: "auto",
+              }
+            : undefined
+        }
         className={cn(
           "spatial-sheet absolute inset-y-0 right-0 flex w-full flex-col sm:inset-y-3 sm:right-3 sm:w-[420px] sm:rounded-[var(--radius-sheet)] md:w-[440px]",
           storefront ? "text-sf-on-surface" : "",

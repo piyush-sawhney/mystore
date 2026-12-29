@@ -1,6 +1,6 @@
 import { TextInput } from "../../../components/ui/Field";
 import { cn } from "../../../lib/utils";
-import { WEEKDAYS, type DayHours } from "./hours";
+import { DEFAULT_DAY_HOURS, WEEKDAYS, type DayHours } from "./hours";
 
 export function WeekHoursEditor({
   hours,
@@ -22,7 +22,7 @@ export function WeekHoursEditor({
               onClick={() => {
                 const next = { ...hours };
                 if (window) delete next[day.key];
-                else next[day.key] = { open: "10:00", close: "19:00" };
+                else next[day.key] = { ...DEFAULT_DAY_HOURS };
                 onChange(next);
               }}
               className={cn(

@@ -1,19 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Bell,
-  BellOff,
   CalendarClock,
   ChevronRight,
   CreditCard,
   Link2,
   Lock,
-  LogOut,
   Package,
+  Pencil,
   Plus,
-  ShieldCheck,
-  Smartphone,
   Store,
-  SunMoon,
   Trash2,
   Users,
 } from "lucide-react";
@@ -22,27 +17,21 @@ import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
-import { InstallAppAction } from "../../components/InstallAppAction";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { PhoneInput, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { ThemeSegmented } from "../../components/ui/ThemeToggle";
 import { APP_DOMAIN, APP_NAME } from "../../lib/brand";
 import { cn, formatDate, formatDateTime } from "../../lib/utils";
 import { useWorkspaceParams } from "../../lib/workspaceParams";
-import { isStandalone, useInstallPrompt } from "../../lib/install";
-import { currentPushSubscription, disablePush, enablePush, pushSupported } from "../../lib/push";
 import { useWorkspace } from "./hooks";
-import { PasskeySettings } from "./settings/PasskeySettings";
 import { SchedulesManager } from "./settings/SchedulesManager";
-import { SessionSettings } from "./settings/SessionSettings";
 import { UpiStepupSheet } from "./settings/UpiStepupSheet";
 import { SettingsSection } from "./settings/SettingsSection";
 import { WeekHoursEditor } from "./settings/WeekHoursEditor";
-import { SettingsRow, ToggleRow } from "./settings/controls";
-import { normalizeWeeklyHours, type DayHours } from "./settings/hours";
+import { ToggleRow } from "./settings/controls";
+import { normalizeWeeklyHours, validOpenDays, type DayHours } from "./settings/hours";
 
 interface SettingsPayload {
   merchant: Record<string, unknown>;
@@ -72,11 +61,15 @@ function upiIdError(value: string): string | null {
 
 export function SettingsPage() {
   const { merchantId } = useWorkspace();
-  const { user, membership, signOut } = useAuth();
+  const { user, membership, reload } = useAuth();
   const queryClient = useQueryClient();
   const { params: settingsParams } = useWorkspaceParams();
   const sectionParam = settingsParams.get("section");
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const [slugEditing, setSlugEditing] = useState(false);
+  const [slugDraft, setSlugDraft] = useState("");
+  const [slugBusy, setSlugBusy] = useState(false);
+  const [slugError, setSlugError] = useState("");
   const sectionProps = (id: string) => ({
     id,
     open: Boolean(openSections[id]),
@@ -110,10 +103,6 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const { canInstall, install } = useInstallPrompt();
-  const [pushOn, setPushOn] = useState(false);
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pushError, setPushError] = useState("");
   const [stepupOpen, setStepupOpen] = useState(false);
   const [stepupAction, setStepupAction] = useState<"change_upi" | "unlock_upi">("change_upi");
   const [lockBusy, setLockBusy] = useState(false);
@@ -140,12 +129,20 @@ export function SettingsPage() {
       sectionParam === "shop-profile" || sectionParam === "shop-page"
         ? "shop"
         : sectionParam;
+    // Appointment settings only exists when appointments are enabled; wait for
+    // the loaded feature flags before scrolling to it.
+    if (
+      target === "appointment-settings" &&
+      !(form.featureFlags.services !== false && form.featureFlags.slots === true)
+    ) {
+      return;
+    }
     setOpenSections((current) => ({ ...current, [target]: true }));
     const frame = requestAnimationFrame(() => {
       document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [sectionParam]);
+  }, [sectionParam, form.featureFlags.services, form.featureFlags.slots]);
 
   const formRef = useRef(form);
   const dirtyRef = useRef(false);
@@ -193,10 +190,6 @@ export function SettingsPage() {
     setInitialForm(JSON.stringify(next));
   }, [settings.data]);
 
-  useEffect(() => {
-    void currentPushSubscription().then((subscription) => setPushOn(Boolean(subscription)));
-  }, []);
-
   const update = (key: keyof typeof form, value: unknown) =>
     setForm((current) => ({ ...current, [key]: value }));
   const setFlag = (key: string, value: boolean) =>
@@ -217,26 +210,6 @@ export function SettingsPage() {
         ...(services ? {} : { slots: false }),
       },
     }));
-
-  const togglePush = async () => {
-    setPushBusy(true);
-    setPushError("");
-    try {
-      if (pushOn) {
-        await disablePush();
-        setPushOn(false);
-      } else {
-        const key = settings.data?.push_public_key;
-        if (!key) throw new Error("Push notifications are not configured for this app yet.");
-        await enablePush(key);
-        setPushOn(true);
-      }
-    } catch (err) {
-      setPushError(err instanceof Error ? err.message : "Could not update notifications.");
-    } finally {
-      setPushBusy(false);
-    }
-  };
 
   const dirty = initialForm !== "" && JSON.stringify(form) !== initialForm;
   formRef.current = form;
@@ -274,7 +247,7 @@ export function SettingsPage() {
           // only; the generic PATCH must never carry a changed value.
           ...(includeUpi ? { upi_id: form.upi_id.trim() || null } : {}),
           upi_payee_name: form.upi_payee_name || null,
-          legal_name: form.legal_name || null,
+          legal_name: form.gst_enabled ? form.legal_name || null : null,
           gst_enabled: form.gst_enabled,
           gstin: form.gst_enabled ? form.gstin || null : null,
           state_code: form.gst_enabled ? form.state_code || null : null,
@@ -286,6 +259,19 @@ export function SettingsPage() {
   };
 
   const save = async () => {
+    if (form.show_hours && validOpenDays(form.weeklyHours).length === 0) {
+      setMessage("");
+      setError(
+        "Add opening hours for at least one day, or turn off “Show opening hours on my page”.",
+      );
+      setOpenSections((current) => ({ ...current, "opening-hours": true }));
+      requestAnimationFrame(() => {
+        document
+          .getElementById("opening-hours")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      return;
+    }
     const serverFinance = (settings.data?.finance ?? {}) as Record<string, unknown>;
     const activeUpi = String(serverFinance.upi_id ?? "").trim().toLowerCase();
     const wantedUpi = form.upi_id.trim().toLowerCase();
@@ -413,21 +399,39 @@ export function SettingsPage() {
   };
 
   const changeSlug = async () => {
-    setBusy(true);
+    const candidate = slugDraft.trim().toLowerCase();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(candidate) || candidate.length < 3 || candidate.length > 50) {
+      setSlugError("Use 3–50 lowercase letters, numbers or single hyphens.");
+      return;
+    }
+    if (candidate === form.slug) {
+      setSlugEditing(false);
+      setSlugError("");
+      return;
+    }
+    setSlugBusy(true);
+    setSlugError("");
     setError("");
     setMessage("");
     try {
-      const { error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/slug", {
+      const { data, error: apiError } = await api.PATCH("/api/v1/m/{merchant_id}/slug", {
         params: { path: { merchant_id: merchantId } },
-        body: { slug: form.slug },
+        body: { slug: candidate },
       });
       if (apiError) throw apiError;
+      const savedSlug = typeof data?.slug === "string" ? data.slug : candidate;
+      const nextForm = { ...formRef.current, slug: savedSlug };
+      setForm(nextForm);
+      setInitialForm(JSON.stringify(nextForm));
+      setSlugDraft(savedSlug);
+      setSlugEditing(false);
       setMessage("Shop link updated. Old links now redirect.");
       await queryClient.invalidateQueries();
+      await reload();
     } catch (err) {
-      setError(errorMessage(err));
+      setSlugError(errorMessage(err));
     } finally {
-      setBusy(false);
+      setSlugBusy(false);
     }
   };
 
@@ -473,25 +477,18 @@ export function SettingsPage() {
       <SettingsSection
         {...sectionProps("shop")}
         icon={<Store className="h-4 w-4" />}
-        title="Shop"
+        title="Basic Shop Detail"
         description="Profile and page — what customers see when they open your link"
       >
         <TextInput
-          label="Business name"
+          label="Name"
           value={form.display_name}
           onChange={(event) => update("display_name", event.target.value)}
         />
         <PhoneInput
-          label="Phone number"
+          label="Number"
           value={form.whatsapp_number}
           onChange={(event) => update("whatsapp_number", event.target.value)}
-        />
-        <TextInput
-          label="Google review link"
-          hint="shown on paid bills"
-          placeholder="https://g.page/r/..."
-          value={form.google_review_url}
-          onChange={(event) => update("google_review_url", event.target.value)}
         />
         <TextInput
           label="Tagline"
@@ -500,27 +497,148 @@ export function SettingsPage() {
           value={form.tagline}
           onChange={(event) => update("tagline", event.target.value)}
         />
-        <div className="flex items-end gap-2">
-          <div className="min-w-0 flex-1">
-            <TextInput
-              label="Shop link"
-              hint={`${APP_DOMAIN}/…`}
-              value={form.slug}
-              onChange={(event) => update("slug", event.target.value)}
-            />
-          </div>
-          <Button variant="secondary" loading={busy} onClick={() => void changeSlug()}>
-            Update
-          </Button>
+        <TextArea
+          label="Description"
+          hint="shown under your tagline"
+          rows={3}
+          placeholder="Fresh bakery items, custom cakes and quick local delivery."
+          value={form.description}
+          onChange={(event) => update("description", event.target.value)}
+        />
+        <TextInput
+          label="Google review link"
+          hint="shown on paid bills"
+          placeholder="https://g.page/r/..."
+          value={form.google_review_url}
+          onChange={(event) => update("google_review_url", event.target.value)}
+        />
+        <div className="space-y-1.5">
+          <p className="spatial-label">Shop page link</p>
+          {slugEditing ? (
+            <div className="space-y-2 rounded-xl border border-brand-600 bg-brand-50 p-3 ring-2 ring-brand-200">
+              <p className="text-[12px] font-medium text-brand-700">
+                Your public shop page will be at
+              </p>
+              <div className="flex min-w-0 items-center gap-1">
+                <span className="shrink-0 text-[14px] font-medium text-ink-secondary">
+                  {APP_DOMAIN}/
+                </span>
+                <input
+                  aria-label="Shop page link"
+                  autoFocus
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={50}
+                  placeholder="my-shop"
+                  value={slugDraft}
+                  onChange={(event) => setSlugDraft(event.target.value.toLowerCase())}
+                  className="spatial-field h-11 min-w-0 flex-1 px-3 text-[15px] outline-none"
+                />
+              </div>
+              <p className="text-[12px] text-ink-secondary">
+                3–50 lowercase letters, numbers or hyphens. You can change this once every 24
+                hours.
+              </p>
+              {slugError ? (
+                <p role="alert" className="text-[12px] font-medium text-danger-700">
+                  {slugError}
+                </p>
+              ) : null}
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  disabled={slugBusy}
+                  onClick={() => {
+                    setSlugEditing(false);
+                    setSlugError("");
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button className="flex-1" loading={slugBusy} onClick={() => void changeSlug()}>
+                  Update link
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="spatial-inset flex items-center gap-2 rounded-xl px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] font-medium text-ink-secondary">
+                  Your shop page link
+                </p>
+                <p className="break-all text-[14px] font-medium text-ink-primary">
+                  {APP_DOMAIN}/{form.slug || membership?.slug || ""}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Edit shop page link"
+                title="Edit shop page link"
+                onClick={() => {
+                  setSlugDraft(form.slug || membership?.slug || "");
+                  setSlugError("");
+                  setSlugEditing(true);
+                }}
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
+            </div>
+          )}
+          <a
+            href={`/${membership?.slug ?? form.slug}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[13px] text-brand-600 underline"
+          >
+            Preview my shop page <ChevronRight className="h-3 w-3" />
+          </a>
         </div>
-        <a
-          href={`/${membership?.slug ?? form.slug}`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 text-[13px] text-brand-600 underline"
-        >
-          Preview my shop page <ChevronRight className="h-3 w-3" />
-        </a>
+        <ToggleRow
+          label="Shop address"
+          hint="Show your address on your shop page"
+          checked={form.address_display !== "none"}
+          onChange={(checked) =>
+            update(
+              "address_display",
+              checked
+                ? form.address_display === "none"
+                  ? "locality"
+                  : form.address_display
+                : "none",
+            )
+          }
+        />
+        {form.address_display !== "none" ? (
+          <div className="space-y-3">
+            <Select
+              label="What to show"
+              value={form.address_display}
+              onChange={(event) => update("address_display", event.target.value)}
+            >
+              <option value="locality">Area / locality only</option>
+              <option value="full">Full address</option>
+            </Select>
+            <TextInput
+              label="Area / city label"
+              hint="shown on your page"
+              placeholder="Kothrud, Pune"
+              value={form.location_label}
+              onChange={(event) => update("location_label", event.target.value)}
+            />
+            {form.address_display === "full" ? (
+              <TextArea
+                label="Full address"
+                rows={3}
+                placeholder="Shop 4, MG Road, Kothrud, Pune 411038"
+                value={form.full_address}
+                onChange={(event) => update("full_address", event.target.value)}
+              />
+            ) : null}
+          </div>
+        ) : null}
         <Link
           to="/app/items"
           className="inline-flex items-center gap-1 text-[13px] text-brand-600 underline"
@@ -533,41 +651,6 @@ export function SettingsPage() {
           menu (or the status light at the top) to switch it anytime. Closed shops show a
           closed notice and stop taking new orders.
         </p>
-        <TextArea
-          label="Description"
-          hint="shown under your tagline"
-          rows={3}
-          placeholder="Fresh bakery items, custom cakes and quick local delivery."
-          value={form.description}
-          onChange={(event) => update("description", event.target.value)}
-        />
-        <Select
-          label="Address on your page"
-          value={form.address_display}
-          onChange={(event) => update("address_display", event.target.value)}
-        >
-          <option value="full">Full address</option>
-          <option value="locality">Area / locality only</option>
-          <option value="none">No address</option>
-        </Select>
-        {form.address_display !== "none" ? (
-          <TextInput
-            label="Area / city label"
-            hint="shown on your page"
-            placeholder="Kothrud, Pune"
-            value={form.location_label}
-            onChange={(event) => update("location_label", event.target.value)}
-          />
-        ) : null}
-        {form.address_display === "full" ? (
-          <TextArea
-            label="Full address"
-            rows={3}
-            placeholder="Shop 4, MG Road, Kothrud, Pune 411038"
-            value={form.full_address}
-            onChange={(event) => update("full_address", event.target.value)}
-          />
-        ) : null}
       </SettingsSection>
 
       <SettingsSection
@@ -734,12 +817,31 @@ export function SettingsPage() {
           checked={form.show_hours}
           onChange={(value) => update("show_hours", value)}
         />
+        {form.show_hours && validOpenDays(form.weeklyHours).length === 0 ? (
+          <p
+            role="alert"
+            className="spatial-banner rounded-xl border-attention-200 bg-attention-50 px-3 py-2 text-[13px] text-attention-700"
+          >
+            Add opening hours for at least one day, or turn off “Show opening hours on my
+            page”.
+          </p>
+        ) : null}
         <WeekHoursEditor
           hours={form.weeklyHours}
           onChange={(weeklyHours) => update("weeklyHours", weeklyHours)}
         />
-        {servicesEnabled && slotsEnabled ? <SchedulesManager merchantId={merchantId} /> : null}
       </SettingsSection>
+
+      {servicesEnabled && slotsEnabled ? (
+        <SettingsSection
+          {...sectionProps("appointment-settings")}
+          icon={<CalendarClock className="h-4 w-4" />}
+          title="Appointment settings"
+          description="Appointment books and how many appointments you can take"
+        >
+          <SchedulesManager merchantId={merchantId} />
+        </SettingsSection>
+      ) : null}
 
       {financeVisible ? (
         <SettingsSection
@@ -760,22 +862,27 @@ export function SettingsPage() {
               value={form.upi_payee_name}
               onChange={(event) => update("upi_payee_name", event.target.value)}
             />
-            {upiFieldError ? (
-              <p role="alert" className="col-span-2 -mt-1 text-[12px] font-medium text-danger-700">
-                {upiFieldError}
-              </p>
-            ) : (
-              <p className="col-span-2 -mt-1 text-[12px] text-ink-muted">
-                Shown on bills created or updated after a change takes effect.
-                First-time setup applies instantly; changing an active UPI ID
-                needs confirmation and takes effect after 24 hours (your
-                current UPI ID keeps working until then).
+          </div>
+          {upiFieldError ? (
+            <p role="alert" className="text-[12px] font-medium text-danger-700">
+              {upiFieldError}
+            </p>
+          ) : (
+            <div
+              role="note"
+              className="spatial-banner flex items-start gap-2 rounded-xl border border-attention-200 bg-attention-50 px-3 py-2.5 text-[13px] text-attention-700"
+            >
+              <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>
+                Shown on bills created or updated after a change takes effect. First-time setup
+                applies instantly; changing an active UPI ID needs confirmation and takes effect
+                after 24 hours (your current UPI ID keeps working until then).
                 {upiChangedAt
                   ? ` Current UPI last changed ${formatDate(upiChangedAt)}.`
                   : ""}
               </p>
-            )}
-          </div>
+            </div>
+          )}
           {upiStatus === "unreadable" ? (
             <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
               Your saved UPI ID could not be read, so customers currently see
@@ -844,104 +951,31 @@ export function SettingsPage() {
                 value={form.state_code}
                 onChange={(event) => update("state_code", event.target.value)}
               />
+              <div className="col-span-2">
+                <TextInput
+                  label="Legal name"
+                  hint="for bills"
+                  value={form.legal_name}
+                  onChange={(event) => update("legal_name", event.target.value)}
+                />
+              </div>
             </div>
           ) : null}
           <div className="grid grid-cols-2 gap-2">
-            <TextInput
-              label="Legal name"
-              hint="for bills"
-              value={form.legal_name}
-              onChange={(event) => update("legal_name", event.target.value)}
-            />
-            <TextInput
-              label="Invoice prefix"
-              maxLength={16}
-              value={form.invoice_prefix}
-              onChange={(event) => update("invoice_prefix", event.target.value)}
-            />
+            <div className="col-span-2">
+              <TextInput
+                label="Invoice prefix"
+                maxLength={16}
+                value={form.invoice_prefix}
+                onChange={(event) => update("invoice_prefix", event.target.value)}
+              />
+            </div>
             <p className="col-span-2 -mt-1 text-[11px] text-ink-muted">
               Preview: {invoicePreviewPrefix}/{fiscalYear}/00001
             </p>
           </div>
         </SettingsSection>
       ) : null}
-
-      <SettingsSection
-        {...sectionProps("security")}
-        icon={<ShieldCheck className="h-4 w-4" />}
-        title="Security"
-        description="Passkeys and signed-in devices"
-      >
-        {/* Always rendered: PasskeySettings explains itself when this
-            browser/device cannot create a passkey, instead of vanishing. */}
-        <PasskeySettings />
-        <div className="mt-5 border-t border-border-subtle pt-4">
-          <h3 className="mb-2 text-[14px] font-semibold text-ink-primary">Active sessions</h3>
-          <SessionSettings />
-        </div>
-      </SettingsSection>
-
-
-      <SettingsSection
-        {...sectionProps("app-notifications")}
-        icon={<Smartphone className="h-4 w-4" />}
-        title="App & notifications"
-        description="Install the app and get order alerts"
-      >
-        {isStandalone() ? (
-          <p className="text-[13px] text-ink-secondary">Installed - running as an app.</p>
-        ) : (
-          <InstallAppAction canInstall={canInstall} install={install} className="w-full" />
-        )}
-
-        {pushSupported() ? (
-          <div className="space-y-2">
-            <Button
-              variant={pushOn ? "secondary" : "primary"}
-              className="w-full"
-              loading={pushBusy}
-              disabled={!pushOn && !settings.data?.push_public_key}
-              leading={pushOn ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-              onClick={() => void togglePush()}
-            >
-              {pushOn ? "Turn off notifications" : "Enable notifications"}
-            </Button>
-            {settings.isSuccess && !settings.data?.push_public_key ? (
-              <p role="status" className="text-xs text-ink-muted">
-                Push notifications are not configured for this app yet. Please contact support.
-              </p>
-            ) : (
-              <p className="text-xs text-ink-muted">
-                New order requests and payment claims arrive as free Web Push notifications.
-              </p>
-            )}
-            {pushError ? (
-              <p className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700">
-                {pushError}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-      </SettingsSection>
-
-      <SettingsSection
-        {...sectionProps("appearance")}
-        icon={<SunMoon className="h-4 w-4" />}
-        title="Appearance"
-        description="Light, dark or match your device"
-      >
-        <ThemeSegmented />
-      </SettingsSection>
-
-      <div className="divide-y divide-border-subtle overflow-hidden spatial-card rounded-2xl shadow-e3">
-        <SettingsRow
-          icon={<LogOut className="h-4 w-4" />}
-          label="Sign out"
-          description="Sign out of this device"
-          tone="danger"
-          onClick={() => void signOut()}
-        />
-      </div>
 
       <div className="spatial-glass sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 rounded-2xl p-2 shadow-e5 md:bottom-4">
         <div className="flex items-center gap-2">

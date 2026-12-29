@@ -13,6 +13,7 @@ import {
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
+import { ShopName } from "../components/ShopIdentity";
 import { AdaptiveSheet } from "../components/ui/AdaptiveSheet";
 import { BottomTabBar } from "../components/ui/BottomTabBar";
 import { Button } from "../components/ui/Button";
@@ -121,8 +122,8 @@ function LocalShell() {
             <span className="spatial-inset grid h-8 w-8 place-items-center rounded-full text-xs font-semibold text-brand-700">
               {initials(shop.name)}
             </span>
-            <span className="spatial-title max-w-[9rem] truncate text-base font-semibold text-ink-primary">{shop.name}</span>
-            <span className="spatial-badge rounded-full bg-surface-subtle px-2 py-0.5 text-ink-muted">
+            <ShopName name={shop.name} baseSize={16} minSize={11} className="text-ink-primary" />
+            <span className="spatial-badge shrink-0 rounded-full bg-surface-subtle px-2 py-0.5 text-ink-muted">
               Local
             </span>
           </button>
@@ -154,7 +155,7 @@ function LocalShell() {
             {initials(shop.name)}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-semibold">{shop.name}</p>
+            <ShopName name={shop.name} baseSize={15} minSize={11} />
             <p className="text-xs text-ink-muted">Local · this device</p>
           </div>
           <ThemeToggleButton />

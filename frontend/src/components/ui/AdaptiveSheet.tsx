@@ -4,12 +4,16 @@ import type { ReactNode } from "react";
 
 import { sheetFocusCapture } from "../../lib/focusScroll";
 import { cn } from "../../lib/utils";
+import { useKeyboardViewport } from "../../lib/visualViewport";
 
 export interface AdaptiveSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
+  /** Optional custom header content; `title` stays as the accessible label. */
+  headerContent?: ReactNode;
+  headerClassName?: string;
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
@@ -40,6 +44,8 @@ export function AdaptiveSheet({
   onOpenChange,
   title,
   description,
+  headerContent,
+  headerClassName,
   children,
   footer,
   className,
@@ -48,6 +54,7 @@ export function AdaptiveSheet({
   closeIcon = "close",
   onBack,
 }: AdaptiveSheetProps) {
+  const keyboardFrame = useKeyboardViewport();
   const closeClassName =
     closeIcon === "back"
       ? "spatial-key spatial-key-secondary flex min-h-11 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
@@ -66,6 +73,15 @@ export function AdaptiveSheet({
       <Dialog.Portal>
         <Dialog.Overlay className="spatial-overlay fixed inset-0 z-40 bg-overlay" />
         <Dialog.Content
+          style={
+            keyboardFrame
+              ? {
+                  height: `${keyboardFrame.height}px`,
+                  top: `${keyboardFrame.offsetTop}px`,
+                  bottom: "auto",
+                }
+              : undefined
+          }
           className={cn(
             "spatial-sheet fixed inset-y-0 z-50 flex w-full flex-col outline-none",
             side === "left"
@@ -74,17 +90,32 @@ export function AdaptiveSheet({
             className,
           )}
         >
-          <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-[max(1rem,env(safe-area-inset-top))]">
-            <div>
-              <Dialog.Title className="spatial-title text-base font-semibold text-ink-primary">
-                {title}
-              </Dialog.Title>
-              {description ? (
-                <Dialog.Description className="mt-0.5 text-[13px] text-ink-secondary">
-                  {description}
-                </Dialog.Description>
-              ) : null}
-            </div>
+          <div
+            className={cn(
+              "flex items-start justify-between gap-3 px-5 pb-2 pt-[max(1rem,env(safe-area-inset-top))]",
+              headerClassName,
+            )}
+          >
+            {headerContent ? (
+              <>
+                <Dialog.Title className="sr-only">{title}</Dialog.Title>
+                {description ? (
+                  <Dialog.Description className="sr-only">{description}</Dialog.Description>
+                ) : null}
+                {headerContent}
+              </>
+            ) : (
+              <div>
+                <Dialog.Title className="spatial-title text-base font-semibold text-ink-primary">
+                  {title}
+                </Dialog.Title>
+                {description ? (
+                  <Dialog.Description className="mt-0.5 text-[13px] text-ink-secondary">
+                    {description}
+                  </Dialog.Description>
+                ) : null}
+              </div>
+            )}
             {onBack ? (
               <button
                 type="button"

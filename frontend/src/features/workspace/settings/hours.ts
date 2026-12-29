@@ -1,5 +1,8 @@
 export type DayHours = { open: string; close: string };
 
+/** Defaults for a newly opened day and first-time onboarding. */
+export const DEFAULT_DAY_HOURS: DayHours = { open: "09:00", close: "21:00" };
+
 export const WEEKDAYS = [
   { key: "mon", label: "Mon" },
   { key: "tue", label: "Tue" },
@@ -51,5 +54,13 @@ export function normalizeWeeklyHours(raw: unknown): Record<string, DayHours> {
     }
   }
   return result;
+}
+
+/** Days that actually have a usable open window (open before close). */
+export function validOpenDays(hours: Record<string, DayHours>): string[] {
+  return WEEKDAYS.map((day) => day.key).filter((key) => {
+    const window = hours[key];
+    return Boolean(window?.open && window?.close && window.open < window.close);
+  });
 }
 

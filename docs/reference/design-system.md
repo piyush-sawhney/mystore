@@ -106,7 +106,7 @@ by `spatial.css`. `html[data-theme]` (specificity 0,1,1) beats `@theme`'s
 - The preference is per device, never stored server-side: a merchant's
   workspace and a customer's storefront follow each visitor's own device.
 - The toggle appears in the workspace/local desktop rail header,
-  Settings → Appearance, the local menu and the admin header
+  Quick settings → Appearance, the local menu and the admin header
   (`ThemeToggleButton` / `ThemeSegmented`).
 - Rules for new UI: never hardcode `#fff`/mist gradients in `spatial.css` —
   use `--material-*` / `--color-glass*` variables; never use `text-white` on
