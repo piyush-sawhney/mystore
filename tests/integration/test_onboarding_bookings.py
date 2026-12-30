@@ -1,7 +1,8 @@
 """Onboarding setup question: bookings on means hours + a schedule pool.
 
 Also covers slot enforcement: only times the picker would offer can be booked,
-and date-window items respect their daily capacity.
+and delivery dates are merchant-entered on any order item (customers no longer
+pick dates on the storefront).
 
 Runs only with ``MYSTORE_INTEGRATION=1`` and the three ``DATABASE_URL_*`` DSNs.
 Every tenant is randomly named, so it is safe to re-run.
@@ -154,7 +155,8 @@ async def test_onboarding_with_bookings_sets_hours_and_schedule() -> None:
             assert rejected.status_code == 409, rejected.text
             assert rejected.json()["code"] == "SLOT_UNAVAILABLE"
 
-            # Date-window items honour their daily capacity.
+            # Legacy date-window items are ordinary storefront items now:
+            # customers do not pick a date and daily capacity no longer blocks.
             window_item = await client.post(
                 f"{base}/catalog/items",
                 headers=headers,
@@ -168,27 +170,39 @@ async def test_onboarding_with_bookings_sets_hours_and_schedule() -> None:
             )
             assert window_item.status_code == 201, window_item.text
             tomorrow = (date.today() + timedelta(days=1)).isoformat()
-
-            def window_order() -> dict:
-                return {
+            public_order = await client.post(
+                f"/api/v1/public/s/{slug}/orders",
+                json={
                     "buyer_name": "Cake Buyer",
                     "buyer_phone": _random_phone(),
+                    "lines": [{"item_id": window_item.json()["id"], "qty": 1}],
+                },
+            )
+            assert public_order.status_code == 201, public_order.text
+
+            # The merchant can attach a delivery date to any item line.
+            merchant_order = await client.post(
+                f"{base}/orders",
+                headers=headers,
+                json={
                     "lines": [
                         {
-                            "item_id": window_item.json()["id"],
+                            "catalog_item_id": window_item.json()["id"],
                             "qty": 1,
-                            "timing_mode": "date_window",
                             "preferred_date": tomorrow,
                             "preferred_window": "morning",
                         }
-                    ],
-                }
-
-            first_day = await client.post(f"/api/v1/public/s/{slug}/orders", json=window_order())
-            assert first_day.status_code == 201, first_day.text
-            second_day = await client.post(f"/api/v1/public/s/{slug}/orders", json=window_order())
-            assert second_day.status_code == 409, second_day.text
-            assert second_day.json()["code"] == "DATE_FULL"
+                    ]
+                },
+            )
+            assert merchant_order.status_code == 201, merchant_order.text
+            created = merchant_order.json()
+            assert created["items"][0]["preferred_date"] == tomorrow
+            assert any(
+                booking["timing_mode"] == "date_window"
+                and booking["preferred_label"] == tomorrow
+                for booking in created["bookings"]
+            )
 
             assert await _worker_can_run_hold_sweep() >= 0
 

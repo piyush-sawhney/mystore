@@ -80,7 +80,7 @@ function navItem(
         cn(
           "flex min-h-11 items-center gap-2 rounded-xl text-[13px] font-medium transition-colors",
           compact
-            ? "flex-1 flex-col justify-center gap-0.5 rounded-lg py-1"
+            ? "flex-1 flex-col justify-center gap-0.5 rounded-full py-1"
             : "px-3 text-[15px]",
           isActive
             ? "spatial-inset text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"

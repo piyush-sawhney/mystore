@@ -56,7 +56,6 @@ function itemBadges(item: OrderCatalogItem) {
   if (item.variantCount > 0) badges.push({ label: "Options" });
   if (item.modifierGroupCount > 0) badges.push({ label: "Extras" });
   if (item.timingMode === "exact_slot") badges.push({ label: "Time slot" });
-  if (item.timingMode === "date_window") badges.push({ label: "By date" });
   if (item.recurringInterval) badges.push({ label: `Renews ${item.recurringInterval}` });
   if (item.fulfillmentType === "service") badges.push({ label: "Service" });
   if (item.fulfillmentType === "digital") badges.push({ label: "Digital" });

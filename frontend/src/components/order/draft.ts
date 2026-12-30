@@ -150,7 +150,9 @@ export function lineFromCatalogItem(item: OrderCatalogItem): OrderDraftLine {
     itemType: item.fulfillmentType,
     qty: String(item.minQty > 0 ? item.minQty : 1),
     basePricePaise,
-    timingMode: item.timingMode,
+    // Delivery dates are optional order-line details now; only exact-slot
+    // services keep a catalog-driven timing mode.
+    timingMode: item.timingMode === "exact_slot" ? "exact_slot" : "none",
     scheduleLabel: recurring ? `Renews ${item.recurringInterval}` : null,
   };
 }
@@ -383,14 +385,6 @@ export function validateOrderDraft(
           section: "items",
         });
       }
-      if (line.timingMode === "date_window" && !line.preferredDate) {
-        issues.push({
-          code: "DATE_REQUIRED",
-          message: `Pick a preferred date for ${item.name}.`,
-          lineKey: line.key,
-          section: "items",
-        });
-      }
       const qty = Number(line.qty);
       if (!(qty > 0)) {
         issues.push({
@@ -492,11 +486,12 @@ export function buildOrderPayload(
   capabilities: OrderComposerCapabilities,
 ): OrderCreatePayload {
   const lines: OrderCreateLinePayload[] = draft.lines.map((line) => {
-    const timingMode: OrderTimingMode = line.startsAt
-      ? "exact_slot"
-      : line.preferredDate
-        ? "date_window"
-        : line.timingMode;
+    const timingMode: OrderTimingMode =
+      line.timingMode === "exact_slot" || line.startsAt
+        ? "exact_slot"
+        : line.preferredDate
+          ? "date_window"
+          : "none";
     return {
       catalog_item_id: line.catalogItemId,
       variant_id: line.catalogItemId ? line.variantId : null,
@@ -515,7 +510,7 @@ export function buildOrderPayload(
       timing_mode: timingMode,
       preferred_label: line.preferredDate ?? line.scheduleLabel ?? null,
       preferred_date: line.preferredDate,
-      preferred_window: line.preferredWindow,
+      preferred_window: timingMode === "date_window" ? null : line.preferredWindow,
       starts_at: line.startsAt,
       ends_at: line.endsAt,
       schedule_label: line.scheduleLabel,

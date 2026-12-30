@@ -217,6 +217,7 @@ export function LocalOrdersPage({
             unitPricePaise: lineEffectiveUnitPaise(line, item),
             lineDiscountPaise: line.lineDiscountPaise,
             note: line.customerNote.trim() || null,
+            preferredDate: line.preferredDate ?? null,
           };
         }),
         note: draft.customerNote.trim() || null,
@@ -381,6 +382,11 @@ export function LocalOrdersPage({
                         {line.qty} × {line.name}
                         {line.variantLabel ? ` (${line.variantLabel})` : ""}
                       </span>
+                      {line.preferredDate ? (
+                        <span className="block truncate text-[11px] text-ink-muted">
+                          Delivery: {line.preferredDate}
+                        </span>
+                      ) : null}
                       {line.note ? (
                         <span className="block truncate text-[11px] text-ink-muted">
                           {line.note}

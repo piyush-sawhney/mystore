@@ -380,6 +380,69 @@ async def update_customer(
     return await _customer_row(ctx.conn, customer_id)
 
 
+async def delete_customer(ctx: WorkspaceContext, customer_id: uuid.UUID) -> dict[str, Any]:
+    """Permanently delete a customer that has no orders or khata history.
+
+    Orders, khata entries, recurring plans and merged profiles reference the
+    customer with ON DELETE RESTRICT/NO ACTION, so a customer who has ever
+    transacted keeps its record (and history) instead of being deleted. Tasks
+    and money entries are the exception: their FK is ON DELETE SET NULL.
+    """
+    ctx.require("customers.write")
+    customer = await _customer_row(ctx.conn, customer_id, for_update=True)
+    await _assert_not_merged(customer)
+    has_history = await (
+        await ctx.conn.execute(
+            """
+            SELECT
+                EXISTS (SELECT 1 FROM orders WHERE customer_id = %s) AS orders,
+                EXISTS (
+                    SELECT 1 FROM customer_ledger_entries WHERE customer_id = %s
+                ) AS ledger,
+                EXISTS (
+                    SELECT 1 FROM recurring_plans WHERE customer_id = %s
+                ) AS plans,
+                EXISTS (
+                    SELECT 1 FROM customers WHERE merged_into_customer_id = %s
+                ) AS merged_in
+            """,
+            (customer_id, customer_id, customer_id, customer_id),
+        )
+    ).fetchone()
+    if has_history["orders"]:
+        raise AppError(
+            409,
+            "CUSTOMER_HAS_ORDERS",
+            "Customer has orders",
+            "This customer has orders, so it cannot be deleted. "
+            "Keep the record to preserve order history.",
+        )
+    if (
+        int(customer["balance_paise"]) != 0
+        or has_history["ledger"]
+        or has_history["plans"]
+        or has_history["merged_in"]
+    ):
+        raise AppError(
+            409,
+            "CUSTOMER_HAS_HISTORY",
+            "Customer has history",
+            "This customer has khata or plan history, so it cannot be deleted. "
+            "Keep the record to preserve the history.",
+        )
+    try:
+        await ctx.conn.execute("DELETE FROM customers WHERE id = %s", (customer_id,))
+    except pg_errors.ForeignKeyViolation as exc:
+        raise AppError(
+            409,
+            "CUSTOMER_HAS_HISTORY",
+            "Customer has history",
+            "This customer has orders or khata history, so it cannot be deleted. "
+            "Keep the record to preserve the history.",
+        ) from exc
+    return {"message": "Customer deleted."}
+
+
 async def block_customer(
     ctx: WorkspaceContext, customer_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any]:

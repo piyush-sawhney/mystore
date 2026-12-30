@@ -2,11 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { api, errorMessage } from "../../../api/client";
+import { useAuth } from "../../../auth/AuthProvider";
 import { AdaptiveSheet } from "../../../components/ui/AdaptiveSheet";
 import { AsyncCombobox, type ComboboxOption } from "../../../components/ui/AsyncCombobox";
 import { Button } from "../../../components/ui/Button";
 import { MoneyInput, Select, TextInput } from "../../../components/ui/Field";
 import { formatPaise, rupeesToPaise } from "../../../lib/money";
+import { hasPermission, moneyPermissions } from "../../../lib/permissions";
 import { titleCase } from "../../../lib/utils";
 import { useWorkspace, type CustomerRow, type OrderRow } from "../hooks";
 import type { LinkedCustomer, LinkedOrder, MoneyCategory } from "./types";
@@ -51,14 +53,29 @@ export function MoneyEntrySheet({
   initialCustomer?: LinkedCustomer | null;
 }) {
   const { merchantId } = useWorkspace();
+  const { membership } = useAuth();
   const queryClient = useQueryClient();
   const today = todayLocalDate();
+  const canManageCategories =
+    hasPermission(membership, moneyPermissions.ledgerManage) ||
+    hasPermission(membership, moneyPermissions.nonOperatingManage);
+  const canManagePersonal = hasPermission(
+    membership,
+    moneyPermissions.nonOperatingManage,
+  );
   const [amount, setAmount] = useState("");
   const [entryDate, setEntryDate] = useState(today);
   const [billRef, setBillRef] = useState("");
   const [gstAmount, setGstAmount] = useState("");
   const [partyGstin, setPartyGstin] = useState("");
   const [categoryId, setCategoryId] = useState("");
+  const [categoryAdding, setCategoryAdding] = useState(false);
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryKind, setCategoryKind] = useState<
+    "operating" | "inventory_purchase" | "non_operating"
+  >("operating");
+  const [categoryBusy, setCategoryBusy] = useState(false);
+  const [categoryError, setCategoryError] = useState("");
   const [paymentMode, setPaymentMode] = useState("cash");
   const [party, setParty] = useState("");
   const [note, setNote] = useState("");
@@ -87,6 +104,10 @@ export function MoneyEntrySheet({
     setGstAmount("");
     setPartyGstin("");
     setCategoryId("");
+    setCategoryAdding(false);
+    setCategoryName("");
+    setCategoryKind("operating");
+    setCategoryError("");
     setPaymentMode("cash");
     setParty(seededOrder?.buyer_name ?? seededCustomer?.name ?? "");
     setNote("");
@@ -101,6 +122,43 @@ export function MoneyEntrySheet({
   const gstPaise = rupeesToPaise(gstAmount);
   const amountPaise = rupeesToPaise(amount);
   const gstInvalid = gstPaise > amountPaise;
+
+  const createCategory = async () => {
+    if (!categoryName.trim()) return;
+    setCategoryBusy(true);
+    setCategoryError("");
+    try {
+      const { data, error: apiError } = await api.POST(
+        "/api/v1/m/{merchant_id}/money/categories",
+        {
+          params: { path: { merchant_id: merchantId } },
+          body: {
+            entry_type: mode,
+            name: categoryName.trim(),
+            accounting_kind:
+              mode === "other_income" && categoryKind === "inventory_purchase"
+                ? "operating"
+                : categoryKind,
+            sort_order: 0,
+            is_active: true,
+          },
+        },
+      );
+      if (apiError) throw apiError;
+      const created = data as unknown as MoneyCategory | undefined;
+      await queryClient.invalidateQueries({
+        queryKey: ["money-categories", merchantId],
+      });
+      setCategoryId(created?.id ?? "");
+      setCategoryAdding(false);
+      setCategoryName("");
+      setCategoryKind("operating");
+    } catch (err) {
+      setCategoryError(errorMessage(err));
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
 
   const pickOrder = (option: ComboboxOption<LinkedOrder> | null) => {
     const picked = option?.data ?? null;
@@ -214,10 +272,84 @@ export function MoneyEntrySheet({
               </option>
             ))}
           </Select>
+          {canManageCategories && !categoryAdding ? (
+            <button
+              type="button"
+              className="min-h-8 text-xs font-medium text-brand-700 underline"
+              onClick={() => {
+                setCategoryError("");
+                setCategoryAdding(true);
+              }}
+            >
+              New {isMoneyOut ? "money out" : "money in"} category
+            </button>
+          ) : null}
+          {categoryAdding ? (
+            <div className="spatial-card space-y-2 rounded-xl p-3">
+              <p className="text-[13px] font-medium text-ink-secondary">
+                New {isMoneyOut ? "money out" : "money in"} category
+              </p>
+              <TextInput
+                label="Category name"
+                autoFocus
+                placeholder="Enter category name"
+                value={categoryName}
+                onChange={(event) => setCategoryName(event.target.value)}
+              />
+              <Select
+                label="What is it?"
+                value={categoryKind}
+                onChange={(event) =>
+                  setCategoryKind(event.target.value as typeof categoryKind)
+                }
+              >
+                <option value="operating">Running cost</option>
+                {isMoneyOut ? (
+                  <option value="inventory_purchase">Stock purchase</option>
+                ) : null}
+                {canManagePersonal ? (
+                  <option value="non_operating">Personal (owner)</option>
+                ) : null}
+              </Select>
+              {categoryError ? (
+                <p
+                  role="alert"
+                  className="spatial-banner rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700"
+                >
+                  {categoryError}
+                </p>
+              ) : null}
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  disabled={categoryBusy}
+                  onClick={() => {
+                    setCategoryAdding(false);
+                    setCategoryName("");
+                    setCategoryKind("operating");
+                    setCategoryError("");
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1"
+                  loading={categoryBusy}
+                  disabled={!categoryName.trim()}
+                  onClick={() => void createCategory()}
+                >
+                  Save category
+                </Button>
+              </div>
+            </div>
+          ) : null}
           {options.length === 0 ? (
             <p className="text-xs text-ink-muted">
-              No {isMoneyOut ? "money out" : "money in"} categories yet. Add one from
-              Categories on the Money page.
+              No {isMoneyOut ? "money out" : "money in"} categories yet.{" "}
+              {canManageCategories
+                ? `Create one above or from Categories on the Money page.`
+                : "Ask an owner or manager to add one."}
             </p>
           ) : selectedCategory?.accounting_kind === "inventory_purchase" ? (
             <p className="text-xs text-ink-muted">

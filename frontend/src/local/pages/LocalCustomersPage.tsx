@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { Banner } from "../../components/ui/Banner";
@@ -29,7 +30,8 @@ export function LocalCustomersPage({
   intent: string | null;
   onIntentDone: () => void;
 }) {
-  const { customers, addCustomer, updateCustomer, addLedgerEntry, shop } = useLocal();
+  const { customers, orders, addCustomer, updateCustomer, deleteCustomer, addLedgerEntry, shop } =
+    useLocal();
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<string>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -38,6 +40,12 @@ export function LocalCustomersPage({
   const [error, setError] = useState("");
 
   const selected = customers.find((customer) => customer.id === selectedId) ?? null;
+  const selectedHasOrders = selected
+    ? orders.some((order) => order.customerId === selected.id)
+    : false;
+  const selectedHasHistory = selected
+    ? selected.entries.length > 0 || selected.balancePaise !== 0
+    : false;
 
   const openAdd = () => {
     setForm({ name: "", phone: "", address: "" });
@@ -203,6 +211,8 @@ export function LocalCustomersPage({
       <CustomerDetailSheet
         customer={selected}
         showAddress={shop.customerAddress !== false}
+        hasOrders={selectedHasOrders}
+        hasHistory={selectedHasHistory}
         onClose={() => setSelectedId(null)}
         onSaveAddress={(address) =>
           selected ? updateCustomer(selected.id, { address }) : Promise.resolve()
@@ -212,6 +222,10 @@ export function LocalCustomersPage({
             ? addLedgerEntry(selected.id, kind, amountPaise, note)
             : Promise.resolve()
         }
+        onDelete={() => {
+          if (!selected) return Promise.resolve();
+          return deleteCustomer(selected.id).then(() => setSelectedId(null));
+        }}
       />
     </div>
   );
@@ -220,12 +234,17 @@ export function LocalCustomersPage({
 function CustomerDetailSheet({
   customer,
   showAddress,
+  hasOrders,
+  hasHistory,
   onClose,
   onSaveAddress,
   onAddEntry,
+  onDelete,
 }: {
   customer: LocalCustomer | null;
   showAddress: boolean;
+  hasOrders: boolean;
+  hasHistory: boolean;
   onClose: () => void;
   onSaveAddress: (address: string) => Promise<void>;
   onAddEntry: (
@@ -233,6 +252,7 @@ function CustomerDetailSheet({
     amountPaise: number,
     note: string | null,
   ) => Promise<void>;
+  onDelete: () => Promise<void>;
 }) {
   const [mode, setMode] = useState<"you_got" | "you_gave">("you_got");
   const [amount, setAmount] = useState("");
@@ -362,6 +382,31 @@ function CustomerDetailSheet({
                 <li className="text-[13px] text-ink-muted">No entries yet.</li>
               ) : null}
             </ul>
+          </div>
+
+          <div className="space-y-1.5">
+            {hasOrders || hasHistory ? (
+              <p className="text-xs text-ink-muted">
+                {hasOrders
+                  ? "This customer has orders and cannot be deleted."
+                  : "This customer has khata history and cannot be deleted."}
+              </p>
+            ) : (
+              <>
+                <ConfirmButton
+                  variant="danger"
+                  className="w-full"
+                  confirmLabel="Tap again to delete customer"
+                  onConfirm={() => void onDelete()}
+                >
+                  Delete customer
+                </ConfirmButton>
+                <p className="text-xs text-ink-muted">
+                  Permanently removes this customer. Only customers with no orders or
+                  khata history can be deleted.
+                </p>
+              </>
+            )}
           </div>
         </div>
       ) : null}

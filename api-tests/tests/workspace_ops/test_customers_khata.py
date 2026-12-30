@@ -74,6 +74,29 @@ def test_phone_normalization_duplicate_and_ledger_math(owner: Account, create_cu
     assert after_void.json()["balance_paise"] == 10000
 
 
+def test_delete_customer_only_without_history(owner: Account, create_customer) -> None:
+    plain = create_customer(name="No History")
+    deleted = owner.client.delete(
+        f"/api/v1/m/{owner.merchant_id}/customers/{plain['id']}", expected=200
+    )
+    assert deleted.json() == {"message": "Customer deleted."}
+    owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/customers/{plain['id']}", expected=404
+    )
+
+    with_ledger = create_customer(name="Has Khata")
+    assert _ledger(
+        owner, with_ledger["id"], kind="you_gave", amount_paise=5000
+    ).status_code == 201
+    blocked = owner.client.delete(
+        f"/api/v1/m/{owner.merchant_id}/customers/{with_ledger['id']}", expected=409
+    )
+    assert problem(blocked).code == "CUSTOMER_HAS_HISTORY"
+    owner.client.get(
+        f"/api/v1/m/{owner.merchant_id}/customers/{with_ledger['id']}", expected=200
+    )
+
+
 def test_block_toggle_and_whatsapp_reminder(owner: Account, create_customer) -> None:
     customer = create_customer(name="Suresh")
     gave = _ledger(owner, customer["id"], kind="you_gave", amount_paise=2500)

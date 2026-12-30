@@ -70,7 +70,6 @@ import {
   SfField,
   SfPrice,
   SfTextArea,
-  WINDOW_OPTIONS,
   displayPrice,
   hoursByDay,
   itemPriceLabel,
@@ -1182,7 +1181,6 @@ function ItemSheet({
   const [slotDay, setSlotDay] = useState<string | null>(null);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const [preferredDate, setPreferredDate] = useState("");
-  const [preferredWindow, setPreferredWindow] = useState<string>("anytime");
   // The button stays tappable so a missing choice can be pointed at, not just greyed out.
   const [showErrors, setShowErrors] = useState(false);
   const [added, setAdded] = useState(false);
@@ -1198,7 +1196,7 @@ function ItemSheet({
   // A changed configuration starts a fresh "added" confirmation.
   useEffect(() => {
     setAdded(false);
-  }, [variantId, modifierIds, qty, note, preferredDate, preferredWindow, slot?.startsAt]);
+  }, [variantId, modifierIds, qty, note, preferredDate, slot?.startsAt]);
 
   useEffect(() => {
     activeMediaRef.current = activeMedia;
@@ -1245,7 +1243,6 @@ function ItemSheet({
     [slug, item?.id, variantId, modifierIds.join(","), qty],
     { enabled: Boolean(item && item.timing_mode === "exact_slot") },
   );
-  const needsDate = ["date_window"].includes(item?.timing_mode ?? "");
   const today = new Date();
   const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const slotDays = groupSlotsByDay(slotData.data ?? []);
@@ -1260,22 +1257,6 @@ function ItemSheet({
     );
     if (!stillAvailable) setSlot(null);
   }, [slot, slotData.data, slotData.isLoading]);
-
-  const windowData = useAsync<{
-    windows: Array<{ window: string; label: string; remaining: number | null }>;
-  }>(
-    async () => {
-      const response = await fetch(
-        `/api/v1/public/s/${slug}/items/${item!.slug}/window-availability?date=${preferredDate}`,
-      );
-      if (!response.ok) return { windows: [] };
-      return (await response.json()) as {
-        windows: Array<{ window: string; label: string; remaining: number | null }>;
-      };
-    },
-    [slug, item?.id, preferredDate],
-    { enabled: Boolean(item && needsDate && preferredDate) },
-  );
 
   if (!item) return null;
 
@@ -1338,17 +1319,14 @@ function ItemSheet({
           ? `Choose ${firstInvalidGroup.name} to continue`
           : needsSlot && slot === null
             ? "Pick a time to continue"
-            : needsDate && !preferredDate
-              ? "Pick a date to continue"
-              : null;
+            : null;
 
   const canAdd =
     orderingOpen &&
     !soldOut &&
     item.modifier_groups.every(groupValid) &&
     (activeVariants.length === 0 || variantId !== null) &&
-    (!needsSlot || slot !== null) &&
-    (!needsDate || Boolean(preferredDate));
+    (!needsSlot || slot !== null);
 
   const scrollToIssue = () => {
     setShowErrors(true);
@@ -1356,7 +1334,6 @@ function ItemSheet({
     if (activeVariants.length > 0 && variantId === null) targetId = "sf-item-variants";
     else if (firstInvalidGroup) targetId = `sf-item-modifier-${firstInvalidGroup.id}`;
     else if (needsSlot && !slot) targetId = "sf-item-slot";
-    else if (needsDate && !preferredDate) targetId = "sf-item-date";
     if (targetId) {
       document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -1370,7 +1347,7 @@ function ItemSheet({
           variantId ?? "",
           [...modifierIds].sort().join(","),
           slot?.startsAt ?? "",
-          needsDate || isPlan ? `${preferredDate}|${preferredWindow}` : "",
+          isPlan ? preferredDate : "",
         ].join("|"),
         item,
         variant,
@@ -1380,8 +1357,7 @@ function ItemSheet({
         startsAt: slot?.startsAt ?? null,
         endsAt: slot?.endsAt ?? null,
         slotLabel: slot?.label,
-        preferredDate: needsDate || isPlan ? preferredDate || null : null,
-        preferredWindow: needsDate ? preferredWindow : null,
+        preferredDate: isPlan ? preferredDate || null : null,
       },
       options,
     );
@@ -1462,6 +1438,7 @@ function ItemSheet({
       open
       theme="storefront"
       mode={asPage ? "page" : "sheet"}
+      minimalHeader
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -1469,7 +1446,7 @@ function ItemSheet({
       description={shopName}
       actions={headerActions}
       footer={
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {added ? (
             <p
               role="status"
@@ -1485,16 +1462,16 @@ function ItemSheet({
               {blockReason}
             </p>
           ) : null}
-          <div className="flex items-baseline justify-between text-[15px] font-semibold">
-            <span>Total</span>
-            <span className="tabular-nums">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-[13px] font-medium text-sf-on-surface-variant">Total</span>
+            <span className="text-lg font-semibold tabular-nums">
               {hasPrice ? formatPaise(total) : "Ask for price"}
             </span>
           </div>
           <div className="flex gap-2">
             <SfButton
               variant="outlined"
-              className="flex-1 px-4"
+              className="flex-1 px-3"
               disabled={!orderingOpen || soldOut}
               onClick={() => {
                 if (!canAdd) {
@@ -1508,7 +1485,7 @@ function ItemSheet({
               Add to cart
             </SfButton>
             <SfButton
-              className="flex-1 px-4"
+              className="flex-[1.4] px-3"
               disabled={!orderingOpen || soldOut}
               onClick={() => {
                 if (!canAdd) {
@@ -1528,7 +1505,7 @@ function ItemSheet({
         </div>
       }
     >
-      <div className="space-y-5 pb-2">
+      <div className="space-y-6 pb-3">
         {item.media.length ? (
           <div>
             <div className={cn("relative mb-3", asPage ? "-mx-4 -mt-4" : "-mx-5")}>
@@ -1557,7 +1534,7 @@ function ItemSheet({
               ) : null}
             </div>
             {item.media.length > 1 ? (
-              <div className="no-scrollbar mb-2 flex gap-2 overflow-x-auto">
+              <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
                 {item.media.map((media, index) => (
                   <button
                     key={media.id}
@@ -1578,7 +1555,7 @@ function ItemSheet({
                       "h-14 w-14 shrink-0 overflow-hidden rounded-sf-sm border-2 transition outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40",
                       index === activeMedia
                         ? "border-sf-primary"
-                        : "border-transparent opacity-70 hover:opacity-100",
+                        : "border-transparent opacity-65 hover:opacity-100",
                     )}
                   >
                     <img
@@ -1593,100 +1570,104 @@ function ItemSheet({
             ) : null}
           </div>
         ) : (
-          /* No photo yet: a branded tile instead of a blank gap. */
-          <div className={cn("mb-3 grid aspect-[4/3] max-h-[30dvh] place-items-center overflow-hidden rounded-b-sf-xl bg-gradient-to-br from-sf-primary-container via-sf-surface-container-low to-sf-tertiary-container", asPage ? "-mx-4 -mt-4 w-[calc(100%+2rem)]" : "-mx-5 w-[calc(100%+2.5rem)]")}>
+          <div
+            className={cn(
+              "grid aspect-[4/3] max-h-[32dvh] place-items-center overflow-hidden rounded-b-sf-xl bg-gradient-to-br from-sf-primary-container via-sf-surface-container-low to-sf-tertiary-container",
+              asPage ? "-mx-4 -mt-4 w-[calc(100%+2rem)]" : "-mx-5 w-[calc(100%+2.5rem)]",
+            )}
+          >
             <span className="font-display text-6xl font-semibold text-sf-on-primary-container/50">
               {item.name.slice(0, 1).toUpperCase()}
             </span>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="spatial-title font-display text-[30px] font-semibold leading-none tabular-nums">
-            {fromPrice != null
-              ? `From ${formatPaise(fromPrice)}`
-              : hasPrice
-                ? formatPaise(unitPrice)
-                : "Ask for price"}
-            {isPlan && hasPrice ? (
-              <span className="ml-1 text-[14px] font-normal text-sf-on-surface-variant">
-                / {item.recurring_interval}
-              </span>
-            ) : null}
-          </span>
-          {compareBase != null ? (
-            <span className="text-[14px] text-sf-outline line-through">
-              {formatPaise(compareBase)}
-            </span>
-          ) : null}
-          {compareBase != null ? (
-            <span className="rounded-full bg-sf-tertiary-container px-2 py-0.5 text-[11px] font-semibold text-sf-on-tertiary-container">
-              Save {formatPaise(savings)}
-              {savingsPct > 0 ? ` · ${savingsPct}% off` : ""}
-            </span>
-          ) : null}
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-              item.availability_badge === "available"
-                ? "bg-sf-primary-container text-sf-on-primary-container"
+
+        <section className="space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-sf-outline">
+                {shopName}
+              </p>
+              <h1 className="mt-1 font-display text-[26px] font-semibold leading-tight text-sf-on-surface">
+                {item.name}
+              </h1>
+            </div>
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold",
+                item.availability_badge === "available"
+                  ? "bg-sf-primary-container text-sf-on-primary-container"
+                  : item.availability_badge === "low_stock"
+                    ? "bg-sf-tertiary-container text-sf-on-tertiary-container"
+                    : "bg-sf-error-container text-sf-on-error-container",
+              )}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
+              {item.availability_badge === "available"
+                ? "Available"
                 : item.availability_badge === "low_stock"
-                  ? "bg-sf-tertiary-container text-sf-on-tertiary-container"
-                  : "bg-sf-error-container text-sf-on-error-container",
-            )}
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-current" />
-            {item.availability_badge === "available"
-              ? "Available"
-              : item.availability_badge === "low_stock"
-                ? "Low stock"
-                : "Out of stock"}
-          </span>
-        </div>
-        {item.description ? (
-          <p className="text-[14px] leading-relaxed text-sf-on-surface-variant">
-            {item.description}
-          </p>
-        ) : null}
-        {item.highlights?.length ? (
-          <div className="flex flex-wrap gap-1.5">
-            {item.highlights.map((highlight) => (
-              <span
-                key={highlight}
-                className="rounded-full bg-sf-surface-container-high px-2.5 py-1 text-[11px] font-medium text-sf-on-surface-variant"
-              >
-                {highlight}
-              </span>
-            ))}
+                  ? "Low stock"
+                  : "Out of stock"}
+            </span>
           </div>
-        ) : null}
-        {item.fulfillment_type === "digital" ||
-        (item.recurring_interval) ? (
-          <div className="flex flex-wrap gap-1.5 text-[11px] text-sf-on-surface-variant">
-            {item.fulfillment_type === "digital" ? (
-              <span className="rounded-full bg-sf-primary-container px-2.5 py-1 font-medium text-sf-on-primary-container">
-                Delivered after payment
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1.5">
+            <span className="font-display text-[30px] font-semibold leading-none tabular-nums text-sf-on-surface">
+              {fromPrice != null
+                ? `From ${formatPaise(fromPrice)}`
+                : hasPrice
+                  ? formatPaise(unitPrice)
+                  : "Ask for price"}
+              {isPlan && hasPrice ? (
+                <span className="ml-1 text-[14px] font-normal text-sf-on-surface-variant">
+                  / {item.recurring_interval}
+                </span>
+              ) : null}
+            </span>
+            {compareBase != null ? (
+              <span className="text-[14px] text-sf-outline line-through">
+                {formatPaise(compareBase)}
               </span>
             ) : null}
-            {item.recurring_interval ? (
-              <span className="rounded-full bg-sf-surface-container-high px-2.5 py-1 font-medium">
-                {item.recurring_interval.replace(/_/g, " ")} billing
+            {compareBase != null ? (
+              <span className="rounded-full bg-sf-tertiary-container px-2 py-0.5 text-[11px] font-semibold text-sf-on-tertiary-container">
+                Save {formatPaise(savings)}
+                {savingsPct > 0 ? ` · ${savingsPct}% off` : ""}
               </span>
             ) : null}
           </div>
-        ) : null}
-        {detailRows.length ? (
-          <div>
-            <p className="mb-2 text-[13px] font-medium text-sf-on-surface-variant">Details</p>
-            <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 rounded-sf-md bg-sf-surface-container-low px-4 py-3 text-[13px] sm:grid-cols-2">
-              {detailRows.map((row) => (
-                <div key={row.label} className="flex items-baseline justify-between gap-3">
-                  <dt className="shrink-0 text-sf-on-surface-variant">{row.label}</dt>
-                  <dd className="min-w-0 text-right font-medium">{row.value}</dd>
-                </div>
+          {item.description ? (
+            <p className="text-[15px] leading-relaxed text-sf-on-surface-variant">
+              {item.description}
+            </p>
+          ) : null}
+          {item.highlights?.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {item.highlights.map((highlight) => (
+                <span
+                  key={highlight}
+                  className="rounded-full bg-sf-surface-container-high px-2.5 py-1 text-[11px] font-medium text-sf-on-surface-variant"
+                >
+                  {highlight}
+                </span>
               ))}
-            </dl>
-          </div>
-        ) : null}
+            </div>
+          ) : null}
+          {item.fulfillment_type === "digital" || item.recurring_interval ? (
+            <div className="flex flex-wrap gap-1.5 text-[11px] text-sf-on-surface-variant">
+              {item.fulfillment_type === "digital" ? (
+                <span className="rounded-full bg-sf-primary-container px-2.5 py-1 font-medium text-sf-on-primary-container">
+                  Delivered after payment
+                </span>
+              ) : null}
+              {item.recurring_interval ? (
+                <span className="rounded-full bg-sf-surface-container-high px-2.5 py-1 font-medium">
+                  {item.recurring_interval.replace(/_/g, " ")} billing
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+
         {(soldOut || !orderingOpen) && shopWhatsapp ? (
           <a
             href={waLink(
@@ -1704,21 +1685,31 @@ function ItemSheet({
             {soldOut ? "Ask if available" : "Ask the shop"}
           </a>
         ) : null}
+
         {activeVariants.length ? (
-          <div id="sf-item-variants">
+          <section id="sf-item-variants" className="space-y-2">
             <p
               className={cn(
-                "mb-2 text-[13px] font-medium",
-                showErrors && !variantId
-                  ? "text-sf-error"
-                  : "text-sf-on-surface-variant",
+                "text-[13px] font-semibold",
+                showErrors && !variantId ? "text-sf-error" : "text-sf-on-surface",
               )}
             >
               Choose option
+              {showErrors && !variantId ? (
+                <span className="ml-1 font-normal">· required</span>
+              ) : null}
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {activeVariants.map((entry) => {
                 const soldOutVariant = entry.availability_badge === "out_of_stock";
+                const meta = [
+                  entry.duration_mins ? `${entry.duration_mins} min` : null,
+                  entry.price_paise != null ? formatPaise(entry.price_paise) : null,
+                  entry.availability_badge === "low_stock" ? "Low stock" : null,
+                  soldOutVariant ? "Sold out" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
                 return (
                   <button
                     key={entry.id}
@@ -1727,42 +1718,46 @@ function ItemSheet({
                     aria-pressed={variantId === entry.id}
                     onClick={() => selectVariant(entry)}
                     className={cn(
-                      "min-h-11 rounded-full border px-4 text-[13px] font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 disabled:cursor-not-allowed disabled:opacity-40",
+                      "min-h-12 rounded-sf-md border px-3 py-2 text-left text-[13px] font-medium transition outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 disabled:cursor-not-allowed disabled:opacity-40",
                       variantId === entry.id
                         ? "spatial-sf-filled border-transparent shadow-sf-1"
-                        : "border-sf-outline-variant/70 text-sf-on-surface-variant hover:bg-sf-surface-container-high",
+                        : "border-sf-outline-variant/80 bg-sf-surface-container-lowest text-sf-on-surface hover:bg-sf-surface-container-high",
                     )}
                   >
-                    {variantId === entry.id ? (
-                      <Check className="mr-1 inline h-3 w-3" />
+                    <span className="flex items-center gap-1">
+                      {variantId === entry.id ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
+                      <span className="min-w-0 truncate">{entry.label}</span>
+                    </span>
+                    {meta ? (
+                      <span
+                        className={cn(
+                          "mt-0.5 block truncate text-[11px] font-normal",
+                          variantId === entry.id ? "opacity-80" : "text-sf-outline",
+                        )}
+                      >
+                        {meta}
+                      </span>
                     ) : null}
-                    {entry.label}
-                    {entry.duration_mins ? ` · ${entry.duration_mins} min` : ""}
-                    {entry.price_paise != null ? ` · ${formatPaise(entry.price_paise)}` : ""}
-                    {entry.availability_badge === "low_stock" ? " · Low stock" : ""}
-                    {soldOutVariant ? " · Sold out" : ""}
                   </button>
                 );
               })}
             </div>
-          </div>
+          </section>
         ) : null}
 
         {item.modifier_groups.map((group) => (
-          <div key={group.id} id={`sf-item-modifier-${group.id}`}>
-            <p
-              className={cn(
-                "mb-2 flex items-center justify-between text-[13px] font-medium",
-                showErrors && !groupValid(group)
-                  ? "text-sf-error"
-                  : "text-sf-on-surface-variant",
-              )}
-            >
-              <span>
+          <section key={group.id} id={`sf-item-modifier-${group.id}`} className="space-y-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <p
+                className={cn(
+                  "text-[13px] font-semibold",
+                  showErrors && !groupValid(group) ? "text-sf-error" : "text-sf-on-surface",
+                )}
+              >
                 {group.name}
                 {group.is_required ? <span className="text-sf-error"> *</span> : null}
-              </span>
-              <span className="text-xs text-sf-outline">
+              </p>
+              <span className="shrink-0 text-[11px] text-sf-outline">
                 {group.is_required
                   ? group.selection_type === "single"
                     ? "Choose 1"
@@ -1771,30 +1766,30 @@ function ItemSheet({
                     ? "Optional · Choose 1"
                     : `Optional${group.max_select ? ` · up to ${group.max_select}` : ""}`}
               </span>
-            </p>
-            <div className="space-y-1.5">
+            </div>
+            <div className="space-y-2">
               {group.options.map((option) => {
                 const checked = modifierIds.includes(option.id);
-                const soldOut = Boolean(
+                const soldOutOption = Boolean(
                   option.track_inventory && option.stock_qty != null && option.stock_qty <= 0,
                 );
                 return (
                   <label
                     key={option.id}
                     className={cn(
-                      "flex min-h-12 items-center gap-3 rounded-sf-md px-4 text-[15px] transition focus-within:ring-2 focus-within:ring-sf-primary/40",
-                      soldOut
-                        ? "bg-sf-surface-container-low opacity-50"
+                      "flex min-h-12 items-center gap-3 rounded-sf-md border px-3.5 text-[14px] transition focus-within:ring-2 focus-within:ring-sf-primary/40",
+                      soldOutOption
+                        ? "border-transparent bg-sf-surface-container-low opacity-50"
                         : checked
-                          ? "bg-sf-primary-container ring-1 ring-sf-primary"
-                          : "bg-sf-surface-container-low hover:bg-sf-surface-container",
+                          ? "border-sf-primary bg-sf-primary-container"
+                          : "border-transparent bg-sf-surface-container-low hover:bg-sf-surface-container",
                     )}
                   >
                     <input
                       type={group.selection_type === "single" ? "radio" : "checkbox"}
                       name={group.id}
                       checked={checked}
-                      disabled={soldOut}
+                      disabled={soldOutOption}
                       onChange={() => toggleModifier(group, option.id)}
                       className="peer sr-only"
                     />
@@ -1810,13 +1805,13 @@ function ItemSheet({
                     >
                       {checked ? <Check className="h-3 w-3" /> : null}
                     </span>
-                    <span className="flex-1">{option.label}</span>
-                    {soldOut ? (
-                      <span className="text-[13px] font-medium text-sf-on-surface-variant">
+                    <span className="min-w-0 flex-1">{option.label}</span>
+                    {soldOutOption ? (
+                      <span className="shrink-0 text-[12px] font-medium text-sf-on-surface-variant">
                         Sold out
                       </span>
                     ) : option.price_delta_paise ? (
-                      <span className="text-[13px] font-medium text-sf-on-surface-variant">
+                      <span className="shrink-0 text-[12px] font-medium text-sf-on-surface-variant">
                         +{formatPaise(option.price_delta_paise)}
                       </span>
                     ) : null}
@@ -1824,21 +1819,21 @@ function ItemSheet({
                 );
               })}
             </div>
-          </div>
+          </section>
         ))}
 
         {needsSlot ? (
-          <div id="sf-item-slot">
+          <section id="sf-item-slot" className="space-y-2">
             <p
               className={cn(
-                "mb-2 text-[13px] font-medium",
-                showErrors && !slot ? "text-sf-error" : "text-sf-on-surface-variant",
+                "text-[13px] font-semibold",
+                showErrors && !slot ? "text-sf-error" : "text-sf-on-surface",
               )}
             >
               Pick a time
             </p>
             {item.lead_time_mins || item.max_advance_days ? (
-              <p className="-mt-1 mb-2 text-[11px] text-sf-outline">
+              <p className="-mt-1 text-[11px] text-sf-outline">
                 {item.lead_time_mins ? `Book at least ${item.lead_time_mins} min ahead` : ""}
                 {item.lead_time_mins && item.max_advance_days ? " · " : ""}
                 {item.max_advance_days ? `up to ${item.max_advance_days} days ahead` : ""}
@@ -1931,135 +1926,69 @@ function ItemSheet({
                 ) : null}
               </div>
             )}
-          </div>
-        ) : null}
-
-        {needsDate ? (
-          <div id="sf-item-date">
-            <p
-              className={cn(
-                "mb-2 text-[13px] font-medium",
-                showErrors && !preferredDate
-                  ? "text-sf-error"
-                  : "text-sf-on-surface-variant",
-              )}
-            >
-              Pick a date
-            </p>
-            {item.schedule_label ? (
-              <p className="-mt-1 mb-2 text-[11px] text-sf-outline">{item.schedule_label}</p>
-            ) : null}
-            <input
-              type="date"
-              value={preferredDate}
-              min={todayIso}
-              onChange={(event) => setPreferredDate(event.target.value)}
-              className="spatial-sf-field h-11 w-full rounded-sf-sm px-3 text-[15px] text-sf-on-surface"
-            />
-            <div className="mt-2 flex flex-wrap gap-2">
-              {WINDOW_OPTIONS.map((option) => {
-                const availability = windowData.data?.windows.find(
-                  (entry) => entry.window === option.value,
-                );
-                const soldOut = availability?.remaining === 0;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    disabled={soldOut}
-                    aria-pressed={preferredWindow === option.value}
-                    onClick={() => setPreferredWindow(option.value)}
-                    className={cn(
-                      "spatial-sf-chip min-h-10 rounded-full px-3 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-sf-primary/40 disabled:opacity-40",
-                      preferredWindow === option.value
-                        ? "spatial-sf-filled border-transparent shadow-sf-1"
-                        : "border-sf-outline-variant/70 text-sf-on-surface-variant hover:bg-sf-surface-container-high",
-                    )}
-                  >
-                    {option.label}
-                    {availability?.remaining != null && availability.remaining > 0
-                      ? ` · ${availability.remaining} left`
-                      : ""}
-                  </button>
-                );
-              })}
-            </div>
-            {preferredDate && windowData.isLoading ? (
-              <p className="mt-2 text-[13px] text-sf-outline">Checking availability…</p>
-            ) : null}
-            {preferredDate &&
-            !windowData.isLoading &&
-            windowData.data &&
-            windowData.data.windows.length > 0 &&
-            windowData.data.windows.every((entry) => entry.remaining === 0) ? (
-              <p className="mt-2 text-[13px] text-sf-outline">
-                That day is full. Try another date or contact the shop.
-              </p>
-            ) : null}
-          </div>
+          </section>
         ) : null}
 
         {isPlan ? (
-          <div>
-            <p className="mb-2 text-[13px] font-medium text-sf-on-surface-variant">
-              Start from
-            </p>
+          <section className="space-y-2">
+            <p className="text-[13px] font-semibold text-sf-on-surface">Start from</p>
             <input
               type="date"
               value={preferredDate}
               min={todayIso}
               onChange={(event) => setPreferredDate(event.target.value)}
-              className="spatial-sf-field h-11 w-full rounded-sf-sm px-3 text-[15px] text-sf-on-surface"
+              className="spatial-sf-field h-11 w-full rounded-sf-md px-3 text-[15px] text-sf-on-surface"
             />
-            <p className="mt-1 text-[11px] text-sf-outline">
+            <p className="text-[11px] text-sf-outline">
               Optional - the shop confirms your first bill date.
             </p>
-          </div>
+          </section>
         ) : null}
 
         {singleSeat ? null : (
-          <div className="rounded-sf-md bg-sf-surface-container-low px-3 py-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[15px] font-medium">Quantity</span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-label="Less"
-                disabled={qty <= minQty}
-                onClick={() => setQty((value) => Math.max(minQty, value - stepQty))}
-                className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container outline-none transition focus-visible:ring-2 focus-visible:ring-sf-primary/40 active:scale-95 disabled:opacity-40"
-              >
-                <Minus className="h-4 w-4" />
-              </button>
-              <span className="w-10 text-center text-[16px] font-semibold tabular-nums">{qty}</span>
-              <button
-                type="button"
-                aria-label="More"
-                onClick={() => setQty((value) => value + stepQty)}
-                disabled={maxQty != null && qty >= maxQty}
-                className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container outline-none transition focus-visible:ring-2 focus-visible:ring-sf-primary/40 active:scale-95 disabled:opacity-40"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
+          <section className="rounded-sf-md border border-sf-outline-variant/70 bg-sf-surface-container-lowest px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold">Quantity</p>
+                <p className="mt-0.5 truncate text-[12px] text-sf-on-surface-variant">
+                  {formatPaise(unitPrice)} each
+                  {item.unit_label ? ` · ${item.unit_label}` : ""}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Less"
+                  disabled={qty <= minQty}
+                  onClick={() => setQty((value) => Math.max(minQty, value - stepQty))}
+                  className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container outline-none transition focus-visible:ring-2 focus-visible:ring-sf-primary/40 active:scale-95 disabled:opacity-40"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="w-10 text-center text-[16px] font-semibold tabular-nums">
+                  {qty}
+                </span>
+                <button
+                  type="button"
+                  aria-label="More"
+                  onClick={() => setQty((value) => value + stepQty)}
+                  disabled={maxQty != null && qty >= maxQty}
+                  className="grid h-11 w-11 place-items-center rounded-full bg-sf-secondary-container text-sf-on-secondary-container outline-none transition focus-visible:ring-2 focus-visible:ring-sf-primary/40 active:scale-95 disabled:opacity-40"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
             </div>
-          </div>
-          <div className="mt-1 flex items-baseline justify-between text-[13px] text-sf-on-surface-variant">
-            <span>
-              {formatPaise(unitPrice)} each
-              {item.unit_label ? ` · ${item.unit_label}` : ""}
-            </span>
-            <span className="text-[15px] font-semibold text-sf-on-surface">
-              {formatPaise(total)}
-            </span>
-          </div>
-          {minQty > 1 || maxQty != null ? (
-            <p className="mt-1 text-[11px] text-sf-outline">
-              {minQty > 1 ? `Minimum ${minQty}${item.unit_label ? ` ${item.unit_label}` : ""}` : ""}
-              {minQty > 1 && maxQty != null ? " · " : ""}
-              {maxQty != null ? `Max ${maxQty} per order` : ""}
-            </p>
-          ) : null}
-        </div>
+            {minQty > 1 || maxQty != null ? (
+              <p className="mt-2 text-[11px] text-sf-outline">
+                {minQty > 1
+                  ? `Minimum ${minQty}${item.unit_label ? ` ${item.unit_label}` : ""}`
+                  : ""}
+                {minQty > 1 && maxQty != null ? " · " : ""}
+                {maxQty != null ? `Max ${maxQty} per order` : ""}
+              </p>
+            ) : null}
+          </section>
         )}
 
         <SfField
@@ -2069,12 +1998,26 @@ function ItemSheet({
           onChange={(event) => setNote(event.target.value)}
         />
 
+        {detailRows.length ? (
+          <section>
+            <p className="mb-2 text-[13px] font-semibold text-sf-on-surface">Details</p>
+            <dl className="grid grid-cols-1 gap-x-5 gap-y-2 rounded-sf-md bg-sf-surface-container-low px-4 py-3 text-[13px] sm:grid-cols-2">
+              {detailRows.map((row) => (
+                <div key={row.label} className="flex items-baseline justify-between gap-3">
+                  <dt className="shrink-0 text-sf-on-surface-variant">{row.label}</dt>
+                  <dd className="min-w-0 text-right font-medium">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ) : null}
+
         {related.length ? (
-          <div>
-            <p className="mb-2 text-[13px] font-medium text-sf-on-surface-variant">
+          <section>
+            <p className="mb-2 text-[13px] font-semibold text-sf-on-surface">
               More from this shop
             </p>
-            <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
+            <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
               {related.map((entry) => (
                 <button
                   key={entry.id}
@@ -2116,7 +2059,7 @@ function ItemSheet({
                 </button>
               ))}
             </div>
-          </div>
+          </section>
         ) : null}
       </div>
     </PublicSheet>
@@ -2205,18 +2148,11 @@ function RequestSheet({
             qty: line.qty,
             selected_modifier_option_ids: line.modifiers.map((option) => option.id),
             customer_note: line.note || null,
-            timing_mode: line.item.timing_mode,
+            timing_mode:
+              line.item.timing_mode === "exact_slot" ? "exact_slot" : "none",
             preferred_date: line.preferredDate ?? null,
-            preferred_window: line.preferredWindow ?? null,
-            preferred_label: line.preferredDate
-              ? [
-                  line.preferredDate,
-                  WINDOW_OPTIONS.find((option) => option.value === line.preferredWindow)
-                    ?.label,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : null,
+            preferred_window: null,
+            preferred_label: line.preferredDate ?? null,
             starts_at: line.startsAt ?? null,
             ends_at: line.endsAt ?? null,
           })),
@@ -2322,9 +2258,6 @@ function RequestSheet({
                   ) : line.preferredDate ? (
                     <p className="text-[11px] text-sf-on-surface-variant">
                       {line.preferredDate}
-                      {line.preferredWindow && line.preferredWindow !== "anytime"
-                        ? ` · ${WINDOW_OPTIONS.find((option) => option.value === line.preferredWindow)?.label ?? line.preferredWindow}`
-                        : ""}
                     </p>
                   ) : null}
                 </div>
@@ -2421,13 +2354,19 @@ function RequestSheet({
 function ItemPageSkeleton() {
   return (
     <div className="min-h-dvh bg-sf-surface pb-8">
-      <div className="sticky top-0 z-30 flex items-center gap-1 border-b border-sf-outline-variant/60 bg-sf-surface px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <div className="sticky top-0 z-30 flex items-center gap-1 bg-sf-surface px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <div className="h-11 w-11 shrink-0 animate-pulse rounded-full bg-sf-surface-container-high" />
-        <div className="ml-2 h-5 w-40 max-w-[60%] animate-pulse rounded-full bg-sf-surface-container-high" />
+        <div className="flex-1" />
+        <div className="h-11 w-11 shrink-0 animate-pulse rounded-full bg-sf-surface-container-high" />
+        <div className="h-11 w-11 shrink-0 animate-pulse rounded-full bg-sf-surface-container-high" />
       </div>
-      <div className="mx-auto w-full max-w-2xl animate-pulse space-y-4 px-4 py-4 md:max-w-3xl">
+      <div className="mx-auto w-full max-w-2xl animate-pulse space-y-5 px-4 py-2 md:max-w-3xl">
         <div className="aspect-[4/3] max-h-[38dvh] w-full rounded-b-sf-xl bg-sf-surface-container-high" />
-        <div className="h-8 w-1/2 rounded-full bg-sf-surface-container-high" />
+        <div className="space-y-2">
+          <div className="h-3 w-24 rounded-full bg-sf-surface-container-high" />
+          <div className="h-7 w-2/3 rounded-full bg-sf-surface-container-high" />
+          <div className="h-8 w-1/2 rounded-full bg-sf-surface-container-high" />
+        </div>
         <div className="h-4 w-full rounded-full bg-sf-surface-container-high" />
         <div className="h-4 w-3/4 rounded-full bg-sf-surface-container-high" />
         <div className="h-24 rounded-sf-md bg-sf-surface-container-low" />

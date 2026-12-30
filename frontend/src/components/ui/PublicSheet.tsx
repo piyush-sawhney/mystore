@@ -21,6 +21,7 @@ export function PublicSheet({
   actions,
   theme = "default",
   mode = "sheet",
+  minimalHeader = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -34,6 +35,8 @@ export function PublicSheet({
   theme?: "default" | "storefront";
   /** `page` renders the same content full-screen with a back button. */
   mode?: "sheet" | "page";
+  /** Show only the leading navigation button and actions (the body owns the title). */
+  minimalHeader?: boolean;
 }) {
   const keyboardFrame = useKeyboardViewport();
   useEffect(() => {
@@ -67,7 +70,12 @@ export function PublicSheet({
         }
         className="fixed inset-0 z-50 flex flex-col bg-sf-surface text-sf-on-surface"
       >
-        <header className="shrink-0 border-b border-sf-outline-variant/60 bg-sf-surface px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+        <header
+          className={cn(
+            "shrink-0 bg-sf-surface px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]",
+            !minimalHeader && "border-b border-sf-outline-variant/60",
+          )}
+        >
           <div className="mx-auto flex w-full max-w-2xl items-center gap-1 md:max-w-3xl">
             <button
               aria-label="Back"
@@ -77,16 +85,20 @@ export function PublicSheet({
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
-            <div className="min-w-0 flex-1">
-              <h2 className="spatial-title truncate font-display text-lg font-semibold">
-                {title}
-              </h2>
-              {description ? (
-                <p className="truncate text-[12px] text-sf-on-surface-variant">
-                  {description}
-                </p>
-              ) : null}
-            </div>
+            {minimalHeader ? (
+              <div className="min-w-0 flex-1" />
+            ) : (
+              <div className="min-w-0 flex-1">
+                <h2 className="spatial-title truncate font-display text-lg font-semibold">
+                  {title}
+                </h2>
+                {description ? (
+                  <p className="truncate text-[12px] text-sf-on-surface-variant">
+                    {description}
+                  </p>
+                ) : null}
+              </div>
+            )}
             {actions ? (
               <div className="flex shrink-0 items-center gap-1">{actions}</div>
             ) : null}
@@ -134,27 +146,31 @@ export function PublicSheet({
         )}
       >
         <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-[max(1rem,env(safe-area-inset-top))]">
-          <div className="min-w-0 flex-1">
-            <h2
-              className={cn(
-                storefront
-                  ? "spatial-title font-display text-xl font-semibold"
-                  : "spatial-title text-base font-semibold text-ink-primary",
-              )}
-            >
-              {title}
-            </h2>
-            {description ? (
-              <p
+          {minimalHeader ? (
+            <div className="min-w-0 flex-1" />
+          ) : (
+            <div className="min-w-0 flex-1">
+              <h2
                 className={cn(
-                  "mt-0.5 text-[13px]",
-                  storefront ? "text-sf-on-surface-variant" : "text-ink-secondary",
+                  storefront
+                    ? "spatial-title font-display text-xl font-semibold"
+                    : "spatial-title text-base font-semibold text-ink-primary",
                 )}
               >
-                {description}
-              </p>
-            ) : null}
-          </div>
+                {title}
+              </h2>
+              {description ? (
+                <p
+                  className={cn(
+                    "mt-0.5 text-[13px]",
+                    storefront ? "text-sf-on-surface-variant" : "text-ink-secondary",
+                  )}
+                >
+                  {description}
+                </p>
+              ) : null}
+            </div>
+          )}
           {actions ? (
             <div className="flex shrink-0 items-center gap-1">{actions}</div>
           ) : null}

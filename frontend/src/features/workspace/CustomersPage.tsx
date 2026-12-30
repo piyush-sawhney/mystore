@@ -18,6 +18,7 @@ import { PostActionNotifySheet, type NotifyMessage } from "../../components/Post
 import { AddressFields } from "../../components/ui/AddressFields";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyInput, PhoneInput, SearchInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
 import { LoadMore } from "../../components/ui/LoadMore";
@@ -866,10 +867,12 @@ function CustomerDetail({
   embedded?: boolean;
 }) {
   const { merchantId } = useWorkspace();
+  const navigate = useNavigate();
   const { customerAddress, customerGst } = useShopCapabilities(merchantId);
   const { membership } = useAuth();
   const { params: detailParams, update: updateDetailParams } = useWorkspaceParams();
   const canBlock = hasPermission(membership, "customers.merge_and_block");
+  const canWrite = hasPermission(membership, "customers.write");
   const canVoid = hasPermission(membership, "khata.entry.void");
   const [kind, setKind] = useState<string>("you_got");
   const [openingDirection, setOpeningDirection] = useState<"debit" | "credit">("debit");
@@ -1221,6 +1224,27 @@ function CustomerDetail({
       setSnapshot(data as unknown as CustomerRow);
       await queryClient.invalidateQueries();
       await ledger.refetch();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteCustomer = async () => {
+    if (!customer) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: apiError } = await api.DELETE(
+        "/api/v1/m/{merchant_id}/customers/{customer_id}",
+        { params: { path: { merchant_id: merchantId, customer_id: customer.id } } },
+      );
+      if (apiError) throw apiError;
+      queryClient.removeQueries({ queryKey: ["customer", merchantId, customer.id] });
+      if (embedded) navigate("/app/customers", { replace: true });
+      else onClose?.();
+      await queryClient.invalidateQueries();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -1983,37 +2007,74 @@ function CustomerDetail({
               </>
             )}
 
-            {canBlock ? (
+            {canBlock || canWrite ? (
               <div className="spatial-card rounded-xl p-3">
                 <p className="mb-2 text-[13px] font-medium text-ink-secondary">Manage</p>
-                {!current?.is_blocked ? (
-                  <div className="mb-2">
-                    <TextInput
-                      label="Block reason"
-                      hint="optional"
-                      placeholder="Enter reason"
-                      value={blockReason}
-                      onChange={(event) => setBlockReason(event.target.value)}
-                    />
-                  </div>
+                {canBlock ? (
+                  <>
+                    {!current?.is_blocked ? (
+                      <div className="mb-2">
+                        <TextInput
+                          label="Block reason"
+                          hint="optional"
+                          placeholder="Enter reason"
+                          value={blockReason}
+                          onChange={(event) => setBlockReason(event.target.value)}
+                        />
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        loading={busy}
+                        disabled={!current?.phone}
+                        onClick={() => void toggleBlock()}
+                      >
+                        {current?.is_blocked ? "Unblock customer" : "Block customer"}
+                      </Button>
+                    </div>
+                    <p className="mt-1.5 text-xs text-ink-muted">
+                      Blocking stops new credit charges.
+                    </p>
+                    {!current?.phone ? (
+                      <p className="mt-1 text-xs text-attention-700">
+                        Add a phone number to block this customer.
+                      </p>
+                    ) : null}
+                  </>
                 ) : null}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    loading={busy}
-                    disabled={!current?.phone}
-                    onClick={() => void toggleBlock()}
+                {canWrite ? (
+                  <div
+                    className={cn(
+                      "space-y-1.5",
+                      canBlock && "mt-3 border-t border-border-subtle pt-3",
+                    )}
                   >
-                    {current?.is_blocked ? "Unblock customer" : "Block customer"}
-                  </Button>
-                </div>
-                <p className="mt-1.5 text-xs text-ink-muted">
-                  Blocking stops new credit charges.
-                </p>
-                {!current?.phone ? (
-                  <p className="mt-1 text-xs text-attention-700">
-                    Add a phone number to block this customer.
-                  </p>
+                    {customerOrders.isLoading ? (
+                      <p className="text-xs text-ink-muted">Checking order history…</p>
+                    ) : (customerOrders.data?.total ?? 0) > 0 ? (
+                      <p className="text-xs text-ink-muted">
+                        This customer has orders and cannot be deleted. Their record is kept
+                        to preserve order history.
+                      </p>
+                    ) : (
+                      <>
+                        <ConfirmButton
+                          variant="danger"
+                          className="w-full"
+                          loading={busy}
+                          confirmLabel="Tap again to delete customer"
+                          onConfirm={() => void deleteCustomer()}
+                        >
+                          Delete customer
+                        </ConfirmButton>
+                        <p className="text-xs text-ink-muted">
+                          Permanently removes this customer. Only customers with no orders
+                          or khata history can be deleted.
+                        </p>
+                      </>
+                    )}
+                  </div>
                 ) : null}
               </div>
             ) : null}

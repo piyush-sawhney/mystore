@@ -39,6 +39,7 @@ export function CategoriesSheet({
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [showPaused, setShowPaused] = useState(false);
+  const [listType, setListType] = useState<"expense" | "other_income">("expense");
   const [entryType, setEntryType] = useState<"expense" | "other_income">("expense");
   const [name, setName] = useState("");
   const [kind, setKind] = useState<"operating" | "inventory_purchase" | "non_operating">(
@@ -48,7 +49,6 @@ export function CategoriesSheet({
   const [addError, setAddError] = useState("");
 
   const resetAddForm = () => {
-    setEntryType("expense");
     setName("");
     setKind("operating");
     setAddError("");
@@ -69,10 +69,13 @@ export function CategoriesSheet({
       (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
       a.name.localeCompare(b.name),
   );
-  const pausedCount = allRows.filter((category) => category.is_active === false).length;
+  const rowsFor = (type: "expense" | "other_income") =>
+    allRows.filter((category) => category.entry_type === type);
+  const listRows = rowsFor(listType);
+  const pausedCount = listRows.filter((category) => category.is_active === false).length;
   const rows = showPaused
-    ? allRows
-    : allRows.filter((category) => category.is_active !== false);
+    ? listRows
+    : listRows.filter((category) => category.is_active !== false);
 
   const toggleActive = async (category: MoneyCategory) => {
     setBusyId(category.id);
@@ -132,8 +135,11 @@ export function CategoriesSheet({
         },
       );
       if (apiError) throw apiError;
+      const createdType = entryType;
       resetAddForm();
       setAdding(false);
+      setListType(createdType);
+      setShowPaused(false);
       await queryClient.invalidateQueries({ queryKey: ["money-categories", merchantId] });
     } catch (err) {
       setAddError(errorMessage(err));
@@ -149,8 +155,8 @@ export function CategoriesSheet({
       title={adding ? "New category" : "Categories"}
       description={
         adding
-          ? "Add a group for money out or money in."
-          : "Group your money out and money in. Changes show up in the Money out and Money in forms right away."
+          ? `Add a ${entryType === "expense" ? "money out" : "money in"} category.`
+          : "Money out and money in have separate category lists. Changes show up in the Money out and Money in forms right away."
       }
       footer={
         adding ? (
@@ -162,6 +168,7 @@ export function CategoriesSheet({
               onClick={() => {
                 setAdding(false);
                 resetAddForm();
+                setEntryType(listType);
               }}
             >
               Back
@@ -182,10 +189,11 @@ export function CategoriesSheet({
             leading={<Plus className="h-4 w-4" />}
             onClick={() => {
               resetAddForm();
+              setEntryType(listType);
               setAdding(true);
             }}
           >
-            New category
+            New {listType === "expense" ? "money out" : "money in"} category
           </Button>
         )
       }
@@ -236,24 +244,39 @@ export function CategoriesSheet({
         </div>
       ) : (
         <>
+          <Segmented
+            ariaLabel="Category direction"
+            options={[
+              { value: "expense", label: `Money out (${rowsFor("expense").length})` },
+              {
+                value: "other_income",
+                label: `Money in (${rowsFor("other_income").length})`,
+              },
+            ]}
+            value={listType}
+            onChange={(next) => {
+              setListType(next);
+              setShowPaused(false);
+            }}
+          />
           {error ? (
             <p
               role="alert"
-              className="spatial-banner mb-2 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700"
+              className="spatial-banner mb-2 mt-2 rounded-xl bg-danger-50 border-danger-200 px-3 py-2 text-[13px] text-danger-700"
             >
               {error}
             </p>
           ) : null}
           {categories.isLoading ? (
-            <p className="text-sm text-ink-muted">Loading…</p>
+            <p className="mt-2 text-sm text-ink-muted">Loading…</p>
           ) : rows.length === 0 ? (
-            <p className="text-[15px] text-ink-secondary">
-              {allRows.length === 0
-                ? "No categories yet. Add one so money out and money in are easy to read later."
-                : "All categories are paused. Resume one to use it again."}
+            <p className="mt-3 text-[15px] text-ink-secondary">
+              {listRows.length === 0
+                ? `No ${listType === "expense" ? "money out" : "money in"} categories yet. Add one so this direction is easy to read later.`
+                : "All categories in this list are paused. Resume one to use it again."}
             </p>
           ) : (
-            <ul className="divide-y divide-border-subtle">
+            <ul className="mt-2 divide-y divide-border-subtle">
               {rows.map((category) => {
                 const active = category.is_active ?? true;
                 return (
@@ -266,7 +289,7 @@ export function CategoriesSheet({
                       >
                         {category.name}
                         <span className="ml-1.5 text-xs text-ink-muted">
-                          {category.entry_type === "expense" ? "out" : "in"}
+                          {category.entry_type === "expense" ? "Money out" : "Money in"}
                         </span>
                       </p>
                       <p className="text-[13px] text-ink-secondary">

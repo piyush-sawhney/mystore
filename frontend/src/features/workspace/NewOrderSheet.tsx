@@ -42,10 +42,7 @@ export function itemRowToCatalog(row: ItemRow): OrderCatalogItem {
     row.pricing_mode === "starts_from" || row.pricing_mode === "ask_price"
       ? row.pricing_mode
       : "fixed";
-  const timingMode =
-    row.timing_mode === "exact_slot" || row.timing_mode === "date_window"
-      ? row.timing_mode
-      : "none";
+  const timingMode = row.timing_mode === "exact_slot" ? "exact_slot" : "none";
   return {
     id: row.id,
     name: row.name,

@@ -64,3 +64,18 @@ async def test_onboarding_starts_setup_guide_active() -> None:
             )
             assert setup.status_code == 200, setup.text
             assert setup.json()["merchant"]["settings"]["setup_guide"]["active"] is True
+
+            # Choosing "I shared it" or "Skip" on the share step finishes the
+            # guide permanently.
+            finished = await client.patch(
+                f"/api/v1/m/{merchant_id}/settings",
+                headers=headers,
+                json={"merchant": {"settings": {"setup_guide": {"share": "skipped"}}}},
+            )
+            assert finished.status_code == 200, finished.text
+            after = await client.get(
+                f"/api/v1/m/{merchant_id}/settings", headers=headers
+            )
+            guide = after.json()["merchant"]["settings"]["setup_guide"]
+            assert guide["active"] is False
+            assert guide["share"] == "skipped"

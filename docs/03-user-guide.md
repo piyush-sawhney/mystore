@@ -118,8 +118,10 @@ You get orders from two places:
   request. It appears in **Orders → New Requests**.
 - **Walk-in sale** - you tap **New Order** and build the order yourself at the
   counter: add items from your catalog (or a custom item), set options, add-ons,
-  time slot or date, discount, extra charges, delivery mode, notes and an
-  optional payment, then save it as an order or as a request.
+  time slot, an optional **Delivery date** on any item line, discount, extra
+  charges, delivery mode, notes and an optional payment, then save it as an
+  order or as a request. Delivery dates are set by the shop per item; customers
+  do not pick a delivery date on the storefront.
 
 ### The life of an order
 
@@ -193,6 +195,7 @@ What you can do:
 | **Remind on WhatsApp** | Sends the due amount with a ready message |
 | **Cancel entry** | Fixes a mistake (reason required); the original stays and a correction entry is added |
 | **Block** | Stop taking orders from a customer who does not pay |
+| **Delete customer** | Permanently removes a customer who has no orders or khata history. Customers with orders or ledger entries keep their record so past bills and statements stay intact |
 
 Phone numbers are stored in one standard format, so the same number written
 differently still matches the same customer. Tap a customer to open their own
@@ -207,8 +210,9 @@ before anything is saved.
 **Money** is your daily cash diary:
 
 - **Money out** (the **Money out** button) is always money out - stock, rent,
-  staff salary, chai, transport. Categories are just labels; manage them in
-  **Money → Categories**.
+  staff salary, chai, transport. Money out and Money in have separate category
+  lists; manage them in **Money → Categories**, or create a category right from
+  the Money out / Money in form while recording an entry.
 - Every money entry can optionally be **linked to an order** and/or a
   **customer**. Picking an order fills the customer from that order; a
   cancelled order is allowed but shows a warning. Linked entries appear on the

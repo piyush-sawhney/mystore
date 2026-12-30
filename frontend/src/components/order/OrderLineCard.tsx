@@ -6,7 +6,6 @@ import { SlotPicker } from "../ui/SlotPicker";
 import { formatPaise, paiseToRupees, rupeesToPaise } from "../../lib/money";
 import { cn } from "../../lib/utils";
 import {
-  PREFERRED_WINDOWS,
   activeModifierGroups,
   activeVariants,
   isCustomLine,
@@ -37,14 +36,14 @@ export interface OrderLineCardProps {
 }
 
 function timingSummary(line: OrderDraftLine): string | null {
-  if (line.startsAt) return `Slot: ${new Date(line.startsAt).toLocaleString("en-IN")}`;
-  if (line.preferredDate) {
-    const window = PREFERRED_WINDOWS.find((entry) => entry.value === line.preferredWindow);
-    return `Date: ${line.preferredDate}${window && line.preferredWindow !== "anytime" ? ` · ${window.label}` : ""}`;
+  const parts: string[] = [];
+  if (line.startsAt) {
+    parts.push(`Slot: ${new Date(line.startsAt).toLocaleString("en-IN")}`);
+  } else if (line.timingMode === "exact_slot") {
+    parts.push("Time slot needed");
   }
-  if (line.timingMode === "exact_slot") return "Time slot needed";
-  if (line.timingMode === "date_window") return "Preferred date needed";
-  return null;
+  if (line.preferredDate) parts.push(`Delivery: ${line.preferredDate}`);
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 function missingOptionLabels(line: OrderDraftLine, item: OrderCatalogItem | null): string[] {
@@ -58,7 +57,6 @@ function missingOptionLabels(line: OrderDraftLine, item: OrderCatalogItem | null
     if (group.isRequired && chosen < Math.max(group.minSelect, 1)) missing.push(group.name);
   }
   if (line.timingMode === "exact_slot" && !line.startsAt) missing.push("time slot");
-  if (line.timingMode === "date_window" && !line.preferredDate) missing.push("date");
   return missing;
 }
 
@@ -251,7 +249,7 @@ export function OrderLineCard({
                 ? `Needs ${missing.join(", ")}`
                 : custom
                   ? "Edit custom item"
-                  : "Options, price & note"}
+                  : "Options, delivery date & note"}
           </span>
           <span className="shrink-0 text-[11px] text-brand-700">
             {expanded ? "Hide" : "Edit"}
@@ -413,99 +411,53 @@ export function OrderLineCard({
             );
           })}
 
-          {(item?.timingMode ?? "none") === "exact_slot" ||
-          (item?.timingMode ?? "none") === "date_window" ||
-          capabilities.slotsEnabled ? (
-            <div className="space-y-1.5">
-              {(item?.timingMode ?? "none") === "none" ? (
-                <Select
-                  label="Schedule"
-                  className="h-9"
-                  value={line.timingMode}
-                  onChange={(event) => {
-                    const mode = event.target.value as OrderDraftLine["timingMode"];
-                    onChange({
-                      timingMode: mode,
-                      startsAt: null,
-                      endsAt: null,
-                      preferredDate: null,
-                      preferredWindow: null,
-                    });
-                  }}
-                >
-                  <option value="none">No schedule</option>
-                  <option value="date_window">Pick a date</option>
-                  <option value="exact_slot">Pick a time slot</option>
-                </Select>
-              ) : null}
-              {line.timingMode === "exact_slot" ? (
-                capabilities.slotsEnabled && capabilities.merchantId && line.catalogItemId ? (
-                  <div>
-                    <p className="mb-1 text-[11px] font-semibold text-ink-secondary">Time slot</p>
-                    <SlotPicker
-                      merchantId={capabilities.merchantId}
-                      itemId={line.catalogItemId}
-                      variantId={line.variantId}
-                      modifierIds={line.modifiers
-                        .map((modifier) => modifier.optionId)
-                        .filter((value): value is string => Boolean(value))}
-                      qty={Math.max(1, Math.round(qty || 1))}
-                      value={
-                        line.startsAt && line.endsAt
-                          ? { startsAt: line.startsAt, endsAt: line.endsAt }
-                          : null
-                      }
-                      onChange={(slot) =>
-                        onChange({
-                          timingMode: "exact_slot",
-                          startsAt: slot?.startsAt ?? null,
-                          endsAt: slot?.endsAt ?? null,
-                        })
-                      }
-                    />
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-ink-muted">
-                    Time slots are available in the signed-in workspace.
-                  </p>
-                )
-              ) : null}
-              {line.timingMode === "date_window" ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <TextInput
-                    label="Preferred date"
-                    type="date"
-                    className="h-9"
-                    value={line.preferredDate ?? ""}
-                    onChange={(event) =>
+          <div className="space-y-1.5">
+            <TextInput
+              label="Delivery date"
+              hint="optional"
+              type="date"
+              className="h-9"
+              value={line.preferredDate ?? ""}
+              onChange={(event) =>
+                onChange({
+                  preferredDate: event.target.value || null,
+                  preferredWindow: null,
+                })
+              }
+            />
+            {line.timingMode === "exact_slot" ? (
+              capabilities.slotsEnabled && capabilities.merchantId && line.catalogItemId ? (
+                <div>
+                  <p className="mb-1 text-[11px] font-semibold text-ink-secondary">Time slot</p>
+                  <SlotPicker
+                    merchantId={capabilities.merchantId}
+                    itemId={line.catalogItemId}
+                    variantId={line.variantId}
+                    modifierIds={line.modifiers
+                      .map((modifier) => modifier.optionId)
+                      .filter((value): value is string => Boolean(value))}
+                    qty={Math.max(1, Math.round(qty || 1))}
+                    value={
+                      line.startsAt && line.endsAt
+                        ? { startsAt: line.startsAt, endsAt: line.endsAt }
+                        : null
+                    }
+                    onChange={(slot) =>
                       onChange({
-                        timingMode: "date_window",
-                        preferredDate: event.target.value || null,
+                        timingMode: "exact_slot",
+                        startsAt: slot?.startsAt ?? null,
+                        endsAt: slot?.endsAt ?? null,
                       })
                     }
                   />
-                  <div>
-                    <Select
-                      label="Preferred time"
-                      className="h-9"
-                      value={line.preferredWindow ?? "anytime"}
-                      onChange={(event) =>
-                        onChange({
-                          preferredWindow: event.target.value as OrderDraftLine["preferredWindow"],
-                        })
-                      }
-                    >
-                      {PREFERRED_WINDOWS.map((entry) => (
-                        <option key={entry.value} value={entry.value}>
-                          {entry.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
                 </div>
-              ) : null}
-            </div>
-          ) : null}
+              ) : (
+                <p className="text-[11px] text-ink-muted">
+                  Time slots are available in the signed-in workspace.
+                </p>
+              )
+            ) : null}
+          </div>
 
           {custom || capabilities.canPrice || item?.pricingMode === "ask_price" || item?.pricingMode === "starts_from" ? (
             <div className="space-y-2">

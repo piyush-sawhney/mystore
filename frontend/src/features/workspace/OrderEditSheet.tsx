@@ -270,6 +270,12 @@ export function OrderEditSheet({
         (sum, modifier) => sum + Number(modifier.price_delta_paise ?? 0),
         0,
       );
+      const timingMode =
+        line.schedulingMode === "exact_slot" || line.startsAt
+          ? "exact_slot"
+          : line.preferredDate
+            ? "date_window"
+            : "none";
       const payload: LineInput = {
         catalog_item_id: line.itemId,
         variant_id: line.variantId,
@@ -279,10 +285,13 @@ export function OrderEditSheet({
         line_discount_paise: line.lineDiscountPaise,
         selected_modifiers: modifiers as LineInput["selected_modifiers"],
         customer_note: line.customerNote.trim() || null,
-        timing_mode: line.schedulingMode as LineInput["timing_mode"],
-        preferred_label: line.preferredLabel,
+        timing_mode: timingMode as LineInput["timing_mode"],
+        preferred_label: line.preferredDate ?? line.preferredLabel,
         preferred_date: line.preferredDate,
-        preferred_window: (line.preferredWindow as LineInput["preferred_window"]) ?? null,
+        preferred_window:
+          timingMode === "date_window"
+            ? null
+            : ((line.preferredWindow as LineInput["preferred_window"]) ?? null),
         starts_at: line.startsAt,
         ends_at: line.endsAt,
         schedule_label: line.scheduleLabel,
@@ -799,18 +808,11 @@ function LineOptions({
     }))
     .filter((group) => group.options.length > 0);
   const itemScheduling = detail?.timing_mode ?? "none";
-  if (
-    !line.itemId ||
-    (variants.length === 0 && groups.length === 0 && itemScheduling === "none")
-  )
-    return null;
-
   const selected = optionIdsFor(groups, line.modifiers);
   const chosen = groups.flatMap((group) =>
     group.options.filter((option) => selected.has(option.id)),
   );
   const variant = variants.find((entry) => entry.id === line.variantId) ?? null;
-  const dateModes = ["date_window"];
   const summary = [variant?.label, ...chosen.map((option) => option.label)]
     .filter(Boolean)
     .join(" · ");
@@ -824,8 +826,8 @@ function LineOptions({
           ? line.startsAt
             ? formatDateTime(line.startsAt)
             : "Pick a time"
-          : dateModes.includes(itemScheduling)
-            ? line.preferredDate ?? "Pick a date"
+          : line.preferredDate
+            ? `Delivery: ${line.preferredDate}`
             : "");
   const missingVariant = variants.length > 0 && !variant;
   const missingGroup = groups.some((group) => {
@@ -977,7 +979,7 @@ function LineOptions({
           })}
         </div>
       ) : null}
-      {itemScheduling === "exact_slot" ? (
+      {itemScheduling === "exact_slot" && line.itemId ? (
         <div className="px-2 pb-2">
           <p className="mb-1 text-[11px] font-medium text-ink-secondary">Time slot</p>
           <SlotPicker
@@ -1007,34 +1009,28 @@ function LineOptions({
           />
         </div>
       ) : null}
-      {dateModes.includes(itemScheduling) && line.itemId ? (
-        <div className="space-y-1.5 px-2 pb-2">
-          <TextInput
-            label="Preferred date"
-            type="date"
-            className="h-9"
-            value={line.preferredDate ?? ""}
-            onChange={(event) =>
-              onChange({
-                schedulingMode: itemScheduling,
-                preferredDate: event.target.value || null,
-                preferredLabel: event.target.value || null,
-              })
-            }
-          />
-          <Select
-            label="Preferred time"
-            className="h-9"
-            value={line.preferredWindow ?? "anytime"}
-            onChange={(event) => onChange({ preferredWindow: event.target.value })}
-          >
-            <option value="anytime">Anytime that day</option>
-            <option value="morning">Morning</option>
-            <option value="afternoon">Afternoon</option>
-            <option value="evening">Evening</option>
-          </Select>
-        </div>
-      ) : null}
+      <div className="px-2 pb-2">
+        <TextInput
+          label="Delivery date"
+          hint="optional"
+          type="date"
+          className="h-9"
+          value={line.preferredDate ?? ""}
+          onChange={(event) =>
+            onChange({
+              schedulingMode:
+                line.startsAt || itemScheduling === "exact_slot"
+                  ? "exact_slot"
+                  : event.target.value
+                    ? "date_window"
+                    : "none",
+              preferredDate: event.target.value || null,
+              preferredLabel: event.target.value || null,
+              preferredWindow: null,
+            })
+          }
+        />
+      </div>
     </div>
   );
 }

@@ -104,6 +104,7 @@ export function timeZoneLabel(timeZone: string | undefined, at: Date = new Date(
 }
 
 export interface BookingLabelInput {
+  timing_mode?: string | null;
   starts_at?: string | null;
   ends_at?: string | null;
   service_ends_at?: string | null;
@@ -120,6 +121,11 @@ export function formatBookingLabel(
   booking: BookingLabelInput,
   timeZone?: string,
 ): string | null {
+  if (booking.timing_mode === "date_window") {
+    const label = booking.preferred_label ?? booking.schedule_label;
+    if (label) return `Delivery: ${label}`;
+    if (booking.starts_at) return `Delivery: ${formatShortDate(booking.starts_at)}`;
+  }
   if (booking.starts_at) {
     const end = booking.service_ends_at ?? booking.ends_at;
     return end

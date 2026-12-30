@@ -49,8 +49,14 @@ export function ShopSetupGuide({
   const setup = useShopSetupSummary(merchantId, true, 0);
   const serverGuide = setup.data?.merchant?.settings?.setup_guide ?? undefined;
   const serverActive = serverGuide?.active ?? undefined;
+  const shareChoice = serverGuide?.share ?? localShareChoice;
+  const shareFinished = shareChoice === "shared" || shareChoice === "skipped";
+  // Finishing the share step ("I shared it" / "Skip") always ends the guide,
+  // even before the server patch is visible here.
   const active =
-    markedDoneLocally || serverActive === false ? false : (serverActive ?? localActive);
+    markedDoneLocally || serverActive === false || shareFinished
+      ? false
+      : (serverActive ?? localActive);
   const items = useItems(merchantId, Boolean(localActive || serverActive), "", 1, {
     staleTime: 0,
   });
@@ -66,9 +72,7 @@ export function ShopSetupGuide({
   );
   const hoursSkipped = localHoursSkipped || serverGuide?.hours === "skipped";
   const paymentsSkipped = localPaymentsSkipped || serverGuide?.payments === "skipped";
-  const shareChoice = serverGuide?.share ?? localShareChoice;
   const paymentsDone = Boolean(data?.finance?.upi_id?.trim()) || paymentsSkipped;
-  const shareFinished = shareChoice === "shared" || shareChoice === "skipped";
   // Three steps only: create an item, set up the store, set up payment.
   // Sharing is shown afterwards as a plain option, never as a fourth step.
   const steps: SetupStep[] = [
@@ -119,7 +123,7 @@ export function ShopSetupGuide({
     if (migratedRef.current || !setup.isSuccess || serverGuide || !localActive) return;
     migratedRef.current = true;
     persistGuide({
-      active: true,
+      active: !shareFinished,
       ...(localHoursSkipped ? { hours: "skipped" } : {}),
       ...(localPaymentsSkipped ? { payments: "skipped" } : {}),
       ...(localShareChoice ? { share: localShareChoice } : {}),
@@ -132,29 +136,21 @@ export function ShopSetupGuide({
     persistGuide,
     serverGuide,
     setup.isSuccess,
+    shareFinished,
   ]);
 
-  // The guide goes away only when marked done: all three steps complete
-  // and the share option afterwards has been used or skipped. That done
-  // state is saved server-side, so it stays gone after sign-out.
+  // The guide goes away once the share option has been used or skipped. That
+  // done state is saved server-side, so it stays gone after sign-out.
   const markedDoneRef = useRef(false);
   useEffect(() => {
-    if (!active || !isReady || completed !== trackedSteps.length || !shareFinished) return;
+    if (!isReady || serverActive === false || !shareFinished) return;
     if (markedDoneRef.current) return;
     markedDoneRef.current = true;
     localStorage.removeItem(shopSetupGuideActiveKey(merchantId));
     setLocalActive(false);
     setMarkedDoneLocally(true);
     persistGuide({ active: false });
-  }, [
-    active,
-    completed,
-    isReady,
-    merchantId,
-    persistGuide,
-    shareFinished,
-    trackedSteps.length,
-  ]);
+  }, [isReady, merchantId, persistGuide, serverActive, shareFinished]);
 
   if (!active) return null;
 
@@ -202,9 +198,15 @@ export function ShopSetupGuide({
   };
 
   const finishSharing = (choice: "shared" | "skipped") => {
+    markedDoneRef.current = true;
+    localStorage.removeItem(shopSetupGuideActiveKey(merchantId));
     localStorage.setItem(shopSetupGuideStepKey(merchantId, "share"), choice);
+    setLocalActive(false);
+    setMarkedDoneLocally(true);
     setLocalShareChoice(choice);
-    persistGuide({ share: choice });
+    // One patch so the share choice and the inactive flag cannot race and
+    // leave the guide active on the server.
+    persistGuide({ share: choice, active: false });
   };
 
   return (

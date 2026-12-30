@@ -73,6 +73,7 @@ interface LocalContextValue {
   deleteItem: (id: string) => Promise<void>;
   addCustomer: (input: CustomerInput) => Promise<LocalCustomer>;
   updateCustomer: (id: string, patch: Partial<CustomerInput>) => Promise<void>;
+  deleteCustomer: (id: string) => Promise<void>;
   addLedgerEntry: (
     customerId: string,
     kind: Extract<LocalLedgerKind, "you_gave" | "you_got">,
@@ -237,6 +238,14 @@ export function LocalProvider({ children }: { children: ReactNode }) {
           patch.address === undefined ? current.address : patch.address?.trim() || null,
         updatedAt: Date.now(),
       });
+      await refresh();
+    },
+    [refresh],
+  );
+
+  const deleteCustomer = useCallback(
+    async (id: string) => {
+      await store.removeCustomer(id);
       await refresh();
     },
     [refresh],
@@ -478,6 +487,7 @@ export function LocalProvider({ children }: { children: ReactNode }) {
       deleteItem,
       addCustomer,
       updateCustomer,
+      deleteCustomer,
       addLedgerEntry,
       createOrder,
       setOrderStatus,
@@ -492,6 +502,7 @@ export function LocalProvider({ children }: { children: ReactNode }) {
       deleteItem,
       addCustomer,
       updateCustomer,
+      deleteCustomer,
       addLedgerEntry,
       createOrder,
       setOrderStatus,

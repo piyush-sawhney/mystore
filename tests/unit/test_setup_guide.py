@@ -49,6 +49,17 @@ def test_marked_done_only_clears_active() -> None:
     assert merged["setup_guide"]["share"] == "skipped"
 
 
+def test_share_choice_finishes_the_guide() -> None:
+    for choice in ("shared", "skipped"):
+        settings = {"setup_guide": {"active": True, "payments": "skipped"}}
+        merged = merge_setup_guide(settings, {"share": choice})
+        assert merged["setup_guide"] == {
+            "active": False,
+            "payments": "skipped",
+            "share": choice,
+        }
+
+
 def test_invalid_patch_leaves_settings_untouched() -> None:
     settings = {"setup_guide": {"active": True}}
     assert merge_setup_guide(settings, {"share": "later"}) == settings

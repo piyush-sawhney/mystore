@@ -1308,7 +1308,8 @@ export interface paths {
         get: operations["get_customer_api_v1_m__merchant_id__customers__customer_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Customer */
+        delete: operations["delete_customer_api_v1_m__merchant_id__customers__customer_id__delete"];
         options?: never;
         head?: never;
         /** Update Customer */
@@ -8602,6 +8603,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_customer_api_v1_m__merchant_id__customers__customer_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

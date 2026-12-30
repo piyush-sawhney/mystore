@@ -298,6 +298,7 @@ export function OrderComposerSheet({
             line.catalogItemId === item.id &&
             line.modifiers.length === 0 &&
             line.timingMode === "none" &&
+            !line.preferredDate &&
             !line.customerNote.trim() &&
             line.unitPricePaise === null,
         );

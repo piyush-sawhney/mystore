@@ -118,15 +118,32 @@ async def _resolve_catalog_line(
 
     # How an item is booked is a property of the item, not the cart. The
     # storefront can never opt out of a required slot; staff may still book a
-    # slot for a walk-in item when they want to.
+    # slot for a walk-in item when they want to. Delivery dates are entered by
+    # the merchant on any workspace order line, never chosen by customers.
     item_mode = item["timing_mode"] or "none"
     requested_mode = line.get("timing_mode") or "none"
+    line_preferred_date = line.get("preferred_date")
+    line_preferred_window = line.get("preferred_window")
     if item_mode == "exact_slot":
         timing_mode = "exact_slot"
     elif public:
-        timing_mode = item_mode
+        # Customers no longer pick a delivery date. Date-window items are
+        # ordinary storefront items; keep a recurring plan's optional date.
+        timing_mode = "none"
+        if item["recurring_interval"] is None:
+            line_preferred_date = None
+            line_preferred_window = None
     else:
-        timing_mode = requested_mode if requested_mode != "none" else item_mode
+        if requested_mode == "exact_slot":
+            timing_mode = "exact_slot"
+        elif line_preferred_date is not None:
+            timing_mode = "date_window"
+        elif requested_mode == "date_window":
+            # A legacy date-window item is just a normal item until the
+            # merchant actually enters a delivery date.
+            timing_mode = "none"
+        else:
+            timing_mode = requested_mode
 
     variant = None
     variant_id = line.get("variant_id")
@@ -297,8 +314,8 @@ async def _resolve_catalog_line(
         "timing_mode_snapshot": item["timing_mode"],
         "lead_time_mins": item["lead_time_mins"],
         "max_advance_days": item["max_advance_days"],
-        "preferred_date": line.get("preferred_date"),
-        "preferred_window": line.get("preferred_window"),
+        "preferred_date": line_preferred_date,
+        "preferred_window": line_preferred_window,
         "unit_label": item["unit_label"],
         "qty": qty,
         "unit_price_paise": unit_price,
@@ -485,7 +502,11 @@ async def _resolve_lines(
                 "recurring_interval": None,
                 "customer_note": line.get("customer_note"),
                 "digital_delivery_snapshot": None,
-                "timing_mode": line.get("timing_mode", "none"),
+                "timing_mode": (
+                    "date_window"
+                    if line.get("preferred_date") is not None
+                    else line.get("timing_mode", "none")
+                ),
                 "preferred_label": line.get("preferred_label"),
                 "starts_at": line.get("starts_at"),
                 "ends_at": line.get("ends_at"),
@@ -785,36 +806,20 @@ async def _insert_bookings(
             )
             continue
         preferred_date = item.get("preferred_date")
-        if mode == "date_window" and preferred_date is None:
+        if preferred_date is None:
+            # Delivery date is optional; without one there is nothing to put
+            # on the calendar.
+            continue
+        if preferred_date < date.today():
             raise AppError(
-                422, "DATE_REQUIRED", "Pick a date", "This item is booked by date."
+                422, "DATE_IN_PAST", "Pick a future date", "That date has already passed."
             )
-        if preferred_date is not None:
-            if preferred_date < date.today():
-                raise AppError(
-                    422, "DATE_IN_PAST", "Pick a future date", "That date has already passed."
-                )
-            if mode == "date_window":
-                # slot_bookings stores a span per booking, so the preferred
-                # day becomes an explicit window on the calendar.
-                starts_at, ends_at = _preferred_window_span(
-                    preferred_date, item.get("preferred_window"), timezone
-                )
-            daily_cap = item.get("daily_capacity_limit")
-            if daily_cap is not None and item.get("catalog_item_id"):
-                booked = await (
-                    await conn.execute(
-                        "SELECT app.daily_capacity_used(%s, %s, %s, %s) AS c",
-                        (merchant_id, item["catalog_item_id"], preferred_date, item["id"]),
-                    )
-                ).fetchone()
-                if int(booked["c"] if booked else 0) >= int(daily_cap):
-                    raise AppError(
-                        409,
-                        "DATE_FULL",
-                        "That day is full",
-                        "Pick another date for this item.",
-                    )
+        # slot_bookings stores a span per booking, so the preferred day
+        # becomes an explicit window on the calendar. Merchant-entered
+        # delivery dates are informational and do not consume daily capacity.
+        starts_at, ends_at = _preferred_window_span(
+            preferred_date, item.get("preferred_window"), timezone
+        )
         await conn.execute(
             """
             INSERT INTO slot_bookings
@@ -832,7 +837,7 @@ async def _insert_bookings(
                 mode,
                 starts_at,
                 ends_at,
-                item.get("preferred_label"),
+                item.get("preferred_label") or str(preferred_date),
                 item.get("schedule_label"),
                 "confirmed" if accepted_order else "soft_held",
             ),

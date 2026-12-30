@@ -28,7 +28,6 @@ import {
   Store,
   Tag,
   Trash2,
-  Truck,
   Wallet,
   X,
 } from "lucide-react";
@@ -820,7 +819,6 @@ const emptyItemForm = {
   quantity_mode: "seats",
   timing_mode: "none",
   item_kind: "simple",
-  needs_date: false,
   recurring_interval: "",
   lead_time: "",
   max_advance: "",
@@ -1026,7 +1024,9 @@ export function ItemSheet({
           (kind === null
             ? "type"
             : kind === "product"
-              ? "delivery-date"
+              ? plansEnabled
+                ? "product-kind"
+                : "name"
               : booking === null
                 ? "booking"
                 : booking === "slot"
@@ -1093,7 +1093,6 @@ export function ItemSheet({
         : detail.timing_mode === "exact_slot"
           ? "slot"
           : "simple",
-      needs_date: detail.timing_mode === "date_window",
       recurring_interval: detail.recurring_interval ?? "",
       lead_time: detail.lead_time_mins != null ? String(detail.lead_time_mins) : "",
       max_advance: detail.max_advance_days != null ? String(detail.max_advance_days) : "",
@@ -1213,7 +1212,9 @@ export function ItemSheet({
       kind === null
         ? "type"
         : kind === "product"
-          ? "delivery-date"
+          ? plansEnabled
+            ? "product-kind"
+            : "name"
           : booking === null
             ? "booking"
             : "name",
@@ -1399,16 +1400,7 @@ export function ItemSheet({
         low_stock_threshold: form.low_stock ? Number(form.low_stock) : null,
         is_out_of_stock: form.out_of_stock,
         show_when_out_of_stock: form.show_when_out_of_stock,
-        timing_mode:
-          form.item_kind === "slot"
-            ? "exact_slot"
-            : form.item_kind === "simple"
-              ? form.needs_date
-                ? "date_window"
-                : "none"
-              : form.timing_mode === "exact_slot"
-                ? "exact_slot"
-                : "none",
+        timing_mode: form.item_kind === "slot" ? "exact_slot" : "none",
         billing_cadence: form.item_kind === "plan" ? "recurring" : "one_time",
         recurring_interval:
           form.item_kind === "plan" ? form.recurring_interval || "monthly" : null,
@@ -1429,7 +1421,7 @@ export function ItemSheet({
             ? (form.quantity_mode as "seats" | "consecutive_duration")
             : undefined,
       };
-      if (slotsEnabled) {
+      if (slotsEnabled && form.item_kind === "slot") {
         payload.lead_time_mins = form.lead_time ? Number(form.lead_time) : null;
         payload.max_advance_days = form.max_advance ? Number(form.max_advance) : null;
         payload.daily_capacity_limit = form.daily_capacity
@@ -1644,7 +1636,6 @@ export function ItemSheet({
     type:
       !!snap &&
       (form.item_kind !== snap.form.item_kind ||
-        form.needs_date !== snap.form.needs_date ||
         form.recurring_interval !== snap.form.recurring_interval ||
         form.daily_capacity !== snap.form.daily_capacity ||
         form.lead_time !== snap.form.lead_time ||
@@ -1853,7 +1844,7 @@ export function ItemSheet({
   const flowStepIds: string[] = [];
   if (bothOffers) flowStepIds.push("type");
   if (flowKind === "service" && (slotsEnabled || plansEnabled)) flowStepIds.push("booking");
-  if (flowKind === "product") flowStepIds.push("delivery-date");
+  if (flowKind === "product" && plansEnabled) flowStepIds.push("product-kind");
   if (flowKind === "service" && flowBooking === "slot") flowStepIds.push("duration");
   if (
     (flowKind === "service" && flowBooking === "plan") ||
@@ -1899,7 +1890,7 @@ export function ItemSheet({
     if (kind === "product") {
       setFlowBooking(null);
       update("item_kind", "simple");
-      setFlowStep("delivery-date");
+      setFlowStep(plansEnabled ? "product-kind" : "name");
       return;
     }
     const booking = initialFlowBooking(slotsEnabled, plansEnabled);
@@ -1995,15 +1986,14 @@ export function ItemSheet({
             {flowChoice(flowBooking === "simple", () => chooseBooking("simple"), <MessageCircle className="h-5 w-5" />, "Ask first", "No fixed time or plan")}
           </div>
         ));
-      case "delivery-date":
+      case "product-kind":
         return flowQuestion(
-          "Should customers pick a date?",
-          "Use this for delivery or pickup.",
+          "Is this a one-time product or a subscription?",
+          undefined,
           <div className="space-y-2">
-            {flowChoice(form.item_kind !== "plan" && form.needs_date, () => { update("item_kind", "simple"); update("needs_date", true); nextFlow(); }, <Truck className="h-5 w-5" />, "Yes, pick a day", "For delivery or pickup")}
-            {flowChoice(form.item_kind !== "plan" && !form.needs_date, () => { update("item_kind", "simple"); update("needs_date", false); nextFlow(); }, <Package className="h-5 w-5" />, "No date needed", "Order anytime")}
+            {flowChoice(form.item_kind !== "plan", () => { update("item_kind", "simple"); setFlowStep("name"); }, <Package className="h-5 w-5" />, "One-time product", "Order anytime")}
             {plansEnabled
-              ? flowChoice(form.item_kind === "plan", () => { update("item_kind", "plan"); update("needs_date", false); nextFlow(); }, <Repeat className="h-5 w-5" />, "Subscription", "Repeats every week or month")
+              ? flowChoice(form.item_kind === "plan", () => { update("item_kind", "plan"); setFlowStep("interval"); }, <Repeat className="h-5 w-5" />, "Subscription", "Repeats every week or month")
               : null}
           </div>,
         );
@@ -2306,9 +2296,6 @@ export function ItemSheet({
   if (form.item_kind === "plan") {
     const label = { weekly: "Weekly", monthly: "Monthly", quarterly: "Every 3 months", yearly: "Yearly", daily: "Daily" }[form.recurring_interval || "monthly"] ?? "Monthly";
     flowAnswers.push({ step: "interval", label: "Subscription", value: label, editable: true });
-  }
-  if (form.needs_date) {
-    flowAnswers.push({ step: "delivery-date", label: "Date", value: "Customer picks a day", editable: true });
   }
   if (nameAnswered) flowAnswers.push({ step: "name", label: "Name", value: form.name.trim(), editable: true });
   if (priceAnswered) {
@@ -2913,9 +2900,7 @@ export function ItemSheet({
                 Customers
               </span>
               {form.item_kind === "simple"
-                ? form.needs_date
-                  ? "pick a delivery date and a time window."
-                  : "pick a variant or option if there are any, then add it to the cart."
+                ? "pick a variant or option if there are any, then add it to the cart."
                 : form.item_kind === "slot"
                   ? slotsEnabled
                     ? "pick a time from your opening hours."
@@ -2932,35 +2917,6 @@ export function ItemSheet({
                 </Link>
                 .
               </p>
-            ) : null}
-
-            {form.item_kind === "simple" ? (
-              <>
-                <SwitchRow
-                  label="Needs delivery/pickup date?"
-                  hint="Customers pick a date when ordering"
-                  checked={form.needs_date}
-                  onChange={(checked) => update("needs_date", checked)}
-                />
-                {form.needs_date ? (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <TextInput
-                      label="Max per day"
-                      hint="optional"
-                      inputMode="numeric"
-                      value={form.daily_capacity}
-                      onChange={(event) => update("daily_capacity", event.target.value)}
-                    />
-                    <TextInput
-                      label="Book ahead (min)"
-                      hint="optional"
-                      inputMode="numeric"
-                      value={form.lead_time}
-                      onChange={(event) => update("lead_time", event.target.value)}
-                    />
-                  </div>
-                ) : null}
-              </>
             ) : null}
 
             {form.item_kind === "plan" ? (

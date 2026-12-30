@@ -271,6 +271,37 @@ def test_money_category_must_match_entry_direction(owner: Account) -> None:
     assert problem(rejected).code == "MONEY_CATEGORY_TYPE_MISMATCH"
 
 
+def test_money_categories_are_separate_per_direction(owner: Account) -> None:
+    name = f"Delivery {uuid.uuid4().hex[:6]}"
+    base = f"/api/v1/m/{owner.merchant_id}/money/categories"
+
+    out_category = owner.client.post(
+        base,
+        json={"entry_type": "expense", "name": name},
+        expected=201,
+    ).json()
+    in_category = owner.client.post(
+        base,
+        json={"entry_type": "other_income", "name": name},
+        expected=201,
+    ).json()
+
+    assert out_category["entry_type"] == "expense"
+    assert in_category["entry_type"] == "other_income"
+    assert out_category["id"] != in_category["id"]
+
+    duplicate_out = owner.client.post(
+        base,
+        json={"entry_type": "expense", "name": name},
+        expected=409,
+    )
+    assert problem(duplicate_out).code == "MONEY_CATEGORY_EXISTS"
+
+    rows = owner.client.get(base, expected=200).json()
+    matching = {row["entry_type"] for row in rows if row["name"] == name}
+    assert matching == {"expense", "other_income"}
+
+
 def test_money_in_is_separate_and_counts_as_cash_in(owner: Account) -> None:
     income = owner.client.post(
         f"/api/v1/m/{owner.merchant_id}/money/entries",

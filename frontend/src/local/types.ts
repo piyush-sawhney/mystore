@@ -70,6 +70,7 @@ export interface LocalOrderLine {
   unitPricePaise: number;
   lineDiscountPaise?: number;
   note?: string | null;
+  preferredDate?: string | null;
 }
 
 export type LocalOrderStatus = "requested" | "accepted" | "cancelled";

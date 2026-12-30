@@ -82,6 +82,11 @@ async def update_customer(
     return await service.update_customer(ctx, customer_id, payload.model_dump(exclude_none=True))
 
 
+@router.delete("/customers/{customer_id}")
+async def delete_customer(ctx: WorkspaceDep, customer_id: uuid.UUID) -> dict:
+    return await service.delete_customer(ctx, customer_id)
+
+
 @router.post("/customers/{customer_id}/block", response_model=CustomerOut)
 async def block_customer(
     ctx: WorkspaceDep, customer_id: uuid.UUID, payload: BlockRequest

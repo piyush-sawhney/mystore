@@ -158,7 +158,12 @@ def clean_setup_guide_patch(raw: Any) -> dict[str, Any]:
 
 
 def merge_setup_guide(settings: dict[str, Any] | None, patch: Any) -> dict[str, Any]:
-    """Return settings with a sanitised setup_guide patch merged in."""
+    """Return settings with a sanitised setup_guide patch merged in.
+
+    Choosing "I shared it" or "Skip" on the share step finishes the guide, so
+    those share choices always deactivate it even if the caller only sent the
+    share choice.
+    """
     merged = dict(settings or {})
     cleaned = clean_setup_guide_patch(patch)
     if cleaned:
@@ -166,6 +171,8 @@ def merge_setup_guide(settings: dict[str, Any] | None, patch: Any) -> dict[str, 
             merged.get("setup_guide"), dict
         ) else {}
         guide.update(cleaned)
+        if guide.get("share") in ("shared", "skipped"):
+            guide["active"] = False
         merged["setup_guide"] = guide
     return merged
 

@@ -224,7 +224,7 @@ export function ItemCard({
     !soldOut &&
     !hasOptions &&
     item.modifier_groups.length === 0 &&
-    item.timing_mode === "none" &&
+    item.timing_mode !== "exact_slot" &&
     item.pricing_mode !== "ask_price";
   const compare = item.compare_at_price_paise;
   const optionBadge = soldOut
@@ -237,9 +237,7 @@ export function ItemCard({
           : "Book a slot"
         : item.recurring_interval
           ? `${item.recurring_interval} plan`
-          : item.timing_mode === "date_window"
-            ? "Book a date"
-            : null;
+          : null;
   const quick = action ?? (canQuickAdd ? <QuickAdd qty={cartQty} onChange={(delta) => onQuickAdd?.(item, delta)} /> : null);
 
   if (compact) {
@@ -486,17 +484,9 @@ export interface CartLine {
   endsAt?: string | null;
   slotLabel?: string;
   preferredDate?: string | null;
-  preferredWindow?: string | null;
 }
 
 
-/** Preferred windows the backend understands for date-window bookings. */
-export const WINDOW_OPTIONS = [
-  { value: "morning", label: "Morning" },
-  { value: "afternoon", label: "Afternoon" },
-  { value: "evening", label: "Evening" },
-  { value: "anytime", label: "Anytime" },
-] as const;
 export function SfField({
   label,
   hint,

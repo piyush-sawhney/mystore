@@ -922,6 +922,17 @@ export function OrderDetailSheet({
                           : ""}
                       </p>
                     ))}
+                  {item.preferred_date &&
+                  !(row.bookings ?? []).some(
+                    (booking) =>
+                      booking.order_item_id &&
+                      booking.order_item_id === item.id &&
+                      booking.timing_mode === "date_window",
+                  ) ? (
+                    <p className="text-[12px] font-medium text-brand-700">
+                      Delivery: {String(item.preferred_date)}
+                    </p>
+                  ) : null}
                   </div>
                 </div>
                 {item.line_total_paise != null ? (
