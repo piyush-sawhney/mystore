@@ -4584,6 +4584,8 @@ export interface components {
             buyer_state_code?: string | null;
             /** Fulfillment Mode */
             fulfillment_mode?: ("at_my_place" | "at_your_place" | "online_remote") | null;
+            /** Fulfillment Date */
+            fulfillment_date?: string | null;
             /**
              * Discount Type
              * @default none

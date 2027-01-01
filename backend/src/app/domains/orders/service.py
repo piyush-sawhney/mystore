@@ -610,16 +610,17 @@ async def _insert_order(
         INSERT INTO orders
             (id, merchant_id, order_number, public_token, source, customer_id,
              buyer_name, buyer_phone, buyer_address, buyer_company_name,
-             buyer_legal_name, buyer_gstin, buyer_state_code, fulfillment_mode, order_status,
+             buyer_legal_name, buyer_gstin, buyer_state_code, fulfillment_mode,
+             fulfillment_date, order_status,
              payment_status, accepted_at, discount_type, discount_value,
              discount_label, extra_charges, subtotal_paise, discount_paise,
              extra_charges_paise, taxable_paise, cgst_paise, sgst_paise,
              igst_paise, total_tax_paise, round_off_paise, grand_total_paise,
              is_gst_invoice, recurring_plan_id, customer_note,
              created_by, has_unfinalized_pricing)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s)
         """,
         (
             order_id,
@@ -636,6 +637,7 @@ async def _insert_order(
             header.get("buyer_gstin"),
             header.get("buyer_state_code"),
             header.get("fulfillment_mode"),
+            header.get("fulfillment_date"),
             order_status,
             "unpaid",
             accepted_at,

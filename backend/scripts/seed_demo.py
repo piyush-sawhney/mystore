@@ -1958,6 +1958,27 @@ async def seed_business(
                 "accepted_finalized",
                 "declined",
             }
+            fulfillment_mode = rng.choice(
+                ["at_my_place", "at_your_place", "at_your_place", "online_remote"]
+            )
+            fulfillment_date = (
+                (date.today() + timedelta(days=index % 5 + 1)).isoformat()
+                if fulfillment_mode in {"at_my_place", "at_your_place"}
+                else None
+            )
+            extra_charges: list[dict] = []
+            if fulfillment_mode == "at_your_place":
+                extra_charges.append(
+                    {
+                        "label": "Delivery",
+                        "charge_type": "delivery",
+                        "amount_paise": rng.choice([2000, 4000, 6000]),
+                        "is_taxable": bool(business["gst"]),
+                        "tax_rate_bps": 1800 if business["gst"] else 0,
+                        "is_tax_inclusive": True,
+                        "hsn_sac_code": "9968" if business["gst"] else None,
+                    }
+                )
             order = check(
                 await client.post(
                     f"{API}/m/{merchant_id}/orders",
@@ -1967,6 +1988,9 @@ async def seed_business(
                         "buyer_name": customer["name"] if customer else None,
                         "buyer_phone": customer["phone"] if customer else None,
                         "buyer_state_code": "27" if business["gst"] else None,
+                        "fulfillment_mode": fulfillment_mode,
+                        "fulfillment_date": fulfillment_date,
+                        "extra_charges": extra_charges,
                         "lines": [
                             {
                                 **line_extras(item),
@@ -2104,10 +2128,10 @@ async def seed_business(
                 # Credit charge, so there is nothing left to bill manually.
                 pass
 
-            if plan in {"completed_paid", "completed"}:
+            if plan in {"completed_paid", "completed", "gst_invoiced"}:
                 await act("complete")
 
-            if plan in {"accepted_paid", "gst_invoiced"}:
+            if plan == "gst_invoiced":
                 existing_detail = await attempt(
                     "invoice check",
                     lambda oid=order_id: send(
@@ -2118,11 +2142,7 @@ async def seed_business(
                 if existing_detail and not existing_detail.get("invoice_number"):
                     issued = await attempt(
                         "finalize invoice",
-                        lambda oid=order_id, gst=(
-                            business["gst"]
-                            and plan == "gst_invoiced"
-                            and business["plan"][0].startswith("base_")
-                        ): send(
+                        lambda oid=order_id, gst=bool(business["gst"]): send(
                             client.post(
                                 f"{API}/m/{merchant_id}/orders/{oid}/invoice",
                                 headers=headers,
@@ -2157,7 +2177,21 @@ async def seed_business(
                 if detail and detail.get("invoice_number"):
                     invoiced_count += 1
                 continue
-            if detail.get("order_status") != "accepted":
+            if detail.get("order_status") == "accepted":
+                completed = await attempt(
+                    "complete for invoice",
+                    lambda oid=oid: send(
+                        client.post(
+                            f"{API}/m/{merchant_id}/orders/{oid}/actions/complete",
+                            headers=headers,
+                            json={},
+                        ),
+                        "complete",
+                    ),
+                )
+                if not completed:
+                    continue
+            elif detail.get("order_status") != "completed":
                 continue
             issued = await attempt(
                 "invoice top-up",
@@ -2165,7 +2199,7 @@ async def seed_business(
                     client.post(
                         f"{API}/m/{merchant_id}/orders/{oid}/invoice",
                         headers=headers,
-                        json={"is_gst_invoice": False},
+                        json={"is_gst_invoice": bool(business["gst"])},
                     ),
                     "invoice",
                 ),
@@ -2422,7 +2456,14 @@ async def seed_business(
     # ---- optional: exercise the rest of the product ----------------------
     if business.get("full"):
         await seed_full_features(
-            client, headers, merchant_id, business["slug"], created_items, customers, order_ids
+            client,
+            headers,
+            merchant_id,
+            business["slug"],
+            created_items,
+            customers,
+            order_ids,
+            gst=bool(business["gst"]),
         )
 
     # ---- backdate everything ---------------------------------------------
@@ -2827,6 +2868,7 @@ async def seed_full_features(
     items: list[dict],
     customers: list[dict],
     order_ids: list[str],
+    gst: bool = False,
 ) -> None:
     """One shop that touches everything: add-ons, digital goods, stock,
     invoice, recurring bill, storefront orders with verified and pending UPI
@@ -2921,7 +2963,7 @@ async def seed_full_features(
             ),
         )
 
-    completed = None
+    invoice_order = None
     for order_id in order_ids:
         detail = await attempt(
             "order detail",
@@ -2929,14 +2971,31 @@ async def seed_full_features(
                 client.get(f"{API}/m/{merchant_id}/orders/{oid}", headers=headers), "detail"
             ),
         )
-        if detail and detail.get("order_status") == "accepted":
-            completed = order_id
+        if not detail:
+            continue
+        if detail.get("order_status") == "accepted":
+            completed = await attempt(
+                "complete for invoice",
+                lambda oid=order_id: send(
+                    client.post(
+                        f"{API}/m/{merchant_id}/orders/{oid}/actions/complete",
+                        headers=headers,
+                        json={},
+                    ),
+                    "complete",
+                ),
+            )
+            if completed:
+                invoice_order = order_id
+                break
+        elif detail.get("order_status") == "completed" and not detail.get("invoice_number"):
+            invoice_order = order_id
             break
-    if completed:
+    if invoice_order:
         invoice_detail = await attempt(
             "invoice detail",
             lambda: send(
-                client.get(f"{API}/m/{merchant_id}/orders/{completed}", headers=headers),
+                client.get(f"{API}/m/{merchant_id}/orders/{invoice_order}", headers=headers),
                 "detail",
             ),
         )
@@ -2945,9 +3004,9 @@ async def seed_full_features(
                 "finalize invoice",
                 lambda: send(
                     client.post(
-                        f"{API}/m/{merchant_id}/orders/{completed}/invoice",
+                        f"{API}/m/{merchant_id}/orders/{invoice_order}/invoice",
                         headers=headers,
-                        json={"is_gst_invoice": False},
+                        json={"is_gst_invoice": gst},
                     ),
                     "invoice",
                 ),

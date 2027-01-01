@@ -84,6 +84,7 @@ class OrderCreate(BaseModel):
     buyer_gstin: str | None = None
     buyer_state_code: str | None = None
     fulfillment_mode: FulfillmentMode | None = None
+    fulfillment_date: date | None = None
     discount_type: DiscountType = "none"
     discount_value: int = Field(default=0, ge=0)
     discount_label: str | None = Field(default=None, max_length=80)

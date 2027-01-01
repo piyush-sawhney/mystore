@@ -17272,6 +17272,18 @@
             ],
             "title": "Fulfillment Mode"
           },
+          "fulfillment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfillment Date"
+          },
           "discount_type": {
             "type": "string",
             "enum": [

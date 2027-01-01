@@ -635,6 +635,67 @@ def test_order_fulfillment_date_and_delivery_charge(owner: Account, create_item)
     assert cleared["grand_total_paise"] == 5000
 
 
+def test_gst_delivery_charge_saves_on_order(owner: Account, create_item) -> None:
+    from datetime import date, timedelta
+
+    owner.client.patch(
+        f"/api/v1/m/{owner.merchant_id}/settings",
+        json={
+            "finance": {
+                "gst_enabled": True,
+                "gstin": "27AAPFU0939F1ZV",
+                "legal_name": "Sharma Kirana",
+                "state_code": "27",
+            }
+        },
+        expected=200,
+    )
+    item = create_item(
+        name="GST Delivery Item",
+        base_price_paise=10000,
+        tax_rate_bps=1800,
+        is_tax_inclusive=True,
+    )
+    order = parse(
+        OrderOut,
+        _create_order(
+            owner,
+            {
+                "buyer_state_code": "27",
+                "lines": [{"catalog_item_id": item["id"], "qty": 1}],
+            },
+        ),
+    )
+    order_path = f"/api/v1/m/{owner.merchant_id}/orders/{order.id}"
+    delivery_date = (date.today() + timedelta(days=2)).isoformat()
+    updated = owner.client.patch(
+        order_path,
+        json={
+            "fulfillment_mode": "at_your_place",
+            "fulfillment_date": delivery_date,
+            "discount_type": "none",
+            "discount_value": 0,
+            "discount_label": None,
+            "extra_charges": [
+                {
+                    "label": "Delivery",
+                    "charge_type": "delivery",
+                    "amount_paise": 4000,
+                    "is_taxable": True,
+                    "tax_rate_bps": 1800,
+                    "is_tax_inclusive": True,
+                    "hsn_sac_code": "9968",
+                }
+            ],
+        },
+        expected=200,
+    ).json()
+    assert updated["fulfillment_mode"] == "at_your_place"
+    assert updated["fulfillment_date"] == delivery_date
+    assert updated["extra_charges_paise"] == 4000
+    assert updated["extra_charges"][0]["hsn_sac_code"] == "9968"
+
+
 def test_gst_totals_split_intra_state_and_igst_inter_state(
     owner: Account, create_item
 ) -> None:

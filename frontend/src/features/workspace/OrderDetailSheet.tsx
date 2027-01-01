@@ -110,6 +110,7 @@ type OrderUpdate = components["schemas"]["OrderUpdate"];
 
 const inlineInputClass = "h-9 text-[13px]";
 const inlineMoneyClass = "h-9 pl-7 text-[13px] font-medium";
+const inlineDateClass = "h-9 px-2 text-[12px]";
 const orderFooterButtonClass = "h-9 min-h-9 flex-1 px-3 text-[13px]";
 const orderPillButtonClass = "h-9 min-h-9 min-w-0 rounded-full px-3 text-[13px]";
 
@@ -597,13 +598,18 @@ export function OrderDetailSheet({
     const deliveryChargeAmount = deliveryCharge
       ? paiseToRupees(Number(deliveryCharge.amount_paise ?? 0))
       : "";
+    const deliveryDefaults = chargeDefaults("delivery");
     const deliveryMeta = deliveryCharge
       ? {
           label: String(deliveryCharge.label ?? "Delivery"),
-          hsnSacCode: String(deliveryCharge.hsn_sac_code ?? ""),
+          hsnSacCode:
+            String(deliveryCharge.hsn_sac_code ?? "") ||
+            (gstEnabled ? deliveryDefaults.hsn : ""),
           taxRate: deliveryCharge.tax_rate_bps
             ? String(Number(deliveryCharge.tax_rate_bps) / 100)
-            : "",
+            : gstEnabled
+              ? String(deliveryDefaults.rate)
+              : "",
           isTaxable: Boolean(deliveryCharge.is_taxable ?? true),
           isTaxInclusive: Boolean(deliveryCharge.is_tax_inclusive ?? true),
         }
@@ -1057,13 +1063,14 @@ export function OrderDetailSheet({
                   <Button
                     className={orderFooterButtonClass}
                     loading={busy}
+                    leading={<Check className="h-4 w-4" />}
                     onClick={() => {
                       setError("");
                       setCreateInvoiceOnComplete(false);
                       setCompleteOpen(true);
                     }}
                   >
-                    Mark completed
+                    Complete order
                   </Button>
                 ) : null}
                 {shareBillHref ? (
@@ -1419,50 +1426,73 @@ export function OrderDetailSheet({
               <div className="mt-2 space-y-2">
                 <div className="space-y-3 rounded-xl spatial-inset px-3 py-3">
                 <div className="space-y-1.5">
-                  <p className="spatial-label">Delivery</p>
-                  <Segmented
-                    size="compact"
-                    fullWidth
-                    value={inlineDelivery}
-                    onChange={(value) =>
-                      setInlineDelivery((current) => (current === value ? "" : value))
-                    }
-                    options={[
-                      { value: "at_my_place", label: "Pickup" },
-                      { value: "at_your_place", label: "Delivery" },
-                      { value: "online_remote", label: "Online" },
-                    ]}
-                  />
+                  <div className="flex items-center gap-2">
+                    <p className="spatial-label shrink-0">Delivery</p>
+                    <div className="min-w-0 flex-1">
+                      <Segmented
+                        size="compact"
+                        fullWidth
+                        value={inlineDelivery}
+                        onChange={(value) =>
+                          setInlineDelivery((current) => (current === value ? "" : value))
+                        }
+                        options={[
+                          { value: "at_my_place", label: "Pickup" },
+                          { value: "at_your_place", label: "Delivery" },
+                          { value: "online_remote", label: "Online" },
+                        ]}
+                      />
+                    </div>
+                  </div>
                   {inlineDelivery === "at_my_place" ||
                   inlineDelivery === "at_your_place" ? (
                     <div
                       className={cn(
                         "grid gap-2",
                         inlineDelivery === "at_your_place" && canEditPricing
-                          ? "grid-cols-2"
+                          ? gstEnabled
+                            ? "grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_4.5rem]"
+                            : "grid-cols-2"
                           : "grid-cols-1",
                       )}
                     >
                       <DateInput
-                        label={
-                          inlineDelivery === "at_my_place"
-                            ? "Pickup date"
-                            : "Delivery date"
-                        }
-                        hint="optional"
+                        label="Date"
                         min={todayLocalDate()}
-                        className={inlineInputClass}
+                        className={inlineDateClass}
                         value={inlineFulfillmentDate}
                         onChange={(event) => setInlineFulfillmentDate(event.target.value)}
                       />
                       {inlineDelivery === "at_your_place" && canEditPricing ? (
                         <MoneyInput
-                          label="Delivery charge"
-                          hint="optional"
+                          label="Charge"
                           placeholder="0"
                           className={inlineMoneyClass}
                           value={inlineDeliveryCharge}
                           onChange={(event) => setInlineDeliveryCharge(event.target.value)}
+                        />
+                      ) : null}
+                      {inlineDelivery === "at_your_place" &&
+                      canEditPricing &&
+                      gstEnabled ? (
+                        <TextInput
+                          label="HSN"
+                          placeholder="9968"
+                          maxLength={16}
+                          className={inlineInputClass}
+                          value={
+                            inlineDeliveryMeta?.hsnSacCode ?? chargeDefaults("delivery").hsn
+                          }
+                          onChange={(event) => {
+                            const defaults = chargeDefaults("delivery");
+                            setInlineDeliveryMeta((current) => ({
+                              label: current?.label ?? "Delivery",
+                              hsnSacCode: event.target.value,
+                              taxRate: current?.taxRate ?? String(defaults.rate),
+                              isTaxable: current?.isTaxable ?? defaults.taxable,
+                              isTaxInclusive: current?.isTaxInclusive ?? true,
+                            }));
+                          }}
                         />
                       ) : null}
                     </div>
@@ -1470,19 +1500,109 @@ export function OrderDetailSheet({
                 </div>
                 {canEditPricing ? (
                   <>
+                    <div className="border-t border-border-subtle" />
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="spatial-label">Additional charges</p>
+                        <Button
+                          variant="secondary"
+                          className={orderPillButtonClass}
+                          onClick={addInlineCharge}
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add charge
+                        </Button>
+                      </div>
+                      {inlineCharges.map((charge) => (
+                        <div
+                          key={charge.key}
+                          className="rounded-lg border border-border-subtle bg-surface p-2"
+                        >
+                          <div className="mb-1 flex items-center gap-2">
+                            <p className="spatial-label min-w-0 flex-[1.4]">Label</p>
+                            {gstEnabled ? (
+                              <p className="spatial-label min-w-0 flex-1">HSN</p>
+                            ) : null}
+                            <p className="spatial-label min-w-0 flex-1">Amount</p>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Remove charge"
+                              className="h-7 w-7 min-h-7 min-w-7 shrink-0 text-danger-700 hover:bg-danger-50"
+                              onClick={() =>
+                                setInlineCharges((current) =>
+                                  current.filter((entry) => entry.key !== charge.key),
+                                )
+                              }
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                          <div
+                            className={cn(
+                              "grid min-w-0 flex-1 gap-2",
+                              gstEnabled
+                                ? "grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]"
+                                : "grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]",
+                            )}
+                          >
+                            <TextInput
+                              aria-label="Charge label"
+                              placeholder="Label"
+                              className={inlineInputClass}
+                              value={charge.label}
+                              onChange={(event) =>
+                                patchInlineCharge(charge.key, {
+                                  label: event.target.value,
+                                })
+                              }
+                            />
+                            {gstEnabled ? (
+                              <TextInput
+                                aria-label="Charge HSN"
+                                placeholder="HSN"
+                                maxLength={16}
+                                className={inlineInputClass}
+                                value={charge.hsnSacCode}
+                                onChange={(event) =>
+                                  patchInlineCharge(charge.key, {
+                                    hsnSacCode: event.target.value,
+                                  })
+                                }
+                              />
+                            ) : null}
+                            <MoneyInput
+                              aria-label="Charge amount"
+                              placeholder="0"
+                              className={inlineMoneyClass}
+                              value={charge.amount}
+                              onChange={(event) =>
+                                patchInlineCharge(charge.key, {
+                                  amount: event.target.value,
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="border-t border-border-subtle" />
                     <div className="space-y-1.5">
-                      <p className="spatial-label">Discount</p>
-                      <Segmented
-                        size="compact"
-                        fullWidth
-                        value={inlineDiscountType}
-                        onChange={setInlineDiscountType}
-                        options={[
-                          { value: "none", label: "None" },
-                          { value: "flat", label: "Flat" },
-                          { value: "percent", label: "Percent" },
-                        ]}
-                      />
+                      <div className="flex items-center gap-2">
+                        <p className="spatial-label shrink-0">Discount</p>
+                        <div className="min-w-0 flex-1">
+                          <Segmented
+                            size="compact"
+                            fullWidth
+                            value={inlineDiscountType}
+                            onChange={setInlineDiscountType}
+                            options={[
+                              { value: "none", label: "None" },
+                              { value: "flat", label: "Flat" },
+                              { value: "percent", label: "Percent" },
+                            ]}
+                          />
+                        </div>
+                      </div>
                       {inlineDiscountType !== "none" ? (
                         <div className="grid grid-cols-2 gap-2">
                           {inlineDiscountType === "flat" ? (
@@ -1514,69 +1634,14 @@ export function OrderDetailSheet({
                         </div>
                       ) : null}
                     </div>
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="spatial-label">Additional charges</p>
-                        <Button
-                          variant="secondary"
-                          className={orderPillButtonClass}
-                          onClick={addInlineCharge}
-                        >
-                          <Plus className="h-3.5 w-3.5" /> Add charge
-                        </Button>
-                      </div>
-                      {inlineCharges.map((charge) => (
-                        <div
-                          key={charge.key}
-                          className="flex items-start gap-2 rounded-lg border border-border-subtle bg-surface p-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <TextInput
-                              label="Label"
-                              placeholder="Charge label"
-                              className={inlineInputClass}
-                              value={charge.label}
-                              onChange={(event) =>
-                                patchInlineCharge(charge.key, {
-                                  label: event.target.value,
-                                })
-                              }
-                            />
-                          </div>
-                          <div className="w-24 shrink-0">
-                            <MoneyInput
-                              label="Amount"
-                              placeholder="0"
-                              className={inlineMoneyClass}
-                              value={charge.amount}
-                              onChange={(event) =>
-                                patchInlineCharge(charge.key, {
-                                  amount: event.target.value,
-                                })
-                              }
-                            />
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Remove charge"
-                            className="mt-5 h-9 w-9 min-h-9 min-w-9 shrink-0"
-                            onClick={() =>
-                              setInlineCharges((current) =>
-                                current.filter((entry) => entry.key !== charge.key),
-                              )
-                            }
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
                   </>
                 ) : (
-                  <p className="text-[13px] text-ink-muted">
-                    Only owners and managers can change charges or discounts.
-                  </p>
+                  <>
+                    <div className="border-t border-border-subtle" />
+                    <p className="text-[13px] text-ink-muted">
+                      Only owners and managers can change charges or discounts.
+                    </p>
+                  </>
                 )}
                 {extrasError ? (
                   <p className="spatial-banner rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
@@ -2283,47 +2348,41 @@ function NoteSection({
 }) {
   const palette = noteTones[tone];
   const trimmed = value.trim();
-  return (
-    <section aria-label={label} className={cn("rounded-xl border px-3 py-2", palette.box)}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-baseline gap-1.5">
-          <p className="shrink-0 text-[12px] font-semibold tracking-wide opacity-80">{label}</p>
-          <p className="truncate text-[12px] opacity-55">{hint}</p>
-        </div>
-        {editing ? (
+  if (editing) {
+    return (
+      <section
+        aria-label={label}
+        className={cn("rounded-lg border px-2.5 py-1.5", palette.box)}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <p className="shrink-0 text-[12px] font-semibold leading-tight opacity-80">
+              {label}
+            </p>
+            <p className="truncate text-[11px] leading-tight opacity-55">{hint}</p>
+          </div>
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
               size="icon"
               aria-label={`Cancel editing ${label}`}
-              className="h-9 w-9 min-h-9 min-w-9 rounded-full text-current"
+              className="h-8 w-8 min-h-8 min-w-8 rounded-full text-current"
               onClick={onCancel}
             >
               <X className="h-4 w-4" />
             </Button>
             <Button
+              variant="ghost"
               size="icon"
               aria-label={`Done editing ${label}`}
               loading={busy}
-              className="h-9 w-9 min-h-9 min-w-9 rounded-full"
+              className="h-8 w-8 min-h-8 min-w-8 rounded-full text-current"
               onClick={onDone}
             >
               <Check className="h-4 w-4" />
             </Button>
           </div>
-        ) : canEdit ? (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`Edit ${label}`}
-            className="h-9 w-9 min-h-9 min-w-9 rounded-full text-current"
-            onClick={onEdit}
-          >
-            <Pencil className="h-4 w-4" />
-          </Button>
-        ) : null}
-      </div>
-      {editing ? (
+        </div>
         <textarea
           autoFocus
           rows={2}
@@ -2335,16 +2394,45 @@ function NoteSection({
             palette.field,
           )}
         />
-      ) : trimmed ? (
-        <p
-          title={trimmed}
-          className="line-clamp-4 whitespace-pre-wrap break-words text-[13px] leading-snug"
-        >
-          {trimmed}
-        </p>
-      ) : (
-        <p className="text-[13px] italic leading-snug opacity-60">{empty}</p>
-      )}
+      </section>
+    );
+  }
+  return (
+    <section
+      aria-label={label}
+      className={cn("rounded-lg border px-2.5 py-1.5", palette.box)}
+    >
+      <div className="flex min-w-0 items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold leading-tight opacity-75">
+            {label}
+            <span className="font-normal opacity-65"> · {hint}</span>
+          </p>
+          {trimmed ? (
+            <p
+              title={trimmed}
+              className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[13px] leading-snug"
+            >
+              {trimmed}
+            </p>
+          ) : (
+            <p className="mt-0.5 truncate text-[12px] italic leading-snug opacity-55">
+              {empty}
+            </p>
+          )}
+        </div>
+        {canEdit ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Edit ${label}`}
+            className="h-8 w-8 min-h-8 min-w-8 shrink-0 rounded-full text-current"
+            onClick={onEdit}
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+        ) : null}
+      </div>
     </section>
   );
 }

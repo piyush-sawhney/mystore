@@ -113,12 +113,14 @@ export function DateInput({
           aria-hidden="true"
           className={cn(
             control,
-            "flex h-11 items-center justify-between gap-2 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-200",
+            "flex min-w-0 h-11 items-center justify-between gap-2 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-200",
             !display && "text-ink-muted",
             className,
           )}
         >
-          <span className="tabular-nums">{display || "DD/MM/YYYY"}</span>
+          <span className="min-w-0 flex-1 truncate whitespace-nowrap tabular-nums">
+            {display || "DD/MM/YYYY"}
+          </span>
           <CalendarDays className="h-4 w-4 shrink-0 text-ink-muted" />
         </div>
       </div>
