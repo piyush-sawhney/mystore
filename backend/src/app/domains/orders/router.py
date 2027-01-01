@@ -112,7 +112,7 @@ async def update_order(
 async def transition_order(
     ctx: WorkspaceDep,
     order_id: uuid.UUID,
-    action: Literal["accept", "complete", "cancel", "restore"],
+    action: Literal["accept", "complete", "uncomplete", "cancel", "restore"],
     payload: OrderActionRequest,
 ) -> dict:
     return await service.transition_order(
@@ -121,6 +121,7 @@ async def transition_order(
         action,
         payload.reason,
         [entry.model_dump() for entry in payload.finalized_item_prices],
+        cancel_invoice=payload.cancel_invoice,
     )
 
 

@@ -221,7 +221,7 @@ python -m app.worker.runner --once # one pass, then exit
 8. In **Money**, add an expense and check the cashflow card.
 
 That path exercises local mode, the storefront, orders, Khata, payments and
-money in one go.
+everything in one go.
 
 ---
 

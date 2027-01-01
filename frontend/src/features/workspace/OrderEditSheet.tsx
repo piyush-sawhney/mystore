@@ -9,7 +9,14 @@ import { AccordionSection } from "../../components/ui/AccordionSection";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
 import { Button } from "../../components/ui/Button";
 import { SectionTitle } from "../../components/ui/SectionTitle";
-import { MoneyInput, Segmented, Select, TextArea, TextInput } from "../../components/ui/Field";
+import {
+  DateInput,
+  MoneyInput,
+  Segmented,
+  Select,
+  TextArea,
+  TextInput,
+} from "../../components/ui/Field";
 import { LoadMore } from "../../components/ui/LoadMore";
 import { SlotPicker } from "../../components/ui/SlotPicker";
 import { paiseToRupees, rupeesToPaise } from "../../lib/money";
@@ -72,7 +79,7 @@ const chargeTypes = [
   { value: "other", label: "Other", hsn: "", rate: 18, taxable: true },
 ] as const;
 
-function chargeDefaults(type: string) {
+export function chargeDefaults(type: string) {
   return chargeTypes.find((entry) => entry.value === type) ?? chargeTypes[5];
 }
 
@@ -116,6 +123,7 @@ export function OrderEditSheet({
   /** Red inline hints only after a save attempt, not while typing. */
   const [chargeErrors, setChargeErrors] = useState(false);
   const [fulfillment, setFulfillment] = useState("");
+  const [fulfillmentDate, setFulfillmentDate] = useState("");
   const [customerNote, setCustomerNote] = useState("");
   const [customerInternalNote, setCustomerInternalNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -177,6 +185,7 @@ export function OrderEditSheet({
       })),
     );
     setFulfillment(order.fulfillment_mode ?? "");
+    setFulfillmentDate(order.fulfillment_date ?? "");
     setCustomerNote(order.customer_note ?? "");
     setCustomerInternalNote(order.customer?.notes ?? "");
     setError("");
@@ -347,6 +356,7 @@ export function OrderEditSheet({
     try {
       const payload: OrderUpdate = {
         fulfillment_mode: (fulfillment || null) as OrderUpdate["fulfillment_mode"],
+        fulfillment_date: fulfillmentDate || null,
         customer_note: customerNote.trim() || null,
       };
       if (canPrice) {
@@ -749,6 +759,18 @@ export function OrderEditSheet({
               { value: "at_your_place", label: "Delivery" },
               { value: "online_remote", label: "Online" },
             ]}
+          />
+          <DateInput
+            label={
+              fulfillment === "at_my_place"
+                ? "Pickup date"
+                : fulfillment === "at_your_place"
+                  ? "Delivery date"
+                  : "Date"
+            }
+            hint="optional"
+            value={fulfillmentDate}
+            onChange={(event) => setFulfillmentDate(event.target.value)}
           />
         </section>
 

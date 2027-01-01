@@ -33,7 +33,7 @@ export const PAYMENT_MODES = [
 ];
 
 /**
- * Shared Money out / Money in form. Both directions use the same fields,
+ * Shared Expenses / Payment Received form. Both directions use the same fields,
  * link controls and party/GST details; only the category list, title and GST
  * hint differ. `entry_type` on the API remains "expense" / "other_income".
  */
@@ -225,11 +225,11 @@ export function MoneyEntrySheet({
     <AdaptiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title={isMoneyOut ? "Money out" : "Money in"}
+      title={isMoneyOut ? "Expenses" : "Payment Received"}
       description={
         isMoneyOut
           ? undefined
-          : "Money received that is not an order payment (for example cash you added to the shop)."
+          : "Payment received that is not an order payment (for example cash you added to the shop)."
       }
       footer={
         <Button
@@ -260,7 +260,7 @@ export function MoneyEntrySheet({
         />
         <div className="space-y-1.5">
           <Select
-            label={isMoneyOut ? "Money out category" : "Money in category"}
+            label={isMoneyOut ? "Expense category" : "Payment Received category"}
             hint="search all"
             value={categoryId}
             onChange={(event) => setCategoryId(event.target.value)}
@@ -281,13 +281,13 @@ export function MoneyEntrySheet({
                 setCategoryAdding(true);
               }}
             >
-              New {isMoneyOut ? "money out" : "money in"} category
+              New {isMoneyOut ? "expense" : "Payment Received"} category
             </button>
           ) : null}
           {categoryAdding ? (
             <div className="spatial-card space-y-2 rounded-xl p-3">
               <p className="text-[13px] font-medium text-ink-secondary">
-                New {isMoneyOut ? "money out" : "money in"} category
+                New {isMoneyOut ? "expense" : "Payment Received"} category
               </p>
               <TextInput
                 label="Category name"
@@ -346,7 +346,7 @@ export function MoneyEntrySheet({
           ) : null}
           {options.length === 0 ? (
             <p className="text-xs text-ink-muted">
-              No {isMoneyOut ? "money out" : "money in"} categories yet.{" "}
+              No {isMoneyOut ? "expense" : "Payment Received"} categories yet.{" "}
               {canManageCategories
                 ? `Create one above or from Categories on the Money page.`
                 : "Ask an owner or manager to add one."}

@@ -14,6 +14,8 @@ export interface AdaptiveSheetProps {
   /** Optional custom header content; `title` stays as the accessible label. */
   headerContent?: ReactNode;
   headerClassName?: string;
+  /** Override the header close/back button size for tighter headers. */
+  closeButtonClassName?: string;
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
@@ -46,6 +48,7 @@ export function AdaptiveSheet({
   description,
   headerContent,
   headerClassName,
+  closeButtonClassName,
   children,
   footer,
   className,
@@ -56,8 +59,10 @@ export function AdaptiveSheet({
 }: AdaptiveSheetProps) {
   const keyboardFrame = useKeyboardViewport();
   const hasBack = Boolean(onBack) || closeIcon === "back";
-  const iconButtonClassName =
-    "spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200";
+  const iconButtonClassName = cn(
+    "spatial-icon-key grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-secondary outline-none focus-visible:ring-2 focus-visible:ring-brand-200",
+    closeButtonClassName,
+  );
   const backButtonClassName = cn(iconButtonClassName, "text-brand-700");
   const closeContent = hasBack ? (
     <ArrowLeft className="h-5 w-5" />

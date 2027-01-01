@@ -540,6 +540,7 @@ export function Segmented<T extends string>({
   ariaLabel,
   disabled = false,
   size = "md",
+  fullWidth = false,
   className,
 }: {
   options: { value: T; label: string; tone?: SegmentedTone }[];
@@ -550,18 +551,27 @@ export function Segmented<T extends string>({
   disabled?: boolean;
   /** `compact` fits inline beside a row label; `md` is the full-width tray. */
   size?: "md" | "compact";
+  /** Stretch the compact tray and its options across the available width. */
+  fullWidth?: boolean;
   className?: string;
 }) {
   const compact = size === "compact";
   return (
-    <div className={cn(compact && "inline-block", className)}>
+    <div
+      className={cn(
+        compact && !fullWidth && "inline-block",
+        fullWidth && "w-full",
+        className,
+      )}
+    >
       {label ? <Label>{label}</Label> : null}
       <div
         role="group"
         aria-label={ariaLabel ?? label}
         className={cn(
           "spatial-tray flex gap-1 rounded-xl p-1",
-          compact && "inline-flex gap-0.5 rounded-xl p-0.5",
+          compact && "gap-0.5 rounded-xl p-0.5",
+          compact && !fullWidth && "inline-flex",
           disabled && "opacity-50",
         )}
       >
@@ -580,6 +590,7 @@ export function Segmented<T extends string>({
                 compact
                   ? "min-h-9 px-2.5 text-[12px]"
                   : "min-h-11 flex-1 px-3 text-[13px]",
+                fullWidth && "flex-1",
                 selected
                   ? option.tone
                     ? cn("shadow-e3 ring-1", segmentedTone[option.tone])

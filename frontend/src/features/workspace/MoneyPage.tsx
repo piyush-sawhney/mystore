@@ -22,7 +22,7 @@ type MoneyTab = "day-to-day" | "finance";
 
 /**
  * One Money screen, two audiences:
- * - Day-to-day: money out entry for staff, cashflow and ledger for managers.
+ * - Day-to-day: expense entry for staff, cashflow and ledger for managers.
  * - Finance: owner-only profit, GST, categories and billing.
  * The tab is URL state so deep links keep working; the server still enforces
  * every permission behind it.
@@ -75,7 +75,7 @@ export function MoneyPage() {
               leading={<ArrowDownToLine className="h-4 w-4" />}
               onClick={() => updateParam("new", "in")}
             >
-              Money in
+              Payment Received
             </Button>
           ) : null}
           {canAdd ? (
@@ -84,7 +84,7 @@ export function MoneyPage() {
               leading={<Plus className="h-4 w-4" />}
               onClick={() => updateParam("new", "1")}
             >
-              Money out
+              Expenses
             </Button>
           ) : null}
         </div>

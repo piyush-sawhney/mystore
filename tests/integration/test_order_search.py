@@ -78,6 +78,10 @@ async def test_order_search_matches_item_invoice_and_escapes_wildcards() -> None
             assert order.status_code == 201, order.text
             order_id = order.json()["id"]
 
+            completed = await client.post(
+                f"{base}/orders/{order_id}/actions/complete", headers=headers, json={}
+            )
+            assert completed.status_code == 200, completed.text
             invoiced = await client.post(f"{base}/orders/{order_id}/invoice", headers=headers, json={})
             assert invoiced.status_code == 200, invoiced.text
             invoice_number = invoiced.json()["invoice_number"]

@@ -187,6 +187,11 @@ async def upi_cancel_pending(
     return response
 
 
+@workspace_router.post("/finance/upi/notice/seen")
+async def upi_notice_seen(ctx: WorkspaceDep) -> dict:
+    return await service.record_upi_notice_view(ctx)
+
+
 @workspace_router.post("/finance/upi/lock")
 async def upi_lock(request: Request, ctx: WorkspaceDep, payload: UpiLockRequest) -> dict:
     await enforce_mfa_rate_limit(request, str(ctx.user.user_id))

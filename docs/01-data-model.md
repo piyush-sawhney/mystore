@@ -390,10 +390,19 @@ stateDiagram-v2
     [*] --> requested: storefront request or counter bill
     requested --> accepted: merchant accepts
     requested --> cancelled: merchant cancels
+    accepted --> completed: merchant completes
     accepted --> cancelled: merchant cancels
-    accepted --> [*]
+    completed --> accepted: merchant reopens
+    completed --> [*]
+    cancelled --> requested: merchant restores
+    cancelled --> accepted: merchant restores
     cancelled --> [*]
 ```
+
+Cancelling an invoiced order can optionally issue its credit note in the same
+transaction (`cancel_invoice`, default true for direct API callers). If the
+invoice is left uncredited, the cancelled order can still be restored; once a
+credit note exists, restore is blocked to preserve the invoice audit trail.
 
 `payment_status` is recomputed from verified payments:
 `unpaid → partial → paid → overpaid`.
@@ -440,7 +449,7 @@ erDiagram
 | Table | Holds |
 |---|---|
 | `money_categories` | Expense/income buckets. Every shop starts with four (Stock, Rent, Staff, Other Expense); owners add, hide or delete more. |
-| `money_entries` | Money out (`expense`) and other income (`other_income`). Both can link to an order and/or a customer (save `order_id` / `customer_id`, shown on the order for reconciliation); links never change cashflow or profit totals. Voiding keeps the row (soft delete) with a reason. |
+| `money_entries` | Expenses (`expense`) and Payment Received (`other_income`). Both can link to an order and/or a customer (save `order_id` / `customer_id`, shown on the order for reconciliation); links never change cashflow or profit totals. Voiding keeps the row (soft delete) with a reason. |
 | `tasks` | Simple reminders. Completing a repeating task creates the next occurrence, keeping the series id. |
 
 ---

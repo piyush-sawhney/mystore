@@ -228,7 +228,7 @@ export function LandingPage() {
               Run your whole shop from one page.
             </h1>
             <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-ink-secondary">
-              Orders, credit, items and money in one pocket-sized app. Your customers
+              Orders, credit, items and payments in one pocket-sized app. Your customers
               order from your own link - they never install anything.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">

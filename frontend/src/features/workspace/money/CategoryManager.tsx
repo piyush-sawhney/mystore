@@ -18,6 +18,11 @@ const KIND_LABELS: Record<string, string> = {
   non_operating: "Personal (owner)",
 };
 
+const ENTRY_TYPE_LABELS: Record<"expense" | "other_income", string> = {
+  expense: "Expenses",
+  other_income: "Payment Received",
+};
+
 /**
  * Categories sheet opened from Money. This is the only place to add, hide,
  * resume or delete the buckets used by the expense and money-in forms.
@@ -155,8 +160,10 @@ export function CategoriesSheet({
       title={adding ? "New category" : "Categories"}
       description={
         adding
-          ? `Add a ${entryType === "expense" ? "money out" : "money in"} category.`
-          : "Money out and money in have separate category lists. Changes show up in the Money out and Money in forms right away."
+          ? entryType === "expense"
+            ? "Add an expense category."
+            : "Add a Payment Received category."
+          : "Expenses and Payment Received have separate category lists. Changes show up in the Expenses and Payment Received forms right away."
       }
       footer={
         adding ? (
@@ -193,7 +200,7 @@ export function CategoriesSheet({
               setAdding(true);
             }}
           >
-            New {listType === "expense" ? "money out" : "money in"} category
+            New {listType === "expense" ? "expense" : "Payment Received"} category
           </Button>
         )
       }
@@ -202,8 +209,8 @@ export function CategoriesSheet({
         <div className="space-y-3">
           <Segmented
             options={[
-              { value: "expense", label: "Money out" },
-              { value: "other_income", label: "Money in" },
+              { value: "expense", label: "Expenses" },
+              { value: "other_income", label: "Payment Received" },
             ]}
             value={entryType}
             onChange={(next) => {
@@ -247,10 +254,13 @@ export function CategoriesSheet({
           <Segmented
             ariaLabel="Category direction"
             options={[
-              { value: "expense", label: `Money out (${rowsFor("expense").length})` },
+              {
+                value: "expense",
+                label: `${ENTRY_TYPE_LABELS.expense} (${rowsFor("expense").length})`,
+              },
               {
                 value: "other_income",
-                label: `Money in (${rowsFor("other_income").length})`,
+                label: `${ENTRY_TYPE_LABELS.other_income} (${rowsFor("other_income").length})`,
               },
             ]}
             value={listType}
@@ -272,7 +282,7 @@ export function CategoriesSheet({
           ) : rows.length === 0 ? (
             <p className="mt-3 text-[15px] text-ink-secondary">
               {listRows.length === 0
-                ? `No ${listType === "expense" ? "money out" : "money in"} categories yet. Add one so this direction is easy to read later.`
+                ? `No ${listType === "expense" ? "expense" : "Payment Received"} categories yet. Add one so this direction is easy to read later.`
                 : "All categories in this list are paused. Resume one to use it again."}
             </p>
           ) : (
@@ -289,7 +299,8 @@ export function CategoriesSheet({
                       >
                         {category.name}
                         <span className="ml-1.5 text-xs text-ink-muted">
-                          {category.entry_type === "expense" ? "Money out" : "Money in"}
+                          {ENTRY_TYPE_LABELS[category.entry_type as "expense" | "other_income"] ??
+                            category.entry_type}
                         </span>
                       </p>
                       <p className="text-[13px] text-ink-secondary">

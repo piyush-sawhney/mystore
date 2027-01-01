@@ -68,6 +68,14 @@ def test_order_flow_stock_khata_payment_and_invoice_lock(
     assert paid.paid_paise == 20000
     assert paid.balance_due_paise == 0
 
+    # Invoices can only be created through the mark-completed flow.
+    completed = owner.client.post(
+        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}/actions/complete",
+        json={},
+        expected=200,
+    ).json()
+    assert completed["order_status"] == "completed"
+
     invoiced = owner.client.post(
         f"/api/v1/m/{owner.merchant_id}/orders/{order.id}/invoice",
         json={"is_gst_invoice": False},
@@ -80,7 +88,7 @@ def test_order_flow_stock_khata_payment_and_invoice_lock(
         json={"buyer_name": "Changed After Invoice"},
         expected=409,
     )
-    assert problem(locked).code == "INVOICE_LOCKED"
+    assert problem(locked).code == "ORDER_NOT_EDITABLE"
 
     # The Order Note is the one field that stays editable after invoicing.
     noted = owner.client.patch(
@@ -89,31 +97,7 @@ def test_order_flow_stock_khata_payment_and_invoice_lock(
         expected=200,
     )
     assert noted.json()["customer_note"] == "gate delivery"
-
-    # Completing after the invoice is allowed and leaves the invoice intact.
-    completed = owner.client.post(
-        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}/actions/complete",
-        json={},
-        expected=200,
-    ).json()
-    assert completed["order_status"] == "completed"
-    assert completed["invoice_number"] == invoiced["invoice_number"]
-
-    # Credit note: the invoice number stays, a credit note is issued once.
-    credited = owner.client.post(
-        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}/invoice/credit-note",
-        json={},
-        expected=200,
-    )
-    assert credited.json()["credit_note_number"]
-    assert credited.json()["invoice_number"]
-
-    again = owner.client.post(
-        f"/api/v1/m/{owner.merchant_id}/orders/{order.id}/invoice/credit-note",
-        json={},
-        expected=409,
-    )
-    assert problem(again).code == "INVOICE_ALREADY_CREDITED"
+    assert noted.json()["invoice_number"] == invoiced["invoice_number"]
 
 
 def test_cancel_restores_stock_and_khata(owner: Account, create_item, create_customer) -> None:
@@ -254,10 +238,12 @@ def test_credited_cancelled_order_cannot_be_restored(
     item_path = f"/api/v1/m/{owner.merchant_id}/catalog/items/{item['id']}"
     customer_path = f"/api/v1/m/{owner.merchant_id}/customers/{customer['id']}"
 
+    owner.client.post(f"{order_path}/actions/complete", json={}, expected=200)
     invoiced = owner.client.post(
         f"{order_path}/invoice", json={"is_gst_invoice": False}, expected=200
     ).json()
     assert invoiced["invoice_number"]
+    owner.client.post(f"{order_path}/actions/uncomplete", json={}, expected=200)
     cancelled = owner.client.post(
         f"{order_path}/actions/cancel",
         json={"reason": "Customer did not pay"},
@@ -460,11 +446,72 @@ def test_complete_order_keeps_payment_and_invoice_independent(
     assert invoiced["order_status"] == "completed"
     assert invoiced["grand_total_paise"] == 20000
 
-    credited = owner.client.post(
-        f"{order_path}/invoice/credit-note", json={}, expected=200
+
+def test_uncomplete_order_returns_to_accepted(owner: Account, create_item) -> None:
+    item = create_item(
+        name="Reopen Item", base_price_paise=6000, track_inventory=True, stock_qty=5
+    )
+    order = parse(
+        OrderOut,
+        _create_order(owner, {"lines": [{"catalog_item_id": item["id"], "qty": 1}]}),
+    )
+    order_path = f"/api/v1/m/{owner.merchant_id}/orders/{order.id}"
+    item_path = f"/api/v1/m/{owner.merchant_id}/catalog/items/{item['id']}"
+
+    completed = owner.client.post(
+        f"{order_path}/actions/complete", json={}, expected=200
     ).json()
-    assert credited["credit_note_number"]
-    assert credited["order_status"] == "completed"
+    assert completed["order_status"] == "completed"
+    assert completed["completed_at"] is not None
+    assert owner.client.get(item_path, expected=200).json()["stock_qty"] == 4
+
+    reopened = owner.client.post(
+        f"{order_path}/actions/uncomplete", json={}, expected=200
+    ).json()
+    assert reopened["order_status"] == "accepted"
+    assert reopened["completed_at"] is None
+    assert reopened["invoice_number"] is None
+    assert owner.client.get(item_path, expected=200).json()["stock_qty"] == 4
+
+    refused = owner.client.post(
+        f"{order_path}/actions/uncomplete", json={}, expected=409
+    )
+    assert problem(refused).code == "ORDER_STATE_INVALID"
+
+
+def test_cancel_invoiced_order_keeps_invoice_and_can_restore(
+    owner: Account, create_item
+) -> None:
+    item = create_item(name="Active Invoice Item", base_price_paise=7000)
+    order = parse(
+        OrderOut,
+        _create_order(owner, {"lines": [{"catalog_item_id": item["id"], "qty": 1}]}),
+    )
+    order_path = f"/api/v1/m/{owner.merchant_id}/orders/{order.id}"
+
+    owner.client.post(f"{order_path}/actions/complete", json={}, expected=200)
+    invoiced = owner.client.post(
+        f"{order_path}/invoice", json={"is_gst_invoice": False}, expected=200
+    ).json()
+    assert invoiced["invoice_number"]
+    owner.client.post(f"{order_path}/actions/uncomplete", json={}, expected=200)
+
+    cancelled = owner.client.post(
+        f"{order_path}/actions/cancel",
+        json={"reason": "Customer changed mind", "cancel_invoice": False},
+        expected=200,
+    ).json()
+    assert cancelled["order_status"] == "cancelled"
+    assert cancelled["invoice_number"] == invoiced["invoice_number"]
+    assert cancelled["credit_note_number"] is None
+
+    restored = owner.client.post(
+        f"{order_path}/actions/restore", json={}, expected=200
+    ).json()
+    assert restored["order_status"] == "accepted"
+    assert restored["invoice_number"] == invoiced["invoice_number"]
+    assert restored["credit_note_number"] is None
+    assert restored["canceled_at"] is None
 
 
 def test_complete_requires_accepted_status(owner: Account, create_item) -> None:
@@ -530,6 +577,62 @@ def test_edit_order_lines_and_notes(owner: Account, create_item) -> None:
     assert edited["grand_total_paise"] == 15000
     assert len(edited["items"]) == 1
     assert edited["items"][0]["qty"] == 3
+
+
+def test_order_fulfillment_date_and_delivery_charge(owner: Account, create_item) -> None:
+    from datetime import date, timedelta
+
+    item = create_item(name="Delivery Item", base_price_paise=5000)
+    order = parse(
+        OrderOut,
+        _create_order(owner, {"lines": [{"catalog_item_id": item["id"], "qty": 1}]}),
+    )
+    order_path = f"/api/v1/m/{owner.merchant_id}/orders/{order.id}"
+    delivery_date = (date.today() + timedelta(days=3)).isoformat()
+
+    updated = owner.client.patch(
+        order_path,
+        json={
+            "fulfillment_mode": "at_your_place",
+            "fulfillment_date": delivery_date,
+            "extra_charges": [
+                {
+                    "label": "Delivery",
+                    "charge_type": "delivery",
+                    "amount_paise": 4000,
+                    "is_taxable": False,
+                    "tax_rate_bps": 0,
+                    "is_tax_inclusive": True,
+                }
+            ],
+        },
+        expected=200,
+    ).json()
+    assert updated["fulfillment_mode"] == "at_your_place"
+    assert updated["fulfillment_date"] == delivery_date
+    assert updated["extra_charges_paise"] == 4000
+    assert updated["grand_total_paise"] == 9000
+    assert updated["extra_charges"][0]["charge_type"] == "delivery"
+
+    public = owner.client.get(
+        f"/api/v1/public/o/{updated['public_token']}", expected=200
+    ).json()
+    assert public["fulfillment_date"] == delivery_date
+
+    cleared = owner.client.patch(
+        order_path,
+        json={
+            "fulfillment_mode": "at_my_place",
+            "fulfillment_date": None,
+            "extra_charges": [],
+        },
+        expected=200,
+    ).json()
+    assert cleared["fulfillment_mode"] == "at_my_place"
+    assert cleared["fulfillment_date"] is None
+    assert cleared["extra_charges"] == []
+    assert cleared["extra_charges_paise"] == 0
+    assert cleared["grand_total_paise"] == 5000
 
 
 def test_gst_totals_split_intra_state_and_igst_inter_state(

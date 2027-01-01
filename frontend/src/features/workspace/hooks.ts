@@ -177,6 +177,7 @@ export interface OrderDetailRow extends OrderRow {
   is_gst_invoice?: boolean;
   customer_note?: string | null;
   fulfillment_mode?: string | null;
+  fulfillment_date?: string | null;
   discount_type?: string;
   discount_value?: number;
   discount_label?: string | null;
@@ -771,6 +772,9 @@ interface SettingsSummary {
     upi_pending_activates_at?: string | null;
     upi_locked?: boolean | null;
     upi_changed_at?: string | null;
+    upi_notice_view_count?: number | null;
+    upi_notice_visible?: boolean | null;
+    upi_notice_kind?: "added" | "updated" | null;
     upi_qr_paused?: boolean | null;
   } | null;
 }

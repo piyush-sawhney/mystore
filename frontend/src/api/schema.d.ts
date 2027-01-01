@@ -622,6 +622,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/m/{merchant_id}/finance/upi/notice/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upi Notice Seen */
+        post: operations["upi_notice_seen_api_v1_m__merchant_id__finance_upi_notice_seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/m/{merchant_id}/finance/upi/lock": {
         parameters: {
             query?: never;
@@ -4539,6 +4556,8 @@ export interface components {
             reason?: string | null;
             /** Finalized Item Prices */
             finalized_item_prices?: components["schemas"]["FinalizedItemPrice"][];
+            /** Cancel Invoice */
+            cancel_invoice?: boolean | null;
         };
         /** OrderActivityResponse */
         OrderActivityResponse: {
@@ -4649,6 +4668,8 @@ export interface components {
             buyer_state_code?: string | null;
             /** Fulfillment Mode */
             fulfillment_mode?: ("at_my_place" | "at_your_place" | "online_remote") | null;
+            /** Fulfillment Date */
+            fulfillment_date?: string | null;
             /** Discount Type */
             discount_type?: ("none" | "flat" | "percent") | null;
             /** Discount Value */
@@ -6694,6 +6715,40 @@ export interface operations {
         };
     };
     upi_cancel_pending_api_v1_m__merchant_id__finance_upi_cancel_pending_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Merchant tenant id */
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upi_notice_seen_api_v1_m__merchant_id__finance_upi_notice_seen_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -9171,7 +9226,7 @@ export interface operations {
             header?: never;
             path: {
                 order_id: string;
-                action: "accept" | "complete" | "cancel" | "restore";
+                action: "accept" | "complete" | "uncomplete" | "cancel" | "restore";
                 /** @description Merchant tenant id */
                 merchant_id: string;
             };

@@ -90,6 +90,25 @@ def test_upi_edit_requires_stepup_and_stages_pending(owner: Account) -> None:
     eventually(lambda: not _settings(owner)["upi_pending_activates_at"])
 
 
+def test_upi_notice_hides_after_six_impressions(owner: Account) -> None:
+    _set_first_upi(owner, _upi("shop"))
+    finance = _settings(owner)
+    assert finance["upi_changed_at"]
+    assert finance["upi_notice_visible"] is True
+    assert finance["upi_notice_view_count"] == 0
+    assert finance["upi_notice_kind"] == "added"
+
+    notice_path = f"/api/v1/m/{owner.merchant_id}/finance/upi/notice/seen"
+    for expected_count in range(1, 7):
+        recorded = owner.client.post(notice_path, expected=200).json()
+        assert recorded["upi_notice_view_count"] == expected_count
+        assert recorded["upi_notice_visible"] is (expected_count < 6)
+
+    after = _settings(owner)
+    assert after["upi_notice_view_count"] == 6
+    assert after["upi_notice_visible"] is False
+
+
 def test_upi_lock_blocks_changes_until_stepup_unlock(owner: Account) -> None:
     _set_first_upi(owner, _upi("shop"))
     owner.client.post(

@@ -4,7 +4,7 @@ import { Fragment, type ReactNode } from "react";
 
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
 import { amountInWords, formatPaise } from "../../lib/money";
-import { formatDateTime } from "../../lib/utils";
+import { formatDate, formatDateTime } from "../../lib/utils";
 
 /**
  * The one bill template: an order's Digital Parchi and the standalone UPI
@@ -38,6 +38,7 @@ export interface BillViewProps {
   customerPhone?: string | null;
   customerAddress?: string | null;
   fulfillmentLabel?: string | null;
+  fulfillmentDate?: string | null;
   /** Canonical order status; renders the status pill when set. */
   orderStatus?: "requested" | "accepted" | "completed" | "cancelled" | null;
   statusLabel?: string | null;
@@ -171,14 +172,21 @@ export function BillView(props: BillViewProps) {
           <p className="text-ink-muted">Date</p>
           <p className="tabular-nums">{formatDateTime(props.dateIso)}</p>
         </div>
-        {props.customerName || props.customerPhone || props.customerAddress || props.fulfillmentLabel ? (
+        {props.customerName || props.customerPhone || props.customerAddress || props.fulfillmentLabel || props.fulfillmentDate ? (
           <div className="col-span-2">
             <p className="text-ink-muted">Customer</p>
             {props.customerName ? <p className="font-medium">{props.customerName}</p> : null}
             {props.customerPhone ? <p className="tabular-nums">{props.customerPhone}</p> : null}
             {props.customerAddress ? <p>{props.customerAddress}</p> : null}
-            {props.fulfillmentLabel ? (
-              <p className="text-ink-secondary">{props.fulfillmentLabel}</p>
+            {props.fulfillmentLabel || props.fulfillmentDate ? (
+              <p className="text-ink-secondary">
+                {[
+                  props.fulfillmentLabel,
+                  props.fulfillmentDate ? formatDate(props.fulfillmentDate) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
             ) : null}
           </div>
         ) : null}

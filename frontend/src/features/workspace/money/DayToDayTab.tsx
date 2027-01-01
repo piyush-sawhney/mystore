@@ -149,8 +149,8 @@ export function DayToDayTab({
             <Segmented
               options={[
                 { value: "all", label: "All" },
-                { value: "expense", label: "Money out" },
-                { value: "other_income", label: "Money in" },
+                { value: "expense", label: "Expenses" },
+                { value: "other_income", label: "Payment Received" },
               ]}
               value={entryFilter}
               onChange={setEntryFilter}
@@ -242,7 +242,7 @@ export function DayToDayTab({
                       <p className="truncate text-[15px]">
                         {entry.party_name ||
                           entry.category_name ||
-                          (entry.entry_type === "expense" ? "Money out" : "Money in")}
+                          (entry.entry_type === "expense" ? "Expenses" : "Payment Received")}
                         {entry.accounting_kind === "non_operating" ? (
                           <span className="ml-1 text-xs text-ink-muted">(personal)</span>
                         ) : null}
@@ -368,13 +368,13 @@ export function DayToDayTab({
         </section>
       ) : (
         <section className="spatial-card rounded-2xl p-4 shadow-e3">
-          <h2 className="text-base font-semibold">Record money out</h2>
+          <h2 className="text-base font-semibold">Record expense</h2>
           <p className="mt-1 text-[15px] text-ink-secondary">
-            Money out entries reach the owner right away. Only owners and managers can see
+            Expense entries reach the owner right away. Only owners and managers can see
             the full money ledger.
           </p>
           <Button className="mt-3 w-full" onClick={onAddExpense}>
-            Add money out
+            Add expense
           </Button>
         </section>
       )}

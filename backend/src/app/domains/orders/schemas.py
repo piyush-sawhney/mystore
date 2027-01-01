@@ -139,6 +139,7 @@ class OrderUpdate(BaseModel):
     buyer_gstin: str | None = None
     buyer_state_code: str | None = None
     fulfillment_mode: FulfillmentMode | None = None
+    fulfillment_date: date | None = None
     discount_type: DiscountType | None = None
     discount_value: int | None = Field(default=None, ge=0)
     discount_label: str | None = Field(default=None, max_length=80)
@@ -216,6 +217,7 @@ class OrderActionRequest(BaseModel):
     finalized_item_prices: list[FinalizedItemPrice] = Field(
         default_factory=list, max_length=100
     )
+    cancel_invoice: bool | None = None
 
 
 class FinalizeInvoiceRequest(BaseModel):

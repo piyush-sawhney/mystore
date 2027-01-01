@@ -1328,7 +1328,7 @@ async def _order_detail(
         # qty is NUMERIC in PostgreSQL; JSON should carry a number, not "3.00".
         payload["qty"] = float(payload["qty"])
         item_payloads.append(payload)
-    # Linked money entries (money out and money in) are only visible to roles
+    # Linked money entries (expenses and payments received) are only visible to roles
     # that can read the money ledger (staff can see orders but not money).
     # Managers also never see the owner's personal (non-operating) entries.
     expenses: list[dict[str, Any]] = []
@@ -1878,6 +1878,16 @@ async def update_order(
     }
     if "extra_charges" in payload and payload["extra_charges"] is not None:
         header["extra_charges"] = payload["extra_charges"]
+    # Explicit nulls clear these two fields; the generic merge above drops None.
+    if "fulfillment_mode" in payload:
+        header["fulfillment_mode"] = payload["fulfillment_mode"]
+    if "fulfillment_date" in payload:
+        fulfillment_date = payload["fulfillment_date"]
+        if fulfillment_date is not None and fulfillment_date < date.today():
+            raise AppError(
+                422, "DATE_IN_PAST", "Pick a future date", "That date has already passed."
+            )
+        header["fulfillment_date"] = fulfillment_date
     lines_payload = payload.get("lines")
     pricing_changed = any(
         key in payload and payload[key] is not None
@@ -1905,7 +1915,8 @@ async def update_order(
            SET buyer_name = %s, buyer_phone = %s, buyer_address = %s,
                buyer_company_name = %s, buyer_legal_name = %s, buyer_gstin = %s,
                buyer_state_code = %s,
-               fulfillment_mode = %s, discount_type = %s, discount_value = %s,
+               fulfillment_mode = %s, fulfillment_date = %s,
+               discount_type = %s, discount_value = %s,
                discount_label = %s, extra_charges = %s, customer_note = %s
          WHERE id = %s
         """,
@@ -1918,6 +1929,7 @@ async def update_order(
             header.get("buyer_gstin"),
             header.get("buyer_state_code"),
             header.get("fulfillment_mode"),
+            header.get("fulfillment_date"),
             header.get("discount_type", "none"),
             int(header.get("discount_value") or 0),
             header.get("discount_label"),
@@ -2101,6 +2113,7 @@ async def transition_order(
     action: str,
     reason: str | None,
     finalized_item_prices: list[dict[str, Any]] | None = None,
+    cancel_invoice: bool | None = None,
 ) -> dict[str, Any]:
     order = await _order_row(ctx.conn, order_id, for_update=True)
     status = order["order_status"]
@@ -2262,6 +2275,19 @@ async def transition_order(
             "UPDATE orders SET order_status = 'completed', completed_at = now() WHERE id = %s",
             (order_id,),
         )
+    elif action == "uncomplete":
+        ctx.require("orders.create_and_progress")
+        if status != "completed":
+            raise AppError(
+                409,
+                "ORDER_STATE_INVALID",
+                "Cannot reopen",
+                "Only completed orders can be reopened.",
+            )
+        await ctx.conn.execute(
+            "UPDATE orders SET order_status = 'accepted', completed_at = NULL WHERE id = %s",
+            (order_id,),
+        )
     elif action == "restore":
         ctx.require("orders.cancel_accepted")
         if status != "cancelled":
@@ -2279,10 +2305,7 @@ async def transition_order(
                 "Cannot restore",
                 "This cancelled order has no restorable state. Create a new order instead.",
             )
-        if (
-            order["invoice_number"] is not None
-            or order.get("credit_note_number") is not None
-        ):
+        if order.get("credit_note_number") is not None:
             raise AppError(
                 409,
                 "ORDER_NOT_RESTORABLE",
@@ -2350,9 +2373,15 @@ async def transition_order(
             """,
             (reason, status, khata_reversed_paise, order_id),
         )
-        # An invoiced order that is cancelled gets its credit note in the
-        # same transaction — the invoice itself is never deleted or renumbered.
-        if order["invoice_number"] is not None and not order.get("credit_note_number"):
+        # An invoiced order can cancel its invoice in the same transaction. The
+        # invoice itself is never deleted or renumbered. Existing API callers
+        # that omit cancel_invoice keep the previous auto-credit behavior.
+        should_cancel_invoice = True if cancel_invoice is None else bool(cancel_invoice)
+        if (
+            should_cancel_invoice
+            and order["invoice_number"] is not None
+            and not order.get("credit_note_number")
+        ):
             await _issue_credit_note(
                 ctx.conn, merchant_id=ctx.merchant_id, order=order
             )
@@ -2409,9 +2438,8 @@ async def _issue_credit_note(
 
 
 async def credit_invoice(ctx: WorkspaceContext, order_id: uuid.UUID) -> dict[str, Any]:
-    """Credit a finalized invoice. The invoice number stays for audit; the
-    credit note (next number in the same sequence) reverses it on paper.
-    Cancelling an already-invoiced order issues one automatically."""
+    """Cancel a cancelled order's invoice. The invoice number stays for audit;
+    the credit note (next number in the same sequence) reverses it on paper."""
     ctx.require("orders.invoice.finalize")
     order = await _order_row(ctx.conn, order_id, for_update=True)
     if order["invoice_number"] is None:
@@ -2419,6 +2447,13 @@ async def credit_invoice(ctx: WorkspaceContext, order_id: uuid.UUID) -> dict[str
     if order.get("credit_note_number"):
         raise AppError(
             409, "INVOICE_ALREADY_CREDITED", "Already credited", "This invoice already has a credit note."
+        )
+    if order["order_status"] != "cancelled":
+        raise AppError(
+            409,
+            "ORDER_NOT_CANCELLED",
+            "Cancel the order first",
+            "Only a cancelled order's invoice can be cancelled.",
         )
     await _issue_credit_note(ctx.conn, merchant_id=ctx.merchant_id, order=order)
     return await _order_detail(ctx.conn, order_id, ctx.permissions)
@@ -2433,8 +2468,13 @@ async def finalize_invoice(
         raise AppError(409, "INVOICE_ALREADY_ISSUED", "Invoice issued", "This order is invoiced.")
     if order["order_status"] == "cancelled":
         raise AppError(409, "ORDER_NOT_INVOICEABLE", "Order closed", "Cancelled orders cannot be invoiced.")
-    if order["order_status"] == "requested":
-        raise AppError(409, "ORDER_NOT_ACCEPTED", "Accept first", "Only accepted orders can be invoiced.")
+    if order["order_status"] != "completed":
+        raise AppError(
+            409,
+            "ORDER_NOT_COMPLETED",
+            "Complete first",
+            "Mark the order completed before creating an invoice.",
+        )
     is_gst = bool(payload.get("is_gst_invoice", False))
     finance = await _finance(ctx.conn, ctx.merchant_id)
     if is_gst:
@@ -3611,6 +3651,7 @@ def _public_order_payload(
         "buyer_phone": order["buyer_phone"],
         "buyer_address": order.get("buyer_address"),
         "fulfillment_mode": order["fulfillment_mode"],
+        "fulfillment_date": order.get("fulfillment_date"),
         "customer_note": order["customer_note"],
         "subtotal_paise": order["subtotal_paise"],
         "discount_paise": order["discount_paise"],

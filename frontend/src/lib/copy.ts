@@ -58,8 +58,8 @@ export const copy = {
   cashOut: "Cash Out",
   cashAdded: "Cash Added",
   personalWithdrawal: "Personal Withdrawal (Owner)",
-  moneyIn: "Money In",
-  moneyOut: "Money Out",
+  moneyIn: "Payment Received",
+  moneyOut: "Expenses",
 
   // === Team ------------------------------------------------------------
   team: "Team",

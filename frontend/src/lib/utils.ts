@@ -31,6 +31,12 @@ const shortDateFormatter = new Intl.DateTimeFormat("en-IN", {
   month: "short",
 });
 
+const stampDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
 function timeParts(
   date: Date,
   timeZone?: string,
@@ -105,6 +111,19 @@ export function formatDateTime(value: DateInput, timeZone?: string): string {
   const date = toDate(value);
   if (!date) return "";
   return `${dateFormatter.format(date)}, ${formatTime(date, timeZone)}`;
+}
+
+/** "01 Jan 2027" - compact date with year for order headers and payment rows. */
+export function formatDayMonthYear(value: DateInput): string {
+  const date = toDate(value);
+  return date ? stampDateFormatter.format(date) : "";
+}
+
+/** "01 Jan 2027, 09:45 AM" - compact timestamp for order headers. */
+export function formatShortDateTime(value: DateInput, timeZone?: string): string {
+  const date = toDate(value);
+  if (!date) return "";
+  return `${stampDateFormatter.format(date)}, ${formatTime(date, timeZone)}`;
 }
 
 /** "just now" / "12m ago" / "3h ago" / "2d ago", then a plain date. */

@@ -11,6 +11,7 @@ export interface PublicOrder {
   buyer_phone: string | null;
   buyer_address: string | null;
   fulfillment_mode: string | null;
+  fulfillment_date: string | null;
   customer_note: string | null;
   subtotal_paise: number;
   discount_paise: number;

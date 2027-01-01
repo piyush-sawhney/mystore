@@ -1495,6 +1495,53 @@
         }
       }
     },
+    "/api/v1/m/{merchant_id}/finance/upi/notice/seen": {
+      "post": {
+        "tags": [
+          "merchants"
+        ],
+        "summary": "Upi Notice Seen",
+        "operationId": "upi_notice_seen_api_v1_m__merchant_id__finance_upi_notice_seen_post",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Merchant tenant id",
+              "title": "Merchant Id"
+            },
+            "description": "Merchant tenant id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Upi Notice Seen Api V1 M  Merchant Id  Finance Upi Notice Seen Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/m/{merchant_id}/finance/upi/lock": {
       "post": {
         "tags": [
@@ -5885,6 +5932,7 @@
               "enum": [
                 "accept",
                 "complete",
+                "uncomplete",
                 "cancel",
                 "restore"
               ],
@@ -17077,6 +17125,17 @@
             "type": "array",
             "maxItems": 100,
             "title": "Finalized Item Prices"
+          },
+          "cancel_invoice": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Invoice"
           }
         },
         "type": "object",
@@ -17474,6 +17533,18 @@
               }
             ],
             "title": "Fulfillment Mode"
+          },
+          "fulfillment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfillment Date"
           },
           "discount_type": {
             "anyOf": [

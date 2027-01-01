@@ -58,6 +58,10 @@ from app.worker.jobs.push import dispatch_push, notify_merchant_members
 logger = structlog.get_logger("app.merchants_upi")
 
 _JSON_COLUMNS = frozenset({"feature_flags", "settings", "order_notes", "links", "weekly_hours"})
+
+# The post-UPI-change reminder is shown on the first 6 app opens after a
+# change, then disappears until the UPI ID changes again.
+UPI_NOTICE_MAX_VIEWS = 6
 _MERCHANT_FIELDS = frozenset(
     {
         "display_name",
@@ -381,7 +385,11 @@ async def create_onboarding(
 # ---------------------------------------------------------------------------
 
 def _finance_payload(
-    row: dict[str, Any], settings: Settings, merchant_id: uuid.UUID
+    row: dict[str, Any],
+    settings: Settings,
+    merchant_id: uuid.UUID,
+    *,
+    upi_notice_kind: str | None = None,
 ) -> dict[str, Any]:
     """Owner-facing finance view: decrypted active UPI, never ciphertext.
 
@@ -408,6 +416,11 @@ def _finance_payload(
         status = "pending"
     else:
         status = "none"
+    notice_count = 0
+    if row.get("upi_changed_at") is not None and (
+        row.get("upi_notice_viewed_changed_at") == row.get("upi_changed_at")
+    ):
+        notice_count = int(row.get("upi_notice_view_count") or 0)
     return {
         "merchant_id": row.get("merchant_id"),
         "upi_id": active_upi,
@@ -417,6 +430,13 @@ def _finance_payload(
         "upi_pending_activates_at": row.get("pending_activates_at"),
         "upi_locked": bool(row.get("upi_locked")),
         "upi_changed_at": row.get("upi_changed_at"),
+        "upi_notice_view_count": notice_count,
+        "upi_notice_visible": bool(
+            active_upi
+            and row.get("upi_changed_at") is not None
+            and notice_count < UPI_NOTICE_MAX_VIEWS
+        ),
+        "upi_notice_kind": upi_notice_kind,
         "upi_qr_paused": bool(row.get("upi_qr_paused")),
         "legal_name": row.get("legal_name"),
         "billing_address": row.get("billing_address"),
@@ -447,11 +467,30 @@ async def get_settings(ctx: WorkspaceContext) -> dict[str, Any]:
     finance = None
     if "finance_profile.read" in ctx.permissions:
         finance_row = await _finance_row(ctx.conn, ctx.merchant_id)
-        finance = (
-            _finance_payload(finance_row, get_app_settings(), ctx.merchant_id)
-            if finance_row
-            else None
-        )
+        if finance_row:
+            notice_kind = None
+            if finance_row.get("upi_changed_at") is not None:
+                audit = await (
+                    await ctx.conn.execute(
+                        """
+                        SELECT action
+                          FROM merchant_upi_audit_log
+                         WHERE merchant_id = %s
+                           AND action IN ('first_set', 'activated', 'backfilled')
+                         ORDER BY created_at DESC, id DESC
+                         LIMIT 1
+                        """,
+                        (ctx.merchant_id,),
+                    )
+                ).fetchone()
+                if audit is not None:
+                    notice_kind = "added" if audit["action"] == "first_set" else "updated"
+            finance = _finance_payload(
+                finance_row,
+                get_app_settings(),
+                ctx.merchant_id,
+                upi_notice_kind=notice_kind,
+            )
     seats = await (
         await ctx.conn.execute(
             "SELECT count(*) AS c FROM merchant_members WHERE merchant_id = %s AND is_active = true",
@@ -990,6 +1029,21 @@ async def cancel_pending_upi_auth(
             "new_upi": pending_plain,
         }
     return {"cancelled": cancelled}, notify
+
+
+async def record_upi_notice_view(ctx: WorkspaceContext) -> dict[str, Any]:
+    ctx.require("finance_profile.read")
+    row = await (
+        await ctx.conn.execute(
+            "SELECT app.record_upi_notice_view(%s) AS view_count",
+            (ctx.merchant_id,),
+        )
+    ).fetchone()
+    view_count = int(row["view_count"] if row else 0)
+    return {
+        "upi_notice_view_count": view_count,
+        "upi_notice_visible": view_count < UPI_NOTICE_MAX_VIEWS,
+    }
 
 
 async def set_upi_lock(

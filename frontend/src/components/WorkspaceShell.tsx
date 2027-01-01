@@ -3,7 +3,6 @@ import {
   ChevronDown,
   CloudUpload,
   ListOrdered,
-  MailWarning,
   Package,
   Share2,
   ShieldCheck,
@@ -60,6 +59,10 @@ const tabNav = [
 // the founder-console link is right in every deployment without a rebuild.
 // Locally the meta tag is absent and the console is simply /admin.
 const ADMIN_CONSOLE_URL = adminConsoleUrl();
+
+// Reset on every full page load: one UPI notice impression per app open or
+// refresh, never on SPA navigation or React re-renders.
+const upiNoticeViewsRecorded = new Set<string>();
 
 function navItem(
   {
@@ -458,42 +461,62 @@ function EmailVerificationBanner() {
     }
   };
   return (
-    <Banner tone="attention" className="mb-3 flex items-start gap-2">
-      <MailWarning className="mt-0.5 h-4 w-4 shrink-0" />
-      <div className="flex-1">
-        Verify your email to take payments or invite team members.
-        <button
-          type="button"
-          onClick={() => void resend()}
-          disabled={busy || sent}
-          className="ml-1 font-medium underline disabled:opacity-60"
-        >
-          {sent ? "Link sent" : busy ? "Sending…" : "Resend link"}
-        </button>
-      </div>
+    <Banner
+      tone="attention"
+      className="mb-3 flex items-center whitespace-nowrap py-1.5"
+    >
+      <button
+        type="button"
+        onClick={() => void resend()}
+        disabled={busy || sent}
+        className="font-medium underline disabled:opacity-60"
+      >
+        {sent ? "Link sent" : busy ? "Sending…" : "Resent Email Verification Link"}
+      </button>
     </Banner>
   );
 }
 
 /**
  * Payout-UPI guardrails banner: visible during the 24-hour cooling-off of a
- * staged change and for 7 days after any activation, so a hijacked session
- * cannot quietly move customer money. The workspace stays fully usable.
+ * staged change, while a safety pause is active, and for the first 6 app opens
+ * after any activation, so a hijacked session cannot quietly move customer
+ * money. The workspace stays fully usable.
  */
 function UpiChangeBanner({ merchantId }: { merchantId: string }) {
+  const { user } = useAuth();
   const { data } = useShopSetupSummary(merchantId, Boolean(merchantId));
   const finance = data?.finance;
   const [busy, setBusy] = useState(false);
-  if (!finance) return null;
 
-  const pendingAt = finance.upi_pending_activates_at
+  const pendingAt = finance?.upi_pending_activates_at
     ? new Date(finance.upi_pending_activates_at)
     : null;
-  const changedAt = finance.upi_changed_at ? new Date(finance.upi_changed_at) : null;
-  const recentlyChanged =
-    changedAt && Date.now() - changedAt.getTime() < 7 * 24 * 3600_000;
+  const changedAt = finance?.upi_changed_at ? new Date(finance.upi_changed_at) : null;
+  const paused = Boolean(finance?.upi_qr_paused);
+  const noticeVisible = Boolean(
+    finance?.upi_notice_visible && finance?.upi_id && changedAt,
+  );
+  const showNotice = noticeVisible && !paused && !pendingAt;
+  const noticeKey =
+    showNotice && finance?.upi_changed_at
+      ? `mystore.upi-notice-seen:${user?.id ?? "anon"}:${merchantId}:${finance.upi_changed_at}`
+      : null;
 
-  if (!pendingAt && !recentlyChanged && !finance.upi_qr_paused) return null;
+  useEffect(() => {
+    if (!noticeKey || upiNoticeViewsRecorded.has(noticeKey)) return;
+    upiNoticeViewsRecorded.add(noticeKey);
+    void api
+      .POST("/api/v1/m/{merchant_id}/finance/upi/notice/seen", {
+        params: { path: { merchant_id: merchantId } },
+      })
+      .catch(() => {
+        /* non-critical reminder counter */
+      });
+  }, [merchantId, noticeKey]);
+
+  if (!finance) return null;
+  if (!pendingAt && !paused && !showNotice) return null;
 
   const cancel = async () => {
     setBusy(true);
@@ -510,7 +533,7 @@ function UpiChangeBanner({ merchantId }: { merchantId: string }) {
 
   return (
     <Banner tone="attention" className="mb-3">
-      {finance.upi_qr_paused ? (
+      {paused ? (
         <p>
           UPI QR is paused by a safety check.{" "}
           <Link to="/app/settings?section=payments-gst" className="font-medium underline">
@@ -534,10 +557,11 @@ function UpiChangeBanner({ merchantId }: { merchantId: string }) {
         </p>
       ) : (
         <p>
-          Payments are going to <strong>{finance.upi_id}</strong> — changed{" "}
-          {formatDate(changedAt)}. Not you?{" "}
+          UPI ID: <strong>{finance.upi_id}</strong>{" "}
+          {finance.upi_notice_kind === "added" ? "added" : "updated"} on{" "}
+          {formatDate(changedAt)}.{" "}
           <Link to="/app/settings?section=payments-gst" className="font-medium underline">
-            Lock your UPI in Settings
+            UPI Settings
           </Link>
           .
         </p>

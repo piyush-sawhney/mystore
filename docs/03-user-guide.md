@@ -135,13 +135,19 @@ You can mark an accepted order completed even when payment is still pending;
 the payment badge shows the balance separately. Every status change asks for
 confirmation before it is applied.
 
+Completed orders can be reopened: open the completed order and use **Reopen**
+to move it back to **Accepted**. Reopening does not change stock, Khata,
+payments or the invoice.
+
 Cancelling before completion frees the stock and slot again. If you cancel by
 mistake, the **Undo** toast restores it immediately; after the toast expires,
-open the cancelled order and use **Restore order**. Restore puts the order back
-to its previous status and re-applies stock, Khata and booking slots. An order
-whose invoice has already been credited cannot be restored - create a new order
-for that customer instead. After completion, use payment refunds and credit
-notes for corrections instead of cancelling the order.
+open the cancelled order and use **Restore**. Restore puts the order back to
+its previous status and re-applies stock, Khata and booking slots. If the
+order has an invoice, the cancel dialog asks whether to **Also cancel the
+invoice**: leave it off to keep the invoice active and allow restore later, or
+turn it on to issue a credit note. Once the invoice is credited, the order
+cannot be restored - create a new order for that customer instead. To cancel a
+completed order, reopen it to Accepted first.
 
 ### Payments
 
@@ -154,15 +160,18 @@ notes for corrections instead of cancelling the order.
 
 ### GST invoice
 
-If GST is enabled in Settings, an accepted or completed bill can be issued as
-a GST invoice with your GSTIN, HSN codes per line and CGST/SGST/IGST split.
-Invoicing is independent of payment: you can issue an invoice before payment,
-and when completing an order you can optionally create it in the same step.
+Invoices are created through the **Mark completed** flow: when completing an
+order you can choose to create a GST invoice (when GST is enabled in Settings)
+or a normal bill / receipt. It includes your GSTIN, HSN codes per line and the
+CGST/SGST/IGST split. Invoicing is independent of payment, so an order can be
+completed and invoiced before payment is collected.
+
 Once issued, the invoice is frozen - amounts never change, but the **Order
-Note** on it stays editable. To undo an invoice use **Credit this invoice**: a
-credit note (new number, same series) is issued against it and the invoice
-number stays for audit. Cancelling an invoiced order issues its credit note
-automatically.
+Note** on it stays editable. To cancel an invoice, the order must be cancelled:
+in the cancel dialog you can choose **Cancel invoice**, which issues a credit
+note (new number, same series) while keeping the invoice number for audit. If
+you keep the invoice active when cancelling, a **Cancel invoice** action is
+available on the cancelled order.
 
 ## 6. The Digital Parchi
 
@@ -209,18 +218,18 @@ before anything is saved.
 
 **Money** is your daily cash diary:
 
-- **Money out** (the **Money out** button) is always money out - stock, rent,
-  staff salary, chai, transport. Money out and Money in have separate category
-  lists; manage them in **Money → Categories**, or create a category right from
-  the Money out / Money in form while recording an entry.
+- **Expenses** (the **Expenses** button) is always an expense - stock, rent,
+  staff salary, chai, transport. Expenses and Payment Received have separate
+  category lists; manage them in **Money → Categories**, or create a category
+  right from the Expenses / Payment Received form while recording an entry.
 - Every money entry can optionally be **linked to an order** and/or a
   **customer**. Picking an order fills the customer from that order; a
   cancelled order is allowed but shows a warning. Linked entries appear on the
   order (for owners and managers) so you can reconcile what moved against it.
-- **Money in** (the **Money in** button on the Money page, owner/manager only)
-  records money received that is not an order payment, such as cash you added
-  to the shop. It uses the same form as Money out, with its own category list,
-  and counts in Cash In and Other income.
+- **Payment Received** (the **Payment Received** button on the Money page,
+  owner/manager only) records a payment received that is not an order payment,
+  such as cash you added to the shop. It uses the same form as Expenses, with
+  its own category list, and counts in Cash In and Other income.
 - Payments against an order are logged from the order itself (or verified from
   a customer's "I paid" claim) - that is the normal way money comes in.
 - **Personal Withdrawal (Owner)** - you take money home. This is *not* an

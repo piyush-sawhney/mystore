@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
-  ExternalLink,
-  MessageCircle,
+  ChevronDown,
   Pencil,
+  Plus,
   ReceiptText,
+  Share2,
+  Trash2,
   Wallet,
   X,
 } from "lucide-react";
@@ -12,13 +14,20 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
+import type { components } from "../../api/schema";
 import { useAuth } from "../../auth/AuthProvider";
 import { AdaptiveSheet } from "../../components/ui/AdaptiveSheet";
-import { Button } from "../../components/ui/Button";
+import { Button, IconButton } from "../../components/ui/Button";
 import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { ContactActions } from "../../components/ui/ContactActions";
 import { MoneyAmount } from "../../components/ui/MoneyAmount";
-import { DateInput, MoneyInput, Select, TextInput } from "../../components/ui/Field";
+import {
+  DateInput,
+  MoneyInput,
+  Segmented,
+  Select,
+  TextInput,
+} from "../../components/ui/Field";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SwitchRow } from "../../components/ui/Switches";
 import { UndoToast, type UndoToastState } from "../../components/ui/UndoToast";
@@ -27,10 +36,17 @@ import {
   formatAddress,
   type AddressValue,
 } from "../../lib/address";
-import { waShareLink } from "../../lib/customerLinks";
-import { formatPaise, rupeesToPaise } from "../../lib/money";
+import { waLink, waShareLink } from "../../lib/customerLinks";
+import { formatPaise, paiseToRupees, rupeesToPaise } from "../../lib/money";
 import { hasPermission } from "../../lib/permissions";
-import { cn, formatDate, formatDateTime, formatDmy, titleCase } from "../../lib/utils";
+import {
+  cn,
+  formatDate,
+  formatDateTime,
+  formatDayMonthYear,
+  formatShortDateTime,
+  titleCase,
+} from "../../lib/utils";
 import { copy } from "../../lib/copy";
 import { formatBookingLabel } from "../../lib/slots";
 import {
@@ -40,7 +56,7 @@ import {
 } from "./money/MoneyEntrySheet";
 import { useMoneyCategories } from "./money/queries";
 import type { LinkedCustomer, LinkedOrder } from "./money/types";
-import { OrderEditSheet } from "./OrderEditSheet";
+import { chargeDefaults, OrderEditSheet } from "./OrderEditSheet";
 import { PaymentDetailSheet } from "./PaymentDetailSheet";
 import { paymentDecisionWaLink } from "./paymentNotify";
 import {
@@ -63,7 +79,82 @@ function statusLabel(status: string): string {
   );
 }
 
-type StatusConfirmAction = "accept" | "cancel" | "restore";
+function fulfillmentLabel(mode?: string | null): string {
+  switch (mode) {
+    case "at_my_place":
+      return "Pickup";
+    case "at_your_place":
+      return "Delivery";
+    case "online_remote":
+      return "Online";
+    default:
+      return "";
+  }
+}
+
+function chargeLabel(charge: Record<string, unknown>): string {
+  const label = String(charge.label ?? "").trim();
+  if (label) return label;
+  return titleCase(String(charge.charge_type ?? "charge").replace(/_/g, " "));
+}
+
+function isDeliveryCharge(charge: Record<string, unknown>): boolean {
+  return (
+    String(charge.charge_type ?? "") === "delivery" ||
+    String(charge.label ?? "").trim().toLowerCase() === "delivery"
+  );
+}
+
+type StatusConfirmAction = "accept" | "cancel" | "uncomplete" | "restore";
+type OrderUpdate = components["schemas"]["OrderUpdate"];
+
+const inlineInputClass = "h-9 text-[13px]";
+const inlineMoneyClass = "h-9 pl-7 text-[13px] font-medium";
+const orderFooterButtonClass = "h-9 min-h-9 flex-1 px-3 text-[13px]";
+const orderPillButtonClass = "h-9 min-h-9 min-w-0 rounded-full px-3 text-[13px]";
+
+interface InlineChargeRow {
+  key: string;
+  label: string;
+  chargeType: string;
+  amount: string;
+  hsnSacCode: string;
+  taxRate: string;
+  isTaxable: boolean;
+  isTaxInclusive: boolean;
+}
+
+function inlineExtrasSignature(state: {
+  delivery: string;
+  fulfillmentDate: string;
+  deliveryCharge: string;
+  charges: InlineChargeRow[];
+  discountType: string;
+  discountValue: string;
+  discountLabel: string;
+}): string {
+  return JSON.stringify({
+    delivery: state.delivery,
+    fulfillmentDate: state.fulfillmentDate,
+    deliveryCharge: state.deliveryCharge,
+    charges: state.charges
+      .filter(
+        (charge) => charge.label.trim() !== "" || charge.amount.trim() !== "",
+      )
+      .map((charge) => ({
+        label: charge.label,
+        chargeType: charge.chargeType,
+        amount: charge.amount,
+        hsnSacCode: charge.hsnSacCode,
+        taxRate: charge.taxRate,
+        isTaxable: charge.isTaxable,
+        isTaxInclusive: charge.isTaxInclusive,
+      })),
+    discountType: state.discountType,
+    discountValue: state.discountValue,
+    discountLabel: state.discountLabel,
+  });
+}
 
 export function OrderDetailSheet({
   orderId,
@@ -86,11 +177,32 @@ export function OrderDetailSheet({
   const [createInvoiceOnComplete, setCreateInvoiceOnComplete] = useState(false);
   const [statusConfirm, setStatusConfirm] = useState<StatusConfirmAction | null>(null);
   const [cancelReason, setCancelReason] = useState("");
+  const [cancelInvoice, setCancelInvoice] = useState(false);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
   const [paymentBusy, setPaymentBusy] = useState<string | null>(null);
   const [voidingPaymentId, setVoidingPaymentId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [orderEditOpen, setOrderEditOpen] = useState(false);
+  const [extrasOpen, setExtrasOpen] = useState(false);
+  const [inlineDelivery, setInlineDelivery] = useState("");
+  const [inlineFulfillmentDate, setInlineFulfillmentDate] = useState("");
+  const [inlineDeliveryCharge, setInlineDeliveryCharge] = useState("");
+  const [inlineDeliveryMeta, setInlineDeliveryMeta] = useState<{
+    label: string;
+    hsnSacCode: string;
+    taxRate: string;
+    isTaxable: boolean;
+    isTaxInclusive: boolean;
+  } | null>(null);
+  const [inlineCharges, setInlineCharges] = useState<InlineChargeRow[]>([]);
+  const [inlineDiscountType, setInlineDiscountType] = useState<"none" | "flat" | "percent">(
+    "none",
+  );
+  const [inlineDiscountValue, setInlineDiscountValue] = useState("");
+  const [inlineDiscountLabel, setInlineDiscountLabel] = useState("");
+  const [inlineExtrasBaseline, setInlineExtrasBaseline] = useState("");
+  const [extrasBusy, setExtrasBusy] = useState(false);
+  const [extrasError, setExtrasError] = useState("");
   const [expenseOpen, setExpenseOpen] = useState(false);
   const canViewExpenses =
     hasPermission(membership, "money.ledger.read_operating") ||
@@ -154,12 +266,15 @@ export function OrderDetailSheet({
     setFinalPrices(pending);
     setEditingNote(null);
     setOrderEditOpen(false);
+    setExtrasOpen(false);
+    setExtrasError("");
     setExpenseOpen(false);
     setCompleteOpen(false);
     setCreateInvoiceOnComplete(false);
     setPaymentDetailId(null);
     setStatusConfirm(null);
     setCancelReason("");
+    setCancelInvoice(false);
     setUndoToast(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId, orderDataId]);
@@ -184,9 +299,9 @@ export function OrderDetailSheet({
   }, [initialPaymentId, order, orderId]);
 
   const runAction = async (
-    action: "accept" | "complete" | "cancel" | "restore",
+    action: "accept" | "complete" | "uncomplete" | "cancel" | "restore",
     reason?: string,
-    options?: { createInvoice?: boolean },
+    options?: { createInvoice?: boolean; cancelInvoice?: boolean },
   ): Promise<boolean> => {
     if (!orderId) return false;
     const current = order as unknown as OrderDetailRow | null;
@@ -216,6 +331,8 @@ export function OrderDetailSheet({
                     unit_price_paise: rupeesToPaise(finalPrices[item.id!] ?? ""),
                   }))
                 : [],
+            cancel_invoice:
+              action === "cancel" ? Boolean(options?.cancelInvoice) : null,
           },
         },
       );
@@ -268,7 +385,6 @@ export function OrderDetailSheet({
         const cancelled = actionData as unknown as OrderDetailRow | null;
         const canUndo =
           cancelled?.order_status === "cancelled" &&
-          !cancelled.invoice_number &&
           !cancelled.credit_note_number;
         setUndoToast(
           canUndo
@@ -282,6 +398,8 @@ export function OrderDetailSheet({
         );
       } else if (action === "restore") {
         setUndoToast({ message: "Order restored" });
+      } else if (action === "uncomplete") {
+        setUndoToast({ message: "Order reopened" });
       } else {
         setUndoToast(null);
       }
@@ -308,16 +426,19 @@ export function OrderDetailSheet({
     const ok = await runAction(
       action,
       action === "cancel" ? cancelReason.trim() || undefined : undefined,
+      action === "cancel" ? { cancelInvoice } : undefined,
     );
     if (ok) {
       setStatusConfirm(null);
       setCancelReason("");
+      setCancelInvoice(false);
     }
   };
 
   const openStatusConfirm = (action: StatusConfirmAction) => {
     setError("");
     setCancelReason("");
+    setCancelInvoice(false);
     setStatusConfirm(action);
   };
 
@@ -364,6 +485,12 @@ export function OrderDetailSheet({
     (row?.payments ?? []).find(
       (payment) => String(payment.id) === paymentDetailId,
     ) ?? null;
+  const voidingPayment =
+    (row?.payments ?? []).find(
+      (payment) => String(payment.id) === voidingPaymentId,
+    ) ?? null;
+  const voidingInflow = String(voidingPayment?.direction ?? "inflow") === "inflow";
+  const voidingWhen = voidingPayment?.occurred_at ?? voidingPayment?.created_at;
   const startNoteEdit = (which: "order" | "internal") => {
     setNoteBaseline({
       orderNote: buyer.orderNote,
@@ -443,27 +570,6 @@ export function OrderDetailSheet({
     setPaymentOpen(true);
   };
 
-  const createInvoice = async () => {
-    if (!orderId) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { error: apiError } = await api.POST(
-        "/api/v1/m/{merchant_id}/orders/{order_id}/invoice",
-        {
-          params: { path: { merchant_id: merchantId, order_id: orderId } },
-          body: { is_gst_invoice: gstEnabled },
-        },
-      );
-      if (apiError) throw apiError;
-      await queryClient.invalidateQueries();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const createCreditNote = async () => {
     if (!orderId) return;
     setBusy(true);
@@ -479,6 +585,188 @@ export function OrderDetailSheet({
       setError(errorMessage(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openExtrasEditor = () => {
+    if (!row) return;
+    const delivery = row.fulfillment_mode ?? "";
+    const fulfillmentDate = row.fulfillment_date ?? "";
+    const allCharges = row.extra_charges ?? [];
+    const deliveryCharge = allCharges.find(isDeliveryCharge);
+    const deliveryChargeAmount = deliveryCharge
+      ? paiseToRupees(Number(deliveryCharge.amount_paise ?? 0))
+      : "";
+    const deliveryMeta = deliveryCharge
+      ? {
+          label: String(deliveryCharge.label ?? "Delivery"),
+          hsnSacCode: String(deliveryCharge.hsn_sac_code ?? ""),
+          taxRate: deliveryCharge.tax_rate_bps
+            ? String(Number(deliveryCharge.tax_rate_bps) / 100)
+            : "",
+          isTaxable: Boolean(deliveryCharge.is_taxable ?? true),
+          isTaxInclusive: Boolean(deliveryCharge.is_tax_inclusive ?? true),
+        }
+      : null;
+    const charges: InlineChargeRow[] = allCharges
+      .filter((charge) => !isDeliveryCharge(charge))
+      .map((charge, index) => ({
+        key: `charge-${index}`,
+        label: String(charge.label ?? ""),
+        chargeType: String(charge.charge_type ?? "other"),
+        amount: paiseToRupees(Number(charge.amount_paise ?? 0)),
+        hsnSacCode: String(charge.hsn_sac_code ?? ""),
+        taxRate: charge.tax_rate_bps
+          ? String(Number(charge.tax_rate_bps) / 100)
+          : "",
+        isTaxable: Boolean(charge.is_taxable ?? true),
+        isTaxInclusive: Boolean(charge.is_tax_inclusive ?? true),
+      }));
+    const discountType: "none" | "flat" | "percent" =
+      row.discount_type === "flat" || row.discount_type === "percent"
+        ? row.discount_type
+        : "none";
+    const discountValue =
+      row.discount_type === "percent"
+        ? String(Number(row.discount_value ?? 0) / 100)
+        : paiseToRupees(Number(row.discount_value ?? 0));
+    const discountLabel = row.discount_label ?? "";
+    setInlineDelivery(delivery);
+    setInlineFulfillmentDate(fulfillmentDate);
+    setInlineDeliveryCharge(deliveryChargeAmount);
+    setInlineDeliveryMeta(deliveryMeta);
+    setInlineCharges(charges);
+    setInlineDiscountType(discountType);
+    setInlineDiscountValue(discountValue);
+    setInlineDiscountLabel(discountLabel);
+    setInlineExtrasBaseline(
+      inlineExtrasSignature({
+        delivery,
+        fulfillmentDate,
+        deliveryCharge: deliveryChargeAmount,
+        charges,
+        discountType,
+        discountValue,
+        discountLabel,
+      }),
+    );
+    setExtrasError("");
+    setExtrasOpen(true);
+  };
+
+  const addInlineCharge = () => {
+    const defaults = chargeDefaults("other");
+    setInlineCharges((current) => [
+      ...current,
+      {
+        key: `charge-${Date.now()}-${current.length}`,
+        label: "",
+        chargeType: "other",
+        amount: "",
+        hsnSacCode: gstEnabled ? defaults.hsn : "",
+        taxRate: gstEnabled ? String(defaults.rate) : "",
+        isTaxable: gstEnabled && defaults.taxable,
+        isTaxInclusive: true,
+      },
+    ]);
+  };
+
+  const patchInlineCharge = (key: string, patch: Partial<InlineChargeRow>) => {
+    setInlineCharges((current) =>
+      current.map((charge) => (charge.key === key ? { ...charge, ...patch } : charge)),
+    );
+  };
+
+  const saveInlineExtras = async () => {
+    if (!orderId || !row) return;
+    if (
+      canEditPricing &&
+      inlineCharges.some(
+        (charge) => !charge.label.trim() || rupeesToPaise(charge.amount) <= 0,
+      )
+    ) {
+      setExtrasError("Every charge needs a label and an amount above zero.");
+      return;
+    }
+    setExtrasBusy(true);
+    setExtrasError("");
+    try {
+      const payload: OrderUpdate = {
+        fulfillment_mode: (inlineDelivery || null) as OrderUpdate["fulfillment_mode"],
+        fulfillment_date:
+          inlineDelivery === "at_my_place" || inlineDelivery === "at_your_place"
+            ? inlineFulfillmentDate || null
+            : null,
+      };
+      if (canEditPricing) {
+        payload.discount_type = inlineDiscountType as OrderUpdate["discount_type"];
+        payload.discount_value =
+          inlineDiscountType === "none"
+            ? 0
+            : inlineDiscountType === "percent"
+              ? Number.isFinite(Number(inlineDiscountValue))
+                ? Math.round(Number(inlineDiscountValue || 0) * 100)
+                : 0
+              : rupeesToPaise(inlineDiscountValue);
+        payload.discount_label =
+          inlineDiscountType === "none" ? null : inlineDiscountLabel.trim() || null;
+        const charges: NonNullable<OrderUpdate["extra_charges"]> = [];
+        const deliveryPaise = rupeesToPaise(inlineDeliveryCharge);
+        if (inlineDelivery === "at_your_place" && deliveryPaise > 0) {
+          const defaults = chargeDefaults("delivery");
+          charges.push({
+            label: inlineDeliveryMeta?.label.trim() || "Delivery",
+            charge_type: "delivery",
+            amount_paise: deliveryPaise,
+            is_taxable: inlineDeliveryMeta
+              ? inlineDeliveryMeta.isTaxable
+              : gstEnabled && defaults.taxable,
+            tax_rate_bps: Math.round(
+              Number(
+                inlineDeliveryMeta?.taxRate ??
+                  (gstEnabled ? String(defaults.rate) : "0"),
+              ) * 100,
+            ),
+            is_tax_inclusive: inlineDeliveryMeta?.isTaxInclusive ?? true,
+            hsn_sac_code:
+              (inlineDeliveryMeta
+                ? inlineDeliveryMeta.hsnSacCode
+                : gstEnabled
+                  ? defaults.hsn
+                  : ""
+              ).trim() || null,
+          });
+        }
+        for (const charge of inlineCharges) {
+          charges.push({
+            label: charge.label.trim(),
+            charge_type: charge.chargeType as NonNullable<
+              OrderUpdate["extra_charges"]
+            >[number]["charge_type"],
+            amount_paise: rupeesToPaise(charge.amount),
+            is_taxable:
+              charge.chargeType === "security_deposit" ? false : charge.isTaxable,
+            tax_rate_bps: Math.round(Number(charge.taxRate || 0) * 100),
+            is_tax_inclusive: charge.isTaxInclusive,
+            hsn_sac_code: charge.hsnSacCode.trim() || null,
+          });
+        }
+        payload.extra_charges = charges;
+      }
+      const { error: apiError } = await api.PATCH(
+        "/api/v1/m/{merchant_id}/orders/{order_id}",
+        {
+          params: { path: { merchant_id: merchantId, order_id: orderId } },
+          body: payload,
+        },
+      );
+      if (apiError) throw apiError;
+      await queryClient.invalidateQueries();
+      setExtrasOpen(false);
+    } catch (err) {
+      setExtrasError(errorMessage(err));
+    } finally {
+      setExtrasBusy(false);
     }
   };
 
@@ -554,6 +842,7 @@ export function OrderDetailSheet({
     !row.invoice_number &&
     (row.order_status === "requested" || row.order_status === "accepted") &&
     membership != null;
+  const canEditPricing = hasPermission(membership, "orders.edit_pricing_discounts");
   const canInvoice =
     row != null &&
     !row.invoice_number &&
@@ -561,6 +850,7 @@ export function OrderDetailSheet({
     hasPermission(membership, "orders.invoice.finalize");
   const canCreditInvoice =
     row != null &&
+    row.order_status === "cancelled" &&
     Boolean(row.invoice_number) &&
     !row.credit_note_number &&
     hasPermission(membership, "orders.invoice.finalize");
@@ -569,9 +859,12 @@ export function OrderDetailSheet({
     row != null &&
     row.order_status === "cancelled" &&
     Boolean(row.cancelled_from_status) &&
-    !row.invoice_number &&
     !row.credit_note_number &&
     canCancelOrder;
+  const canReopenOrder =
+    row != null &&
+    row.order_status === "completed" &&
+    hasPermission(membership, "orders.create_and_progress");
   const canVerifyPayment = hasPermission(membership, "orders.payment.verify");
   const canVoidPayment = hasPermission(membership, "orders.payment.refund_void");
   const balanceDuePaise = row
@@ -584,23 +877,29 @@ export function OrderDetailSheet({
       ? "accepted"
       : statusConfirm === "cancel"
         ? "cancelled"
-        : statusConfirm === "restore"
-          ? (row?.cancelled_from_status ?? null)
-          : null;
+        : statusConfirm === "uncomplete"
+          ? "accepted"
+          : statusConfirm === "restore"
+            ? (row?.cancelled_from_status ?? null)
+            : null;
   const confirmTitle =
     statusConfirm === "accept"
       ? "Accept this order?"
       : statusConfirm === "cancel"
         ? "Cancel this order?"
-        : statusConfirm === "restore"
-          ? "Restore this order?"
-          : "";
+        : statusConfirm === "uncomplete"
+          ? "Reopen this order?"
+          : statusConfirm === "restore"
+            ? "Restore this order?"
+            : "";
   const confirmButtonLabel =
     statusConfirm === "accept"
       ? "Confirm accept"
       : statusConfirm === "cancel"
         ? "Confirm cancellation"
-        : "Confirm restore";
+        : statusConfirm === "uncomplete"
+          ? "Confirm reopen"
+          : "Confirm restore";
   const restoreTarget =
     row?.cancelled_from_status === "requested" ? "Requested" : "Accepted";
   const linkedEntries = row?.expenses ?? [];
@@ -623,6 +922,59 @@ export function OrderDetailSheet({
   const initialExpenseCustomer: LinkedCustomer | null = row?.customer
     ? { id: row.customer.id, name: row.customer.name, phone: row.customer.phone }
     : null;
+  const extraCharges = row?.extra_charges ?? [];
+  const deliveryMode = row ? fulfillmentLabel(row.fulfillment_mode) : "";
+  const fulfillmentDateText = row?.fulfillment_date
+    ? formatDate(row.fulfillment_date)
+    : "";
+  const discountSummary =
+    row && row.discount_type && row.discount_type !== "none"
+      ? row.discount_type === "percent"
+        ? `${row.discount_label || "Discount"} ${Number(row.discount_value ?? 0) / 100}%`
+        : `${row.discount_label || "Discount"} ${formatPaise(Number(row.discount_value ?? 0))}`
+      : "";
+  const extrasSummary = [
+    deliveryMode,
+    fulfillmentDateText,
+    ...extraCharges.map(
+      (charge) => `${chargeLabel(charge)} ${formatPaise(Number(charge.amount_paise ?? 0))}`,
+    ),
+    discountSummary,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  // Customer Khata includes this order's charge and payments; show the balance
+  // the customer had before this order so it never double-counts current dues.
+  const customerBalancePaise = Number(row?.customer?.balance_paise ?? 0);
+  const thisOrderKhataPaise =
+    Number(row?.billed_to_khata_paise ?? 0) - Number(row?.paid_paise ?? 0);
+  const oldBalancePaise = row?.customer
+    ? customerBalancePaise - thisOrderKhataPaise
+    : 0;
+  const billUrl = row?.public_token
+    ? `${window.location.origin}/o/${row.public_token}/bill`
+    : "";
+  const shareBillHref = billUrl
+    ? row?.buyer_phone
+      ? waLink(
+          row.buyer_phone,
+          `Hi ${row.buyer_name || "there"}, here is your bill for order ${row.order_number} from ${membership?.display_name ?? "our shop"}:\n${billUrl}`,
+        )
+      : waShareLink(
+          `Bill for order ${row?.order_number} from ${membership?.display_name ?? "our shop"}:\n${billUrl}`,
+        )
+    : "";
+  const inlineExtrasDirty =
+    extrasOpen &&
+    inlineExtrasSignature({
+      delivery: inlineDelivery,
+      fulfillmentDate: inlineFulfillmentDate,
+      deliveryCharge: inlineDeliveryCharge,
+      charges: inlineCharges,
+      discountType: inlineDiscountType,
+      discountValue: inlineDiscountValue,
+      discountLabel: inlineDiscountLabel,
+    }) !== inlineExtrasBaseline;
 
   return (
     <AdaptiveSheet
@@ -630,11 +982,13 @@ export function OrderDetailSheet({
       onOpenChange={(open) => {
         if (!open) onOpenChange();
       }}
-      title={row ? `Order ${row.order_number}` : "Order"}
+      title={row ? row.order_number : "Order"}
+      headerClassName="pb-3"
+      closeButtonClassName="h-9 w-9"
       description={
         row
           ? [
-              formatDateTime(row.created_at),
+              formatShortDateTime(row.created_at),
               row.invoice_number ? `Invoice ${row.invoice_number}` : "",
               row.credit_note_number ? `Credited ${row.credit_note_number}` : "",
             ]
@@ -642,39 +996,66 @@ export function OrderDetailSheet({
               .join(" · ")
           : undefined
       }
+      headerContent={
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="spatial-title flex min-w-0 items-baseline gap-2 text-base font-semibold text-ink-primary">
+              <span className="truncate">{row?.order_number ?? "Order"}</span>
+              {row ? (
+                <span className="shrink-0 text-[13px] font-normal text-ink-secondary">
+                  {formatShortDateTime(row.created_at)}
+                </span>
+              ) : null}
+            </p>
+            {row && (row.invoice_number || row.credit_note_number) ? (
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] leading-snug text-ink-secondary">
+                {row.invoice_number ? <span>Invoice {row.invoice_number}</span> : null}
+                {row.credit_note_number ? (
+                  <span>Credited {row.credit_note_number}</span>
+                ) : null}
+              </p>
+            ) : null}
+          </div>
+          {row && canEditOrder ? (
+            <IconButton
+              label="Edit order"
+              className="h-9 w-9 min-h-9 min-w-9 text-brand-700"
+              onClick={() => setOrderEditOpen(true)}
+            >
+              <Pencil className="h-4 w-4" />
+            </IconButton>
+          ) : null}
+        </div>
+      }
       footer={
         row ? (
           <div className="flex flex-wrap gap-2">
-            {row.order_status === "requested" && canProgress ? (
+            {row.order_status === "requested" ? (
               <>
-                {canCancelOrder ? (
+                {canProgress ? (
                   <Button
-                    variant="secondary"
-                    className="flex-1"
+                    className={orderFooterButtonClass}
                     loading={busy}
-                    onClick={() => openStatusConfirm("cancel")}
+                    disabled={!canFinalize}
+                    onClick={() => openStatusConfirm("accept")}
                   >
-                    Cancel
+                    {pendingItems.length ? "Accept & finalize" : "Accept"}
                   </Button>
                 ) : null}
                 <Button
-                  className="flex-1"
-                  loading={busy}
-                  disabled={!canFinalize}
-                  onClick={() => openStatusConfirm("accept")}
+                  variant="secondary"
+                  className={orderFooterButtonClass}
+                  onClick={openPayment}
                 >
-                  {pendingItems.length ? "Accept & finalize" : "Accept"}
+                  Log Payment
                 </Button>
               </>
             ) : null}
             {row.order_status === "accepted" ? (
               <>
-                <Button variant="secondary" className="flex-1" onClick={openPayment}>
-                  Log Payment
-                </Button>
                 {canProgress ? (
                   <Button
-                    className="flex-1"
+                    className={orderFooterButtonClass}
                     loading={busy}
                     onClick={() => {
                       setError("");
@@ -685,39 +1066,56 @@ export function OrderDetailSheet({
                     Mark completed
                   </Button>
                 ) : null}
+                {shareBillHref ? (
+                  <Button
+                    variant="secondary"
+                    className={orderFooterButtonClass}
+                    leading={<Share2 className="h-4 w-4" />}
+                    onClick={() =>
+                      window.open(shareBillHref, "_blank", "noopener,noreferrer")
+                    }
+                  >
+                    Share Bill
+                  </Button>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  className={orderFooterButtonClass}
+                  onClick={openPayment}
+                >
+                  Log Payment
+                </Button>
               </>
             ) : null}
-            {row.order_status === "completed" && balanceDuePaise > 0 ? (
-              <Button variant="secondary" className="flex-1" onClick={openPayment}>
-                Log Payment
-              </Button>
-            ) : null}
-            {row.order_status === "accepted" && canProgress && canCancelOrder ? (
-              <Button
-                variant="danger"
-                className="flex-1"
-                loading={busy}
-                onClick={() => openStatusConfirm("cancel")}
-              >
-                Cancel
-              </Button>
-            ) : null}
-            {row.order_status === "cancelled" && canRestoreOrder ? (
-              <Button
-                variant="secondary"
-                className="flex-1"
-                loading={busy}
-                onClick={() => openStatusConfirm("restore")}
-              >
-                Restore order
-              </Button>
+            {row.order_status === "completed" ? (
+              <>
+                {shareBillHref ? (
+                  <Button
+                    variant="secondary"
+                    className={orderFooterButtonClass}
+                    leading={<Share2 className="h-4 w-4" />}
+                    onClick={() =>
+                      window.open(shareBillHref, "_blank", "noopener,noreferrer")
+                    }
+                  >
+                    Share Bill
+                  </Button>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  className={orderFooterButtonClass}
+                  onClick={openPayment}
+                >
+                  Log Payment
+                </Button>
+              </>
             ) : null}
           </div>
         ) : null
       }
     >
       {!row ? (
-        <p className="text-sm text-ink-muted">Loading…</p>
+        <p className="text-[13px] text-ink-muted">Loading…</p>
       ) : (
         <div className="space-y-3 pb-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -733,38 +1131,91 @@ export function OrderDetailSheet({
                   );
                   if (firstClaim) setPaymentDetailId(String(firstClaim.id));
                 }}
-                className="spatial-badge inline-flex items-center rounded-full border border-attention-200 bg-attention-50 px-2.5 py-0.5 leading-tight text-attention-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+                className="inline-flex h-9 items-center rounded-full border border-attention-200 bg-attention-50 px-3 text-[13px] font-medium leading-tight text-attention-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
               >
-                Payment Request
+                Verify Payment
               </button>
             ) : null}
+            {(row.order_status === "requested" || row.order_status === "accepted") &&
+            canProgress &&
+            canCancelOrder ? (
+              <Button
+                variant="danger"
+                className={cn(orderPillButtonClass, "ml-auto")}
+                loading={busy}
+                onClick={() => openStatusConfirm("cancel")}
+              >
+                Cancel
+              </Button>
+            ) : null}
+            {row.order_status === "completed" && canReopenOrder ? (
+              <Button
+                variant="secondary"
+                className={cn(orderPillButtonClass, "ml-auto")}
+                loading={busy}
+                onClick={() => openStatusConfirm("uncomplete")}
+              >
+                Reopen
+              </Button>
+            ) : null}
+            {row.order_status === "cancelled" && canRestoreOrder ? (
+              <Button
+                variant="secondary"
+                className={cn(orderPillButtonClass, "ml-auto")}
+                loading={busy}
+                onClick={() => openStatusConfirm("restore")}
+              >
+                Restore
+              </Button>
+            ) : null}
           </div>
-          {row.order_status === "cancelled" &&
-          (row.invoice_number || row.credit_note_number) ? (
+          {row.order_status === "cancelled" && row.credit_note_number ? (
             <p className="spatial-banner rounded-xl border border-border-subtle bg-surface-subtle px-3 py-2 text-[13px] text-ink-secondary">
               This order's invoice was credited, so it cannot be restored. Create a new
               order for the customer.
             </p>
           ) : null}
 
-          {/* Exactly two notes: one scoped to this order, one carried by the
-              customer across every order. Both stay visible when empty, each
-              with its own edit / cancel / done controls. */}
-          <div className="space-y-2">
-            <NoteSection
-              tone="customer"
-              label="Order Note"
-              hint="this order only"
-              value={buyer.orderNote}
-              editing={editingNote === "order"}
-              busy={busy}
-              placeholder="What the customer asked for this order"
-              empty="No note from the customer on this order."
-              onChange={(value) => setBuyer((current) => ({ ...current, orderNote: value }))}
-              onEdit={() => startNoteEdit("order")}
-              onCancel={cancelNoteEdit}
-              onDone={() => void saveNotes()}
-            />
+          <section
+            aria-label="Customer details"
+            className="spatial-inset space-y-2 rounded-xl px-3 py-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="spatial-label min-w-0 truncate">Customer Details</p>
+              {row.customer ? (
+                <Link
+                  to={`/app/customers/${row.customer.id}`}
+                  className="shrink-0 text-[13px] font-medium text-brand-600 underline"
+                >
+                  View / edit customer
+                </Link>
+              ) : null}
+            </div>
+            <div className="space-y-0.5 text-[13px] leading-snug">
+              <p className="truncate font-medium">{buyer.name || "No name"}</p>
+              {buyer.phone ? <p className="text-ink-secondary">{buyer.phone}</p> : null}
+              {customerGst && (row.buyer_legal_name || row.buyer_company_name || row.buyer_gstin) ? (
+                <p className="truncate text-ink-secondary">
+                  {row.buyer_legal_name || row.buyer_company_name}
+                  {row.buyer_gstin ? ` · GSTIN ${row.buyer_gstin}` : ""}
+                </p>
+              ) : null}
+              {customerAddress || row.buyer_address ? (
+                <p className="line-clamp-2 text-ink-secondary">
+                  {(customerAddress ? formatAddress(address) : "") ||
+                    row.buyer_address ||
+                    "No address"}
+                </p>
+              ) : null}
+              {row.customer && oldBalancePaise !== 0 ? (
+                <p className="text-ink-muted">
+                  Old balance {formatPaise(oldBalancePaise)}
+                </p>
+              ) : null}
+            </div>
+            {row.buyer_phone ? (
+              <ContactActions phone={row.buyer_phone} name={row.buyer_name} />
+            ) : null}
             <NoteSection
               tone="internal"
               label="Customer Note (internal)"
@@ -786,49 +1237,23 @@ export function OrderDetailSheet({
               onCancel={cancelNoteEdit}
               onDone={() => void saveNotes()}
             />
-          </div>
-          {row.public_token || canEditOrder ? (
-            <div className="flex gap-2">
-              {row.public_token ? (
-                <a
-                  href={waShareLink(
-                    `Order ${row.order_number} at ${membership?.display_name ?? "our shop"}: ${window.location.origin}/o/${row.public_token}`,
-                  )}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-xl bg-whatsapp-600 px-1 py-2 text-center text-[11px] font-medium leading-tight text-white"
-                >
-                  <MessageCircle className="h-4 w-4" /> Share Order Tracking
-                </a>
-              ) : null}
-              {row.public_token ? (
-                <Button
-                  variant="secondary"
-                  className="h-auto min-h-14 flex-1 flex-col gap-1 px-1 py-2 text-[11px] leading-tight"
-                  leading={<ExternalLink className="h-4 w-4" />}
-                  onClick={() =>
-                    window.open(
-                      `${window.location.origin}/o/${row.public_token}`,
-                      "_blank",
-                      "noopener,noreferrer",
-                    )
-                  }
-                >
-                  Open Tracking
-                </Button>
-              ) : null}
-              {canEditOrder ? (
-                <Button
-                  variant="secondary"
-                  className="h-auto min-h-14 flex-1 flex-col gap-1 px-1 py-2 text-[11px] leading-tight"
-                  leading={<Pencil className="h-4 w-4" />}
-                  onClick={() => setOrderEditOpen(true)}
-                >
-                  Edit order
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+          </section>
+          {/* Order Note stays with this order only, outside the customer card
+              and before the items list. */}
+          <NoteSection
+            tone="customer"
+            label="Order Note"
+            hint="this order only"
+            value={buyer.orderNote}
+            editing={editingNote === "order"}
+            busy={busy}
+            placeholder="What the customer asked for this order"
+            empty="No note from the customer on this order."
+            onChange={(value) => setBuyer((current) => ({ ...current, orderNote: value }))}
+            onEdit={() => startNoteEdit("order")}
+            onCancel={cancelNoteEdit}
+            onDone={() => void saveNotes()}
+          />
           <div className="spatial-card rounded-xl">
             {(row.items ?? []).map((item, index) => (
               <div
@@ -850,7 +1275,7 @@ export function OrderDetailSheet({
                     </span>
                   )}
                   <div className="min-w-0">
-                  <p className="truncate text-[15px]">{String(item.name)}</p>
+                  <p className="truncate text-[15px] font-medium">{String(item.name)}</p>
                   {item.variant_label ? (
                     <p className="text-[13px] text-ink-secondary">
                       {String(item.variant_label)}
@@ -892,12 +1317,12 @@ export function OrderDetailSheet({
                             [item.id!]: event.target.value,
                           }))
                         }
-                        className="h-9 w-full min-w-0 rounded-lg border border-attention-200 bg-surface px-2 text-[15px] tabular-nums outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
+                        className="h-9 w-full min-w-0 rounded-lg border border-attention-200 bg-surface px-2 text-[13px] tabular-nums outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-200"
                       />
                     </div>
                   ) : null}
                   {item.customer_note ? (
-                    <p className="text-xs text-attention-700">
+                    <p className="text-[13px] text-attention-700">
                       Note: {String(item.customer_note)}
                     </p>
                   ) : null}
@@ -909,7 +1334,7 @@ export function OrderDetailSheet({
                     .map((booking, bookingIndex) => (
                       <p
                         key={bookingIndex}
-                        className="text-[12px] font-medium text-brand-700"
+                        className="text-[13px] font-medium text-brand-700"
                       >
                         {formatBookingLabel(booking) ??
                           String(
@@ -929,7 +1354,7 @@ export function OrderDetailSheet({
                       booking.order_item_id === item.id &&
                       booking.timing_mode === "date_window",
                   ) ? (
-                    <p className="text-[12px] font-medium text-brand-700">
+                    <p className="text-[13px] font-medium text-brand-700">
                       Delivery: {String(item.preferred_date)}
                     </p>
                   ) : null}
@@ -943,7 +1368,7 @@ export function OrderDetailSheet({
           </div>
           {looseBookings.length ? (
             <div className="spatial-card rounded-xl p-3 text-[13px]">
-              <p className="mb-1 font-medium text-ink-secondary">Booking</p>
+              <p className="spatial-label mb-1">Booking</p>
               {looseBookings.map((booking, index) => (
                 <p key={index} className="text-ink-secondary">
                   {booking.starts_at
@@ -958,53 +1383,240 @@ export function OrderDetailSheet({
               ))}
             </div>
           ) : null}
-          <div className="space-y-1 text-[15px]">
-            <div className="flex justify-between">
-              <span className="text-ink-secondary">Total</span>
-              <MoneyAmount paise={row.grand_total_paise} />
-            </div>
-            <div className="flex justify-between">
-              <span className="text-ink-secondary">Paid</span>
-              <MoneyAmount paise={row.paid_paise} tone="positive" />
-            </div>
-            <div className="flex justify-between border-t border-border-strong pt-1 font-semibold">
-              <span>
-                {orderCancelled
-                  ? "Balance"
-                  : balanceDuePaise > 0
-                    ? "Balance due"
-                    : "Balance · Paid in full"}
-              </span>
-              <MoneyAmount
-                paise={balanceDuePaise}
-                tone={orderCancelled ? "muted" : balanceDuePaise > 0 ? "due" : "positive"}
-              />
-            </div>
-          </div>
-          {canInvoice ? (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                className="flex-1"
-                loading={busy}
-                leading={<ReceiptText className="h-4 w-4" />}
-                onClick={() => void createInvoice()}
+          <section aria-label="Delivery, charges and discounts">
+            {canEditOrder ? (
+              <button
+                type="button"
+                title={extrasSummary || undefined}
+                aria-expanded={extrasOpen}
+                onClick={() => (extrasOpen ? setExtrasOpen(false) : openExtrasEditor())}
+                className="flex w-full items-center justify-between gap-2 rounded-xl spatial-inset px-3 py-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
               >
-                Create invoice
-              </Button>
-            </div>
-          ) : null}
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-left",
+                    extrasSummary ? "text-ink-secondary" : "font-medium text-brand-600",
+                  )}
+                >
+                  {extrasSummary || "Add delivery, charges & discounts"}
+                </span>
+                <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-brand-600">
+                  <ChevronDown
+                    className={cn(
+                      "h-3.5 w-3.5 transition-transform",
+                      extrasOpen && "rotate-180",
+                    )}
+                  />
+                  {extrasSummary ? "Edit" : "Add"}
+                </span>
+              </button>
+            ) : extrasSummary ? (
+              <p className="rounded-xl spatial-inset px-3 py-2 text-[13px] text-ink-secondary">
+                {extrasSummary}
+              </p>
+            ) : null}
+            {extrasOpen && canEditOrder ? (
+              <div className="mt-2 space-y-2">
+                <div className="space-y-3 rounded-xl spatial-inset px-3 py-3">
+                <div className="space-y-1.5">
+                  <p className="spatial-label">Delivery</p>
+                  <Segmented
+                    size="compact"
+                    fullWidth
+                    value={inlineDelivery}
+                    onChange={(value) =>
+                      setInlineDelivery((current) => (current === value ? "" : value))
+                    }
+                    options={[
+                      { value: "at_my_place", label: "Pickup" },
+                      { value: "at_your_place", label: "Delivery" },
+                      { value: "online_remote", label: "Online" },
+                    ]}
+                  />
+                  {inlineDelivery === "at_my_place" ||
+                  inlineDelivery === "at_your_place" ? (
+                    <div
+                      className={cn(
+                        "grid gap-2",
+                        inlineDelivery === "at_your_place" && canEditPricing
+                          ? "grid-cols-2"
+                          : "grid-cols-1",
+                      )}
+                    >
+                      <DateInput
+                        label={
+                          inlineDelivery === "at_my_place"
+                            ? "Pickup date"
+                            : "Delivery date"
+                        }
+                        hint="optional"
+                        min={todayLocalDate()}
+                        className={inlineInputClass}
+                        value={inlineFulfillmentDate}
+                        onChange={(event) => setInlineFulfillmentDate(event.target.value)}
+                      />
+                      {inlineDelivery === "at_your_place" && canEditPricing ? (
+                        <MoneyInput
+                          label="Delivery charge"
+                          hint="optional"
+                          placeholder="0"
+                          className={inlineMoneyClass}
+                          value={inlineDeliveryCharge}
+                          onChange={(event) => setInlineDeliveryCharge(event.target.value)}
+                        />
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+                {canEditPricing ? (
+                  <>
+                    <div className="space-y-1.5">
+                      <p className="spatial-label">Discount</p>
+                      <Segmented
+                        size="compact"
+                        fullWidth
+                        value={inlineDiscountType}
+                        onChange={setInlineDiscountType}
+                        options={[
+                          { value: "none", label: "None" },
+                          { value: "flat", label: "Flat" },
+                          { value: "percent", label: "Percent" },
+                        ]}
+                      />
+                      {inlineDiscountType !== "none" ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          {inlineDiscountType === "flat" ? (
+                            <MoneyInput
+                              label="Amount"
+                              placeholder="0"
+                              className={inlineMoneyClass}
+                              value={inlineDiscountValue}
+                              onChange={(event) => setInlineDiscountValue(event.target.value)}
+                            />
+                          ) : (
+                            <TextInput
+                              label="Percent"
+                              inputMode="decimal"
+                              placeholder="0"
+                              className={inlineInputClass}
+                              value={inlineDiscountValue}
+                              onChange={(event) => setInlineDiscountValue(event.target.value)}
+                            />
+                          )}
+                          <TextInput
+                            label="Label"
+                            hint="optional"
+                            placeholder="Discount label"
+                            className={inlineInputClass}
+                            value={inlineDiscountLabel}
+                            onChange={(event) => setInlineDiscountLabel(event.target.value)}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="spatial-label">Additional charges</p>
+                        <Button
+                          variant="secondary"
+                          className={orderPillButtonClass}
+                          onClick={addInlineCharge}
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add charge
+                        </Button>
+                      </div>
+                      {inlineCharges.map((charge) => (
+                        <div
+                          key={charge.key}
+                          className="flex items-start gap-2 rounded-lg border border-border-subtle bg-surface p-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <TextInput
+                              label="Label"
+                              placeholder="Charge label"
+                              className={inlineInputClass}
+                              value={charge.label}
+                              onChange={(event) =>
+                                patchInlineCharge(charge.key, {
+                                  label: event.target.value,
+                                })
+                              }
+                            />
+                          </div>
+                          <div className="w-24 shrink-0">
+                            <MoneyInput
+                              label="Amount"
+                              placeholder="0"
+                              className={inlineMoneyClass}
+                              value={charge.amount}
+                              onChange={(event) =>
+                                patchInlineCharge(charge.key, {
+                                  amount: event.target.value,
+                                })
+                              }
+                            />
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Remove charge"
+                            className="mt-5 h-9 w-9 min-h-9 min-w-9 shrink-0"
+                            onClick={() =>
+                              setInlineCharges((current) =>
+                                current.filter((entry) => entry.key !== charge.key),
+                              )
+                            }
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[13px] text-ink-muted">
+                    Only owners and managers can change charges or discounts.
+                  </p>
+                )}
+                {extrasError ? (
+                  <p className="spatial-banner rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+                    {extrasError}
+                  </p>
+                ) : null}
+                </div>
+                {inlineExtrasDirty ? (
+                  <div className="flex gap-2">
+                    <Button
+                      variant="secondary"
+                      className="h-9 min-h-9 flex-1 text-[13px]"
+                      disabled={extrasBusy}
+                      onClick={() => setExtrasOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      className="h-9 min-h-9 flex-1 text-[13px]"
+                      loading={extrasBusy}
+                      onClick={() => void saveInlineExtras()}
+                    >
+                      Save
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
           {canCreditInvoice ? (
             <div className="flex flex-wrap gap-2">
               <ConfirmButton
                 variant="secondary"
-                className="flex-1"
+                className={orderFooterButtonClass}
                 loading={busy}
                 leading={<ReceiptText className="h-4 w-4" />}
-                confirmLabel="Confirm credit note"
+                confirmLabel="Confirm cancel invoice"
                 onConfirm={() => void createCreditNote()}
               >
-                Credit this invoice
+                Cancel invoice
               </ConfirmButton>
             </div>
           ) : row.credit_note_number ? (
@@ -1013,65 +1625,41 @@ export function OrderDetailSheet({
               {row.credited_at ? ` · ${formatDateTime(row.credited_at)}` : ""}
             </p>
           ) : null}
-          {row.invoice_number && row.public_token ? (
-            <a
-              href={`/o/${row.public_token}/bill`}
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-11 items-center justify-center gap-2 rounded-xl border border-border-strong text-[15px] font-medium"
-            >
-              <ReceiptText className="h-4 w-4" /> View bill
-            </a>
-          ) : null}
-          {row.buyer_phone ? (
-            <ContactActions phone={row.buyer_phone} name={row.buyer_name} />
-          ) : null}
-          <section
-            aria-label="Customer details"
-            className="spatial-inset rounded-xl px-3 py-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <p className="min-w-0 truncate text-[11px] font-semibold tracking-wide text-ink-secondary">
-                Customer Details
-              </p>
-              {row.customer ? (
-                <Link
-                  to={`/app/customers/${row.customer.id}`}
-                  className="shrink-0 text-[12px] font-medium text-brand-600 underline"
-                >
-                  View / edit customer
-                </Link>
-              ) : null}
-            </div>
-            <div className="mt-0.5 space-y-0.5 text-[13px] leading-snug">
-              <p className="truncate font-medium">{buyer.name || "No name"}</p>
-              {buyer.phone ? <p className="text-ink-secondary">{buyer.phone}</p> : null}
-              {customerGst && (row.buyer_legal_name || row.buyer_company_name || row.buyer_gstin) ? (
-                <p className="truncate text-ink-secondary">
-                  {row.buyer_legal_name || row.buyer_company_name}
-                  {row.buyer_gstin ? ` · GSTIN ${row.buyer_gstin}` : ""}
-                </p>
-              ) : null}
-              {customerAddress || row.buyer_address ? (
-                <p className="line-clamp-2 text-ink-secondary">
-                  {(customerAddress ? formatAddress(address) : "") ||
-                    row.buyer_address ||
-                    "No address"}
-                </p>
-              ) : null}
-              {row.customer && Number(row.customer.balance_paise ?? 0) !== 0 ? (
-                <p className="text-ink-muted">
-                  Credit {formatPaise(Number(row.customer.balance_paise))}
-                </p>
-              ) : null}
-            </div>
-          </section>
           <div id="order-payments" className="scroll-mt-24">
             <div className="mb-2 flex items-center justify-between">
-              <p className="text-[13px] font-medium text-ink-secondary">Payments</p>
-              <span className="text-xs text-ink-muted">
+              <p className="spatial-label">Payments</p>
+              <span className="text-[13px] text-ink-muted">
                 {(row.payments ?? []).length} recorded
               </span>
+            </div>
+            <div className="mb-2 space-y-1 rounded-xl spatial-inset px-3 py-2 text-[15px]">
+              <div className="flex justify-between">
+                <span className="text-ink-secondary">Total</span>
+                <MoneyAmount paise={row.grand_total_paise} />
+              </div>
+              <div className="flex justify-between">
+                <span className="text-ink-secondary">Paid</span>
+                <MoneyAmount paise={row.paid_paise} tone="positive" />
+              </div>
+              <div className="flex justify-between border-t border-border-strong pt-1 font-semibold">
+                <span>
+                  {orderCancelled
+                    ? "Balance"
+                    : balanceDuePaise > 0
+                      ? "Balance due"
+                      : "Balance · Paid in full"}
+                </span>
+                <MoneyAmount
+                  paise={balanceDuePaise}
+                  tone={
+                    orderCancelled
+                      ? "muted"
+                      : balanceDuePaise > 0
+                        ? "due"
+                        : "positive"
+                  }
+                />
+              </div>
             </div>
             {(row.payments ?? []).length === 0 ? (
               <p className="rounded-xl spatial-inset border border-dashed border-border-strong px-3 py-3 text-center text-[13px] text-ink-muted">
@@ -1083,41 +1671,62 @@ export function OrderDetailSheet({
                   const inflow = String(payment.direction ?? "inflow") === "inflow";
                   const when = payment.occurred_at ?? payment.created_at;
                   return (
-                    <li
-                      key={String(payment.id ?? index)}
-                      className="spatial-card rounded-xl px-3 py-2.5"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setPaymentDetailId(String(payment.id))}
-                        className="flex w-full items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
-                      >
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
-                          <Wallet className="h-4 w-4" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14px] font-medium">
-                            {titleCase(String(payment.payment_mode ?? "other"))}
+                    <li key={String(payment.id ?? index)} className="space-y-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPaymentDetailId(String(payment.id))}
+                          className="spatial-card flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+                        >
+                          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-subtle text-ink-secondary">
+                            <Wallet className="h-3.5 w-3.5" />
                           </span>
-                          <span className="block truncate text-xs text-ink-muted">
-                            {statusLabel(String(payment.status ?? ""))}
-                            {payment.utr_reference
-                              ? ` · UTR ${String(payment.utr_reference)}`
-                              : ""}
-                            {when ? ` · ${formatDmy(String(when))}` : ""}
+                          <span className="min-w-0 flex-1">
+                            <span className="flex min-w-0 items-baseline gap-1.5 leading-tight">
+                              <span className="truncate text-[13px] font-semibold">
+                                {titleCase(String(payment.payment_mode ?? "other"))}
+                              </span>
+                              {when ? (
+                                <span className="shrink-0 text-[12px] text-ink-muted">
+                                  {formatDayMonthYear(String(when))}
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="block truncate text-[12px] leading-tight text-ink-muted">
+                              {statusLabel(String(payment.status ?? ""))}
+                              {payment.utr_reference
+                                ? ` · UTR ${String(payment.utr_reference)}`
+                                : ""}
+                            </span>
                           </span>
-                        </span>
-                        <MoneyAmount
-                          paise={Number(payment.amount_paise)}
-                          size="sm"
-                          tone={inflow ? "positive" : "due"}
-                        />
-                      </button>
+                          <MoneyAmount
+                            paise={Number(payment.amount_paise)}
+                            size="sm"
+                            tone={inflow ? "positive" : "due"}
+                          />
+                        </button>
+                        {String(payment.status) === "verified" &&
+                        canVoidPayment &&
+                        voidingPaymentId !== String(payment.id) ? (
+                          <button
+                            type="button"
+                            className="spatial-card flex h-9 min-h-9 shrink-0 items-center justify-center rounded-xl border-danger-200 px-2.5 text-[12px] font-medium text-danger-700 disabled:opacity-50"
+                            disabled={paymentBusy !== null}
+                            onClick={() => {
+                              setError("");
+                              setVoidingPaymentId(String(payment.id));
+                              setVoidReason("");
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        ) : null}
+                      </div>
                       {String(payment.status) === "claimed" && canVerifyPayment ? (
                         <div className="mt-2 flex justify-end gap-1">
                           <Button
                             variant="danger"
-                            className="h-8 min-h-8 min-w-0 rounded-full px-2 text-[12px]"
+                            className={orderPillButtonClass}
                             loading={paymentBusy === `${String(payment.id)}:reject`}
                             disabled={paymentBusy !== null}
                             onClick={() =>
@@ -1128,7 +1737,7 @@ export function OrderDetailSheet({
                           </Button>
                           <Button
                             variant="positive"
-                            className="h-8 min-h-8 min-w-0 rounded-full px-2 text-[12px]"
+                            className={orderPillButtonClass}
                             loading={paymentBusy === `${String(payment.id)}:verify`}
                             disabled={paymentBusy !== null}
                             onClick={() =>
@@ -1138,57 +1747,6 @@ export function OrderDetailSheet({
                             Received
                           </Button>
                         </div>
-                      ) : String(payment.status) === "verified" && canVoidPayment ? (
-                        voidingPaymentId === String(payment.id) ? (
-                          <div className="mt-2 ml-auto w-44 space-y-1">
-                            <TextInput
-                              aria-label="Why are you cancelling this payment?"
-                              placeholder="Enter reason for cancelling this payment"
-                              value={voidReason}
-                              onChange={(event) => setVoidReason(event.target.value)}
-                            />
-                            <span className="block text-[11px] text-ink-muted">
-                              It will stay in your records but will not count as paid.
-                            </span>
-                            <span className="flex gap-1">
-                              <Button
-                                variant="danger"
-                                className="h-7 min-h-7 flex-1 px-2 text-[11px]"
-                                disabled={paymentBusy !== null || !voidReason.trim()}
-                                onClick={() =>
-                                  void decidePayment(String(payment.id), "void")
-                                }
-                              >
-                                Cancel payment
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                className="h-7 min-h-7 px-2 text-[11px]"
-                                disabled={paymentBusy !== null}
-                                onClick={() => {
-                                  setVoidingPaymentId(null);
-                                  setVoidReason("");
-                                }}
-                              >
-                                Keep payment
-                              </Button>
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="mt-2 flex justify-end">
-                            <button
-                              type="button"
-                              className="rounded-full border border-danger-200 px-2 py-0.5 text-[11px] font-medium text-danger-700 disabled:opacity-50"
-                              disabled={paymentBusy !== null}
-                              onClick={() => {
-                                setVoidingPaymentId(String(payment.id));
-                                setVoidReason("");
-                              }}
-                            >
-                              Cancel payment
-                            </button>
-                          </div>
-                        )
                       ) : null}
                     </li>
                   );
@@ -1197,20 +1755,20 @@ export function OrderDetailSheet({
             )}
           </div>
           {canViewExpenses ? (
-            <section aria-label="Money entries on this order">
+            <section aria-label="Expenses on this order">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-[13px] font-medium text-ink-secondary">Money entries</p>
+                <p className="spatial-label">Expenses</p>
                 <button
                   type="button"
-                  className="text-[12px] font-medium text-brand-600 underline"
+                  className="text-[13px] font-medium text-brand-600 underline"
                   onClick={() => setExpenseOpen(true)}
                 >
-                  Add money out
+                  Add expense
                 </button>
               </div>
               {linkedEntries.length === 0 ? (
                 <p className="rounded-xl spatial-inset border border-dashed border-border-strong px-3 py-3 text-center text-[13px] text-ink-muted">
-                  No money entries linked yet.
+                  No expenses linked yet.
                 </p>
               ) : (
                 <>
@@ -1226,14 +1784,14 @@ export function OrderDetailSheet({
                             <ReceiptText className="h-4 w-4" />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[14px] font-medium">
+                            <span className="block truncate text-[15px] font-medium">
                               {entry.category_name ||
                                 entry.party_name ||
-                                (isMoneyIn ? "Money in" : "Money out")}
+                                (isMoneyIn ? "Payment Received" : "Expenses")}
                             </span>
-                            <span className="block truncate text-xs text-ink-muted">
+                            <span className="block truncate text-[13px] text-ink-muted">
                               {[
-                                isMoneyIn ? "Money in" : "Money out",
+                                isMoneyIn ? "Payment Received" : "Expenses",
                                 titleCase(String(entry.payment_mode ?? "other")),
                                 entry.occurred_at ? formatDate(entry.occurred_at) : "",
                                 entry.note || "",
@@ -1254,13 +1812,13 @@ export function OrderDetailSheet({
                   <div className="mt-1 space-y-0.5 text-right text-[13px] text-ink-secondary">
                     {linkedOutTotal > 0 ? (
                       <p>
-                        Money out{" "}
+                        Expenses{" "}
                         <MoneyAmount paise={linkedOutTotal} tone="due" size="sm" />
                       </p>
                     ) : null}
                     {linkedInTotal > 0 ? (
                       <p>
-                        Money in{" "}
+                        Payment Received{" "}
                         <MoneyAmount paise={linkedInTotal} tone="positive" size="sm" />
                       </p>
                     ) : null}
@@ -1292,7 +1850,11 @@ export function OrderDetailSheet({
         onOpenChange={setPaymentOpen}
         title="Log Payment"
         footer={
-          <Button className="w-full" size="lg" loading={busy} onClick={() => void pay()}>
+          <Button
+            className="h-9 min-h-9 w-full text-[13px]"
+            loading={busy}
+            onClick={() => void pay()}
+          >
             Save Payment
           </Button>
         }
@@ -1362,10 +1924,91 @@ export function OrderDetailSheet({
         paymentBusy={paymentBusy}
         onDecide={decidePayment}
         onStartVoid={(paymentId) => {
+          setError("");
           setVoidingPaymentId(paymentId);
           setVoidReason("");
         }}
       />
+
+      <AdaptiveSheet
+        open={voidingPaymentId !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setVoidingPaymentId(null);
+            setVoidReason("");
+            setError("");
+          }
+        }}
+        title="Cancel this payment?"
+        description={row ? `Order ${row.order_number}` : undefined}
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="h-9 min-h-9 flex-1 px-3 text-[13px]"
+              disabled={paymentBusy !== null}
+              onClick={() => {
+                setVoidingPaymentId(null);
+                setVoidReason("");
+                setError("");
+              }}
+            >
+              Keep payment
+            </Button>
+            <Button
+              variant="danger"
+              className="h-9 min-h-9 flex-1 px-3 text-[13px]"
+              loading={paymentBusy === `${voidingPaymentId}:void`}
+              disabled={paymentBusy !== null || !voidReason.trim()}
+              onClick={() => {
+                if (voidingPaymentId) {
+                  void decidePayment(voidingPaymentId, "void");
+                }
+              }}
+            >
+              Cancel payment
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3 pb-2">
+          {voidingPayment ? (
+            <div className="spatial-card flex items-center justify-between gap-3 rounded-xl px-3 py-2.5">
+              <span className="min-w-0">
+                <span className="block truncate text-[14px] font-medium">
+                  {titleCase(String(voidingPayment.payment_mode ?? "other"))}
+                </span>
+                <span className="block truncate text-[13px] text-ink-muted">
+                  {statusLabel(String(voidingPayment.status ?? ""))}
+                  {voidingWhen ? ` · ${formatDayMonthYear(String(voidingWhen))}` : ""}
+                </span>
+              </span>
+              <MoneyAmount
+                paise={Number(voidingPayment.amount_paise ?? 0)}
+                size="sm"
+                tone={voidingInflow ? "positive" : "due"}
+              />
+            </div>
+          ) : null}
+          <p className="text-[13px] text-ink-secondary">
+            It will stay in your records but will not count as paid.
+          </p>
+          <TextInput
+            label="Reason"
+            hint="required"
+            placeholder="Why are you cancelling this payment?"
+            className={inlineInputClass}
+            autoFocus
+            value={voidReason}
+            onChange={(event) => setVoidReason(event.target.value)}
+          />
+          {error ? (
+            <p className="spatial-banner rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </AdaptiveSheet>
 
       <AdaptiveSheet
         open={completeOpen}
@@ -1374,19 +2017,20 @@ export function OrderDetailSheet({
         description={row ? `Order ${row.order_number}` : undefined}
         footer={
           <Button
-            className="w-full"
-            size="lg"
+            className="h-9 min-h-9 w-full text-[13px]"
             loading={busy}
             onClick={() => void completeOrder()}
           >
-            Confirm completion
+            {canInvoice && createInvoiceOnComplete
+              ? "Complete & create invoice"
+              : "Confirm completion"}
           </Button>
         }
       >
         <div className="space-y-3">
-          <p className="text-[14px] text-ink-secondary">
-            This marks the order as handed over or the work as done. Payment and
-            invoicing stay separate.
+          <p className="text-[13px] text-ink-secondary">
+            This marks the order as handed over or the work as done. Choose below
+            whether to create the invoice too.
           </p>
           {balanceDuePaise > 0 ? (
             <p className="spatial-banner rounded-xl border border-attention-200 bg-attention-50 px-3 py-2 text-[13px] text-attention-700">
@@ -1397,12 +2041,22 @@ export function OrderDetailSheet({
             <p className="text-[13px] font-medium text-positive-700">Paid in full.</p>
           )}
           {canInvoice ? (
-            <SwitchRow
-              label="Create invoice now"
-              hint={gstEnabled ? "GST tax invoice" : "Normal bill / receipt"}
-              checked={createInvoiceOnComplete}
-              onChange={setCreateInvoiceOnComplete}
-            />
+            <div className="space-y-1.5">
+              <p className="spatial-label">Create invoice?</p>
+              <Segmented
+                size="compact"
+                fullWidth
+                value={createInvoiceOnComplete ? "yes" : "no"}
+                onChange={(value) => setCreateInvoiceOnComplete(value === "yes")}
+                options={[
+                  { value: "no", label: "No" },
+                  { value: "yes", label: "Yes" },
+                ]}
+              />
+              <p className="text-[12px] text-ink-muted">
+                {gstEnabled ? "GST tax invoice" : "Normal bill / receipt"}
+              </p>
+            </div>
           ) : null}
           {error ? (
             <p className="spatial-banner rounded-xl border-danger-200 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
@@ -1418,6 +2072,7 @@ export function OrderDetailSheet({
           if (!open) {
             setStatusConfirm(null);
             setCancelReason("");
+            setCancelInvoice(false);
             setError("");
           }
         }}
@@ -1425,8 +2080,7 @@ export function OrderDetailSheet({
         description={row ? `Order ${row.order_number}` : undefined}
         footer={
           <Button
-            className="w-full"
-            size="lg"
+            className="h-9 min-h-9 w-full text-[13px]"
             variant={statusConfirm === "cancel" ? "danger" : "primary"}
             loading={busy}
             onClick={() => void confirmStatusAction()}
@@ -1446,10 +2100,10 @@ export function OrderDetailSheet({
 
           {statusConfirm === "accept" ? (
             <>
-              <p className="text-[14px] text-ink-secondary">
+              <p className="text-[13px] text-ink-secondary">
                 Accepting this order applies its final prices and starts fulfilment.
               </p>
-              <ul className="list-disc space-y-1 pl-5 text-[14px] text-ink-secondary">
+              <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-secondary">
                 <li>Stock will be deducted for inventory-tracked items.</li>
                 <li>Booking slots will be confirmed.</li>
                 <li>Any Khata charge will be added to the customer.</li>
@@ -1459,13 +2113,13 @@ export function OrderDetailSheet({
 
           {statusConfirm === "cancel" ? (
             <>
-              <p className="text-[14px] text-ink-secondary">
+              <p className="text-[13px] text-ink-secondary">
                 The order will move to Cancelled.
                 {row?.order_status === "accepted"
                   ? " Its accepted-order side effects will be reversed."
                   : ""}
               </p>
-              <ul className="list-disc space-y-1 pl-5 text-[14px] text-ink-secondary">
+              <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-secondary">
                 {row?.order_status === "accepted" ? (
                   <li>Stock will be returned for inventory-tracked items.</li>
                 ) : null}
@@ -1476,10 +2130,21 @@ export function OrderDetailSheet({
                     reversed from the customer&apos;s Khata.
                   </li>
                 ) : null}
-                {row?.invoice_number ? (
+                {row?.invoice_number && !row.credit_note_number ? (
+                  cancelInvoice ? (
+                    <li>
+                      A credit note will be issued for this invoice. This order cannot
+                      be restored afterward.
+                    </li>
+                  ) : (
+                    <li>
+                      The invoice will stay active. You can restore this order later if
+                      cancelled by mistake.
+                    </li>
+                  )
+                ) : row?.credit_note_number ? (
                   <li>
-                    A credit note will be issued. This order cannot be restored
-                    afterward.
+                    This order&apos;s invoice is already credited.
                   </li>
                 ) : (
                   <li>
@@ -1488,6 +2153,14 @@ export function OrderDetailSheet({
                   </li>
                 )}
               </ul>
+              {row?.invoice_number && !row.credit_note_number ? (
+                <SwitchRow
+                  label="Cancel invoice"
+                  hint="Issues a credit note and keeps the invoice number for audit."
+                  checked={cancelInvoice}
+                  onChange={setCancelInvoice}
+                />
+              ) : null}
               <TextInput
                 label="Reason (optional)"
                 hint="Saved on the cancelled order"
@@ -1498,12 +2171,24 @@ export function OrderDetailSheet({
             </>
           ) : null}
 
+          {statusConfirm === "uncomplete" ? (
+            <>
+              <p className="text-[13px] text-ink-secondary">
+                This order will move back to Accepted.
+              </p>
+              <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-secondary">
+                <li>Stock, Khata, payments and invoice stay exactly as they are.</li>
+                <li>You can mark it completed again when it is ready.</li>
+              </ul>
+            </>
+          ) : null}
+
           {statusConfirm === "restore" ? (
             <>
-              <p className="text-[14px] text-ink-secondary">
+              <p className="text-[13px] text-ink-secondary">
                 This order will return to {restoreTarget}.
               </p>
-              <ul className="list-disc space-y-1 pl-5 text-[14px] text-ink-secondary">
+              <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-secondary">
                 {row?.cancelled_from_status === "accepted" ? (
                   <>
                     <li>Stock will be deducted again for inventory-tracked items.</li>
@@ -1602,8 +2287,8 @@ function NoteSection({
     <section aria-label={label} className={cn("rounded-xl border px-3 py-2", palette.box)}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-baseline gap-1.5">
-          <p className="shrink-0 text-[11px] font-semibold tracking-wide opacity-80">{label}</p>
-          <p className="truncate text-[11px] opacity-55">{hint}</p>
+          <p className="shrink-0 text-[12px] font-semibold tracking-wide opacity-80">{label}</p>
+          <p className="truncate text-[12px] opacity-55">{hint}</p>
         </div>
         {editing ? (
           <div className="flex items-center gap-1">
@@ -1611,7 +2296,7 @@ function NoteSection({
               variant="ghost"
               size="icon"
               aria-label={`Cancel editing ${label}`}
-              className="h-7 w-7 min-h-7 min-w-7 rounded-full text-current"
+              className="h-9 w-9 min-h-9 min-w-9 rounded-full text-current"
               onClick={onCancel}
             >
               <X className="h-4 w-4" />
@@ -1620,7 +2305,7 @@ function NoteSection({
               size="icon"
               aria-label={`Done editing ${label}`}
               loading={busy}
-              className="h-7 w-7 min-h-7 min-w-7 rounded-full"
+              className="h-9 w-9 min-h-9 min-w-9 rounded-full"
               onClick={onDone}
             >
               <Check className="h-4 w-4" />
@@ -1631,10 +2316,10 @@ function NoteSection({
             variant="ghost"
             size="icon"
             aria-label={`Edit ${label}`}
-            className="h-7 w-7 min-h-7 min-w-7 rounded-full text-current"
+            className="h-9 w-9 min-h-9 min-w-9 rounded-full text-current"
             onClick={onEdit}
           >
-            <Pencil className="h-3.5 w-3.5" />
+            <Pencil className="h-4 w-4" />
           </Button>
         ) : null}
       </div>

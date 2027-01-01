@@ -234,6 +234,7 @@ export function BillPage() {
         customerPhone={data.buyer_phone}
         customerAddress={data.buyer_address}
         fulfillmentLabel={fulfillmentLabel}
+        fulfillmentDate={data.fulfillment_date}
         orderStatus={orderStatus}
         statusReason={closed ? data.status_reason : null}
         items={billItems}

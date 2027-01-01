@@ -122,6 +122,10 @@ interface RecurringPlanRow {
   unit_price_paise: number;
 }
 
+const compactButtonClass = "h-9 min-h-9 px-3 text-[13px]";
+const compactFooterButtonClass = "h-9 min-h-9 flex-1 px-3 text-[13px]";
+const compactModalFooterButtonClass = "h-9 min-h-9 w-full px-3 text-[13px]";
+
 export function OrdersPage() {
   const { merchantId, openShare } = useWorkspace();
   const { canInstall, install } = useInstallPrompt();
@@ -448,7 +452,7 @@ export function OrdersPage() {
               <MoneyAmount paise={order.grand_total_paise} tone={cancelled ? "muted" : undefined} />
             </span>
             {due > 0 && !cancelled && order.payment_status !== "paid" ? (
-              <span className="block text-xs font-medium text-danger-700">
+              <span className="block text-[13px] font-medium text-danger-700">
                 {formatPaise(due)} due
               </span>
             ) : null}
@@ -458,7 +462,7 @@ export function OrdersPage() {
           <StatusBadge status={order.order_status} />
           <StatusBadge status={order.payment_status} />
           {sourceLabel ? (
-            <span className="spatial-chip inline-flex items-center rounded-full border border-border-subtle bg-surface-subtle px-2.5 py-0.5 text-xs font-medium leading-tight text-ink-secondary">
+            <span className="spatial-chip inline-flex items-center rounded-full border border-border-subtle bg-surface-subtle px-2.5 py-0.5 text-[13px] font-medium leading-tight text-ink-secondary">
               {sourceLabel}
             </span>
           ) : null}
@@ -472,7 +476,7 @@ export function OrdersPage() {
       type="button"
       onClick={onClear}
       aria-label={`Clear filter: ${label}`}
-      className="flex min-h-8 items-center gap-1 rounded-full bg-brand-50 px-2.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
+      className="flex min-h-9 items-center gap-1 rounded-full bg-brand-50 px-2.5 text-[13px] font-medium text-brand-700 ring-1 ring-brand-200"
     >
       {label}
       <X className="h-3.5 w-3.5" />
@@ -510,7 +514,7 @@ export function OrdersPage() {
         {active ? <Check className="h-3 w-3" /> : null}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px] text-ink-primary">{label}</span>
+        <span className="block text-[15px] font-medium text-ink-primary">{label}</span>
         {hint ? <span className="block text-[13px] text-ink-secondary">{hint}</span> : null}
       </span>
     </button>
@@ -518,7 +522,7 @@ export function OrdersPage() {
 
   const sheetSection = (title: string, children: ReactNode, below?: ReactNode) => (
     <section>
-      <h3 className="px-3 pb-1 text-[13px] font-semibold uppercase tracking-wide text-ink-secondary">
+      <h3 className="spatial-label px-3 pb-1 uppercase tracking-wide">
         {title}
       </h3>
       <div role="radiogroup" aria-label={title}>
@@ -538,14 +542,18 @@ export function OrdersPage() {
             {slots ? (
               <Button
                 variant="secondary"
-                size="md"
+                className={compactButtonClass}
                 leading={<CalendarClock className="h-4 w-4" />}
                 onClick={() => navigate("/app/appointments")}
               >
                 Appointments
               </Button>
             ) : null}
-            <Button size="md" leading={<Plus className="h-4 w-4" />} onClick={() => setNew(true)}>
+            <Button
+              className={compactButtonClass}
+              leading={<Plus className="h-4 w-4" />}
+              onClick={() => setNew(true)}
+            >
               New Order
             </Button>
           </>
@@ -606,9 +614,9 @@ export function OrdersPage() {
               className={
                 card.active
                   ? card.attention
-                    ? "block truncate text-[11px] font-medium uppercase tracking-wide text-attention-700"
-                    : "block truncate text-[11px] font-medium uppercase tracking-wide text-brand-700"
-                  : "block truncate text-[11px] font-medium uppercase tracking-wide text-ink-muted"
+                    ? "block truncate text-[11px] font-semibold uppercase tracking-wide text-attention-700"
+                    : "block truncate text-[11px] font-semibold uppercase tracking-wide text-brand-700"
+                  : "block truncate text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
               }
             >
               {card.label}
@@ -622,14 +630,35 @@ export function OrdersPage() {
 
       {/* Search + active filter pills: sticky on scroll. */}
       <div className="spatial-glass sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 space-y-2 border-x-0 border-t-0 px-4 py-2 md:top-0">
-        <SearchInput
-          aria-label="Search orders and bills"
-          value={searchText}
-          onChange={(event) => setSearchText(event.target.value)}
-          onClear={() => setSearchText("")}
-          loading={isFetching || searchText.trim() !== query}
-          placeholder="Search name, phone, order no, item…"
-        />
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <SearchInput
+              aria-label="Search orders and bills"
+              className="h-9 text-[13px]"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              onClear={() => setSearchText("")}
+              loading={isFetching || searchText.trim() !== query}
+              placeholder="Search orders…"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={openFilters}
+            aria-label={
+              sheetFilterCount > 0 ? `Filters, ${sheetFilterCount} active` : "Filters"
+            }
+            className="spatial-chip relative flex h-9 min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            Filters
+            {sheetFilterCount > 0 ? (
+              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-semibold text-ink-inverse">
+                {sheetFilterCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
 
         {showFilterRow ? (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -688,35 +717,14 @@ export function OrdersPage() {
         ) : null}
       </div>
 
-      {/* Count on the left, the Filters button on the same row. */}
-      <div className="flex items-center justify-between gap-2 px-1">
-        {data ? (
-          <p className="text-[13px] text-ink-secondary" role="status">
-            {data.total} {data.total === 1 ? "order" : "orders"}
-            {query.trim() || hasActivePills || statusFilter !== "all" || dueOnly
-              ? " found"
-              : ""}
-          </p>
-        ) : (
-          <span />
-        )}
-        <button
-          type="button"
-          onClick={openFilters}
-          aria-label={
-            sheetFilterCount > 0 ? `Filters, ${sheetFilterCount} active` : "Filters"
-          }
-          className="spatial-chip relative flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 text-[13px] font-medium text-ink-secondary"
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-          Filters
-          {sheetFilterCount > 0 ? (
-            <span className="grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-semibold text-ink-inverse">
-              {sheetFilterCount}
-            </span>
-          ) : null}
-        </button>
-      </div>
+      {data ? (
+        <p className="px-1 text-[13px] text-ink-secondary" role="status">
+          {data.total} {data.total === 1 ? "order" : "orders"}
+          {query.trim() || hasActivePills || statusFilter !== "all" || dueOnly
+            ? " found"
+            : ""}
+        </p>
+      ) : null}
 
       {/* Non-filter attention actions only; status/due filtering lives in
           the summary cards above so there is one obvious place to change it.
@@ -745,7 +753,7 @@ export function OrdersPage() {
                     : "Payment Requests"}
                 </span>
               </span>
-              <span className="shrink-0 rounded-full bg-attention-600 px-2.5 py-1 text-xs font-semibold text-ink-inverse">
+              <span className="shrink-0 rounded-full bg-attention-600 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-inverse">
                 Review
               </span>
             </button>
@@ -802,7 +810,7 @@ export function OrdersPage() {
               if (accepted) setInstalled(true);
               return accepted;
             }}
-            className="shrink-0 px-3 text-xs"
+            className="shrink-0 px-3 text-[13px]"
           />
         </div>
       ) : null}
@@ -851,7 +859,11 @@ export function OrdersPage() {
                 ? `No orders or bills match "${query.trim()}".`
                 : "No orders or bills in this list right now."}
             </p>
-            <Button variant="secondary" className="mt-4" onClick={clearAllFilters}>
+            <Button
+              variant="secondary"
+              className="mt-4 h-9 min-h-9 px-3 text-[13px]"
+              onClick={clearAllFilters}
+            >
               Show all orders
             </Button>
           </div>
@@ -859,7 +871,10 @@ export function OrdersPage() {
           <div className="spatial-card rounded-2xl p-6 text-center shadow-e3">
             <p className="text-base font-semibold">{copy.empty.orders.title}</p>
             <p className="mt-1 text-[15px] text-ink-secondary">{copy.empty.orders.body}</p>
-            <Button className="mt-4" onClick={() => setNew(true)}>
+            <Button
+              className="mt-4 h-9 min-h-9 px-3 text-[13px]"
+              onClick={() => setNew(true)}
+            >
               {copy.empty.orders.cta}
             </Button>
           </div>
@@ -904,13 +919,13 @@ export function OrdersPage() {
           <div className="flex gap-2">
             <Button
               variant="secondary"
-              className="flex-1"
+              className={compactFooterButtonClass}
               onClick={clearSheetFilters}
               disabled={!sheetHasActiveFilters}
             >
               Clear all
             </Button>
-            <Button className="flex-1" onClick={() => setFiltersOpen(false)}>
+            <Button className={compactFooterButtonClass} onClick={() => setFiltersOpen(false)}>
               Done
             </Button>
           </div>
@@ -952,32 +967,28 @@ export function OrdersPage() {
             ),
             <div className="space-y-2 px-3 pb-1 pt-2">
                 <label className="block">
-                  <span className="mb-1 block text-[13px] font-medium text-ink-secondary">
-                    From date
-                  </span>
+                  <span className="spatial-label mb-1 block">From date</span>
                   <input
                     type="date"
                     aria-label="From date"
                     value={customFrom}
                     onChange={(event) => setCustomFrom(event.target.value)}
-                    className="spatial-field h-11 w-full rounded-lg border border-border-strong bg-surface px-2 text-[15px] outline-none"
+                    className="spatial-field h-9 w-full rounded-lg border border-border-strong bg-surface px-2 text-[13px] outline-none"
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[13px] font-medium text-ink-secondary">
-                    To date
-                  </span>
+                  <span className="spatial-label mb-1 block">To date</span>
                   <input
                     type="date"
                     aria-label="To date"
                     value={customTo}
                     onChange={(event) => setCustomTo(event.target.value)}
-                    className="spatial-field h-11 w-full rounded-lg border border-border-strong bg-surface px-2 text-[15px] outline-none"
+                    className="spatial-field h-9 w-full rounded-lg border border-border-strong bg-surface px-2 text-[13px] outline-none"
                   />
                 </label>
                 <Button
                   variant="secondary"
-                  className="w-full"
+                  className={compactModalFooterButtonClass}
                   disabled={!customFrom}
                   onClick={() => applyDateRange(customFrom, customTo || customFrom)}
                 >
@@ -1029,8 +1040,7 @@ export function OrdersPage() {
         description="Recurring plans whose next bill is due."
         footer={
           <Button
-            className="w-full"
-            size="lg"
+            className={compactModalFooterButtonClass}
             loading={orderActions.busy === "bill:all"}
             onClick={() => void billAllDue()}
           >
@@ -1041,13 +1051,13 @@ export function OrdersPage() {
         <div className="space-y-2 pb-2">
           <Button
             variant="secondary"
-            className="w-full"
+            className={compactModalFooterButtonClass}
             onClick={() => setNewSubOpen(true)}
           >
             + New subscription
           </Button>
           {plansQuery.isLoading ? (
-            <p className="text-sm text-ink-muted">Loading…</p>
+            <p className="text-[13px] text-ink-muted">Loading…</p>
           ) : duePlans.length === 0 ? (
             <p className="text-[15px] text-ink-secondary">Nothing due right now.</p>
           ) : (
@@ -1058,17 +1068,17 @@ export function OrdersPage() {
                   className="spatial-card flex items-center gap-2 rounded-xl px-3 py-2.5"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px]">
+                    <span className="block truncate text-[15px] font-medium">
                       {plan.customer_name ?? "Customer"} · {plan.title}
                     </span>
-                    <span className="block text-xs text-ink-muted">
+                    <span className="block text-[13px] text-ink-muted">
                       {String(plan.recurring_interval ?? "")} ·{" "}
                       {formatDate(String(plan.next_due_date ?? ""))}
                     </span>
                   </span>
                   <MoneyAmount paise={Number(plan.unit_price_paise)} size="sm" />
                   <Button
-                    className="h-8 min-h-8 shrink-0 px-2.5 text-xs"
+                    className="h-9 min-h-9 shrink-0 rounded-full px-3 text-[13px]"
                     loading={orderActions.busy === `bill:${plan.id}`}
                     onClick={() => void billNow(plan.id)}
                   >
@@ -1268,7 +1278,7 @@ function ClaimsSheet({
                   </span>
                   <MoneyAmount paise={claimedPaise} />
                 </div>
-                <p className="mt-1 text-[12px] text-ink-muted">
+                <p className="mt-1 text-[13px] text-ink-muted">
                   {String(claim.order_number)} ·{" "}
                   {titleCase(String(claim.payment_mode ?? "upi"))} claimed{" "}
                   {claim.occurred_at ? formatDmy(String(claim.occurred_at)) : ""}
@@ -1284,14 +1294,14 @@ function ClaimsSheet({
               <div className="relative z-10 mt-2 grid grid-cols-3 gap-2">
                 <Button
                   variant="secondary"
-                  className="h-9 min-h-9 px-2 text-[12px] whitespace-nowrap"
+                  className="h-9 min-h-9 px-2 text-[13px] whitespace-nowrap"
                   onClick={() => onOpenOrder?.(String(claim.order_id))}
                 >
                   Open order
                 </Button>
                 <Button
                   variant="danger"
-                  className="h-9 min-h-9 px-2 text-[12px] whitespace-nowrap"
+                  className="h-9 min-h-9 px-2 text-[13px] whitespace-nowrap"
                   loading={actions.claimBusy === `${String(claim.id)}:reject`}
                   onClick={() => void decideClaim(claim, "reject")}
                 >
@@ -1299,7 +1309,7 @@ function ClaimsSheet({
                 </Button>
                 <Button
                   variant="positive"
-                  className="h-9 min-h-9 px-2 text-[12px] whitespace-nowrap"
+                  className="h-9 min-h-9 px-2 text-[13px] whitespace-nowrap"
                   loading={actions.claimBusy === `${String(claim.id)}:verify`}
                   onClick={() => void decideClaim(claim, "verify")}
                 >
@@ -1378,7 +1388,7 @@ function TasksDueSheet({
     >
       <div className="space-y-2 pb-2">
         {query.isLoading ? (
-          <p className="text-sm text-ink-muted">Loading…</p>
+          <p className="text-[13px] text-ink-muted">Loading…</p>
         ) : rows.length === 0 ? (
           <p className="text-[15px] text-ink-secondary">No open tasks. All clear!</p>
         ) : (
@@ -1390,7 +1400,7 @@ function TasksDueSheet({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-medium">{task.title}</span>
-                  <span className="block text-xs text-ink-muted">
+                  <span className="block text-[13px] text-ink-muted">
                     {task.due_date ? `Due ${formatDate(task.due_date)}` : "No due date"}
                     {task.priority && task.priority !== "normal"
                       ? ` · ${titleCase(task.priority)}`
@@ -1418,7 +1428,7 @@ function TasksDueSheet({
         <Link
           to="/app/tasks"
           onClick={onNavigate}
-          className="spatial-key spatial-key-secondary flex h-11 w-full items-center justify-center rounded-xl border border-border-strong bg-surface text-[14px] font-medium"
+          className="spatial-key spatial-key-secondary flex h-9 w-full items-center justify-center rounded-xl border border-border-strong bg-surface text-[13px] font-medium"
         >
           Open Tasks
         </Link>
@@ -1520,7 +1530,11 @@ function NewSubscriptionSheet({
       title="New subscription"
       description="A weekly/monthly plan that bills itself on schedule — for products and services."
       footer={
-        <Button className="w-full" size="lg" loading={busy} onClick={() => void submit()}>
+        <Button
+          className={compactModalFooterButtonClass}
+          loading={busy}
+          onClick={() => void submit()}
+        >
           Create subscription
         </Button>
       }

@@ -163,9 +163,9 @@ automatically.
 
 | Family | Meaning | Typical UI |
 |---|---|---|
-| `positive` (green) | Money in, paid, done, verified. | Paid badges, cash-in amounts, success notes. |
+| `positive` (green) | Payment Received, paid, done, verified. | Paid badges, cash-in amounts, success notes. |
 | `attention` (amber) | Needs a human decision. | New requests, claims to verify, low stock, offline banner. |
-| `danger` (red) | Money out, errors, destructive actions. | Dues, unpaid badges, delete/cancel, form errors. |
+| `danger` (red) | Expenses, errors, destructive actions. | Dues, unpaid badges, delete/cancel, form errors. |
 | `whatsapp` (green) | One meaning only: a WhatsApp action. | Share buttons, reminder links. |
 
 Do not use green just because something is "good" decoratively, and never use
