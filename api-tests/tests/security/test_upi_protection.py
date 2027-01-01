@@ -26,6 +26,9 @@ def _set_first_upi(owner: Account, upi_id: str) -> None:
         json={"finance": {"upi_id": upi_id, "upi_payee_name": "Sharma Kirana"}},
         expected=200,
     )
+    # The workspace transaction commits after the response is sent; wait
+    # until the first-set UPI is visible before the next request.
+    eventually(lambda: _settings(owner)["upi_id"] == upi_id)
 
 
 def _stepup(owner: Account) -> str:
