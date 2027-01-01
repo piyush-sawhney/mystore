@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 import { api, errorMessage } from "../../api/client";
 import type { components } from "../../api/schema";
@@ -111,7 +111,8 @@ type OrderUpdate = components["schemas"]["OrderUpdate"];
 const inlineInputClass = "h-9 text-[13px]";
 const inlineMoneyClass = "h-9 pl-7 text-[13px] font-medium";
 const inlineDateClass = "h-9 px-2 text-[12px]";
-const orderFooterButtonClass = "h-9 min-h-9 flex-1 px-3 text-[13px]";
+const orderFooterButtonClass =
+  "h-9 min-h-9 min-w-0 flex-1 basis-0 gap-1 overflow-hidden whitespace-nowrap px-1 text-[clamp(11px,3.2vw,12px)] leading-none sm:gap-1.5 sm:px-2";
 const orderPillButtonClass = "h-9 min-h-9 min-w-0 rounded-full px-3 text-[13px]";
 
 interface InlineChargeRow {
@@ -167,6 +168,7 @@ export function OrderDetailSheet({
   initialPaymentId?: string | null;
 }) {
   const { merchantId } = useWorkspace();
+  const navigate = useNavigate();
   const { membership } = useAuth();
   const { customerAddress, customerGst } = useShopCapabilities(merchantId);
   const gstEnabled = useGstEnabled(merchantId);
@@ -951,6 +953,7 @@ export function OrderDetailSheet({
     .join(" · ");
   // Customer Khata includes this order's charge and payments; show the balance
   // the customer had before this order so it never double-counts current dues.
+  const customerId = row?.customer?.id ?? null;
   const customerBalancePaise = Number(row?.customer?.balance_paise ?? 0);
   const thisOrderKhataPaise =
     Number(row?.billed_to_khata_paise ?? 0) - Number(row?.paid_paise ?? 0);
@@ -1003,29 +1006,42 @@ export function OrderDetailSheet({
           : undefined
       }
       headerContent={
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="spatial-title flex min-w-0 items-baseline gap-2 text-base font-semibold text-ink-primary">
-              <span className="truncate">{row?.order_number ?? "Order"}</span>
-              {row ? (
-                <span className="shrink-0 text-[13px] font-normal text-ink-secondary">
-                  {formatShortDateTime(row.created_at)}
-                </span>
-              ) : null}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <p className="spatial-title truncate text-base font-semibold leading-tight text-ink-primary">
+              {row?.order_number ?? "Order"}
             </p>
-            {row && (row.invoice_number || row.credit_note_number) ? (
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] leading-snug text-ink-secondary">
-                {row.invoice_number ? <span>Invoice {row.invoice_number}</span> : null}
-                {row.credit_note_number ? (
-                  <span>Credited {row.credit_note_number}</span>
-                ) : null}
+            {row ? (
+              <p className="mt-0.5 truncate text-[12px] leading-tight text-ink-secondary">
+                {formatShortDateTime(row.created_at)}
+              </p>
+            ) : null}
+            {row?.invoice_number ? (
+              <p className="mt-0.5 truncate text-[12px] leading-snug text-ink-secondary">
+                Invoice {row.invoice_number}
+              </p>
+            ) : null}
+            {row?.credit_note_number ? (
+              <p className="mt-0.5 truncate text-[12px] leading-snug text-ink-secondary">
+                Credited {row.credit_note_number}
               </p>
             ) : null}
           </div>
+          {row && shareBillHref && row.order_status !== "requested" ? (
+            <IconButton
+              label="Share Bill"
+              className="h-9 w-9 min-h-9 min-w-9 shrink-0 text-whatsapp-700"
+              onClick={() =>
+                window.open(shareBillHref, "_blank", "noopener,noreferrer")
+              }
+            >
+              <Share2 className="h-4 w-4" />
+            </IconButton>
+          ) : null}
           {row && canEditOrder ? (
             <IconButton
               label="Edit order"
-              className="h-9 w-9 min-h-9 min-w-9 text-brand-700"
+              className="h-9 w-9 min-h-9 min-w-9 shrink-0 text-brand-700"
               onClick={() => setOrderEditOpen(true)}
             >
               <Pencil className="h-4 w-4" />
@@ -1035,7 +1051,7 @@ export function OrderDetailSheet({
       }
       footer={
         row ? (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-nowrap items-stretch gap-1 sm:gap-2">
             {row.order_status === "requested" ? (
               <>
                 {canProgress ? (
@@ -1049,7 +1065,7 @@ export function OrderDetailSheet({
                   </Button>
                 ) : null}
                 <Button
-                  variant="secondary"
+                  variant="positive"
                   className={orderFooterButtonClass}
                   onClick={openPayment}
                 >
@@ -1063,7 +1079,6 @@ export function OrderDetailSheet({
                   <Button
                     className={orderFooterButtonClass}
                     loading={busy}
-                    leading={<Check className="h-4 w-4" />}
                     onClick={() => {
                       setError("");
                       setCreateInvoiceOnComplete(false);
@@ -1073,20 +1088,19 @@ export function OrderDetailSheet({
                     Complete order
                   </Button>
                 ) : null}
-                {shareBillHref ? (
+                {billUrl ? (
                   <Button
                     variant="secondary"
                     className={orderFooterButtonClass}
-                    leading={<Share2 className="h-4 w-4" />}
                     onClick={() =>
-                      window.open(shareBillHref, "_blank", "noopener,noreferrer")
+                      window.open(billUrl, "_blank", "noopener,noreferrer")
                     }
                   >
-                    Share Bill
+                    Open Bill
                   </Button>
                 ) : null}
                 <Button
-                  variant="secondary"
+                  variant="positive"
                   className={orderFooterButtonClass}
                   onClick={openPayment}
                 >
@@ -1096,20 +1110,19 @@ export function OrderDetailSheet({
             ) : null}
             {row.order_status === "completed" ? (
               <>
-                {shareBillHref ? (
+                {billUrl ? (
                   <Button
                     variant="secondary"
                     className={orderFooterButtonClass}
-                    leading={<Share2 className="h-4 w-4" />}
                     onClick={() =>
-                      window.open(shareBillHref, "_blank", "noopener,noreferrer")
+                      window.open(billUrl, "_blank", "noopener,noreferrer")
                     }
                   >
-                    Share Bill
+                    Open Bill
                   </Button>
                 ) : null}
                 <Button
-                  variant="secondary"
+                  variant="positive"
                   className={orderFooterButtonClass}
                   onClick={openPayment}
                 >
@@ -1189,18 +1202,28 @@ export function OrderDetailSheet({
           >
             <div className="flex items-center justify-between gap-2">
               <p className="spatial-label min-w-0 truncate">Customer Details</p>
-              {row.customer ? (
-                <Link
-                  to={`/app/customers/${row.customer.id}`}
-                  className="shrink-0 text-[13px] font-medium text-brand-600 underline"
+              {customerId ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Edit customer"
+                  title="Edit customer"
+                  className="h-8 w-8 min-h-8 min-w-8 shrink-0 rounded-full"
+                  onClick={() => navigate(`/app/customers/${customerId}`)}
                 >
-                  View / edit customer
-                </Link>
+                  <Pencil className="h-4 w-4" />
+                </Button>
               ) : null}
             </div>
             <div className="space-y-0.5 text-[13px] leading-snug">
-              <p className="truncate font-medium">{buyer.name || "No name"}</p>
-              {buyer.phone ? <p className="text-ink-secondary">{buyer.phone}</p> : null}
+              <p className="flex min-w-0 items-baseline gap-1.5">
+                <span className="min-w-0 truncate font-medium">
+                  {buyer.name || "No name"}
+                </span>
+                {buyer.phone ? (
+                  <span className="shrink-0 text-ink-secondary">· {buyer.phone}</span>
+                ) : null}
+              </p>
               {customerGst && (row.buyer_legal_name || row.buyer_company_name || row.buyer_gstin) ? (
                 <p className="truncate text-ink-secondary">
                   {row.buyer_legal_name || row.buyer_company_name}
@@ -1215,9 +1238,23 @@ export function OrderDetailSheet({
                 </p>
               ) : null}
               {row.customer && oldBalancePaise !== 0 ? (
-                <p className="text-ink-muted">
-                  Old balance {formatPaise(oldBalancePaise)}
-                </p>
+                <div
+                  className={cn(
+                    "mt-1 flex items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-[12px]",
+                    oldBalancePaise > 0
+                      ? "border-danger-200 bg-danger-50 text-danger-700"
+                      : "border-positive-200 bg-positive-50 text-positive-700",
+                  )}
+                >
+                  <span className="min-w-0 truncate font-medium">
+                    {oldBalancePaise > 0 ? "Old balance due" : "Old balance advance"}
+                  </span>
+                  <MoneyAmount
+                    paise={Math.abs(oldBalancePaise)}
+                    tone={oldBalancePaise > 0 ? "due" : "positive"}
+                    size="sm"
+                  />
+                </div>
               ) : null}
             </div>
             {row.buyer_phone ? (
@@ -1397,17 +1434,20 @@ export function OrderDetailSheet({
                 title={extrasSummary || undefined}
                 aria-expanded={extrasOpen}
                 onClick={() => (extrasOpen ? setExtrasOpen(false) : openExtrasEditor())}
-                className="flex w-full items-center justify-between gap-2 rounded-xl spatial-inset px-3 py-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-brand-200"
+                className={cn(
+                  "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl spatial-inset px-3 outline-none focus-visible:ring-2 focus-visible:ring-brand-200",
+                  extrasOpen ? "py-2 text-[13px]" : "py-1.5 text-[12px]",
+                )}
               >
                 <span
                   className={cn(
-                    "min-w-0 flex-1 truncate text-left",
+                    "min-w-0 flex-1 overflow-hidden text-left text-ellipsis whitespace-nowrap",
                     extrasSummary ? "text-ink-secondary" : "font-medium text-brand-600",
                   )}
                 >
                   {extrasSummary || "Add delivery, charges & discounts"}
                 </span>
-                <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-brand-600">
+                <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-brand-600">
                   <ChevronDown
                     className={cn(
                       "h-3.5 w-3.5 transition-transform",
@@ -1418,7 +1458,7 @@ export function OrderDetailSheet({
                 </span>
               </button>
             ) : extrasSummary ? (
-              <p className="rounded-xl spatial-inset px-3 py-2 text-[13px] text-ink-secondary">
+              <p className="truncate rounded-xl spatial-inset px-3 py-1.5 text-[12px] text-ink-secondary">
                 {extrasSummary}
               </p>
             ) : null}
@@ -1693,9 +1733,11 @@ export function OrderDetailSheet({
           <div id="order-payments" className="scroll-mt-24">
             <div className="mb-2 flex items-center justify-between">
               <p className="spatial-label">Payments</p>
-              <span className="text-[13px] text-ink-muted">
-                {(row.payments ?? []).length} recorded
-              </span>
+              {(row.payments ?? []).length > 0 ? (
+                <span className="text-[13px] text-ink-muted">
+                  {(row.payments ?? []).length} recorded
+                </span>
+              ) : null}
             </div>
             <div className="mb-2 space-y-1 rounded-xl spatial-inset px-3 py-2 text-[15px]">
               <div className="flex justify-between">
